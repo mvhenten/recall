@@ -318,6 +318,24 @@ describe("the authorize, consent, code and token chain", () => {
     expect(back.searchParams.get("state")).toBe("opaque-state");
   });
 
+  it("waits out a phone sign-in and turns the consent away once the hour is up", async () => {
+    const h = await harness();
+    const email = await h.invite(`owner-${crypto.randomUUID()}@example.com`);
+    const assertion = await h.assertionFor(email, MCP_AUDIENCE);
+    const clientId = await registeredClient(h);
+
+    const slow = requestIdOf(await ask(h, clientId));
+    h.tick(1_800_000);
+    expect((await consent(h, slow, assertion)).status).toBe(303);
+
+    const abandoned = requestIdOf(await ask(h, clientId));
+    h.tick(3_600_000);
+    const expired = await h.send(`/oauth/consent?request=${abandoned}`, {
+      headers: { "cf-access-jwt-assertion": assertion },
+    });
+    expect(expired.status).toBe(404);
+  });
+
   it("refuses a consent nobody signed in for and one the form did not come from", async () => {
     const h = await harness();
     const email = await h.invite(`owner-${crypto.randomUUID()}@example.com`);

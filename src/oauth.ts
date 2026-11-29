@@ -44,13 +44,14 @@ export const SCOPE = "recall";
 // the check is here because the MCP spec makes Origin validation a MUST on every connection.
 export const CONNECTOR_ORIGINS = ["https://claude.ai", "https://chatgpt.com", "https://chat.mistral.ai"];
 
-const REQUEST_TTL_MS = 600_000;
+// How long a sign-in may take between the authorize address and the Connect button. It covers an
+// Access one-time PIN read off a phone, which leaves the browser for the mail app and back.
+export const REQUEST_TTL_MS = 3_600_000;
 const CODE_TTL_MS = 120_000;
 const ACCESS_TTL_MS = 14_400_000;
 const REFRESH_TTL_MS = 2_592_000_000;
-// How long a registration that never reached a sign-in is kept. It outlasts the authorize request
-// it was made for, which lives ten minutes, so a sweep never takes a client out from under a
-// consent page still open.
+// How long a registration that never reached a sign-in is kept. The sweep spares a client holding
+// a live authorize request, so it never takes a client out from under a consent page still open.
 const CLIENT_TTL_MS = 3_600_000;
 const CLIENT_NAME_LIMIT = 100;
 const REDIRECT_URI_LIMIT = 10;

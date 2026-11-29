@@ -487,7 +487,7 @@ It is authorization code with PKCE on a public client, so nothing holds a secret
 
 A bearer token that flow issued is the only credential `/mcp` takes. Access proves the person at `/oauth/consent`. A call from another origin is refused outright; claude.ai, chatgpt.com and chat.mistral.ai are the browser origins the endpoint and its documents answer, and no answer carries `Access-Control-Allow-Credentials`, so admitting one grants a page nothing its own bearer token did not already give it.
 
-Every table the flow writes is written by a request carrying no credential, so every one of them is swept rather than left to grow: an authorization request lives ten minutes, a code two, an access token four hours and a refresh token a month, each dropped by the next write that needs the table. A registration is swept by the registration that follows it — after an hour, a client row holding neither a token nor a pending request is one that never reached a sign-in.
+Every table the flow writes is written by a request carrying no credential, so every one of them is swept rather than left to grow: an authorization request lives an hour, long enough for an Access sign-in on a phone, a code two, an access token four hours and a refresh token a month, each dropped by the next write that needs the table. A registration is swept by the registration that follows it — after an hour, a client row holding neither a token nor a pending request is one that never reached a sign-in.
 
 It registers as a device of its own kind. The row is not a host: it never appears in `recall devices`, never answers a `recall_send`, carries no sessions and counts no tokens, so the sessions, hosts and usage views stay a record of real machines.
 
