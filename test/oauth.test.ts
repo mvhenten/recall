@@ -306,6 +306,20 @@ describe("the authorize, consent, code and token chain", () => {
     expect(back.searchParams.get("code")).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 
+  it("lets the approval redirect leave through a callback that hands on to another origin", async () => {
+    const h = await harness();
+    const email = await h.invite(`owner-${crypto.randomUUID()}@example.com`);
+    const clientId = await registeredClient(h);
+    const requestId = requestIdOf(await ask(h, clientId));
+    const drawn = await h.send(`/oauth/consent?request=${requestId}`, {
+      headers: { "cf-access-jwt-assertion": await h.assertionFor(email, MCP_AUDIENCE) },
+    });
+    expect(drawn.status).toBe(200);
+    const policy = drawn.headers.get("content-security-policy") ?? "";
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).not.toContain("form-action");
+  });
+
   it("asks the user and sends back a denial when the answer is no", async () => {
     const h = await harness();
     const email = await h.invite(`owner-${crypto.randomUUID()}@example.com`);
