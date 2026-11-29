@@ -1,4 +1,5 @@
 import { ARTIFACT_CONTENT_TYPE } from "./artifacts";
+import { REQUEST_TTL_MS } from "./oauth";
 
 export const CSRF_COOKIE = "__Host-recall_csrf";
 
@@ -192,7 +193,7 @@ export const grantPage = (
 </form>`,
     {
       "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${callbackOrigin}; frame-ancestors 'none'; base-uri 'none'`,
-      "set-cookie": `${CONNECT_CSRF_COOKIE}=${csrf}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Strict`,
+      "set-cookie": `${CONNECT_CSRF_COOKIE}=${csrf}; Path=/; Max-Age=${REQUEST_TTL_MS / 1000}; Secure; HttpOnly; SameSite=Strict`,
     },
   );
 
