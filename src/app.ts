@@ -3664,7 +3664,7 @@ export const createApp = (deps: Deps): App => {
     if (request.method === "GET") {
       const asked = await pendingAuthorization(env.DB, url.searchParams.get("request") ?? "", deps.now());
       if (asked === null) return expired();
-      return grantPage(email, asked.clientName, new URL(asked.redirectUri).origin, asked.requestId, randomToken());
+      return grantPage(email, asked.clientName, asked.requestId, randomToken());
     }
     const form = new URLSearchParams(await request.text());
     const cookie = readCookie(request.headers.get("cookie"), CONNECT_CSRF_COOKIE);

@@ -172,16 +172,11 @@ export const confirmPage = (email: string, userCode: string, deviceName: string,
 // one step that is the user's rather than Access's, so a client already holding an Access session
 // still says yes before a token is minted for it.
 //
-// Approving answers a redirect to the client's own callback, and `form-action` is checked across a
-// redirect, so the policy names that one origin beside this one. It is the origin of an address the
-// client registered and no other.
-export const grantPage = (
-  email: string,
-  clientName: string,
-  callbackOrigin: string,
-  requestId: string,
-  csrf: string,
-): Response =>
+// Approving answers a redirect to the client's own callback, and Chrome and Safari check
+// `form-action` against every hop of that redirect, including the ones the callback makes onward to
+// an origin recall never hears of. So the policy sets no `form-action`: a pinned one strands the
+// browser on this page after the code is minted, and the next press finds the request spent.
+export const grantPage = (email: string, clientName: string, requestId: string, csrf: string): Response =>
   page(
     200,
     "Connect recall",
@@ -192,7 +187,7 @@ export const grantPage = (
 <button type="submit" name="action" value="approve">Connect</button><button type="submit" name="action" value="deny">Cancel</button>
 </form>`,
     {
-      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${callbackOrigin}; frame-ancestors 'none'; base-uri 'none'`,
+      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'`,
       "set-cookie": `${CONNECT_CSRF_COOKIE}=${csrf}; Path=/; Max-Age=${REQUEST_TTL_MS / 1000}; Secure; HttpOnly; SameSite=Strict`,
     },
   );
