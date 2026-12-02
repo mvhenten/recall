@@ -47,10 +47,12 @@ import {
   type InboxMessage,
   type InboxPage,
   type InboxResult,
+  type InboxThread,
   inboxRefusal,
   parseInboxPost,
   parseInboxQuery,
   parseInboxRead,
+  parseInboxThread,
 } from "./inbox";
 import {
   DAY_MS,
@@ -118,9 +120,15 @@ import {
   sessions,
   usageDaily,
   usageEvents,
+  webhookDeliveries,
+  webhooks as webhooksTable,
 } from "./schema/tenant";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
+import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
+
+// The most deliveries one listing returns, which is the contract's bound on it.
+const DELIVERY_PAGE = 100;
 
 // A list of values goes in as one JSON parameter and is unpacked by `json_each`, because SQLite
 // binds at most a hundred parameters to a statement and both stores hold it to that.
@@ -2791,25 +2799,64 @@ const purgeInbox = (tx: TenantTx, userId: string, now: number): void => {
     .run();
 };
 
+const inboxColumns = {
+  id: inboxMessages.id,
+  sender: inboxMessages.sender,
+  subject: inboxMessages.subject,
+  body: inboxMessages.body,
+  link: inboxMessages.link,
+  kind: inboxMessages.kind,
+  replyTo: inboxMessages.replyTo,
+  sessionId: inboxMessages.sessionId,
+  createdAt: inboxMessages.createdAt,
+  expiresAt: inboxMessages.expiresAt,
+  readAt: inboxMessages.readAt,
+};
+
+const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxMessage | undefined =>
+  tx
+    .select(inboxColumns)
+    .from(inboxMessages)
+    .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
+    .get();
+
+// The question a post answered, beside the post, so the caller can tell whoever is waiting on it.
+export interface InboxPosting {
+  message: InboxMessage;
+  question: InboxMessage | null;
+}
+
 export const postInbox = async (
   db: TenantDb,
   userId: string,
   input: unknown,
   now: number,
-): Promise<InboxResult<{ message: InboxMessage }>> => {
+): Promise<InboxResult<InboxPosting>> => {
   const parsed = parseInboxPost(input);
   if (!parsed.ok) return parsed;
+  const { reply_to, kind = "message", ...post } = parsed.value;
+  const sessionId = parsed.value.kind === "question" ? parsed.value.session_id : null;
   return db.transaction((tx) => {
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
     purgeInbox(tx, userId, now);
+    const target = reply_to === undefined ? undefined : retainedInboxMessage(tx, userId, reply_to);
+    if (reply_to !== undefined && target === undefined) return inboxRefusal(404, "no such inbox message to reply to");
     const retained =
       tx.select({ n: count() }).from(inboxMessages).where(eq(inboxMessages.userId, userId)).get()?.n ?? 0;
     if (retained >= INBOX_CAPACITY) {
       const oldest = tx
         .select({ id: inboxMessages.id })
         .from(inboxMessages)
-        .where(and(eq(inboxMessages.userId, userId), sql`${inboxMessages.readAt} IS NOT NULL`))
+        .where(
+          and(
+            eq(inboxMessages.userId, userId),
+            sql`${inboxMessages.readAt} IS NOT NULL`,
+            // The message this post replies to stays: a reply that evicted its question would
+            // send a delivery naming a question nobody can read any more.
+            target === undefined ? undefined : ne(inboxMessages.id, target.id),
+          ),
+        )
         .orderBy(asc(inboxMessages.id))
         .limit(retained - INBOX_CAPACITY + 1)
         .all();
@@ -2827,8 +2874,13 @@ export const postInbox = async (
         .run();
     }
     const message: InboxMessage = {
-      ...parsed.value,
-      link: parsed.value.link ?? null,
+      sender: post.sender,
+      subject: post.subject,
+      body: post.body,
+      link: post.link ?? null,
+      kind,
+      replyTo: reply_to ?? null,
+      sessionId,
       id: highWater + 1,
       createdAt: now,
       expiresAt: now + INBOX_RETENTION_MS,
@@ -2841,7 +2893,30 @@ export const postInbox = async (
     tx.insert(inboxMessages)
       .values({ userId, ...message })
       .run();
-    return { ok: true, value: { message } };
+    return { ok: true, value: { message, question: target?.kind === "question" ? target : null } };
+  });
+};
+
+export const inboxThread = async (
+  db: TenantDb,
+  userId: string,
+  input: unknown,
+  now: number,
+): Promise<InboxResult<InboxThread>> => {
+  const parsed = parseInboxThread(input);
+  if (!parsed.ok) return parsed;
+  const id = parsed.value;
+  return db.transaction((tx) => {
+    purgeInbox(tx, userId, now);
+    const message = retainedInboxMessage(tx, userId, id);
+    if (message === undefined) return inboxRefusal(404, "no such inbox message");
+    const replies = tx
+      .select(inboxColumns)
+      .from(inboxMessages)
+      .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.replyTo, id)))
+      .orderBy(asc(inboxMessages.id))
+      .all();
+    return { ok: true, value: { message, replies } };
   });
 };
 
@@ -2858,16 +2933,7 @@ export const unreadInbox = async (
     if (after > inboxHighWater(tx, userId)) return inboxRefusal(400, "after exceeds the allocated high-water mark");
     purgeInbox(tx, userId, now);
     const rows = tx
-      .select({
-        id: inboxMessages.id,
-        sender: inboxMessages.sender,
-        subject: inboxMessages.subject,
-        body: inboxMessages.body,
-        link: inboxMessages.link,
-        createdAt: inboxMessages.createdAt,
-        expiresAt: inboxMessages.expiresAt,
-        readAt: inboxMessages.readAt,
-      })
+      .select(inboxColumns)
       .from(inboxMessages)
       .where(and(eq(inboxMessages.userId, userId), gt(inboxMessages.id, after), isNull(inboxMessages.readAt)))
       .orderBy(asc(inboxMessages.id))
@@ -2897,14 +2963,7 @@ export const markInboxRead = async (
     if (up_to !== undefined && up_to > inboxHighWater(tx, userId))
       return inboxRefusal(400, "up_to exceeds the allocated high-water mark");
     purgeInbox(tx, userId, now);
-    if (
-      id !== undefined &&
-      !tx
-        .select({ id: inboxMessages.id })
-        .from(inboxMessages)
-        .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
-        .get()
-    )
+    if (id !== undefined && retainedInboxMessage(tx, userId, id) === undefined)
       return inboxRefusal(404, "no such inbox message");
     const updated = tx
       .update(inboxMessages)
@@ -2921,3 +2980,162 @@ export const markInboxRead = async (
     return { ok: true, value: { updated } };
   });
 };
+
+const webhookOf = (row: typeof webhooksTable.$inferSelect): Webhook => ({
+  id: row.id,
+  url: row.url,
+  events: JSON.parse(row.events),
+  createdAt: row.createdAt,
+});
+
+// The registration's id, or null where the account already holds `WEBHOOK_LIMIT` of them.
+export const createWebhook = async (
+  db: TenantDb,
+  userId: string,
+  input: WebhookCreate,
+  secret: string,
+  now: number,
+): Promise<string | null> =>
+  db.transaction((tx) => {
+    const held = tx.select({ n: count() }).from(webhooksTable).where(eq(webhooksTable.userId, userId)).get()?.n ?? 0;
+    if (held >= WEBHOOK_LIMIT) return null;
+    const id = crypto.randomUUID();
+    tx.insert(webhooksTable)
+      .values({ userId, id, url: input.url, events: JSON.stringify(input.events), secret, createdAt: now })
+      .run();
+    return id;
+  });
+
+export const listWebhooks = async (db: TenantDb, userId: string): Promise<Webhook[]> =>
+  (
+    await db.select().from(webhooksTable).where(eq(webhooksTable.userId, userId)).orderBy(asc(webhooksTable.createdAt))
+  ).map(webhookOf);
+
+// The registration and its log go together: a delivery of a webhook that is gone has nowhere to go.
+export const deleteWebhook = async (db: TenantDb, userId: string, id: string): Promise<boolean> =>
+  db.transaction((tx) => {
+    tx.delete(webhookDeliveries)
+      .where(and(eq(webhookDeliveries.userId, userId), eq(webhookDeliveries.webhookId, id)))
+      .run();
+    return (
+      tx
+        .delete(webhooksTable)
+        .where(and(eq(webhooksTable.userId, userId), eq(webhooksTable.id, id)))
+        .returning({ id: webhooksTable.id })
+        .all().length === 1
+    );
+  });
+
+export const webhookTargets = async (db: TenantDb, userId: string, event: string): Promise<WebhookTarget[]> =>
+  db
+    .select({ id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret })
+    .from(webhooksTable)
+    .where(
+      and(
+        eq(webhooksTable.userId, userId),
+        sql`EXISTS (SELECT 1 FROM json_each(${webhooksTable.events}) WHERE value = ${event})`,
+      ),
+    );
+
+const deliveryColumns = {
+  id: webhookDeliveries.id,
+  event: webhookDeliveries.event,
+  status: webhookDeliveries.status,
+  responseCode: webhookDeliveries.responseCode,
+  attemptedAt: webhookDeliveries.attemptedAt,
+};
+
+export interface DeliveryAttempt {
+  id: string;
+  webhookId: string;
+  event: WebhookDelivery["event"];
+  body: string;
+  responseCode: number | null;
+  createdAt: number;
+  attemptedAt: number;
+}
+
+// Deliveries past the inbox's retention go, as their answers have.
+const purgeDeliveries = (tx: TenantTx, userId: string, now: number): void => {
+  tx.delete(webhookDeliveries)
+    .where(and(eq(webhookDeliveries.userId, userId), lte(webhookDeliveries.createdAt, now - INBOX_RETENTION_MS)))
+    .run();
+};
+
+// One delivery's latest attempt, written over any earlier one under the same id.
+export const recordDelivery = async (
+  db: TenantDb,
+  userId: string,
+  attempt: DeliveryAttempt,
+): Promise<WebhookDelivery> =>
+  db.transaction((tx) => {
+    purgeDeliveries(tx, userId, attempt.attemptedAt);
+    const { responseCode, attemptedAt } = attempt;
+    const status = responseCode !== null && responseCode >= 200 && responseCode < 300 ? "delivered" : "failed";
+    const [row] = tx
+      .insert(webhookDeliveries)
+      .values({ userId, ...attempt, status })
+      .onConflictDoUpdate({
+        target: [webhookDeliveries.userId, webhookDeliveries.id],
+        set: { status, responseCode, attemptedAt },
+      })
+      .returning(deliveryColumns)
+      .all();
+    if (row === undefined) throw new Error("the delivery upsert returned no row");
+    return row;
+  });
+
+// The newest deliveries of one webhook, or null where the account has no such webhook.
+export const listDeliveries = async (
+  db: TenantDb,
+  userId: string,
+  webhookId: string,
+  now: number,
+): Promise<WebhookDelivery[] | null> =>
+  db.transaction((tx) => {
+    purgeDeliveries(tx, userId, now);
+    const hook = tx
+      .select({ id: webhooksTable.id })
+      .from(webhooksTable)
+      .where(and(eq(webhooksTable.userId, userId), eq(webhooksTable.id, webhookId)))
+      .get();
+    if (hook === undefined) return null;
+    return tx
+      .select(deliveryColumns)
+      .from(webhookDeliveries)
+      .where(and(eq(webhookDeliveries.userId, userId), eq(webhookDeliveries.webhookId, webhookId)))
+      .orderBy(desc(webhookDeliveries.createdAt), desc(webhookDeliveries.id))
+      .limit(DELIVERY_PAGE)
+      .all();
+  });
+
+// What a redelivery sends: the webhook it goes to and the delivery as it was first sent.
+export const deliveryOf = async (
+  db: TenantDb,
+  userId: string,
+  webhookId: string,
+  deliveryId: string,
+  now: number,
+): Promise<{ target: WebhookTarget; delivery: typeof webhookDeliveries.$inferSelect } | null> =>
+  db.transaction((tx) => {
+    purgeDeliveries(tx, userId, now);
+    const row = tx
+      .select({
+        target: { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret },
+        delivery: webhookDeliveries,
+      })
+      .from(webhookDeliveries)
+      .innerJoin(
+        webhooksTable,
+        and(eq(webhooksTable.userId, webhookDeliveries.userId), eq(webhooksTable.id, webhookDeliveries.webhookId)),
+      )
+      .where(
+        and(
+          eq(webhookDeliveries.userId, userId),
+          eq(webhookDeliveries.webhookId, webhookId),
+          eq(webhookDeliveries.id, deliveryId),
+        ),
+      )
+      .get();
+    return row ?? null;
+  });

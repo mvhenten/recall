@@ -333,6 +333,34 @@ pub struct InboxPost {
         regex(pattern = "^[hH][tT][tT][pP][sS]://[^/\\s]+")
     )]
     pub link: Option<String>,
+    /// A question is one an agent waits on an answer to. Defaults to message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<InboxKind>,
+    /// The asking session's id, which an answer's webhook delivery names. Required on a question
+    /// and refused on a message; a caller-supplied label like sender, at most 64 UTF-8 bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 64))]
+    pub session_id: Option<String>,
+    /// The retained message this one replies to. A reply to a question is its answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
+    pub reply_to: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum InboxKind {
+    #[default]
+    Message,
+    Question,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InboxThreadQuery {
+    /// The message whose thread to read.
+    #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
+    pub id: u64,
 }
 
 fn inbox_link<'de, D: Deserializer<'de>>(read: D) -> Result<Option<String>, D::Error> {
@@ -379,6 +407,12 @@ pub struct InboxMessage {
     pub subject: String,
     pub body: String,
     pub link: Option<String>,
+    #[serde(default)]
+    pub kind: InboxKind,
+    #[serde(default)]
+    pub reply_to: Option<u64>,
+    #[serde(default)]
+    pub session_id: Option<String>,
     pub created_at: i64,
     pub expires_at: i64,
     pub read_at: Option<i64>,
@@ -387,6 +421,12 @@ pub struct InboxMessage {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct InboxPosted {
     pub message: InboxMessage,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct InboxThread {
+    pub message: InboxMessage,
+    pub replies: Vec<InboxMessage>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1227,6 +1267,16 @@ impl Client {
         Ok(check(response, "reading the inbox")?.body_mut().read_json()?)
     }
 
+    pub fn inbox_thread(&self, query: &InboxThreadQuery) -> Result<InboxThread> {
+        if !(1..=MAX_INBOX_ID).contains(&query.id) {
+            bail!("id must be a positive JSON safe integer");
+        }
+        let response = self
+            .authed(self.agent.get(self.url(&format!("/v2/inbox/{}", query.id))))
+            .call()?;
+        Ok(check(response, "reading an inbox thread")?.body_mut().read_json()?)
+    }
+
     pub fn inbox_mark_read(&self, read: &InboxRead) -> Result<InboxReadResult> {
         let valid = match read {
             InboxRead::One { id } => (1..=MAX_INBOX_ID).contains(id),
@@ -1988,15 +2038,24 @@ mod tests {
             token: "inbox-token".into(),
         });
         let message = json!({ "id": 1, "sender": "agent", "subject": "Ready", "body": "done", "link": null,
+            "kind": "question", "replyTo": null, "sessionId": "session-1",
             "createdAt": 1700000000000_i64, "expiresAt": 1702592000000_i64, "readAt": null });
         let expected_message = message.clone();
         let server = std::thread::spawn(move || {
             let requests = [
                 (
                     "POST /v2/inbox HTTP/1.1",
-                    Some(json!({ "sender": "agent", "subject": "Ready", "body": "done" })),
+                    Some(
+                        json!({ "sender": "agent", "subject": "Ready", "body": "done", "kind": "question", "session_id": "session-1" }),
+                    ),
                     201,
                     json!({ "message": message }),
+                ),
+                (
+                    "GET /v2/inbox/1 HTTP/1.1",
+                    None,
+                    200,
+                    json!({ "message": message, "replies": [] }),
                 ),
                 (
                     "GET /v2/inbox?after=0&limit=10 HTTP/1.1",
@@ -2054,9 +2113,15 @@ mod tests {
             subject: "Ready".into(),
             body: "done".into(),
             link: None,
+            kind: Some(InboxKind::Question),
+            session_id: Some("session-1".into()),
+            reply_to: None,
         };
         let posted = client.inbox_post(&post).unwrap();
         assert_eq!(serde_json::to_value(&posted.message).unwrap(), expected_message);
+        let thread = client.inbox_thread(&InboxThreadQuery { id: 1 }).unwrap();
+        assert_eq!(serde_json::to_value(&thread.message).unwrap(), expected_message);
+        assert!(thread.replies.is_empty());
         let page = client
             .inbox_unread(&serde_json::from_value(json!({})).unwrap())
             .unwrap();

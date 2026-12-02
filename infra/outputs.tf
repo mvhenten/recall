@@ -26,10 +26,10 @@ output "artifact_access_aud" {
   value = var.artifact_hostname == "" ? "" : one(cloudflare_zero_trust_access_application.artifacts[*].aud)
 }
 
-# The audience of the application fronting /oauth/consent, and the whole of what a deployment binds
-# to serve a connector: it is what the Worker holds a connector sign-in to.
+# The audience of the application fronting /oauth/consent: it is what the Worker holds a connector
+# sign-in to.
 output "mcp_access_aud" {
-  value = var.mcp_connector ? one(cloudflare_zero_trust_access_application.mcp[*].aud) : ""
+  value = cloudflare_zero_trust_access_application.mcp.aud
 }
 
 output "access_team_domain" {

@@ -261,7 +261,6 @@ export interface HarnessOptions {
   // Sharing is the one binding of the artifact host's group that is independently optional: a
   // deployment publishes artifacts and shares none by naming no share audience.
   sharing?: "on" | "off";
-  mcpConnector?: "on" | "off";
   /// Stands in for the model a test wants to hold still — one that blocks inside a request is how
   /// two appends are put in flight at once.
   embedder?: Embedder;
@@ -272,7 +271,6 @@ export const harness = async ({
   deviceCodeLimits = DEVICE_CODE_LIMITS,
   artifacts = "on",
   sharing = "on",
-  mcpConnector = "on",
   embedder = wordEmbedder,
 }: HarnessOptions = {}) => {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
@@ -296,7 +294,7 @@ export const harness = async ({
             dashboard: `${ORIGIN}/dashboard`,
             sharing: sharing === "off" ? null : { verify: accessVerifier(source, ISSUER, ARTIFACT_SHARE_AUDIENCE) },
           },
-    mcpHost: mcpConnector === "off" ? null : { verify: accessVerifier(source, ISSUER, MCP_AUDIENCE) },
+    mcpHost: { verify: accessVerifier(source, ISSUER, MCP_AUDIENCE) },
     embedder,
     deviceCodeLimits,
     now: () => clock,

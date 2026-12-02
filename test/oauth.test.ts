@@ -135,13 +135,17 @@ describe("what a web MCP client discovers", () => {
     for (const path of ["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"]) {
       const served = await h.send(path);
       expect(served.status).toBe(200);
-      const document = await body<{ resource: string; authorization_servers: string[]; scopes_supported: string[] }>(
-        served,
-      );
+      const document = await body<{
+        resource: string;
+        authorization_servers: string[];
+        scopes_supported: string[];
+        cde_webhooks_document: string;
+      }>(served);
       // claude.ai compares this to the URL the user typed, so it is the endpoint's address exactly.
       expect(document.resource).toBe(RESOURCE);
       expect(document.authorization_servers[0]).toBe(ORIGIN);
       expect(document.scopes_supported).toEqual(["recall"]);
+      expect(document.cde_webhooks_document).toBe(`${ORIGIN}/openapi.json`);
     }
   });
 
@@ -160,19 +164,6 @@ describe("what a web MCP client discovers", () => {
         code_challenge_methods_supported: ["S256"],
       });
     }
-  });
-
-  it("discovers nothing where the deployment serves no connector", async () => {
-    const h = await harness({ mcpConnector: "off" });
-    for (const path of [
-      "/.well-known/oauth-protected-resource/mcp",
-      "/.well-known/oauth-authorization-server",
-      "/oauth/authorize",
-      "/oauth/consent",
-    ]) {
-      expect((await h.send(path)).status).toBe(404);
-    }
-    expect((await h.send("/oauth/register", { method: "POST", body: "{}" })).status).toBe(404);
   });
 
   it("lets the browser clients call the endpoint and the documents from a page", async () => {

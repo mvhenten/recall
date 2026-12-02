@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+// Adds the top-level `webhooks` map to the generated OpenAPI 3.1 document, which TypeSpec has no
+// way to write. Each event recall sends is one entry whose POST request body is the payload schema
+// the contract defines, so the event catalog a client reads at /openapi.json is that contract.
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const file = join(dirname(fileURLToPath(import.meta.url)), "..", "typespec", "generated", "openapi.json");
+const document = JSON.parse(readFileSync(file, "utf8"));
+
+const EVENTS = { "answer.posted": { schema: "AnswerPosted", operationId: "answerPosted" } };
+
+const header = (name, description) => ({ name, in: "header", required: true, description, schema: { type: "string" } });
+
+document.webhooks = Object.fromEntries(
+  Object.entries(EVENTS).map(([event, { schema, operationId }]) => {
+    if (!document.components.schemas[schema]) throw new Error(`the OpenAPI defines no ${schema} for ${event}`);
+    return [
+      event,
+      {
+        post: {
+          operationId,
+          description: `One ${event} delivery, signed per Standard Webhooks.`,
+          parameters: [
+            header("webhook-id", "The delivery id. A redelivery carries the same one."),
+            header("webhook-timestamp", "Unix seconds the delivery was signed at."),
+            header("webhook-signature", "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>"),
+          ],
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: `#/components/schemas/${schema}` } } },
+          },
+          responses: { "2XX": { description: "The receiver took the delivery." } },
+        },
+      },
+    ];
+  }),
+);
+
+writeFileSync(file, `${JSON.stringify(document, null, 2)}\n`);

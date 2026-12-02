@@ -138,6 +138,7 @@ describe("the connector handshake", () => {
       "recall_get",
       "recall_inbox_mark_read",
       "recall_inbox_post",
+      "recall_inbox_thread",
       "recall_inbox_unread",
       "recall_inbox_wait",
       "recall_list",
@@ -313,15 +314,6 @@ describe("what the connector endpoint refuses", () => {
     const refused = await h.rpc({ id: 1, method: "tools/list" }, { ...mcp.headers, origin: "https://evil.test" });
     expect(refused.status).toBe(403);
     expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("https://evil.test");
-  });
-
-  it("answers 404 where the deployment switched no connector on", async () => {
-    const off = await harness({ mcpConnector: "off" });
-    const refused = await off.rpc({ id: 1, method: "tools/list" });
-    expect(refused.status).toBe(404);
-    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain(
-      "serves no MCP connector",
-    );
   });
 });
 
@@ -957,13 +949,14 @@ describe("publishing from the connector", () => {
 describe("the connector inbox", () => {
   const post = { sender: "builder", subject: "Ready", body: "Review the change" };
 
-  it("publishes all four closed schemas with byte and numeric bounds", async () => {
+  it("publishes all five closed schemas with byte and numeric bounds", async () => {
     const { mcp } = await signedIn();
     const listed = await mcp.call("tools/list");
     const tools = (listed.result as { tools: typeof TOOLS }).tools.filter((t) => t.name.startsWith("recall_inbox_"));
     expect(tools.map((t) => t.name).sort()).toEqual([
       "recall_inbox_mark_read",
       "recall_inbox_post",
+      "recall_inbox_thread",
       "recall_inbox_unread",
       "recall_inbox_wait",
     ]);
@@ -975,6 +968,7 @@ describe("the connector inbox", () => {
       ["subject", 160],
       ["body", 4096],
       ["link", 2048],
+      ["session_id", 64],
     ] as const) {
       expect(schema("recall_inbox_post")?.properties[field]).toMatchObject({
         type: "string",
@@ -995,6 +989,26 @@ describe("the connector inbox", () => {
       default: 0,
     });
     expect(schema("recall_inbox_mark_read")?.oneOf).toEqual([{ required: ["id"] }, { required: ["up_to"] }]);
+  });
+
+  it("asks a question, answers it by reply, and reads the thread back", async () => {
+    const { mcp } = await signedIn();
+    const asked = await mcp.json("recall_inbox_post", { ...post, kind: "question", session_id: "session-1" });
+    expect(asked.message).toMatchObject({ id: 1, kind: "question", replyTo: null, sessionId: "session-1" });
+    const answered = await mcp.json("recall_inbox_post", { ...post, subject: "Re: Ready", reply_to: 1 });
+    expect(answered.message).toMatchObject({ id: 2, kind: "message", replyTo: 1, sessionId: null });
+    expect(await mcp.json("recall_inbox_thread", { id: 1 })).toEqual({
+      message: asked.message,
+      replies: [answered.message],
+    });
+    for (const args of [{ id: 3 }, { id: 0 }, {}]) {
+      expect((await mcp.call("tools/call", { name: "recall_inbox_thread", arguments: args })).result).toMatchObject({
+        isError: true,
+      });
+    }
+    expect(
+      (await mcp.call("tools/call", { name: "recall_inbox_post", arguments: { ...post, reply_to: 3 } })).result,
+    ).toMatchObject({ isError: true });
   });
 
   it("reads shared backlog immediately, preserves unread state, and acknowledges explicitly", async () => {
@@ -1108,7 +1122,17 @@ describe("the connector inbox", () => {
   it("returns delayed messages without claiming them and cleans up timers", async () => {
     vi.useFakeTimers();
     try {
-      const message = { id: 2, ...post, link: null, createdAt: 1, expiresAt: 2, readAt: null };
+      const message = {
+        id: 2,
+        ...post,
+        link: null,
+        kind: "message" as const,
+        replyTo: null,
+        sessionId: null,
+        createdAt: 1,
+        expiresAt: 2,
+        readAt: null,
+      };
       let messages: (typeof message)[] = [];
       const read = vi.fn(async () => ({ ok: true as const, value: { messages, nextCursor: messages.length ? 2 : 1 } }));
       const waited = waitInbox({ after: 1 }, read, new AbortController().signal, Date.now);

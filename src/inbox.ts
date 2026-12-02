@@ -1,7 +1,8 @@
-import type { z } from "zod";
+import { z } from "zod";
 import {
+  InboxMessagePostSchema,
   type InboxMessageSchema,
-  InboxPostSchema,
+  InboxQuestionPostSchema,
   InboxReadOneSchema,
   InboxReadThroughSchema,
   InboxUnreadSchema,
@@ -13,6 +14,9 @@ export const INBOX_RETENTION_MS = 30 * DAY_MS;
 export const INBOX_CAPACITY = 1000;
 export const INBOX_PAGE_BYTES = 96 * 1024;
 
+// A plain message or a question, which alone names the session asking it. The emitter writes no
+// schema for a union of models, so the union is drawn here.
+const InboxPostSchema = z.union([InboxMessagePostSchema, InboxQuestionPostSchema]);
 export type InboxPost = z.infer<typeof InboxPostSchema>;
 export type InboxMessage = z.infer<typeof InboxMessageSchema>;
 
@@ -26,6 +30,11 @@ export interface InboxWait extends InboxQuery {
 }
 
 export type InboxRead = { id: number; up_to?: never } | { up_to: number; id?: never };
+export interface InboxThread {
+  message: InboxMessage;
+  replies: InboxMessage[];
+}
+
 export interface InboxPage {
   messages: InboxMessage[];
   nextCursor: number;
@@ -42,13 +51,14 @@ export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
   const parsed = InboxPostSchema.safeParse(input);
   if (!parsed.success) return inboxRefusal(400, parsed.error.message);
   const post = parsed.data;
-  for (const [key, max] of [
-    ["sender", 64],
-    ["subject", 160],
-    ["body", 4096],
-  ] as const) {
-    const value = post[key];
-    if (typeof value !== "string" || value.trim() === "" || new TextEncoder().encode(value).length > max) {
+  const labels: [string, string, number][] = [
+    ["sender", post.sender, 64],
+    ["subject", post.subject, 160],
+    ["body", post.body, 4096],
+  ];
+  if (post.kind === "question") labels.push(["session_id", post.session_id, 64]);
+  for (const [key, value, max] of labels) {
+    if (value.trim() === "" || new TextEncoder().encode(value).length > max) {
       return inboxRefusal(400, `${key} must be nonblank and at most ${max} UTF-8 bytes`);
     }
   }
@@ -76,6 +86,13 @@ export const parseInboxWait = (input: unknown): InboxResult<InboxWait> => {
   if (!parsed.success) return inboxRefusal(400, parsed.error.message);
   const { after = 0, limit = 10, timeout_seconds = 60 } = parsed.data;
   return { ok: true, value: { after, limit, timeout_seconds } };
+};
+
+export const parseInboxThread = (input: unknown): InboxResult<number> => {
+  const parsed = InboxReadOneSchema.safeParse(input);
+  return parsed.success
+    ? { ok: true, value: parsed.data.id }
+    : inboxRefusal(400, "an inbox id is a positive JSON safe integer");
 };
 
 export const parseInboxRead = (input: unknown): InboxResult<InboxRead> => {

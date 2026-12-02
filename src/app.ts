@@ -1,3 +1,4 @@
+import openapi from "../typespec/generated/openapi.json";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
   type ArtifactChrome,
@@ -102,7 +103,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import type { InboxResult } from "./inbox";
+import type { InboxMessage, InboxResult } from "./inbox";
 import { ARTIFACT_SORTS, CURSOR_PARAM, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -173,6 +174,7 @@ import {
   clientFor,
   forgetAuthorization,
   grantCode,
+  OPENAPI_PATH,
   PROTECTED_RESOURCE_PATH,
   pendingAuthorization,
   protectedResourceMetadata,
@@ -260,10 +262,14 @@ import {
   countedFiles,
   createEmailShare,
   createLinkShare,
+  createWebhook,
+  type DeliveryAttempt,
   decodeCursor,
   deleteDeadEmailShare,
   deleteExpiredShare,
   deleteMemory,
+  deleteWebhook,
+  deliveryOf,
   describeMemories,
   describeSessions,
   dropPeek,
@@ -274,13 +280,16 @@ import {
   getMemory,
   historyCursorDirection,
   type IndexedChunk,
+  inboxThread,
   labelTargets,
   listBoard,
+  listDeliveries,
   listMemories,
   listPeeks,
   listSessionHistory,
   listSessionHistoryIds,
   listSessions,
+  listWebhooks,
   liveSessionDevice,
   liveTally,
   markInboxRead,
@@ -299,6 +308,7 @@ import {
   readStats,
   readUsage,
   recall,
+  recordDelivery,
   recordReach,
   recordShareUse,
   recordUsage,
@@ -324,6 +334,7 @@ import {
   unreadInbox,
   usageRepos,
   vectorCandidates,
+  webhookTargets,
   writeLabels,
   writePeek,
 } from "./store";
@@ -382,6 +393,16 @@ import {
   type V2RecordsConflict,
   type V2Session,
 } from "./v2";
+import {
+  type AnswerPosted,
+  newDeliveryId,
+  newWebhookSecret,
+  parseWebhookCreate,
+  sendDelivery,
+  WEBHOOK_LIMIT,
+  type WebhookDelivery,
+  type WebhookTarget,
+} from "./webhooks";
 
 // How a surface reads the address off a board post. The two differ only there.
 type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
@@ -406,10 +427,10 @@ export interface ArtifactHost extends Omit<ArtifactSurface, "sharing"> {
   sharing: { verify: Verify } | null;
 }
 
-// The connector, where a deployment switched it on. One binding turns the whole of it on — the
-// endpoint, the two discovery documents and the OAuth flow behind them — and `verify` is bound to
-// the Access application fronting the one address of it a person signs in at: a connector's tokens
-// are minted for the account that email names, and nothing else here proves an identity.
+// The connector, which every deployment serves: the endpoint, the two discovery documents and the
+// OAuth flow behind them. `verify` is bound to the Access application fronting the one address of
+// it a person signs in at: a connector's tokens are minted for the account that email names, and
+// nothing else here proves an identity.
 export interface McpHost {
   verify: Verify;
 }
@@ -417,7 +438,7 @@ export interface McpHost {
 export interface Deps {
   verify: Verify;
   artifactHost: ArtifactHost | null;
-  mcpHost: McpHost | null;
+  mcpHost: McpHost;
   deviceCodeLimits: DeviceCodeLimits;
   embedder: Embedder;
   now: () => number;
@@ -771,6 +792,49 @@ const transcriptRecords = async (
   });
 };
 
+// One attempt at one delivery, and its outcome in the log the redeliver route reads.
+const attemptDelivery = async (
+  db: TenantDb,
+  userId: string,
+  target: WebhookTarget,
+  delivery: Omit<DeliveryAttempt, "webhookId" | "responseCode" | "attemptedAt">,
+  now: number,
+): Promise<WebhookDelivery> =>
+  recordDelivery(db, userId, {
+    ...delivery,
+    webhookId: target.id,
+    responseCode: await sendDelivery(target, delivery.id, delivery.body, now),
+    attemptedAt: now,
+  });
+
+// A post, and when it answers a question, one signed delivery to every webhook registered for
+// answers. The answer is committed before anything is sent, so a delivery that fails leaves it in
+// the inbox and in the delivery log, and never turns the post into an error a poster retries.
+const postToInbox = async (
+  db: TenantDb,
+  userId: string,
+  input: unknown,
+  now: number,
+): Promise<InboxResult<{ message: InboxMessage }>> => {
+  const posted = await postInbox(db, userId, input, now);
+  if (!posted.ok) return posted;
+  const { message, question } = posted.value;
+  if (question !== null && question.sessionId !== null) {
+    const payload: AnswerPosted = {
+      type: "answer.posted",
+      timestamp: new Date(message.createdAt).toISOString(),
+      data: { sessionId: question.sessionId, questionId: question.id, answerId: message.id },
+    };
+    const body = JSON.stringify(payload);
+    await Promise.all(
+      (await webhookTargets(db, userId, payload.type)).map((target) =>
+        attemptDelivery(db, userId, target, { id: newDeliveryId(), event: payload.type, body, createdAt: now }, now),
+      ),
+    );
+  }
+  return { ok: true, value: { message } };
+};
+
 export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   // The chunks with their vectors, embedded in batches the provider takes in one call.
   const embedChunks = async (closed: readonly Chunk[]): Promise<IndexedChunk[]> => {
@@ -897,9 +961,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         ? inboxResponse(await markInboxRead(env.DB, caller.userId, await readJson(request), now))
         : error(405, "method not allowed");
     }
-    if (segment !== undefined) return error(404, "not found");
+    if (segment !== undefined) {
+      if (!/^\d+$/.test(segment)) return error(404, "not found");
+      if (request.method !== "GET") return error(405, "method not allowed");
+      return inboxResponse(await inboxThread(env.DB, caller.userId, { id: Number(segment) }, now));
+    }
     if (request.method === "POST") {
-      return inboxResponse(await postInbox(env.DB, caller.userId, await readJson(request), now), 201);
+      return inboxResponse(await postToInbox(env.DB, caller.userId, await readJson(request), now), 201);
     }
     if (request.method !== "GET") return error(405, "method not allowed");
     const query: Record<string, unknown> = {};
@@ -910,6 +978,50 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       query[key] = Number(raw);
     }
     return inboxResponse(await unreadInbox(env.DB, caller.userId, query, now));
+  };
+
+  // Where a client registers to be told of an answer, reads what was sent and sends a failed
+  // delivery again. The secret is handed out at registration and never again.
+  const v2Webhooks = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    id: string | undefined,
+    rest: readonly string[],
+  ): Promise<Response> => {
+    const db = env.DB;
+    const { userId } = caller;
+    if (id === undefined) {
+      if (request.method === "GET") return json({ webhooks: await listWebhooks(db, userId) });
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const input = parseWebhookCreate(await readJson(request));
+      if (!input.ok) return error(400, input.error);
+      const secret = newWebhookSecret();
+      const created = await createWebhook(db, userId, input.value, secret, deps.now());
+      if (created === null) return error(409, `an account registers at most ${WEBHOOK_LIMIT} webhooks`);
+      return json({ id: created, secret }, 201);
+    }
+    const [word, deliveryId, verb, ...beyond] = rest;
+    if (word === undefined) {
+      if (request.method !== "DELETE") return error(405, "method not allowed");
+      return (await deleteWebhook(db, userId, id))
+        ? new Response(null, { status: 204 })
+        : error(404, "no such webhook");
+    }
+    if (word !== "deliveries" || beyond.length > 0 || (deliveryId !== undefined && verb !== "redeliver")) {
+      return error(404, "not found");
+    }
+    if (deliveryId === undefined) {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      const deliveries = await listDeliveries(db, userId, id, deps.now());
+      return deliveries === null ? error(404, "no such webhook") : json({ deliveries });
+    }
+    if (request.method !== "POST") return error(405, "method not allowed");
+    const found = await deliveryOf(db, userId, id, deliveryId, deps.now());
+    if (found === null) return error(404, "no such delivery");
+    const { target, delivery } = found;
+    const { event, body, createdAt } = delivery;
+    return json(await attemptDelivery(db, userId, target, { id: deliveryId, event, body, createdAt }, deps.now()));
   };
 
   const readBoard = async (url: URL, db: TenantDb, userId: string): Promise<Response> => {
@@ -2409,14 +2521,17 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (
         call.name === "recall_inbox_post" ||
         call.name === "recall_inbox_unread" ||
-        call.name === "recall_inbox_mark_read"
+        call.name === "recall_inbox_mark_read" ||
+        call.name === "recall_inbox_thread"
       ) {
         const result =
           call.name === "recall_inbox_post"
-            ? await postInbox(db, userId, args.value, deps.now())
+            ? await postToInbox(db, userId, args.value, deps.now())
             : call.name === "recall_inbox_unread"
               ? await unreadInbox(db, userId, args.value, deps.now())
-              : await markInboxRead(db, userId, args.value, deps.now());
+              : call.name === "recall_inbox_thread"
+                ? await inboxThread(db, userId, args.value, deps.now())
+                : await markInboxRead(db, userId, args.value, deps.now());
         return result.ok ? document(result.value) : refused(result.error);
       }
       if (call.name === "recall_search") {
@@ -3055,6 +3170,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
+    if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
     if (collection === "history") {
@@ -3722,17 +3838,14 @@ export const createApp = (deps: Deps): App => {
     return oauthError("unsupported_grant_type", "grant_type must be authorization_code or refresh_token");
   };
 
-  // The connector's OAuth surface, which exists only where the connector does: a deployment
-  // serving no connector discovers nothing here, as it answers nothing on /mcp. Everything but
-  // the consent path carries no credential of this host at all, which is why only that one sits
-  // behind the Access application.
+  // The connector's OAuth surface, which every deployment serves, as it serves /mcp. Everything
+  // but the consent path carries no credential of this host at all, which is why only that one
+  // sits behind the Access application.
   const oauth = async (request: Request, url: URL, env: WorkerEnv): Promise<Response | null> => {
     const path = url.pathname;
     const document = metadataFor(path);
     const endpoints = [REGISTER_PATH, TOKEN_PATH, AUTHORIZE_PATH, CONSENT_PATH];
     if (document === null && !endpoints.includes(path)) return null;
-    const host = deps.mcpHost;
-    if (host === null) return error(404, "not found");
     if (request.method === "OPTIONS") return preflight(request);
     if (document !== null) {
       if (request.method !== "GET") return error(405, "method not allowed");
@@ -3744,14 +3857,11 @@ export const createApp = (deps: Deps): App => {
     if (path === REGISTER_PATH) return withHeaders(await registerOauthClient(request, env.DB), corsHeaders(request));
     if (path === TOKEN_PATH) return withHeaders(await oauthToken(request, url, env.DB), corsHeaders(request));
     if (path === AUTHORIZE_PATH) return authorize(request, url, env.DB);
-    return consent(request, url, env, host);
+    return consent(request, url, env, deps.mcpHost);
   };
 
   const mcp = async (request: Request, env: WorkerEnv): Promise<Response> => {
     const answered = await mcpEndpoint(request, async () => {
-      if (deps.mcpHost === null) {
-        return mcpRefusal(404, "this recall serves no MCP connector; its deployment has not switched one on");
-      }
       const caller = await mcpCaller(request, env);
       if (caller instanceof Response) return caller;
       const tenant = tenantOf(env, caller.userId);
@@ -3839,10 +3949,16 @@ export const createApp = (deps: Deps): App => {
     rawName: string | undefined,
     rest: readonly string[],
   ): Promise<Response> => {
-    if (rest.length > 0 && collection !== "sessions" && collection !== "artifacts" && collection !== "memories") {
+    if (
+      rest.length > 0 &&
+      collection !== "sessions" &&
+      collection !== "artifacts" &&
+      collection !== "memories" &&
+      collection !== "webhooks"
+    ) {
       return error(404, "not found");
     }
-    if (rest.length > 1 && collection !== "artifacts" && collection !== "sessions") {
+    if (rest.length > 1 && collection !== "artifacts" && collection !== "sessions" && collection !== "webhooks") {
       return error(404, "not found");
     }
     // The device grant is RFC 8628 and its snake_case is the standard rather than a slip, so it is
@@ -3902,6 +4018,10 @@ export const createApp = (deps: Deps): App => {
     }
     if (url.pathname === MCP_PATH) {
       return request.method === "OPTIONS" ? preflight(request) : mcp(request, env);
+    }
+    if (url.pathname === OPENAPI_PATH) {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      return json(openapi, 200, { "cache-control": "public, max-age=3600", "access-control-allow-origin": "*" });
     }
     const connecting = await oauth(request, url, env);
     if (connecting !== null) return connecting;

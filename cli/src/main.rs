@@ -66,8 +66,25 @@ enum InboxCommand {
         subject: String,
         #[arg(long)]
         link: Option<String>,
+        #[arg(long, value_enum, help = "question when you wait on an answer; message by default")]
+        kind: Option<api::InboxKind>,
+        #[arg(
+            long,
+            required_if_eq("kind", "question"),
+            requires = "kind",
+            help = "The asking session's id, which an answer's webhook delivery names; required with --kind question"
+        )]
+        session_id: Option<String>,
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..=api::MAX_INBOX_ID),
+            help = "The message this one replies to; a reply to a question answers it")]
+        reply_to: Option<u64>,
         #[arg(value_name = "BODY", num_args = 1.., help = "Message body; stdin when omitted or -")]
         body: Vec<String>,
+    },
+    #[command(about = "Read one message and its replies without acknowledging them")]
+    Thread {
+        #[arg(value_parser = clap::value_parser!(u64).range(1..=api::MAX_INBOX_ID))]
+        id: u64,
     },
     #[command(about = "Read unread inbox messages without acknowledging them")]
     Unread {
@@ -84,6 +101,21 @@ enum InboxCommand {
         #[arg(long, group = "ack", value_parser = clap::value_parser!(u64).range(0..=api::MAX_INBOX_ID))]
         up_to: Option<u64>,
     },
+}
+
+fn print_inbox_message(message: &api::InboxMessage) {
+    let question = if message.kind == api::InboxKind::Question {
+        " (question)"
+    } else {
+        ""
+    };
+    println!(
+        "### {}{question}: {} — {}\n\n{}\n",
+        message.id, message.subject, message.sender, message.body
+    );
+    if let Some(link) = &message.link {
+        println!("{link}\n");
+    }
 }
 
 #[derive(Subcommand)]
@@ -1177,6 +1209,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 sender,
                 subject,
                 link,
+                kind,
+                session_id,
+                reply_to,
                 body,
             } => {
                 let body = message_body(&body)?;
@@ -1185,6 +1220,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     subject,
                     link,
                     body,
+                    kind,
+                    session_id,
+                    reply_to,
                 })?;
                 if cli.json {
                     print_json(&posted)?;
@@ -1200,16 +1238,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     if page.messages.is_empty() {
                         println!("the inbox has no unread messages");
                     }
-                    for message in &page.messages {
-                        println!(
-                            "### {}: {} — {}\n\n{}\n",
-                            message.id, message.subject, message.sender, message.body
-                        );
-                        if let Some(link) = &message.link {
-                            println!("{link}\n");
-                        }
-                    }
+                    page.messages.iter().for_each(print_inbox_message);
                     println!("next cursor: {}", page.next_cursor);
+                }
+            }
+            InboxCommand::Thread { id } => {
+                let thread = client()?.inbox_thread(&api::InboxThreadQuery { id })?;
+                if cli.json {
+                    print_json(&thread)?;
+                } else {
+                    print_inbox_message(&thread.message);
+                    if thread.replies.is_empty() {
+                        println!("no replies yet");
+                    }
+                    thread.replies.iter().for_each(print_inbox_message);
                 }
             }
             InboxCommand::Read { id, up_to } => {
@@ -1653,6 +1695,33 @@ mod tests {
             }
         ));
         assert!(parse(&["inbox", "read", "--up-to", "0"]).is_ok());
+        assert!(parse(&["inbox", "thread", "1"]).is_ok());
+        let cli = parse(&[
+            "inbox",
+            "post",
+            "--sender",
+            "agent",
+            "--subject",
+            "Which?",
+            "--kind",
+            "question",
+            "--session-id",
+            "s-1",
+            "--reply-to",
+            "3",
+            "body",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Inbox {
+                action: InboxCommand::Post {
+                    kind: Some(api::InboxKind::Question),
+                    reply_to: Some(3),
+                    ..
+                }
+            }
+        ));
         assert!(parse(&["inbox", "read", "--id", "9007199254740991"]).is_ok());
         assert!(
             parse(&[
@@ -1679,6 +1748,52 @@ mod tests {
             vec!["inbox", "unread", "--limit", "0"],
             vec!["inbox", "unread", "--limit", "21"],
             vec!["inbox", "post", "--subject", "Ready", "body"],
+            vec![
+                "inbox",
+                "post",
+                "--sender",
+                "a",
+                "--subject",
+                "b",
+                "--kind",
+                "answer",
+                "body",
+            ],
+            vec![
+                "inbox",
+                "post",
+                "--sender",
+                "a",
+                "--subject",
+                "b",
+                "--reply-to",
+                "0",
+                "body",
+            ],
+            vec!["inbox", "thread", "0"],
+            vec![
+                "inbox",
+                "post",
+                "--sender",
+                "a",
+                "--subject",
+                "b",
+                "--kind",
+                "question",
+                "body",
+            ],
+            vec![
+                "inbox",
+                "post",
+                "--sender",
+                "a",
+                "--subject",
+                "b",
+                "--session-id",
+                "s",
+                "body",
+            ],
+            vec!["inbox", "thread"],
         ] {
             assert!(parse(&args).is_err(), "{args:?}");
         }

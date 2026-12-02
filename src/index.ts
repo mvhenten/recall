@@ -30,10 +30,10 @@ export interface Env {
   // artifacts and share none. It is the email share application's audience, and binding it is what
   // turns both share modes on.
   ARTIFACT_SHARE_ACCESS_AUD?: string;
-  // The whole of what a deployment binds to serve a connector. It is the audience of the Access
-  // application fronting the connector's consent page, which is the one address of the flow a
-  // person signs in at; the endpoint itself takes a bearer token that sign-in led to.
-  MCP_ACCESS_AUD?: string;
+  // The audience of the Access application fronting the connector's consent page, which is the
+  // one address of the OAuth flow a person signs in at; every deployment binds it. The endpoint
+  // itself takes a bearer token that sign-in led to.
+  MCP_ACCESS_AUD: string;
 }
 
 const EMBEDDING_MODEL = "@cf/baai/bge-small-en-v1.5";
@@ -74,10 +74,9 @@ const artifactHost = (env: Env, keys: KeySource, issuer: string): ArtifactHost |
   };
 };
 
-const mcpHost = (env: Env, keys: KeySource, issuer: string): McpHost | null => {
-  const { MCP_ACCESS_AUD: audience } = env;
-  if (!audience) return null;
-  return { verify: accessVerifier(keys, issuer, audience) };
+const mcpHost = (env: Env, keys: KeySource, issuer: string): McpHost => {
+  if (!env.MCP_ACCESS_AUD) throw new Error("this deployment binds no MCP_ACCESS_AUD; run the setup or deploy again");
+  return { verify: accessVerifier(keys, issuer, env.MCP_ACCESS_AUD) };
 };
 
 const appFor = (env: Env): ReturnType<typeof createApp> => {
