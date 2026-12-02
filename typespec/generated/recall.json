@@ -949,6 +949,17 @@
         },
         "link": {
           "$ref": "InboxLink.json"
+        },
+        "kind": {
+          "$ref": "InboxKind.json",
+          "default": "message"
+        },
+        "session_id": {
+          "$ref": "InboxSessionId.json"
+        },
+        "reply_to": {
+          "$ref": "InboxId.json",
+          "description": "The retained message this one replies to. A missing or expired one is a 404."
         }
       },
       "required": ["sender", "subject", "body"],
@@ -985,6 +996,36 @@
       "maxLength": 2048,
       "pattern": "^[hH][tT][tT][pP][sS]://[^/\\s]+",
       "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
+    },
+    "InboxKind": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxKind.json",
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "message"
+        },
+        {
+          "type": "string",
+          "const": "question"
+        }
+      ],
+      "description": "A question is a message an agent waits on an answer to; an answer is a reply to one."
+    },
+    "InboxSessionId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxSessionId.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The asking session's id. A caller-supplied label like the sender, never checked. Nonblank, at most 64 UTF-8 bytes."
+    },
+    "InboxId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxId.json",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
     },
     "InboxUnread": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1047,13 +1088,6 @@
       "required": ["id"],
       "additionalProperties": false
     },
-    "InboxId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxId.json",
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 9007199254740991
-    },
     "InboxReadThrough": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "InboxReadThrough.json",
@@ -1093,6 +1127,29 @@
             }
           ]
         },
+        "kind": {
+          "$ref": "InboxKind.json"
+        },
+        "replyTo": {
+          "anyOf": [
+            {
+              "$ref": "InboxId.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sessionId": {
+          "anyOf": [
+            {
+              "$ref": "InboxSessionId.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "type": "integer",
           "description": "Epoch milliseconds."
@@ -1113,7 +1170,19 @@
           "description": "Epoch milliseconds, null until explicitly acknowledged."
         }
       },
-      "required": ["id", "sender", "subject", "body", "link", "createdAt", "expiresAt", "readAt"],
+      "required": [
+        "id",
+        "sender",
+        "subject",
+        "body",
+        "link",
+        "kind",
+        "replyTo",
+        "sessionId",
+        "createdAt",
+        "expiresAt",
+        "readAt"
+      ],
       "additionalProperties": false
     },
     "InboxPosted": {
@@ -1126,6 +1195,26 @@
         }
       },
       "required": ["message"],
+      "additionalProperties": false
+    },
+    "InboxThread": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxThread.json",
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "InboxMessage.json"
+        },
+        "replies": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxMessage.json"
+          },
+          "maxItems": 1000
+        }
+      },
+      "required": ["message", "replies"],
+      "description": "A message and its replies, oldest first.",
       "additionalProperties": false
     },
     "InboxPage": {
@@ -1159,6 +1248,135 @@
         }
       },
       "required": ["updated"],
+      "additionalProperties": false
+    },
+    "WebhookCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WebhookCreate.json",
+      "type": "object",
+      "properties": {
+        "url": {
+          "$ref": "WebhookUrl.json"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "WebhookEvent.json"
+          },
+          "minItems": 1,
+          "maxItems": 1
+        }
+      },
+      "required": ["url", "events"],
+      "additionalProperties": false
+    },
+    "WebhookUrl": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WebhookUrl.json",
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^[hH][tT][tT][pP][sS]://[^/\\s]+",
+      "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
+    },
+    "WebhookEvent": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WebhookEvent.json",
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "answer.posted"
+        }
+      ],
+      "description": "What a webhook is told of. An answer is a reply to an inbox question."
+    },
+    "Webhook": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Webhook.json",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "url": {
+          "$ref": "WebhookUrl.json"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "WebhookEvent.json"
+          }
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        }
+      },
+      "required": ["id", "url", "events", "createdAt"],
+      "additionalProperties": false
+    },
+    "WebhookCreated": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WebhookCreated.json",
+      "type": "object",
+      "properties": {
+        "webhook": {
+          "$ref": "Webhook.json"
+        },
+        "secret": {
+          "type": "string"
+        }
+      },
+      "required": ["webhook", "secret"],
+      "description": "The registration and its signing secret, which no later read returns.",
+      "additionalProperties": false
+    },
+    "WebhookList": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WebhookList.json",
+      "type": "object",
+      "properties": {
+        "webhooks": {
+          "type": "array",
+          "items": {
+            "$ref": "Webhook.json"
+          }
+        }
+      },
+      "required": ["webhooks"],
+      "additionalProperties": false
+    },
+    "AnswerPosted": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AnswerPosted.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "answer.posted"
+        },
+        "questionId": {
+          "$ref": "InboxId.json"
+        },
+        "answerId": {
+          "$ref": "InboxId.json"
+        },
+        "sessionId": {
+          "anyOf": [
+            {
+              "$ref": "InboxSessionId.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds the answer was posted at."
+        }
+      },
+      "required": ["type", "questionId", "answerId", "sessionId", "createdAt"],
+      "description": "The body of an answer.posted delivery, signed in its Recall-Signature header as t=<unix seconds>, v1=<hex HMAC-SHA256 of `<t>.<body>` under the webhook's secret>.",
       "additionalProperties": false
     },
     "InboxMarkRead": {

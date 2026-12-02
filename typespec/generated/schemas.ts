@@ -304,6 +304,9 @@ export const InboxPostSchema = z.strictObject({
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048)
     .optional(),
+  kind: z.union([z.literal("message"), z.literal("question")]).optional(),
+  session_id: z.string().min(1).max(64).optional(),
+  reply_to: z.int().min(1).max(9007199254740991).optional(),
 });
 
 export const InboxUnreadSchema = z.strictObject({
@@ -337,6 +340,9 @@ export const InboxMessageSchema = z.strictObject({
       .max(2048),
     z.null(),
   ]),
+  kind: z.union([z.literal("message"), z.literal("question")]),
+  replyTo: z.union([z.int().min(1).max(9007199254740991), z.null()]),
+  sessionId: z.union([z.string().min(1).max(64), z.null()]),
   createdAt: z.int(),
   expiresAt: z.int(),
   readAt: z.union([z.int(), z.null()]),
@@ -346,6 +352,11 @@ export const InboxPostedSchema = z.strictObject({
   message: InboxMessageSchema,
 });
 
+export const InboxThreadSchema = z.strictObject({
+  message: InboxMessageSchema,
+  replies: z.array(InboxMessageSchema).max(1000),
+});
+
 export const InboxPageSchema = z.strictObject({
   messages: z.array(InboxMessageSchema).max(20),
   nextCursor: z.int().min(0).max(9007199254740991),
@@ -353,4 +364,39 @@ export const InboxPageSchema = z.strictObject({
 
 export const InboxReadResultSchema = z.strictObject({
   updated: z.int().min(0).max(1000),
+});
+
+export const WebhookCreateSchema = z.strictObject({
+  url: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+  events: z.array(z.literal("answer.posted")).min(1).max(1),
+});
+
+export const WebhookSchema = z.strictObject({
+  id: z.string(),
+  url: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+  events: z.array(z.literal("answer.posted")),
+  createdAt: z.int(),
+});
+
+export const WebhookCreatedSchema = z.strictObject({
+  webhook: WebhookSchema,
+  secret: z.string(),
+});
+
+export const WebhookListSchema = z.strictObject({
+  webhooks: z.array(WebhookSchema),
+});
+
+export const AnswerPostedSchema = z.strictObject({
+  type: z.literal("answer.posted"),
+  questionId: z.int().min(1).max(9007199254740991),
+  answerId: z.int().min(1).max(9007199254740991),
+  sessionId: z.union([z.string().min(1).max(64), z.null()]),
+  createdAt: z.int(),
 });

@@ -4,6 +4,7 @@ import tenant0003 from "../migrations/tenant/0003_memories.sql";
 import tenant0004 from "../migrations/tenant/0004_memory_indexes.sql";
 import tenant0005 from "../migrations/tenant/0005_peeks.sql";
 import tenant0006 from "../migrations/tenant/0006_new_caretaker.sql";
+import tenant0007 from "../migrations/tenant/0007_inbox_questions.sql";
 import type { Migration } from "./durable-migrate";
 
 // What `migrateDurableObject` applies, in order. A tenant migration runs from here and not from
@@ -16,4 +17,5 @@ export const TENANT_MIGRATIONS: readonly Migration[] = [
   { name: "0004_memory_indexes", sql: tenant0004 },
   { name: "0005_peeks", sql: tenant0005 },
   { name: "0006_new_caretaker", sql: tenant0006 },
+  { name: "0007_inbox_questions", sql: tenant0007 },
 ];

@@ -102,7 +102,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import type { InboxResult } from "./inbox";
+import type { InboxMessage, InboxResult } from "./inbox";
 import { ARTIFACT_SORTS, CURSOR_PARAM, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -260,10 +260,12 @@ import {
   countedFiles,
   createEmailShare,
   createLinkShare,
+  createWebhook,
   decodeCursor,
   deleteDeadEmailShare,
   deleteExpiredShare,
   deleteMemory,
+  deleteWebhook,
   describeMemories,
   describeSessions,
   dropPeek,
@@ -274,6 +276,7 @@ import {
   getMemory,
   historyCursorDirection,
   type IndexedChunk,
+  inboxThread,
   labelTargets,
   listBoard,
   listMemories,
@@ -281,6 +284,7 @@ import {
   listSessionHistory,
   listSessionHistoryIds,
   listSessions,
+  listWebhooks,
   liveSessionDevice,
   liveTally,
   markInboxRead,
@@ -324,6 +328,7 @@ import {
   unreadInbox,
   usageRepos,
   vectorCandidates,
+  webhookTargets,
   writeLabels,
   writePeek,
 } from "./store";
@@ -382,6 +387,7 @@ import {
   type V2RecordsConflict,
   type V2Session,
 } from "./v2";
+import { deliver, parseWebhookCreate } from "./webhooks";
 
 // How a surface reads the address off a board post. The two differ only there.
 type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
@@ -771,6 +777,34 @@ const transcriptRecords = async (
   });
 };
 
+// A post, and when it answers a question, one signed delivery to every webhook registered for
+// answers. The answer is committed before anything is sent, so a delivery that fails leaves it in
+// the inbox for the asking agent to read, and never turns the post into an error a poster retries.
+const postToInbox = async (
+  db: TenantDb,
+  userId: string,
+  input: unknown,
+  now: number,
+): Promise<InboxResult<{ message: InboxMessage }>> => {
+  const posted = await postInbox(db, userId, input, now);
+  if (!posted.ok) return posted;
+  const { message, question } = posted.value;
+  if (question !== null) {
+    await deliver(
+      await webhookTargets(db, userId, "answer.posted"),
+      {
+        type: "answer.posted",
+        questionId: question.id,
+        answerId: message.id,
+        sessionId: question.sessionId,
+        createdAt: message.createdAt,
+      },
+      now,
+    );
+  }
+  return { ok: true, value: { message } };
+};
+
 export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   // The chunks with their vectors, embedded in batches the provider takes in one call.
   const embedChunks = async (closed: readonly Chunk[]): Promise<IndexedChunk[]> => {
@@ -897,9 +931,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         ? inboxResponse(await markInboxRead(env.DB, caller.userId, await readJson(request), now))
         : error(405, "method not allowed");
     }
-    if (segment !== undefined) return error(404, "not found");
+    if (segment !== undefined) {
+      if (!/^\d+$/.test(segment)) return error(404, "not found");
+      if (request.method !== "GET") return error(405, "method not allowed");
+      return inboxResponse(await inboxThread(env.DB, caller.userId, { id: Number(segment) }, now));
+    }
     if (request.method === "POST") {
-      return inboxResponse(await postInbox(env.DB, caller.userId, await readJson(request), now), 201);
+      return inboxResponse(await postToInbox(env.DB, caller.userId, await readJson(request), now), 201);
     }
     if (request.method !== "GET") return error(405, "method not allowed");
     const query: Record<string, unknown> = {};
@@ -910,6 +948,27 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       query[key] = Number(raw);
     }
     return inboxResponse(await unreadInbox(env.DB, caller.userId, query, now));
+  };
+
+  // Where a client registers to be told of an answer. The secret is handed out here and never again.
+  const v2Webhooks = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    id: string | undefined,
+  ): Promise<Response> => {
+    if (id !== undefined) {
+      if (request.method !== "DELETE") return error(405, "method not allowed");
+      return (await deleteWebhook(env.DB, caller.userId, id))
+        ? new Response(null, { status: 204 })
+        : error(404, "no such webhook");
+    }
+    if (request.method === "GET") return json({ webhooks: await listWebhooks(env.DB, caller.userId) });
+    if (request.method !== "POST") return error(405, "method not allowed");
+    const input = parseWebhookCreate(await readJson(request));
+    if (!input.ok) return error(input.status, input.error);
+    const secret = randomToken();
+    return json({ webhook: await createWebhook(env.DB, caller.userId, input.value, secret, deps.now()), secret }, 201);
   };
 
   const readBoard = async (url: URL, db: TenantDb, userId: string): Promise<Response> => {
@@ -2409,14 +2468,17 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (
         call.name === "recall_inbox_post" ||
         call.name === "recall_inbox_unread" ||
-        call.name === "recall_inbox_mark_read"
+        call.name === "recall_inbox_mark_read" ||
+        call.name === "recall_inbox_thread"
       ) {
         const result =
           call.name === "recall_inbox_post"
-            ? await postInbox(db, userId, args.value, deps.now())
+            ? await postToInbox(db, userId, args.value, deps.now())
             : call.name === "recall_inbox_unread"
               ? await unreadInbox(db, userId, args.value, deps.now())
-              : await markInboxRead(db, userId, args.value, deps.now());
+              : call.name === "recall_inbox_thread"
+                ? await inboxThread(db, userId, args.value, deps.now())
+                : await markInboxRead(db, userId, args.value, deps.now());
         return result.ok ? document(result.value) : refused(result.error);
       }
       if (call.name === "recall_search") {
@@ -3055,6 +3117,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
+    if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
     if (collection === "history") {

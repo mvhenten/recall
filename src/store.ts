@@ -47,10 +47,12 @@ import {
   type InboxMessage,
   type InboxPage,
   type InboxResult,
+  type InboxThread,
   inboxRefusal,
   parseInboxPost,
   parseInboxQuery,
   parseInboxRead,
+  parseInboxThread,
 } from "./inbox";
 import {
   DAY_MS,
@@ -118,9 +120,11 @@ import {
   sessions,
   usageDaily,
   usageEvents,
+  webhooks as webhooksTable,
 } from "./schema/tenant";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
+import type { Webhook, WebhookCreate, WebhookTarget } from "./webhooks";
 
 // A list of values goes in as one JSON parameter and is unpacked by `json_each`, because SQLite
 // binds at most a hundred parameters to a statement and both stores hold it to that.
@@ -2791,18 +2795,48 @@ const purgeInbox = (tx: TenantTx, userId: string, now: number): void => {
     .run();
 };
 
+const inboxColumns = {
+  id: inboxMessages.id,
+  sender: inboxMessages.sender,
+  subject: inboxMessages.subject,
+  body: inboxMessages.body,
+  link: inboxMessages.link,
+  kind: inboxMessages.kind,
+  replyTo: inboxMessages.replyTo,
+  sessionId: inboxMessages.sessionId,
+  createdAt: inboxMessages.createdAt,
+  expiresAt: inboxMessages.expiresAt,
+  readAt: inboxMessages.readAt,
+};
+
+const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxMessage | undefined =>
+  tx
+    .select(inboxColumns)
+    .from(inboxMessages)
+    .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
+    .get();
+
+// The question a post answered, beside the post, so the caller can tell whoever is waiting on it.
+export interface InboxPosting {
+  message: InboxMessage;
+  question: InboxMessage | null;
+}
+
 export const postInbox = async (
   db: TenantDb,
   userId: string,
   input: unknown,
   now: number,
-): Promise<InboxResult<{ message: InboxMessage }>> => {
+): Promise<InboxResult<InboxPosting>> => {
   const parsed = parseInboxPost(input);
   if (!parsed.ok) return parsed;
+  const { reply_to, session_id, kind = "message", ...post } = parsed.value;
   return db.transaction((tx) => {
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
     purgeInbox(tx, userId, now);
+    const target = reply_to === undefined ? undefined : retainedInboxMessage(tx, userId, reply_to);
+    if (reply_to !== undefined && target === undefined) return inboxRefusal(404, "no such inbox message to reply to");
     const retained =
       tx.select({ n: count() }).from(inboxMessages).where(eq(inboxMessages.userId, userId)).get()?.n ?? 0;
     if (retained >= INBOX_CAPACITY) {
@@ -2827,8 +2861,11 @@ export const postInbox = async (
         .run();
     }
     const message: InboxMessage = {
-      ...parsed.value,
-      link: parsed.value.link ?? null,
+      ...post,
+      link: post.link ?? null,
+      kind,
+      replyTo: reply_to ?? null,
+      sessionId: session_id ?? null,
       id: highWater + 1,
       createdAt: now,
       expiresAt: now + INBOX_RETENTION_MS,
@@ -2841,7 +2878,30 @@ export const postInbox = async (
     tx.insert(inboxMessages)
       .values({ userId, ...message })
       .run();
-    return { ok: true, value: { message } };
+    return { ok: true, value: { message, question: target?.kind === "question" ? target : null } };
+  });
+};
+
+export const inboxThread = async (
+  db: TenantDb,
+  userId: string,
+  input: unknown,
+  now: number,
+): Promise<InboxResult<InboxThread>> => {
+  const parsed = parseInboxThread(input);
+  if (!parsed.ok) return parsed;
+  const id = parsed.value;
+  return db.transaction((tx) => {
+    purgeInbox(tx, userId, now);
+    const message = retainedInboxMessage(tx, userId, id);
+    if (message === undefined) return inboxRefusal(404, "no such inbox message");
+    const replies = tx
+      .select(inboxColumns)
+      .from(inboxMessages)
+      .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.replyTo, id)))
+      .orderBy(asc(inboxMessages.id))
+      .all();
+    return { ok: true, value: { message, replies } };
   });
 };
 
@@ -2858,16 +2918,7 @@ export const unreadInbox = async (
     if (after > inboxHighWater(tx, userId)) return inboxRefusal(400, "after exceeds the allocated high-water mark");
     purgeInbox(tx, userId, now);
     const rows = tx
-      .select({
-        id: inboxMessages.id,
-        sender: inboxMessages.sender,
-        subject: inboxMessages.subject,
-        body: inboxMessages.body,
-        link: inboxMessages.link,
-        createdAt: inboxMessages.createdAt,
-        expiresAt: inboxMessages.expiresAt,
-        readAt: inboxMessages.readAt,
-      })
+      .select(inboxColumns)
       .from(inboxMessages)
       .where(and(eq(inboxMessages.userId, userId), gt(inboxMessages.id, after), isNull(inboxMessages.readAt)))
       .orderBy(asc(inboxMessages.id))
@@ -2897,14 +2948,7 @@ export const markInboxRead = async (
     if (up_to !== undefined && up_to > inboxHighWater(tx, userId))
       return inboxRefusal(400, "up_to exceeds the allocated high-water mark");
     purgeInbox(tx, userId, now);
-    if (
-      id !== undefined &&
-      !tx
-        .select({ id: inboxMessages.id })
-        .from(inboxMessages)
-        .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
-        .get()
-    )
+    if (id !== undefined && retainedInboxMessage(tx, userId, id) === undefined)
       return inboxRefusal(404, "no such inbox message");
     const updated = tx
       .update(inboxMessages)
@@ -2921,3 +2965,56 @@ export const markInboxRead = async (
     return { ok: true, value: { updated } };
   });
 };
+
+const webhookOf = (row: typeof webhooksTable.$inferSelect): Webhook => ({
+  id: row.id,
+  url: row.url,
+  events: JSON.parse(row.events),
+  createdAt: row.createdAt,
+});
+
+export const createWebhook = async (
+  db: TenantDb,
+  userId: string,
+  input: WebhookCreate,
+  secret: string,
+  now: number,
+): Promise<Webhook> => {
+  const [row] = await db
+    .insert(webhooksTable)
+    .values({
+      userId,
+      id: crypto.randomUUID(),
+      url: input.url,
+      events: JSON.stringify(input.events),
+      secret,
+      createdAt: now,
+    })
+    .returning();
+  if (row === undefined) throw new Error("the webhook insert returned no row");
+  return webhookOf(row);
+};
+
+export const listWebhooks = async (db: TenantDb, userId: string): Promise<Webhook[]> =>
+  (
+    await db.select().from(webhooksTable).where(eq(webhooksTable.userId, userId)).orderBy(asc(webhooksTable.createdAt))
+  ).map(webhookOf);
+
+export const deleteWebhook = async (db: TenantDb, userId: string, id: string): Promise<boolean> =>
+  (
+    await db
+      .delete(webhooksTable)
+      .where(and(eq(webhooksTable.userId, userId), eq(webhooksTable.id, id)))
+      .returning({ id: webhooksTable.id })
+  ).length === 1;
+
+export const webhookTargets = async (db: TenantDb, userId: string, event: string): Promise<WebhookTarget[]> =>
+  db
+    .select({ id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret })
+    .from(webhooksTable)
+    .where(
+      and(
+        eq(webhooksTable.userId, userId),
+        sql`EXISTS (SELECT 1 FROM json_each(${webhooksTable.events}) WHERE value = ${event})`,
+      ),
+    );

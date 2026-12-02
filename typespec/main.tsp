@@ -491,6 +491,17 @@ scalar InboxBody extends string;
 @pattern("^[hH][tT][tT][pP][sS]://[^/\\s]+")
 scalar InboxLink extends string;
 
+@doc("A question is a message an agent waits on an answer to; an answer is a reply to one.")
+union InboxKind {
+  "message",
+  "question",
+}
+
+@doc("The asking session's id. A caller-supplied label like the sender, never checked. Nonblank, at most 64 UTF-8 bytes.")
+@minLength(1)
+@maxLength(64)
+scalar InboxSessionId extends string;
+
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model InboxPost {
@@ -498,6 +509,10 @@ model InboxPost {
   subject: InboxSubject;
   body: InboxBody;
   link?: InboxLink;
+  kind?: InboxKind = "message";
+  session_id?: InboxSessionId;
+  @doc("The retained message this one replies to. A missing or expired one is a 404.")
+  reply_to?: InboxId;
 }
 
 @extension("additionalProperties", false)
@@ -544,6 +559,9 @@ model InboxMessage {
   subject: InboxSubject;
   body: InboxBody;
   link: InboxLink | null;
+  kind: InboxKind;
+  replyTo: InboxId | null;
+  sessionId: InboxSessionId | null;
   @doc("Epoch milliseconds.")
   createdAt: safeint;
   @doc("Epoch milliseconds, 30 days after creation.")
@@ -556,6 +574,15 @@ model InboxMessage {
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model InboxPosted {
   message: InboxMessage;
+}
+
+@doc("A message and its replies, oldest first.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model InboxThread {
+  message: InboxMessage;
+  @maxItems(1000)
+  replies: InboxMessage[];
 }
 
 @extension("additionalProperties", false)
@@ -572,4 +599,59 @@ model InboxReadResult {
   @minValue(0)
   @maxValue(1000)
   updated: int32;
+}
+
+@doc("What a webhook is told of. An answer is a reply to an inbox question.")
+union WebhookEvent {
+  "answer.posted",
+}
+
+@doc("Absolute HTTPS URL, at most 2048 UTF-8 bytes.")
+@maxLength(2048)
+@pattern("^[hH][tT][tT][pP][sS]://[^/\\s]+")
+scalar WebhookUrl extends string;
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WebhookCreate {
+  url: WebhookUrl;
+  @minItems(1)
+  @maxItems(1)
+  events: WebhookEvent[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Webhook {
+  id: string;
+  url: WebhookUrl;
+  events: WebhookEvent[];
+  @doc("Epoch milliseconds.")
+  createdAt: safeint;
+}
+
+@doc("The registration and its signing secret, which no later read returns.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WebhookCreated {
+  webhook: Webhook;
+  secret: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WebhookList {
+  webhooks: Webhook[];
+}
+
+@doc("The body of an answer.posted delivery, signed in its Recall-Signature header as t=<unix seconds>, v1=<hex HMAC-SHA256 of `<t>.<body>` under the webhook's secret>.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AnswerPosted {
+  type: "answer.posted";
+  questionId: InboxId;
+  answerId: InboxId;
+  sessionId: InboxSessionId | null;
+  @doc("Epoch milliseconds the answer was posted at.")
+  createdAt: safeint;
 }

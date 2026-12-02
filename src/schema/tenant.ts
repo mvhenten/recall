@@ -330,9 +330,33 @@ export const inboxMessages = sqliteTable(
     subject: text("subject").notNull(),
     body: text("body").notNull(),
     link: text("link"),
+    kind: text("kind", { enum: ["message", "question"] })
+      .notNull()
+      .default("message"),
+    // The message this one replies to, which was retained when the reply was posted. Nothing
+    // follows it after that: expiry or eviction of the one leaves the other standing.
+    replyTo: integer("reply_to"),
+    // The asking session, a caller-supplied label like `sender` and never checked.
+    sessionId: text("session_id"),
     createdAt: integer("created_at").notNull(),
     expiresAt: integer("expires_at").notNull(),
     readAt: integer("read_at"),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.id] })],
+);
+
+// Where an inbox event is POSTed. The secret signs every delivery, so it is kept as it was handed
+// out rather than as the digest a device or OAuth token is kept as: a digest can check a secret,
+// not sign with one. `events` is a JSON array of event types.
+export const webhooks = sqliteTable(
+  "webhooks",
+  {
+    userId: text("user_id").notNull(),
+    id: text("id").notNull(),
+    url: text("url").notNull(),
+    events: text("events").notNull(),
+    secret: text("secret").notNull(),
+    createdAt: integer("created_at").notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.id] })],
 );

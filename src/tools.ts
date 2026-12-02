@@ -144,7 +144,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_post",
     description:
-      "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works independently of transient messaging and board pickup.",
+      "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works independently of transient messaging and board pickup. To ask the user something and keep working, post kind question with enough context to be answered cold and your session_id; read the answer later with recall_inbox_thread. To answer a question, post with reply_to set to its id, which notifies the asking session's webhooks.",
     inputSchema: schema(
       {
         sender: { ...text("Nonblank caller-supplied label, at most 64 UTF-8 bytes."), minLength: 1, maxLength: 64 },
@@ -155,6 +155,18 @@ const INBOX_TOOLS: ToolDefinition[] = [
           maxLength: 2048,
           pattern: "^[hH][tT][tT][pP][sS]://[^/\\s]+",
         },
+        kind: {
+          type: "string",
+          enum: ["message", "question"],
+          default: "message",
+          description: "A question is one an agent waits on an answer to.",
+        },
+        session_id: {
+          ...text("The asking session's id, a caller-supplied label like sender. At most 64 UTF-8 bytes."),
+          minLength: 1,
+          maxLength: 64,
+        },
+        reply_to: inboxCursor("The retained message this one replies to. A reply to a question is its answer.", 1),
       },
       ["sender", "subject", "body"],
     ),
@@ -176,6 +188,12 @@ const INBOX_TOOLS: ToolDefinition[] = [
       }),
       oneOf: [{ required: ["id"] }, { required: ["up_to"] }],
     },
+  },
+  {
+    name: "recall_inbox_thread",
+    description:
+      "Read one retained inbox message and its replies, oldest first. Returns {message,replies}; reading acknowledges nothing. An asking agent reads its question's answers here by the question's id. An absent or expired id is an error.",
+    inputSchema: schema({ id: inboxCursor("The message whose thread to read.", 1) }, ["id"]),
   },
   {
     name: "recall_inbox_wait",

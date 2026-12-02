@@ -460,7 +460,7 @@ impl Recall {
 
     #[tool(
         name = "recall_inbox_post",
-        description = "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works with messaging disabled."
+        description = "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works with messaging disabled. To ask the user something and keep working, post kind question with enough context to be answered cold and your session_id; read the answer later with recall_inbox_thread. To answer a question, post with reply_to set to its id, which notifies the asking session's webhooks."
     )]
     async fn inbox_post(&self, Parameters(params): Parameters<api::InboxPost>) -> Result<String, String> {
         blocking(move || to_json(&client()?.inbox_post(&params)?)).await
@@ -472,6 +472,14 @@ impl Recall {
     )]
     async fn inbox_unread(&self, Parameters(params): Parameters<api::InboxQuery>) -> Result<String, String> {
         blocking(move || to_json(&client()?.inbox_unread(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_inbox_thread",
+        description = "Read one retained inbox message and its replies, oldest first. Returns {message,replies}; reading acknowledges nothing. An asking agent reads its question's answers here by the question's id. An absent or expired id is an error."
+    )]
+    async fn inbox_thread(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.inbox_thread(&params)?)).await
     }
 
     #[tool(
@@ -694,7 +702,12 @@ mod tests {
     fn inbox_tools_are_registered_independently_of_messaging_and_publish_closed_schemas() {
         for enabled in [false, true] {
             let tools = names(enabled);
-            for name in ["recall_inbox_post", "recall_inbox_unread", "recall_inbox_mark_read"] {
+            for name in [
+                "recall_inbox_post",
+                "recall_inbox_unread",
+                "recall_inbox_mark_read",
+                "recall_inbox_thread",
+            ] {
                 assert!(tools.contains(&name.to_string()));
             }
             assert!(!tools.contains(&"recall_inbox_wait".to_string()));
@@ -705,6 +718,8 @@ mod tests {
         assert_eq!(schema("recall_inbox_post")["properties"]["sender"]["maxLength"], 64);
         assert_eq!(schema("recall_inbox_post")["properties"]["body"]["maxLength"], 4096);
         assert_eq!(schema("recall_inbox_post")["properties"]["link"]["type"], "string");
+        assert_eq!(schema("recall_inbox_post")["properties"]["session_id"]["maxLength"], 64);
+        assert_eq!(required("recall_inbox_thread"), ["id"]);
         assert_eq!(
             schema("recall_inbox_unread")["properties"]["after"]["maximum"],
             9_007_199_254_740_991_u64
@@ -759,6 +774,7 @@ mod tests {
                 "recall_get",
                 "recall_inbox_mark_read",
                 "recall_inbox_post",
+                "recall_inbox_thread",
                 "recall_inbox_unread",
                 "recall_list",
                 "recall_publish",

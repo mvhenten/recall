@@ -26,6 +26,11 @@ export interface InboxWait extends InboxQuery {
 }
 
 export type InboxRead = { id: number; up_to?: never } | { up_to: number; id?: never };
+export interface InboxThread {
+  message: InboxMessage;
+  replies: InboxMessage[];
+}
+
 export interface InboxPage {
   messages: InboxMessage[];
   nextCursor: number;
@@ -46,8 +51,10 @@ export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
     ["sender", 64],
     ["subject", 160],
     ["body", 4096],
+    ["session_id", 64],
   ] as const) {
     const value = post[key];
+    if (key === "session_id" && value === undefined) continue;
     if (typeof value !== "string" || value.trim() === "" || new TextEncoder().encode(value).length > max) {
       return inboxRefusal(400, `${key} must be nonblank and at most ${max} UTF-8 bytes`);
     }
@@ -76,6 +83,13 @@ export const parseInboxWait = (input: unknown): InboxResult<InboxWait> => {
   if (!parsed.success) return inboxRefusal(400, parsed.error.message);
   const { after = 0, limit = 10, timeout_seconds = 60 } = parsed.data;
   return { ok: true, value: { after, limit, timeout_seconds } };
+};
+
+export const parseInboxThread = (input: unknown): InboxResult<number> => {
+  const parsed = InboxReadOneSchema.safeParse(input);
+  return parsed.success
+    ? { ok: true, value: parsed.data.id }
+    : inboxRefusal(400, "an inbox id is a positive JSON safe integer");
 };
 
 export const parseInboxRead = (input: unknown): InboxResult<InboxRead> => {
