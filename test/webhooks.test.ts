@@ -1,62 +1,55 @@
+import { Webhook as StandardWebhook } from "standardwebhooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InboxMessage } from "../src/inbox";
-import { SIGNATURE_HEADER, signDelivery, verifyDelivery, type Webhook } from "../src/webhooks";
+import type { Webhook, WebhookDelivery } from "../src/webhooks";
 import { type Client, harness } from "./harness";
 
-const posted = async (client: Client, body: unknown): Promise<InboxMessage> =>
-  ((await (await client.request("POST", "/v2/inbox", body)).json()) as { message: InboxMessage }).message;
+const post = { sender: "build agent", subject: "Which database?", body: "Postgres or SQLite for the cache?" };
+const HOOK = "https://hooks.example.com/recall";
 
 interface Created {
-  webhook: Webhook;
+  id: string;
   secret: string;
 }
 
 // What a hook received, read where it was sent: a request body belongs to the object that made it.
 interface Delivered {
-  method: string;
   url: string;
-  signature: string;
+  headers: Record<string, string>;
   body: string;
 }
 
-const post = { sender: "build agent", subject: "Which database?", body: "Postgres or SQLite for the cache?" };
-const HOOK = "https://hooks.example.com/recall";
+const posted = async (client: Client, body: unknown): Promise<InboxMessage> =>
+  ((await (await client.request("POST", "/v2/inbox", body)).json()) as { message: InboxMessage }).message;
 
-describe("the delivery signature", () => {
-  const secret = "a-signing-secret";
-  const body = JSON.stringify({ type: "answer.posted", questionId: 1 });
-
-  it("verifies a signature over the timestamp and body", async () => {
-    const header = await signDelivery(secret, 1_700_000_000, body);
-    expect(header).toMatch(/^t=1700000000, v1=[0-9a-f]{64}$/);
-    expect(await verifyDelivery(secret, header, body)).toBe(true);
-  });
-
-  it("fails a tampered body, a tampered timestamp or another secret", async () => {
-    const header = await signDelivery(secret, 1_700_000_000, body);
-    expect(await verifyDelivery(secret, header, body.replace("1", "2"))).toBe(false);
-    expect(await verifyDelivery(secret, header.replace("t=1700000000", "t=1700000001"), body)).toBe(false);
-    expect(await verifyDelivery("another-secret", header, body)).toBe(false);
-    expect(await verifyDelivery(secret, "v1=deadbeef", body)).toBe(false);
-  });
-});
+const register = async (client: Client, url = HOOK): Promise<Created> =>
+  (await (await client.request("POST", "/v2/webhooks", { url, events: ["answer.posted"] })).json()) as Created;
 
 describe("/v2/webhooks", () => {
-  it("returns the secret once, lists registrations without it, and deletes one", async () => {
+  it("answers {id, secret} once, lists registrations without the secret, and deletes one", async () => {
     const h = await harness();
     const client = await h.user("owner");
     const created = await client.request("POST", "/v2/webhooks", { url: HOOK, events: ["answer.posted"] });
     expect(created.status).toBe(201);
-    const { webhook, secret } = (await created.json()) as Created;
-    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(webhook).toEqual({ id: expect.any(String), url: HOOK, events: ["answer.posted"], createdAt: h.now() });
-    expect(await (await client.request("GET", "/v2/webhooks")).json()).toEqual({ webhooks: [webhook] });
+    const { id, secret } = (await created.json()) as Created;
+    expect(Object.keys(await register(client, `${HOOK}/second`)).sort()).toEqual(["id", "secret"]);
+    expect(secret).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
+    const { webhooks } = (await (await client.request("GET", "/v2/webhooks")).json()) as { webhooks: Webhook[] };
+    expect(webhooks.find((webhook) => webhook.id === id)).toEqual({
+      id,
+      url: HOOK,
+      events: ["answer.posted"],
+      createdAt: h.now(),
+    });
+    expect(JSON.stringify(webhooks)).not.toContain("whsec_");
     const bob = await h.user("bob");
     expect(await (await bob.request("GET", "/v2/webhooks")).json()).toEqual({ webhooks: [] });
-    expect((await bob.request("DELETE", `/v2/webhooks/${webhook.id}`)).status).toBe(404);
-    expect((await client.request("DELETE", `/v2/webhooks/${webhook.id}`)).status).toBe(204);
-    expect((await client.request("DELETE", `/v2/webhooks/${webhook.id}`)).status).toBe(404);
-    expect(await (await client.request("GET", "/v2/webhooks")).json()).toEqual({ webhooks: [] });
+    expect((await bob.request("DELETE", `/v2/webhooks/${id}`)).status).toBe(404);
+    expect((await client.request("DELETE", `/v2/webhooks/${id}`)).status).toBe(204);
+    expect((await client.request("DELETE", `/v2/webhooks/${id}`)).status).toBe(404);
+    expect(
+      ((await (await client.request("GET", "/v2/webhooks")).json()) as { webhooks: Webhook[] }).webhooks,
+    ).toHaveLength(1);
   });
 
   it("registers with the connector's OAuth access token", async () => {
@@ -66,19 +59,28 @@ describe("/v2/webhooks", () => {
     expect((await client.request("POST", "/v2/webhooks", { url: HOOK, events: ["answer.posted"] })).status).toBe(201);
   });
 
+  it("refuses an eleventh registration with 409", async () => {
+    const h = await harness();
+    const client = await h.user("owner");
+    for (let n = 0; n < 10; n++) await register(client, `${HOOK}/${n}`);
+    expect((await client.request("POST", "/v2/webhooks", { url: HOOK, events: ["answer.posted"] })).status).toBe(409);
+  });
+
   it("authenticates and rejects malformed registrations", async () => {
     const h = await harness();
     for (const [method, path] of [
       ["POST", "/v2/webhooks"],
       ["GET", "/v2/webhooks"],
       ["DELETE", "/v2/webhooks/x"],
+      ["POST", "/v2/webhooks/x/deliveries/y/redeliver"],
     ] as const) {
       expect((await h.send(path, { method, headers: { authorization: "Bearer invalid" } })).status).toBe(401);
     }
     const client = await h.user("owner");
     for (const invalid of [
       { url: "http://hooks.example.com", events: ["answer.posted"] },
-      { url: "not a url", events: ["answer.posted"] },
+      { url: "HTTPS://hooks.example.com", events: ["answer.posted"] },
+      { url: "https://hooks example.com", events: ["answer.posted"] },
       { url: HOOK, events: [] },
       { url: HOOK, events: ["message.posted"] },
       { url: HOOK, events: ["answer.posted"], extra: true },
@@ -87,79 +89,133 @@ describe("/v2/webhooks", () => {
     ]) {
       expect((await client.request("POST", "/v2/webhooks", invalid)).status).toBe(400);
     }
+    const { id } = await register(client);
     expect((await client.request("PUT", "/v2/webhooks")).status).toBe(405);
-    expect((await client.request("GET", "/v2/webhooks/x")).status).toBe(405);
+    expect((await client.request("GET", `/v2/webhooks/${id}`)).status).toBe(405);
+    expect((await client.request("POST", `/v2/webhooks/${id}/deliveries`)).status).toBe(405);
+    expect((await client.request("GET", `/v2/webhooks/${id}/deliveries/x/redeliver`)).status).toBe(405);
+    expect((await client.request("GET", `/v2/webhooks/${id}/other`)).status).toBe(404);
+    expect((await client.request("POST", `/v2/webhooks/${id}/deliveries/x/other`)).status).toBe(404);
+    expect((await client.request("GET", "/v2/webhooks/missing/deliveries")).status).toBe(404);
   });
 });
 
 describe("an answer.posted delivery", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
-  // Every outbound request to a hook lands here; anything else goes out as it would have.
-  const hooked = () => {
+  // Every outbound request to a hook lands here, and a hook whose URL ends in /down refuses while
+  // `down` holds; anything else goes out as it would have. The clock is the harness's, which the
+  // reference verifier holds a delivery's timestamp to.
+  const hooked = (now: number) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
     const delivered: Delivered[] = [];
+    const state = { down: true };
     const real = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       if (!request.url.startsWith("https://hooks.example.com/")) return real(input, init);
-      delivered.push({
-        method: request.method,
-        url: request.url,
-        signature: request.headers.get(SIGNATURE_HEADER) ?? "",
-        body: await request.text(),
-      });
-      if (request.url.endsWith("/down")) throw new Error("connection refused");
+      delivered.push({ url: request.url, headers: Object.fromEntries(request.headers), body: await request.text() });
+      if (request.url.endsWith("/down") && state.down) throw new Error("connection refused");
       return new Response(null, { status: 204 });
     });
-    return delivered;
+    return { delivered, state };
   };
 
-  it("signs one delivery per answer.posted webhook, only when a question is answered", async () => {
-    const delivered = hooked();
+  it("signs one Standard Webhooks delivery per webhook, only when a question is answered", async () => {
     const h = await harness();
     const client = await h.user("owner");
-    const secrets: string[] = [];
-    for (const url of [HOOK, `${HOOK}/second`]) {
-      secrets.push(
-        ((await (await client.request("POST", "/v2/webhooks", { url, events: ["answer.posted"] })).json()) as Created)
-          .secret,
-      );
-    }
+    const hooks = [await register(client, HOOK), await register(client, `${HOOK}/second`)];
+    const { delivered } = hooked(h.now());
     const question = await posted(client, { ...post, kind: "question", session_id: "session-7" });
     const plain = await posted(client, post);
-    await client.request("POST", "/v2/inbox", { ...post, reply_to: plain.id });
+    await posted(client, { ...post, reply_to: plain.id });
     expect(delivered).toEqual([]);
-    h.tick(1000);
     const answer = await posted(client, { ...post, body: "SQLite", reply_to: question.id });
-    expect(delivered.map((request) => [request.method, request.url]).sort()).toEqual([
-      ["POST", HOOK],
-      ["POST", `${HOOK}/second`],
-    ]);
-    for (const { url, signature, body } of delivered) {
-      expect(JSON.parse(body)).toEqual({
+    expect(delivered.map(({ url }) => url).sort()).toEqual([HOOK, `${HOOK}/second`]);
+    for (const { url, headers, body } of delivered) {
+      const secret = hooks[url === HOOK ? 0 : 1]?.secret ?? "";
+      expect(new StandardWebhook(secret).verify(body, headers)).toEqual({
         type: "answer.posted",
-        questionId: question.id,
-        answerId: answer.id,
-        sessionId: "session-7",
-        createdAt: answer.createdAt,
+        timestamp: new Date(answer.createdAt).toISOString(),
+        data: { sessionId: "session-7", questionId: question.id, answerId: answer.id },
       });
-      expect(signature).toMatch(new RegExp(`^t=${Math.floor(h.now() / 1000)}, `));
-      expect(await verifyDelivery(secrets[url === HOOK ? 0 : 1] ?? "", signature, body)).toBe(true);
+      expect(headers["webhook-id"]).toMatch(/^msg_[0-9a-f]{32}$/);
+      expect(() => new StandardWebhook(secret).verify(body.replace("session-7", "session-8"), headers)).toThrow();
+      expect(() =>
+        new StandardWebhook(secret).verify(body, { ...headers, "webhook-timestamp": String(h.now() / 1000 + 1) }),
+      ).toThrow();
     }
+    const { deliveries } = (await (await client.request("GET", `/v2/webhooks/${hooks[0]?.id}/deliveries`)).json()) as {
+      deliveries: WebhookDelivery[];
+    };
+    expect(deliveries).toEqual([
+      {
+        id: delivered.find(({ url }) => url === HOOK)?.headers["webhook-id"],
+        event: "answer.posted",
+        status: "delivered",
+        responseCode: 204,
+        attemptedAt: h.now(),
+      },
+    ]);
   });
 
-  it("keeps the answer when the one attempt fails", async () => {
-    const delivered = hooked();
+  it("logs a failed delivery and redelivers it once with its original webhook-id", async () => {
     const h = await harness();
     const client = await h.user("owner");
-    await client.request("POST", "/v2/webhooks", { url: `${HOOK}/down`, events: ["answer.posted"] });
-    await client.request("POST", "/v2/inbox", { ...post, kind: "question" });
+    const { id, secret } = await register(client, `${HOOK}/down`);
+    const { delivered, state } = hooked(h.now());
+    await posted(client, { ...post, kind: "question", session_id: "session-7" });
     const answered = await client.request("POST", "/v2/inbox", { ...post, reply_to: 1 });
     expect(answered.status).toBe(201);
-    expect(delivered).toHaveLength(1);
+    const deliveries = `/v2/webhooks/${id}/deliveries`;
+    const [failed] = ((await (await client.request("GET", deliveries)).json()) as { deliveries: WebhookDelivery[] })
+      .deliveries;
+    expect(failed).toMatchObject({ status: "failed", responseCode: null });
     const thread = (await (await client.request("GET", "/v2/inbox/1")).json()) as { replies: InboxMessage[] };
     expect(thread.replies.map((reply) => reply.id)).toEqual([2]);
+
+    state.down = false;
+    h.tick(60_000);
+    vi.setSystemTime(h.now());
+    const redeliver = `${deliveries}/${failed?.id}/redeliver`;
+    const resent = await client.request("POST", redeliver);
+    expect(await resent.json()).toEqual({ ...failed, status: "delivered", responseCode: 204, attemptedAt: h.now() });
+    const [first, again] = delivered;
+    expect(again?.headers["webhook-id"]).toBe(failed?.id);
+    expect(again?.body).toBe(first?.body);
+    expect(new StandardWebhook(secret).verify(again?.body ?? "", again?.headers ?? {})).toBeTruthy();
+    expect((await client.request("POST", redeliver)).status).toBe(409);
+    expect((await client.request("POST", `${deliveries}/msg_missing/redeliver`)).status).toBe(404);
+    expect((await (await h.user("bob")).request("POST", redeliver)).status).toBe(404);
+    expect((await client.request("DELETE", `/v2/webhooks/${id}`)).status).toBe(204);
+    expect((await client.request("POST", redeliver)).status).toBe(404);
+  });
+});
+
+describe("/openapi.json", () => {
+  it("serves an OpenAPI 3.1 event catalog whose webhooks map and x-cde-webhooks a client follows", async () => {
+    const h = await harness();
+    const served = await h.send("/openapi.json");
+    expect(served.status).toBe(200);
+    expect(served.headers.get("access-control-allow-origin")).toBe("*");
+    const document = (await served.json()) as {
+      openapi: string;
+      webhooks: Record<string, { post: { requestBody: { content: Record<string, { schema: { $ref: string } }> } } }>;
+      "x-cde-webhooks": { register: string; deregister: string };
+      paths: Record<string, Record<string, { operationId: string }>>;
+      components: { schemas: Record<string, { required: string[]; properties: Record<string, { $ref?: string }> }> };
+    };
+    expect(document.openapi).toBe("3.1.0");
+    const ref = document.webhooks["answer.posted"]?.post.requestBody.content["application/json"]?.schema.$ref ?? "";
+    const schemaOf = (pointer: string) => document.components.schemas[pointer.split("/").at(-1) ?? ""];
+    const payload = schemaOf(ref);
+    expect(payload?.required).toEqual(expect.arrayContaining(["type", "timestamp", "data"]));
+    expect(schemaOf(payload?.properties.data?.$ref ?? "")?.required).toContain("sessionId");
+    expect(document.paths["/v2/webhooks"]?.post?.operationId).toBe(document["x-cde-webhooks"].register);
+    expect(document.paths["/v2/webhooks/{id}"]?.delete?.operationId).toBe(document["x-cde-webhooks"].deregister);
   });
 });

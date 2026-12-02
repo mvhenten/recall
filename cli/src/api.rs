@@ -336,7 +336,8 @@ pub struct InboxPost {
     /// A question is one an agent waits on an answer to. Defaults to message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<InboxKind>,
-    /// The asking session's id, a caller-supplied label like sender; at most 64 UTF-8 bytes.
+    /// The asking session's id, which an answer's webhook delivery names. Required on a question
+    /// and refused on a message; a caller-supplied label like sender, at most 64 UTF-8 bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 64))]
     pub session_id: Option<String>,

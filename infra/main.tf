@@ -100,6 +100,9 @@ resource "cloudflare_zero_trust_access_application" "artifacts" {
   ]
 }
 
+# Every deployment serves the connector's OAuth flow, so this application is always there. One a
+# deployment created while it was optional sits at index 0, which OpenTofu moves here by itself.
+#
 # The sign-in step of the connector's authorization flow, which is the whole of what Access covers
 # here. The browser lands on this path carrying the client's authorization request, Access redirects
 # it to the one-time PIN, and the assertion it comes back with is what names the account the token
@@ -110,7 +113,6 @@ resource "cloudflare_zero_trust_access_application" "artifacts" {
 # to the Worker. Only a person gets through it: the policy admits the approver emails and nothing
 # else, because the consent is a person's to give.
 resource "cloudflare_zero_trust_access_application" "mcp" {
-  count                     = var.mcp_connector ? 1 : 0
   account_id                = var.account_id
   name                      = "recall connector"
   type                      = "self_hosted"

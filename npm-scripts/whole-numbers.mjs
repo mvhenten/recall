@@ -14,6 +14,9 @@ const schemas = JSON.parse(readFileSync(join(generated, "openapi.json"), "utf8")
 
 const resolved = (property) => {
   if (property.allOf?.length === 1) return resolved(property.allOf[0]);
+  // OpenAPI 3.1 writes a nullable property as `anyOf` of the type and `null`.
+  const nonNull = property.anyOf?.filter((member) => member.type !== "null");
+  if (nonNull?.length === 1) return resolved(nonNull[0]);
   const ref = property.$ref;
   if (!ref) return property;
   const target = schemas[ref.slice(ref.lastIndexOf("/") + 1)];

@@ -148,7 +148,9 @@ describe("/v2/inbox questions", () => {
     const h = await harness();
     const client = await h.user("owner");
     expect((await client.request("POST", "/v2/inbox", { ...post, reply_to: 1 })).status).toBe(404);
-    expect((await client.request("POST", "/v2/inbox", { ...post, kind: "question" })).status).toBe(201);
+    expect((await client.request("POST", "/v2/inbox", { ...post, kind: "question", session_id: "s" })).status).toBe(
+      201,
+    );
     h.tick(INBOX_RETENTION_MS);
     expect((await client.request("POST", "/v2/inbox", { ...post, reply_to: 1 })).status).toBe(404);
     expect((await client.request("GET", "/v2/inbox/1")).status).toBe(404);
@@ -158,17 +160,43 @@ describe("/v2/inbox questions", () => {
     ).toBe(2);
   });
 
-  it("rejects a malformed kind, session id or reply target with 400", async () => {
+  it("requires a session id on a question, refuses one on a message, and rejects a malformed reply target", async () => {
     const h = await harness();
     const client = await h.user("owner");
     for (const invalid of [
       { ...post, kind: "answer" },
-      { ...post, session_id: " " },
-      { ...post, session_id: "s".repeat(65) },
+      { ...post, kind: "question" },
+      { ...post, kind: "question", session_id: " " },
+      { ...post, kind: "question", session_id: "é".repeat(33) },
+      { ...post, session_id: "s" },
+      { ...post, kind: "message", session_id: "s" },
       { ...post, reply_to: 0 },
       { ...post, reply_to: "1" },
     ]) {
       expect((await client.request("POST", "/v2/inbox", invalid)).status).toBe(400);
     }
+  });
+
+  it("never evicts the question a reply answers to make room for the reply", async () => {
+    const h = await harness();
+    const client = await h.user("owner");
+    const userId = client.userId;
+    await posted(client, { ...post, kind: "question", session_id: "s" });
+    await client.request("POST", "/v2/inbox/read", { id: 1 });
+    await tenantRows(
+      userId,
+      `INSERT INTO inbox_messages
+      (user_id,id,sender,subject,body,created_at,expires_at,read_at)
+      SELECT ?1, value+1, 'sender', 'subject', 'body', ?2, ?3, ?2 FROM json_each(?4)`,
+      userId,
+      h.now(),
+      h.now() + INBOX_RETENTION_MS,
+      JSON.stringify(Array.from({ length: 999 }, (_, i) => i + 1)),
+    );
+    await tenantRows(userId, "UPDATE inbox_counters SET high_water = 1000 WHERE user_id = ?1", userId);
+    const answer = await posted(client, { ...post, reply_to: 1 });
+    const thread = (await (await client.request("GET", "/v2/inbox/1")).json()) as { replies: InboxMessage[] };
+    expect(thread.replies).toEqual([answer]);
+    expect((await client.request("GET", "/v2/inbox/2")).status).toBe(404);
   });
 });

@@ -162,7 +162,9 @@ const INBOX_TOOLS: ToolDefinition[] = [
           description: "A question is one an agent waits on an answer to.",
         },
         session_id: {
-          ...text("The asking session's id, a caller-supplied label like sender. At most 64 UTF-8 bytes."),
+          ...text(
+            "The asking session's id, which an answer's webhook delivery names. Required on a question and refused on a message; a caller-supplied label like sender, at most 64 UTF-8 bytes.",
+          ),
           minLength: 1,
           maxLength: 64,
         },

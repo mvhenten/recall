@@ -295,7 +295,7 @@ export const InjectedMemorySchema = z.object({
   inScope: z.boolean(),
 });
 
-export const InboxPostSchema = z.strictObject({
+export const InboxPostFieldsSchema = z.object({
   sender: z.string().min(1).max(64),
   subject: z.string().min(1).max(160),
   body: z.string().min(1).max(4096),
@@ -304,9 +304,34 @@ export const InboxPostSchema = z.strictObject({
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048)
     .optional(),
-  kind: z.union([z.literal("message"), z.literal("question")]).optional(),
-  session_id: z.string().min(1).max(64).optional(),
   reply_to: z.int().min(1).max(9007199254740991).optional(),
+});
+
+export const InboxMessagePostSchema = z.strictObject({
+  sender: z.string().min(1).max(64),
+  subject: z.string().min(1).max(160),
+  body: z.string().min(1).max(4096),
+  link: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048)
+    .optional(),
+  reply_to: z.int().min(1).max(9007199254740991).optional(),
+  kind: z.literal("message").optional(),
+});
+
+export const InboxQuestionPostSchema = z.strictObject({
+  sender: z.string().min(1).max(64),
+  subject: z.string().min(1).max(160),
+  body: z.string().min(1).max(4096),
+  link: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048)
+    .optional(),
+  reply_to: z.int().min(1).max(9007199254740991).optional(),
+  kind: z.literal("question"),
+  session_id: z.string().min(1).max(64),
 });
 
 export const InboxUnreadSchema = z.strictObject({
@@ -369,7 +394,7 @@ export const InboxReadResultSchema = z.strictObject({
 export const WebhookCreateSchema = z.strictObject({
   url: z
     .string()
-    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .regex(/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/\S*)?$/)
     .max(2048),
   events: z.array(z.literal("answer.posted")).min(1).max(1),
 });
@@ -378,25 +403,45 @@ export const WebhookSchema = z.strictObject({
   id: z.string(),
   url: z
     .string()
-    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .regex(/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/\S*)?$/)
     .max(2048),
   events: z.array(z.literal("answer.posted")),
   createdAt: z.int(),
 });
 
 export const WebhookCreatedSchema = z.strictObject({
-  webhook: WebhookSchema,
-  secret: z.string(),
+  id: z.string(),
+  secret: z.string().regex(/^whsec_[A-Za-z0-9+/]+={0,2}$/),
 });
 
 export const WebhookListSchema = z.strictObject({
   webhooks: z.array(WebhookSchema),
 });
 
-export const AnswerPostedSchema = z.strictObject({
-  type: z.literal("answer.posted"),
+export const WebhookDeliverySchema = z.strictObject({
+  id: z.string(),
+  event: z.literal("answer.posted"),
+  status: z.union([z.literal("delivered"), z.literal("failed")]),
+  responseCode: z.union([z.int(), z.null()]),
+  attemptedAt: z.int(),
+});
+
+export const WebhookDeliveryListSchema = z.strictObject({
+  deliveries: z.array(WebhookDeliverySchema).max(100),
+});
+
+export const AnswerPostedDataSchema = z.strictObject({
+  sessionId: z.string().min(1).max(64),
   questionId: z.int().min(1).max(9007199254740991),
   answerId: z.int().min(1).max(9007199254740991),
-  sessionId: z.union([z.string().min(1).max(64), z.null()]),
-  createdAt: z.int(),
+});
+
+export const AnswerPostedSchema = z.strictObject({
+  type: z.literal("answer.posted"),
+  timestamp: z.string().datetime(),
+  data: AnswerPostedDataSchema,
+});
+
+export const ProblemSchema = z.object({
+  error: z.string(),
 });

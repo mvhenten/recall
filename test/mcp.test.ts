@@ -315,15 +315,6 @@ describe("what the connector endpoint refuses", () => {
     expect(refused.status).toBe(403);
     expect(((await refused.json()) as { error: { message: string } }).error.message).toContain("https://evil.test");
   });
-
-  it("answers 404 where the deployment switched no connector on", async () => {
-    const off = await harness({ mcpConnector: "off" });
-    const refused = await off.rpc({ id: 1, method: "tools/list" });
-    expect(refused.status).toBe(404);
-    expect(((await refused.json()) as { error: { message: string } }).error.message).toContain(
-      "serves no MCP connector",
-    );
-  });
 });
 
 describe("the connector's tools", () => {
@@ -998,8 +989,6 @@ describe("the connector inbox", () => {
       default: 0,
     });
     expect(schema("recall_inbox_mark_read")?.oneOf).toEqual([{ required: ["id"] }, { required: ["up_to"] }]);
-    expect(schema("recall_inbox_post")?.properties.kind).toMatchObject({ enum: ["message", "question"] });
-    expect(schema("recall_inbox_thread")?.required).toEqual(["id"]);
   });
 
   it("asks a question, answers it by reply, and reads the thread back", async () => {

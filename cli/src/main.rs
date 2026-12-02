@@ -68,7 +68,12 @@ enum InboxCommand {
         link: Option<String>,
         #[arg(long, value_enum, help = "question when you wait on an answer; message by default")]
         kind: Option<api::InboxKind>,
-        #[arg(long, help = "The asking session's id, which an answer's webhook delivery names")]
+        #[arg(
+            long,
+            required_if_eq("kind", "question"),
+            requires = "kind",
+            help = "The asking session's id, which an answer's webhook delivery names; required with --kind question"
+        )]
         session_id: Option<String>,
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..=api::MAX_INBOX_ID),
             help = "The message this one replies to; a reply to a question answers it")]
@@ -1766,6 +1771,28 @@ mod tests {
                 "body",
             ],
             vec!["inbox", "thread", "0"],
+            vec![
+                "inbox",
+                "post",
+                "--sender",
+                "a",
+                "--subject",
+                "b",
+                "--kind",
+                "question",
+                "body",
+            ],
+            vec![
+                "inbox",
+                "post",
+                "--sender",
+                "a",
+                "--subject",
+                "b",
+                "--session-id",
+                "s",
+                "body",
+            ],
             vec!["inbox", "thread"],
         ] {
             assert!(parse(&args).is_err(), "{args:?}");

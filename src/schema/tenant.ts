@@ -360,3 +360,25 @@ export const webhooks = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.userId, table.id] })],
 );
+
+// Every delivery recall made, with the outcome of its latest attempt. The id is the `webhook-id`
+// it went out with, and the body is kept byte for byte, so a redelivery is the same message a
+// receiver's duplicate guard recognises. Rows go after the inbox's retention, with the answer.
+export const webhookDeliveries = sqliteTable(
+  "webhook_deliveries",
+  {
+    userId: text("user_id").notNull(),
+    id: text("id").notNull(),
+    webhookId: text("webhook_id").notNull(),
+    event: text("event", { enum: ["answer.posted"] }).notNull(),
+    body: text("body").notNull(),
+    status: text("status", { enum: ["delivered", "failed"] }).notNull(),
+    responseCode: integer("response_code"),
+    createdAt: integer("created_at").notNull(),
+    attemptedAt: integer("attempted_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    index("webhook_deliveries_by_webhook").on(table.userId, table.webhookId, table.createdAt),
+  ],
+);

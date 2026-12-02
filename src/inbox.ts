@@ -1,7 +1,8 @@
-import type { z } from "zod";
+import { z } from "zod";
 import {
+  InboxMessagePostSchema,
   type InboxMessageSchema,
-  InboxPostSchema,
+  InboxQuestionPostSchema,
   InboxReadOneSchema,
   InboxReadThroughSchema,
   InboxUnreadSchema,
@@ -13,6 +14,9 @@ export const INBOX_RETENTION_MS = 30 * DAY_MS;
 export const INBOX_CAPACITY = 1000;
 export const INBOX_PAGE_BYTES = 96 * 1024;
 
+// A plain message or a question, which alone names the session asking it. The emitter writes no
+// schema for a union of models, so the union is drawn here.
+const InboxPostSchema = z.union([InboxMessagePostSchema, InboxQuestionPostSchema]);
 export type InboxPost = z.infer<typeof InboxPostSchema>;
 export type InboxMessage = z.infer<typeof InboxMessageSchema>;
 
@@ -47,15 +51,14 @@ export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
   const parsed = InboxPostSchema.safeParse(input);
   if (!parsed.success) return inboxRefusal(400, parsed.error.message);
   const post = parsed.data;
-  for (const [key, max] of [
-    ["sender", 64],
-    ["subject", 160],
-    ["body", 4096],
-    ["session_id", 64],
-  ] as const) {
-    const value = post[key];
-    if (key === "session_id" && value === undefined) continue;
-    if (typeof value !== "string" || value.trim() === "" || new TextEncoder().encode(value).length > max) {
+  const labels: [string, string, number][] = [
+    ["sender", post.sender, 64],
+    ["subject", post.subject, 160],
+    ["body", post.body, 4096],
+  ];
+  if (post.kind === "question") labels.push(["session_id", post.session_id, 64]);
+  for (const [key, value, max] of labels) {
+    if (value.trim() === "" || new TextEncoder().encode(value).length > max) {
       return inboxRefusal(400, `${key} must be nonblank and at most ${max} UTF-8 bytes`);
     }
   }

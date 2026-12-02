@@ -120,11 +120,15 @@ import {
   sessions,
   usageDaily,
   usageEvents,
+  webhookDeliveries,
   webhooks as webhooksTable,
 } from "./schema/tenant";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
-import type { Webhook, WebhookCreate, WebhookTarget } from "./webhooks";
+import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
+
+// The most deliveries one listing returns, which is the contract's bound on it.
+const DELIVERY_PAGE = 100;
 
 // A list of values goes in as one JSON parameter and is unpacked by `json_each`, because SQLite
 // binds at most a hundred parameters to a statement and both stores hold it to that.
@@ -2830,7 +2834,8 @@ export const postInbox = async (
 ): Promise<InboxResult<InboxPosting>> => {
   const parsed = parseInboxPost(input);
   if (!parsed.ok) return parsed;
-  const { reply_to, session_id, kind = "message", ...post } = parsed.value;
+  const { reply_to, kind = "message", ...post } = parsed.value;
+  const sessionId = parsed.value.kind === "question" ? parsed.value.session_id : null;
   return db.transaction((tx) => {
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
@@ -2843,7 +2848,15 @@ export const postInbox = async (
       const oldest = tx
         .select({ id: inboxMessages.id })
         .from(inboxMessages)
-        .where(and(eq(inboxMessages.userId, userId), sql`${inboxMessages.readAt} IS NOT NULL`))
+        .where(
+          and(
+            eq(inboxMessages.userId, userId),
+            sql`${inboxMessages.readAt} IS NOT NULL`,
+            // The message this post replies to stays: a reply that evicted its question would
+            // send a delivery naming a question nobody can read any more.
+            target === undefined ? undefined : ne(inboxMessages.id, target.id),
+          ),
+        )
         .orderBy(asc(inboxMessages.id))
         .limit(retained - INBOX_CAPACITY + 1)
         .all();
@@ -2861,11 +2874,13 @@ export const postInbox = async (
         .run();
     }
     const message: InboxMessage = {
-      ...post,
+      sender: post.sender,
+      subject: post.subject,
+      body: post.body,
       link: post.link ?? null,
       kind,
       replyTo: reply_to ?? null,
-      sessionId: session_id ?? null,
+      sessionId,
       id: highWater + 1,
       createdAt: now,
       expiresAt: now + INBOX_RETENTION_MS,
@@ -2973,40 +2988,43 @@ const webhookOf = (row: typeof webhooksTable.$inferSelect): Webhook => ({
   createdAt: row.createdAt,
 });
 
+// The registration's id, or null where the account already holds `WEBHOOK_LIMIT` of them.
 export const createWebhook = async (
   db: TenantDb,
   userId: string,
   input: WebhookCreate,
   secret: string,
   now: number,
-): Promise<Webhook> => {
-  const [row] = await db
-    .insert(webhooksTable)
-    .values({
-      userId,
-      id: crypto.randomUUID(),
-      url: input.url,
-      events: JSON.stringify(input.events),
-      secret,
-      createdAt: now,
-    })
-    .returning();
-  if (row === undefined) throw new Error("the webhook insert returned no row");
-  return webhookOf(row);
-};
+): Promise<string | null> =>
+  db.transaction((tx) => {
+    const held = tx.select({ n: count() }).from(webhooksTable).where(eq(webhooksTable.userId, userId)).get()?.n ?? 0;
+    if (held >= WEBHOOK_LIMIT) return null;
+    const id = crypto.randomUUID();
+    tx.insert(webhooksTable)
+      .values({ userId, id, url: input.url, events: JSON.stringify(input.events), secret, createdAt: now })
+      .run();
+    return id;
+  });
 
 export const listWebhooks = async (db: TenantDb, userId: string): Promise<Webhook[]> =>
   (
     await db.select().from(webhooksTable).where(eq(webhooksTable.userId, userId)).orderBy(asc(webhooksTable.createdAt))
   ).map(webhookOf);
 
+// The registration and its log go together: a delivery of a webhook that is gone has nowhere to go.
 export const deleteWebhook = async (db: TenantDb, userId: string, id: string): Promise<boolean> =>
-  (
-    await db
-      .delete(webhooksTable)
-      .where(and(eq(webhooksTable.userId, userId), eq(webhooksTable.id, id)))
-      .returning({ id: webhooksTable.id })
-  ).length === 1;
+  db.transaction((tx) => {
+    tx.delete(webhookDeliveries)
+      .where(and(eq(webhookDeliveries.userId, userId), eq(webhookDeliveries.webhookId, id)))
+      .run();
+    return (
+      tx
+        .delete(webhooksTable)
+        .where(and(eq(webhooksTable.userId, userId), eq(webhooksTable.id, id)))
+        .returning({ id: webhooksTable.id })
+        .all().length === 1
+    );
+  });
 
 export const webhookTargets = async (db: TenantDb, userId: string, event: string): Promise<WebhookTarget[]> =>
   db
@@ -3018,3 +3036,102 @@ export const webhookTargets = async (db: TenantDb, userId: string, event: string
         sql`EXISTS (SELECT 1 FROM json_each(${webhooksTable.events}) WHERE value = ${event})`,
       ),
     );
+
+const deliveryColumns = {
+  id: webhookDeliveries.id,
+  event: webhookDeliveries.event,
+  status: webhookDeliveries.status,
+  responseCode: webhookDeliveries.responseCode,
+  attemptedAt: webhookDeliveries.attemptedAt,
+};
+
+export interface DeliveryAttempt {
+  id: string;
+  webhookId: string;
+  event: WebhookDelivery["event"];
+  body: string;
+  responseCode: number | null;
+  createdAt: number;
+  attemptedAt: number;
+}
+
+// One delivery's latest attempt, written over any earlier one under the same id. Deliveries past
+// the inbox's retention go first, as their answers have.
+export const recordDelivery = async (
+  db: TenantDb,
+  userId: string,
+  attempt: DeliveryAttempt,
+): Promise<WebhookDelivery> =>
+  db.transaction((tx) => {
+    tx.delete(webhookDeliveries)
+      .where(
+        and(
+          eq(webhookDeliveries.userId, userId),
+          lte(webhookDeliveries.createdAt, attempt.attemptedAt - INBOX_RETENTION_MS),
+        ),
+      )
+      .run();
+    const { responseCode, attemptedAt } = attempt;
+    const status = responseCode !== null && responseCode >= 200 && responseCode < 300 ? "delivered" : "failed";
+    const [row] = tx
+      .insert(webhookDeliveries)
+      .values({ userId, ...attempt, status })
+      .onConflictDoUpdate({
+        target: [webhookDeliveries.userId, webhookDeliveries.id],
+        set: { status, responseCode, attemptedAt },
+      })
+      .returning(deliveryColumns)
+      .all();
+    if (row === undefined) throw new Error("the delivery upsert returned no row");
+    return row;
+  });
+
+// The newest deliveries of one webhook, or null where the account has no such webhook.
+export const listDeliveries = async (
+  db: TenantDb,
+  userId: string,
+  webhookId: string,
+): Promise<WebhookDelivery[] | null> =>
+  db.transaction((tx) => {
+    const hook = tx
+      .select({ id: webhooksTable.id })
+      .from(webhooksTable)
+      .where(and(eq(webhooksTable.userId, userId), eq(webhooksTable.id, webhookId)))
+      .get();
+    if (hook === undefined) return null;
+    return tx
+      .select(deliveryColumns)
+      .from(webhookDeliveries)
+      .where(and(eq(webhookDeliveries.userId, userId), eq(webhookDeliveries.webhookId, webhookId)))
+      .orderBy(desc(webhookDeliveries.createdAt), desc(webhookDeliveries.id))
+      .limit(DELIVERY_PAGE)
+      .all();
+  });
+
+// What a redelivery sends: the webhook it goes to and the delivery as it was first sent.
+export const deliveryOf = async (
+  db: TenantDb,
+  userId: string,
+  webhookId: string,
+  deliveryId: string,
+): Promise<{ target: WebhookTarget; delivery: typeof webhookDeliveries.$inferSelect } | null> => {
+  const row = await db
+    .select({
+      target: { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret },
+      delivery: webhookDeliveries,
+    })
+    .from(webhookDeliveries)
+    .innerJoin(
+      webhooksTable,
+      and(eq(webhooksTable.userId, webhookDeliveries.userId), eq(webhooksTable.id, webhookDeliveries.webhookId)),
+    )
+    .where(
+      and(
+        eq(webhookDeliveries.userId, userId),
+        eq(webhookDeliveries.webhookId, webhookId),
+        eq(webhookDeliveries.id, deliveryId),
+      ),
+    )
+    .get();
+  return row ?? null;
+};

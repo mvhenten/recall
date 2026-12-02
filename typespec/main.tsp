@@ -1,10 +1,18 @@
+import "@typespec/http";
 import "@typespec/json-schema";
 import "@typespec/openapi";
 import "@kattebak/typespec-zod-emitter";
 
+using TypeSpec.Http;
 using TypeSpec.JsonSchema;
 
+// `x-cde-webhooks` names the operations a client registers and deregisters a webhook with. The
+// top-level `webhooks` map, which TypeSpec cannot write, is added by `npm-scripts/webhooks-map.mjs`.
 @service(#{ title: "recall" })
+@TypeSpec.OpenAPI.extension(
+  "x-cde-webhooks",
+  #{ register: "registerWebhook", deregister: "deregisterWebhook" }
+)
 @jsonSchema
 namespace Recall;
 
@@ -502,17 +510,34 @@ union InboxKind {
 @maxLength(64)
 scalar InboxSessionId extends string;
 
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxPost {
+model InboxPostFields {
   sender: InboxSender;
   subject: InboxSubject;
   body: InboxBody;
   link?: InboxLink;
-  kind?: InboxKind = "message";
-  session_id?: InboxSessionId;
   @doc("The retained message this one replies to. A missing or expired one is a 404.")
   reply_to?: InboxId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model InboxMessagePost {
+  ...InboxPostFields;
+  kind?: "message";
+}
+
+@doc("A question names the session that asks it, which an answer's delivery wakes.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model InboxQuestionPost {
+  ...InboxPostFields;
+  kind: "question";
+  session_id: InboxSessionId;
+}
+
+union InboxPost {
+  InboxMessagePost,
+  InboxQuestionPost,
 }
 
 @extension("additionalProperties", false)
@@ -608,8 +633,12 @@ union WebhookEvent {
 
 @doc("Absolute HTTPS URL, at most 2048 UTF-8 bytes.")
 @maxLength(2048)
-@pattern("^[hH][tT][tT][pP][sS]://[^/\\s]+")
+@pattern("^https://[A-Za-z0-9.-]+(:[0-9]+)?(/\\S*)?$")
 scalar WebhookUrl extends string;
+
+@doc("A Standard Webhooks signing secret: whsec_ and the base64 of the key.")
+@pattern("^whsec_[A-Za-z0-9+/]+={0,2}$")
+scalar WebhookSecret extends string;
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
@@ -630,12 +659,12 @@ model Webhook {
   createdAt: safeint;
 }
 
-@doc("The registration and its signing secret, which no later read returns.")
+@doc("The registration's id and its signing secret, which no later read returns.")
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model WebhookCreated {
-  webhook: Webhook;
-  secret: string;
+  id: string;
+  secret: WebhookSecret;
 }
 
 @extension("additionalProperties", false)
@@ -644,14 +673,94 @@ model WebhookList {
   webhooks: Webhook[];
 }
 
-@doc("The body of an answer.posted delivery, signed in its Recall-Signature header as t=<unix seconds>, v1=<hex HMAC-SHA256 of `<t>.<body>` under the webhook's secret>.")
+@doc("One delivery and the outcome of its latest attempt. The id is the webhook-id it is sent with.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WebhookDelivery {
+  id: string;
+  event: WebhookEvent;
+  status: "delivered" | "failed";
+  @doc("The receiver's HTTP status, null where it answered none.")
+  responseCode: int32 | null;
+  @doc("Epoch milliseconds of the latest attempt.")
+  attemptedAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WebhookDeliveryList {
+  @maxItems(100)
+  deliveries: WebhookDelivery[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AnswerPostedData {
+  @doc("The session that asked, which the receiver wakes.")
+  sessionId: InboxSessionId;
+
+  questionId: InboxId;
+  answerId: InboxId;
+}
+
+@doc("The body of an answer.posted delivery, in the Standard Webhooks shape. Each delivery carries the webhook-id, webhook-timestamp and webhook-signature headers.")
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model AnswerPosted {
   type: "answer.posted";
-  questionId: InboxId;
-  answerId: InboxId;
-  sessionId: InboxSessionId | null;
-  @doc("Epoch milliseconds the answer was posted at.")
-  createdAt: safeint;
+  @doc("When the answer was posted.")
+  timestamp: utcDateTime;
+
+  data: AnswerPostedData;
+}
+
+model Problem {
+  error: string;
+}
+
+@useAuth(BearerAuth)
+@route("/v2/webhooks")
+namespace Webhooks {
+  @doc("Register a webhook. The secret is returned this once.")
+  @TypeSpec.OpenAPI.operationId("registerWebhook")
+  @post
+  op register(@body registration: WebhookCreate): {
+    @statusCode statusCode: 201;
+    @body created: WebhookCreated;
+  } | {
+    @statusCode statusCode: 400 | 409;
+    @body problem: Problem;
+  };
+
+  @TypeSpec.OpenAPI.operationId("listWebhooks")
+  @get
+  op list(): WebhookList;
+
+  @TypeSpec.OpenAPI.operationId("deregisterWebhook")
+  @delete
+  @route("/{id}")
+  op deregister(@path id: string): {
+    @statusCode statusCode: 204;
+  } | {
+    @statusCode statusCode: 404;
+    @body problem: Problem;
+  };
+
+  @doc("The webhook's deliveries, newest first.")
+  @TypeSpec.OpenAPI.operationId("listWebhookDeliveries")
+  @get
+  @route("/{id}/deliveries")
+  op deliveries(@path id: string): WebhookDeliveryList | {
+    @statusCode statusCode: 404;
+    @body problem: Problem;
+  };
+
+  @doc("Send a failed delivery again, with its original webhook-id.")
+  @TypeSpec.OpenAPI.operationId("redeliverWebhookDelivery")
+  @post
+  @route("/{id}/deliveries/{deliveryId}/redeliver")
+  op redeliver(@path id: string, @path deliveryId: string): WebhookDelivery | {
+    @statusCode statusCode: 404 | 409;
+    @body problem: Problem;
+  };
 }

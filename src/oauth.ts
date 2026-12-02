@@ -66,9 +66,14 @@ export const resourceOf = (origin: string): string => `${origin}${MCP_PATH}`;
 
 export const resourceMetadataUrl = (origin: string): string => `${origin}${PROTECTED_RESOURCE_PATH}${MCP_PATH}`;
 
+// The event catalog: recall's OpenAPI document, whose `webhooks` map lists what it sends and whose
+// `x-cde-webhooks` names the operations a client registers and deregisters a webhook with.
+export const OPENAPI_PATH = "/openapi.json";
+
 export const protectedResourceMetadata = (origin: string): unknown => ({
   resource: resourceOf(origin),
   authorization_servers: [origin],
+  cde_webhooks_document: `${origin}${OPENAPI_PATH}`,
   scopes_supported: [SCOPE],
   bearer_methods_supported: ["header"],
   resource_name: "recall",

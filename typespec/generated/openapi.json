@@ -1,43 +1,263 @@
 {
-  "openapi": "3.0.0",
+  "openapi": "3.1.0",
   "info": {
     "title": "recall",
     "version": "0.0.0"
   },
   "tags": [],
-  "paths": {},
+  "paths": {
+    "/v2/webhooks": {
+      "post": {
+        "operationId": "registerWebhook",
+        "description": "Register a webhook. The secret is returned this once.",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "The request has succeeded and a new resource has been created as a result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookCreate"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "listWebhooks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookList"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/webhooks/{id}": {
+      "delete": {
+        "operationId": "deregisterWebhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/webhooks/{id}/deliveries": {
+      "get": {
+        "operationId": "listWebhookDeliveries",
+        "description": "The webhook's deliveries, newest first.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDeliveryList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/webhooks/{id}/deliveries/{deliveryId}/redeliver": {
+      "post": {
+        "operationId": "redeliverWebhookDelivery",
+        "description": "Send a failed delivery again, with its original webhook-id.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "deliveryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDelivery"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    }
+  },
   "components": {
     "schemas": {
       "AnswerPosted": {
         "type": "object",
-        "required": ["type", "questionId", "answerId", "sessionId", "createdAt"],
+        "required": ["type", "timestamp", "data"],
         "properties": {
           "type": {
             "type": "string",
             "enum": ["answer.posted"]
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the answer was posted."
+          },
+          "data": {
+            "$ref": "#/components/schemas/AnswerPostedData"
+          }
+        },
+        "description": "The body of an answer.posted delivery, in the Standard Webhooks shape. Each delivery carries the webhook-id, webhook-timestamp and webhook-signature headers.",
+        "additionalProperties": false
+      },
+      "AnswerPostedData": {
+        "type": "object",
+        "required": ["sessionId", "questionId", "answerId"],
+        "properties": {
+          "sessionId": {
+            "$ref": "#/components/schemas/InboxSessionId",
+            "description": "The session that asked, which the receiver wakes."
           },
           "questionId": {
             "$ref": "#/components/schemas/InboxId"
           },
           "answerId": {
             "$ref": "#/components/schemas/InboxId"
-          },
-          "sessionId": {
-            "type": "string",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/InboxSessionId"
-              }
-            ],
-            "nullable": true
-          },
-          "createdAt": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Epoch milliseconds the answer was posted at."
           }
         },
-        "description": "The body of an answer.posted delivery, signed in its Recall-Signature header as t=<unix seconds>, v1=<hex HMAC-SHA256 of `<t>.<body>` under the webhook's secret>.",
         "additionalProperties": false
       },
       "AppendRecords": {
@@ -79,19 +299,11 @@
             "$ref": "#/components/schemas/SessionText"
           },
           "host": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SessionText"
-              }
-            ],
+            "$ref": "#/components/schemas/SessionText",
             "minLength": 1
           },
           "hostLabel": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SessionText"
-              }
-            ],
+            "$ref": "#/components/schemas/SessionText",
             "minLength": 1
           },
           "createdAt": {
@@ -179,34 +391,37 @@
             "$ref": "#/components/schemas/InboxBody"
           },
           "link": {
-            "type": "string",
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/InboxLink"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "kind": {
             "$ref": "#/components/schemas/InboxKind"
           },
           "replyTo": {
-            "type": "integer",
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/InboxId"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "sessionId": {
-            "type": "string",
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/InboxSessionId"
+              },
+              {
+                "type": "null"
               }
-            ],
-            "nullable": true
+            ]
           },
           "createdAt": {
             "type": "integer",
@@ -219,10 +434,43 @@
             "description": "Epoch milliseconds, 30 days after creation."
           },
           "readAt": {
-            "type": "integer",
-            "format": "int64",
-            "nullable": true,
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Epoch milliseconds, null until explicitly acknowledged."
+          }
+        },
+        "additionalProperties": false
+      },
+      "InboxMessagePost": {
+        "type": "object",
+        "required": ["sender", "subject", "body"],
+        "properties": {
+          "sender": {
+            "$ref": "#/components/schemas/InboxSender"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/InboxSubject"
+          },
+          "body": {
+            "$ref": "#/components/schemas/InboxBody"
+          },
+          "link": {
+            "$ref": "#/components/schemas/InboxLink"
+          },
+          "reply_to": {
+            "$ref": "#/components/schemas/InboxId",
+            "description": "The retained message this one replies to. A missing or expired one is a 404."
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["message"]
           }
         },
         "additionalProperties": false
@@ -245,6 +493,16 @@
         "additionalProperties": false
       },
       "InboxPost": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/InboxMessagePost"
+          },
+          {
+            "$ref": "#/components/schemas/InboxQuestionPost"
+          }
+        ]
+      },
+      "InboxPostFields": {
         "type": "object",
         "required": ["sender", "subject", "body"],
         "properties": {
@@ -260,27 +518,11 @@
           "link": {
             "$ref": "#/components/schemas/InboxLink"
           },
-          "kind": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/InboxKind"
-              }
-            ],
-            "default": "message"
-          },
-          "session_id": {
-            "$ref": "#/components/schemas/InboxSessionId"
-          },
           "reply_to": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/InboxId"
-              }
-            ],
+            "$ref": "#/components/schemas/InboxId",
             "description": "The retained message this one replies to. A missing or expired one is a 404."
           }
-        },
-        "additionalProperties": false
+        }
       },
       "InboxPosted": {
         "type": "object",
@@ -290,6 +532,37 @@
             "$ref": "#/components/schemas/InboxMessage"
           }
         },
+        "additionalProperties": false
+      },
+      "InboxQuestionPost": {
+        "type": "object",
+        "required": ["sender", "subject", "body", "kind", "session_id"],
+        "properties": {
+          "sender": {
+            "$ref": "#/components/schemas/InboxSender"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/InboxSubject"
+          },
+          "body": {
+            "$ref": "#/components/schemas/InboxBody"
+          },
+          "link": {
+            "$ref": "#/components/schemas/InboxLink"
+          },
+          "reply_to": {
+            "$ref": "#/components/schemas/InboxId",
+            "description": "The retained message this one replies to. A missing or expired one is a 404."
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["question"]
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/InboxSessionId"
+          }
+        },
+        "description": "A question names the session that asks it, which an answer's delivery wakes.",
         "additionalProperties": false
       },
       "InboxReadOne": {
@@ -365,11 +638,7 @@
         "type": "object",
         "properties": {
           "after": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/InboxCursor"
-              }
-            ],
+            "$ref": "#/components/schemas/InboxCursor",
             "default": 0
           },
           "limit": {
@@ -386,11 +655,7 @@
         "type": "object",
         "properties": {
           "after": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/InboxCursor"
-              }
-            ],
+            "$ref": "#/components/schemas/InboxCursor",
             "default": 0
           },
           "limit": {
@@ -717,6 +982,15 @@
         "type": "string",
         "enum": ["Pending", "Ready"]
       },
+      "Problem": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
       "PromptCount": {
         "type": "integer",
         "format": "int32",
@@ -1039,11 +1313,7 @@
         ],
         "properties": {
           "host": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SessionText"
-              }
-            ],
+            "$ref": "#/components/schemas/SessionText",
             "minLength": 1
           },
           "cwd": {
@@ -1125,38 +1395,22 @@
             "minimum": 0
           },
           "host": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SessionText"
-              }
-            ],
+            "$ref": "#/components/schemas/SessionText",
             "minLength": 1
           },
           "repo": {
             "$ref": "#/components/schemas/SessionText"
           },
           "provider": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SessionText"
-              }
-            ],
+            "$ref": "#/components/schemas/SessionText",
             "minLength": 1
           },
           "account": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SessionText"
-              }
-            ],
+            "$ref": "#/components/schemas/SessionText",
             "minLength": 1
           },
           "model": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SessionText"
-              }
-            ],
+            "$ref": "#/components/schemas/SessionText",
             "minLength": 1
           },
           "prompts": {
@@ -1234,16 +1488,65 @@
       },
       "WebhookCreated": {
         "type": "object",
-        "required": ["webhook", "secret"],
+        "required": ["id", "secret"],
         "properties": {
-          "webhook": {
-            "$ref": "#/components/schemas/Webhook"
+          "id": {
+            "type": "string"
           },
           "secret": {
-            "type": "string"
+            "$ref": "#/components/schemas/WebhookSecret"
           }
         },
-        "description": "The registration and its signing secret, which no later read returns.",
+        "description": "The registration's id and its signing secret, which no later read returns.",
+        "additionalProperties": false
+      },
+      "WebhookDelivery": {
+        "type": "object",
+        "required": ["id", "event", "status", "responseCode", "attemptedAt"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "event": {
+            "$ref": "#/components/schemas/WebhookEvent"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["delivered", "failed"]
+          },
+          "responseCode": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The receiver's HTTP status, null where it answered none."
+          },
+          "attemptedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Epoch milliseconds of the latest attempt."
+          }
+        },
+        "description": "One delivery and the outcome of its latest attempt. The id is the webhook-id it is sent with.",
+        "additionalProperties": false
+      },
+      "WebhookDeliveryList": {
+        "type": "object",
+        "required": ["deliveries"],
+        "properties": {
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookDelivery"
+            },
+            "maxItems": 100
+          }
+        },
         "additionalProperties": false
       },
       "WebhookEvent": {
@@ -1264,10 +1567,15 @@
         },
         "additionalProperties": false
       },
+      "WebhookSecret": {
+        "type": "string",
+        "pattern": "^whsec_[A-Za-z0-9+/]+={0,2}$",
+        "description": "A Standard Webhooks signing secret: whsec_ and the base64 of the key."
+      },
       "WebhookUrl": {
         "type": "string",
         "maxLength": 2048,
-        "pattern": "^[hH][tT][tT][pP][sS]://[^/\\s]+",
+        "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?(/\\S*)?$",
         "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
       },
       "WriteLabel": {
@@ -1285,15 +1593,73 @@
         "required": ["digest"],
         "properties": {
           "digest": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/PeekDigest"
-              }
-            ],
+            "$ref": "#/components/schemas/PeekDigest",
             "minLength": 1
           }
         },
         "description": "What a summariser puts back on the peek it was handed. A digest of no characters is what a\npending peek already holds, so one is refused rather than taken for an answer."
+      }
+    },
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "Bearer"
+      }
+    }
+  },
+  "x-cde-webhooks": {
+    "register": "registerWebhook",
+    "deregister": "deregisterWebhook"
+  },
+  "webhooks": {
+    "answer.posted": {
+      "post": {
+        "operationId": "answerPosted",
+        "description": "One answer.posted delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerPosted"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
       }
     }
   }

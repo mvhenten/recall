@@ -6,8 +6,7 @@
 //
 // Options: --email again for more addresses, --account <id> (when the token sees
 // several), --name <worker> (default recall), --artifact-hostname
-// <pages.example.com> to publish pages on a second host, --mcp-connector to
-// serve the MCP connector at <hostname>/mcp, --dry-run.
+// <pages.example.com> to publish pages on a second host, --dry-run.
 // The token is read from the environment only and never printed.
 
 import { spawnSync } from "node:child_process";
@@ -32,7 +31,6 @@ const { values: options } = parseArgs({
   options: {
     hostname: { type: "string" },
     "artifact-hostname": { type: "string" },
-    "mcp-connector": { type: "boolean", default: false },
     user: { type: "string" },
     email: { type: "string", multiple: true, default: [] },
     account: { type: "string" },
@@ -45,7 +43,6 @@ const usage =
 const token = process.env.CLOUDFLARE_API_TOKEN || die(`CLOUDFLARE_API_TOKEN is not set\n${usage}`);
 const { hostname, user, name } = options;
 const artifactHostname = options["artifact-hostname"] ?? "";
-const mcpConnector = options["mcp-connector"];
 const emails = options.email.map((email) => email.trim().toLowerCase());
 if (!hostname || !user || emails.length === 0) die(usage);
 if (artifactHostname === hostname) die("--artifact-hostname is a second host, so it cannot be --hostname");
@@ -246,18 +243,16 @@ const artifactApp =
 // answers the 401 a web MCP client discovers the flow from, and an Access application over that
 // path answers the 401 instead, without the header the whole flow turns on.
 const consentDomain = `${hostname}/oauth/consent`;
-const mcpApp = mcpConnector
-  ? await upsertApp(consentDomain, {
-      name: `${name} connector`,
-      type: "self_hosted",
-      session_duration: "24h",
-      app_launcher_visible: false,
-      allowed_idps: otp ? [otp.id] : [],
-      auto_redirect_to_identity: true,
-      destinations: [{ type: "public", uri: consentDomain }],
-      policies: approvers ? [{ id: approvers.id, precedence: 1 }] : [],
-    })
-  : null;
+const mcpApp = await upsertApp(consentDomain, {
+  name: `${name} connector`,
+  type: "self_hosted",
+  session_duration: "24h",
+  app_launcher_visible: false,
+  allowed_idps: otp ? [otp.id] : [],
+  auto_redirect_to_identity: true,
+  destinations: [{ type: "public", uri: consentDomain }],
+  policies: approvers ? [{ id: approvers.id, precedence: 1 }] : [],
+});
 
 if (dryRun) {
   say(`would deploy the Worker ${name} to ${hostname}`);
@@ -307,7 +302,7 @@ const config = {
           DASHBOARD_HOSTNAME: hostname,
         }
       : {}),
-    ...(mcpApp ? { MCP_ACCESS_AUD: mcpApp.aud } : {}),
+    MCP_ACCESS_AUD: mcpApp.aud,
   },
 };
 mkdirSync(WORK, { recursive: true });
@@ -337,7 +332,7 @@ const probe = async () => {
       signal: AbortSignal.timeout(15_000),
     }).catch((error) => ({ status: 0, statusText: error.message }));
     if (response.status === 401) {
-      if (mcpApp) say(`connector URL: https://${hostname}/mcp, added as a custom connector in the client`);
+      say(`connector URL: https://${hostname}/mcp, added as a custom connector in the client`);
       return say(`https://${hostname} answers; on each host run: recall login --endpoint https://${hostname}`);
     }
     if (Date.now() + delay > deadline) {

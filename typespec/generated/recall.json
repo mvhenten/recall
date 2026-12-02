@@ -933,9 +933,9 @@
       "required": ["score", "memoryName", "type", "tags", "description", "inScope"],
       "description": "One memory worth putting in front of a prompt, without its body: enough to decide whether to read it."
     },
-    "InboxPost": {
+    "InboxPostFields": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxPost.json",
+      "$id": "InboxPostFields.json",
       "type": "object",
       "properties": {
         "sender": {
@@ -950,20 +950,12 @@
         "link": {
           "$ref": "InboxLink.json"
         },
-        "kind": {
-          "$ref": "InboxKind.json",
-          "default": "message"
-        },
-        "session_id": {
-          "$ref": "InboxSessionId.json"
-        },
         "reply_to": {
           "$ref": "InboxId.json",
           "description": "The retained message this one replies to. A missing or expired one is a 404."
         }
       },
-      "required": ["sender", "subject", "body"],
-      "additionalProperties": false
+      "required": ["sender", "subject", "body"]
     },
     "InboxSender": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -997,20 +989,74 @@
       "pattern": "^[hH][tT][tT][pP][sS]://[^/\\s]+",
       "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
     },
-    "InboxKind": {
+    "InboxId": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxKind.json",
-      "anyOf": [
-        {
+      "$id": "InboxId.json",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "InboxMessagePost": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxMessagePost.json",
+      "type": "object",
+      "properties": {
+        "sender": {
+          "$ref": "InboxSender.json"
+        },
+        "subject": {
+          "$ref": "InboxSubject.json"
+        },
+        "body": {
+          "$ref": "InboxBody.json"
+        },
+        "link": {
+          "$ref": "InboxLink.json"
+        },
+        "reply_to": {
+          "$ref": "InboxId.json",
+          "description": "The retained message this one replies to. A missing or expired one is a 404."
+        },
+        "kind": {
           "type": "string",
           "const": "message"
+        }
+      },
+      "required": ["sender", "subject", "body"],
+      "additionalProperties": false
+    },
+    "InboxQuestionPost": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxQuestionPost.json",
+      "type": "object",
+      "properties": {
+        "sender": {
+          "$ref": "InboxSender.json"
         },
-        {
+        "subject": {
+          "$ref": "InboxSubject.json"
+        },
+        "body": {
+          "$ref": "InboxBody.json"
+        },
+        "link": {
+          "$ref": "InboxLink.json"
+        },
+        "reply_to": {
+          "$ref": "InboxId.json",
+          "description": "The retained message this one replies to. A missing or expired one is a 404."
+        },
+        "kind": {
           "type": "string",
           "const": "question"
+        },
+        "session_id": {
+          "$ref": "InboxSessionId.json"
         }
-      ],
-      "description": "A question is a message an agent waits on an answer to; an answer is a reply to one."
+      },
+      "required": ["sender", "subject", "body", "kind", "session_id"],
+      "description": "A question names the session that asks it, which an answer's delivery wakes.",
+      "additionalProperties": false
     },
     "InboxSessionId": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1019,13 +1065,6 @@
       "minLength": 1,
       "maxLength": 64,
       "description": "The asking session's id. A caller-supplied label like the sender, never checked. Nonblank, at most 64 UTF-8 bytes."
-    },
-    "InboxId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxId.json",
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 9007199254740991
     },
     "InboxUnread": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1185,6 +1224,21 @@
       ],
       "additionalProperties": false
     },
+    "InboxKind": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxKind.json",
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "message"
+        },
+        {
+          "type": "string",
+          "const": "question"
+        }
+      ],
+      "description": "A question is a message an agent waits on an answer to; an answer is a reply to one."
+    },
     "InboxPosted": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "InboxPosted.json",
@@ -1275,7 +1329,7 @@
       "$id": "WebhookUrl.json",
       "type": "string",
       "maxLength": 2048,
-      "pattern": "^[hH][tT][tT][pP][sS]://[^/\\s]+",
+      "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?(/\\S*)?$",
       "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
     },
     "WebhookEvent": {
@@ -1319,16 +1373,23 @@
       "$id": "WebhookCreated.json",
       "type": "object",
       "properties": {
-        "webhook": {
-          "$ref": "Webhook.json"
+        "id": {
+          "type": "string"
         },
         "secret": {
-          "type": "string"
+          "$ref": "WebhookSecret.json"
         }
       },
-      "required": ["webhook", "secret"],
-      "description": "The registration and its signing secret, which no later read returns.",
+      "required": ["id", "secret"],
+      "description": "The registration's id and its signing secret, which no later read returns.",
       "additionalProperties": false
+    },
+    "WebhookSecret": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WebhookSecret.json",
+      "type": "string",
+      "pattern": "^whsec_[A-Za-z0-9+/]+={0,2}$",
+      "description": "A Standard Webhooks signing secret: whsec_ and the base64 of the key."
     },
     "WebhookList": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1345,6 +1406,86 @@
       "required": ["webhooks"],
       "additionalProperties": false
     },
+    "WebhookDelivery": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WebhookDelivery.json",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "event": {
+          "$ref": "WebhookEvent.json"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "delivered"
+            },
+            {
+              "type": "string",
+              "const": "failed"
+            }
+          ]
+        },
+        "responseCode": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -2147483648,
+              "maximum": 2147483647
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The receiver's HTTP status, null where it answered none."
+        },
+        "attemptedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds of the latest attempt."
+        }
+      },
+      "required": ["id", "event", "status", "responseCode", "attemptedAt"],
+      "description": "One delivery and the outcome of its latest attempt. The id is the webhook-id it is sent with.",
+      "additionalProperties": false
+    },
+    "WebhookDeliveryList": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WebhookDeliveryList.json",
+      "type": "object",
+      "properties": {
+        "deliveries": {
+          "type": "array",
+          "items": {
+            "$ref": "WebhookDelivery.json"
+          },
+          "maxItems": 100
+        }
+      },
+      "required": ["deliveries"],
+      "additionalProperties": false
+    },
+    "AnswerPostedData": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AnswerPostedData.json",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "$ref": "InboxSessionId.json",
+          "description": "The session that asked, which the receiver wakes."
+        },
+        "questionId": {
+          "$ref": "InboxId.json"
+        },
+        "answerId": {
+          "$ref": "InboxId.json"
+        }
+      },
+      "required": ["sessionId", "questionId", "answerId"],
+      "additionalProperties": false
+    },
     "AnswerPosted": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "AnswerPosted.json",
@@ -1354,30 +1495,41 @@
           "type": "string",
           "const": "answer.posted"
         },
-        "questionId": {
-          "$ref": "InboxId.json"
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the answer was posted."
         },
-        "answerId": {
-          "$ref": "InboxId.json"
-        },
-        "sessionId": {
-          "anyOf": [
-            {
-              "$ref": "InboxSessionId.json"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "createdAt": {
-          "type": "integer",
-          "description": "Epoch milliseconds the answer was posted at."
+        "data": {
+          "$ref": "AnswerPostedData.json"
         }
       },
-      "required": ["type", "questionId", "answerId", "sessionId", "createdAt"],
-      "description": "The body of an answer.posted delivery, signed in its Recall-Signature header as t=<unix seconds>, v1=<hex HMAC-SHA256 of `<t>.<body>` under the webhook's secret>.",
+      "required": ["type", "timestamp", "data"],
+      "description": "The body of an answer.posted delivery, in the Standard Webhooks shape. Each delivery carries the webhook-id, webhook-timestamp and webhook-signature headers.",
       "additionalProperties": false
+    },
+    "Problem": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Problem.json",
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": ["error"]
+    },
+    "InboxPost": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxPost.json",
+      "anyOf": [
+        {
+          "$ref": "InboxMessagePost.json"
+        },
+        {
+          "$ref": "InboxQuestionPost.json"
+        }
+      ]
     },
     "InboxMarkRead": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
