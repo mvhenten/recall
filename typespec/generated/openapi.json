@@ -162,7 +162,7 @@
     "/v2/webhooks/{id}/deliveries/{deliveryId}/redeliver": {
       "post": {
         "operationId": "redeliverWebhookDelivery",
-        "description": "Send a failed delivery again, with its original webhook-id.",
+        "description": "Send a delivery again, with its original webhook-id.",
         "parameters": [
           {
             "name": "id",
@@ -194,16 +194,6 @@
           },
           "404": {
             "description": "The server cannot find the requested resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the current state of the server.",
             "content": {
               "application/json": {
                 "schema": {

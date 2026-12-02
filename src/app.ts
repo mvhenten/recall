@@ -1013,14 +1013,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (deliveryId === undefined) {
       if (request.method !== "GET") return error(405, "method not allowed");
-      const deliveries = await listDeliveries(db, userId, id);
+      const deliveries = await listDeliveries(db, userId, id, deps.now());
       return deliveries === null ? error(404, "no such webhook") : json({ deliveries });
     }
     if (request.method !== "POST") return error(405, "method not allowed");
-    const found = await deliveryOf(db, userId, id, deliveryId);
+    const found = await deliveryOf(db, userId, id, deliveryId, deps.now());
     if (found === null) return error(404, "no such delivery");
     const { target, delivery } = found;
-    if (delivery.status !== "failed") return error(409, "only a failed delivery is sent again");
     const { event, body, createdAt } = delivery;
     return json(await attemptDelivery(db, userId, target, { id: deliveryId, event, body, createdAt }, deps.now()));
   };

@@ -755,12 +755,12 @@ namespace Webhooks {
     @body problem: Problem;
   };
 
-  @doc("Send a failed delivery again, with its original webhook-id.")
+  @doc("Send a delivery again, with its original webhook-id.")
   @TypeSpec.OpenAPI.operationId("redeliverWebhookDelivery")
   @post
   @route("/{id}/deliveries/{deliveryId}/redeliver")
   op redeliver(@path id: string, @path deliveryId: string): WebhookDelivery | {
-    @statusCode statusCode: 404 | 409;
+    @statusCode statusCode: 404;
     @body problem: Problem;
   };
 }

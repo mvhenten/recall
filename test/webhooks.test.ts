@@ -1,6 +1,6 @@
 import { Webhook as StandardWebhook } from "standardwebhooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { InboxMessage } from "../src/inbox";
+import { INBOX_RETENTION_MS, type InboxMessage } from "../src/inbox";
 import type { Webhook, WebhookDelivery } from "../src/webhooks";
 import { type Client, harness } from "./harness";
 
@@ -163,7 +163,7 @@ describe("an answer.posted delivery", () => {
     ]);
   });
 
-  it("logs a failed delivery and redelivers it once with its original webhook-id", async () => {
+  it("logs a failed delivery and redelivers it, again and again, with its original webhook-id", async () => {
     const h = await harness();
     const client = await h.user("owner");
     const { id, secret } = await register(client, `${HOOK}/down`);
@@ -188,11 +188,32 @@ describe("an answer.posted delivery", () => {
     expect(again?.headers["webhook-id"]).toBe(failed?.id);
     expect(again?.body).toBe(first?.body);
     expect(new StandardWebhook(secret).verify(again?.body ?? "", again?.headers ?? {})).toBeTruthy();
-    expect((await client.request("POST", redeliver)).status).toBe(409);
+    const twice = await client.request("POST", redeliver);
+    expect(await twice.json()).toEqual({ ...failed, status: "delivered", responseCode: 204, attemptedAt: h.now() });
+    expect(delivered.map(({ headers }) => headers["webhook-id"])).toEqual([failed?.id, failed?.id, failed?.id]);
     expect((await client.request("POST", `${deliveries}/msg_missing/redeliver`)).status).toBe(404);
     expect((await (await h.user("bob")).request("POST", redeliver)).status).toBe(404);
     expect((await client.request("DELETE", `/v2/webhooks/${id}`)).status).toBe(204);
     expect((await client.request("POST", redeliver)).status).toBe(404);
+  });
+
+  it("neither lists nor redelivers a delivery past the inbox's retention", async () => {
+    const h = await harness();
+    const client = await h.user("owner");
+    const { id } = await register(client, `${HOOK}/down`);
+    const { delivered } = hooked(h.now());
+    await posted(client, { ...post, kind: "question", session_id: "session-7" });
+    await posted(client, { ...post, reply_to: 1 });
+    const deliveries = `/v2/webhooks/${id}/deliveries`;
+    const [failed] = ((await (await client.request("GET", deliveries)).json()) as { deliveries: WebhookDelivery[] })
+      .deliveries;
+    expect(failed).toMatchObject({ status: "failed" });
+
+    h.tick(INBOX_RETENTION_MS);
+    vi.setSystemTime(h.now());
+    expect((await (await client.request("GET", deliveries)).json()) as unknown).toEqual({ deliveries: [] });
+    expect((await client.request("POST", `${deliveries}/${failed?.id}/redeliver`)).status).toBe(404);
+    expect(delivered).toHaveLength(1);
   });
 });
 
