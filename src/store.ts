@@ -3055,22 +3055,21 @@ export interface DeliveryAttempt {
   attemptedAt: number;
 }
 
-// One delivery's latest attempt, written over any earlier one under the same id. Deliveries past
-// the inbox's retention go first, as their answers have.
+// Deliveries past the inbox's retention go, as their answers have.
+const purgeDeliveries = (tx: TenantTx, userId: string, now: number): void => {
+  tx.delete(webhookDeliveries)
+    .where(and(eq(webhookDeliveries.userId, userId), lte(webhookDeliveries.createdAt, now - INBOX_RETENTION_MS)))
+    .run();
+};
+
+// One delivery's latest attempt, written over any earlier one under the same id.
 export const recordDelivery = async (
   db: TenantDb,
   userId: string,
   attempt: DeliveryAttempt,
 ): Promise<WebhookDelivery> =>
   db.transaction((tx) => {
-    tx.delete(webhookDeliveries)
-      .where(
-        and(
-          eq(webhookDeliveries.userId, userId),
-          lte(webhookDeliveries.createdAt, attempt.attemptedAt - INBOX_RETENTION_MS),
-        ),
-      )
-      .run();
+    purgeDeliveries(tx, userId, attempt.attemptedAt);
     const { responseCode, attemptedAt } = attempt;
     const status = responseCode !== null && responseCode >= 200 && responseCode < 300 ? "delivered" : "failed";
     const [row] = tx
@@ -3091,8 +3090,10 @@ export const listDeliveries = async (
   db: TenantDb,
   userId: string,
   webhookId: string,
+  now: number,
 ): Promise<WebhookDelivery[] | null> =>
   db.transaction((tx) => {
+    purgeDeliveries(tx, userId, now);
     const hook = tx
       .select({ id: webhooksTable.id })
       .from(webhooksTable)
@@ -3114,24 +3115,27 @@ export const deliveryOf = async (
   userId: string,
   webhookId: string,
   deliveryId: string,
-): Promise<{ target: WebhookTarget; delivery: typeof webhookDeliveries.$inferSelect } | null> => {
-  const row = await db
-    .select({
-      target: { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret },
-      delivery: webhookDeliveries,
-    })
-    .from(webhookDeliveries)
-    .innerJoin(
-      webhooksTable,
-      and(eq(webhooksTable.userId, webhookDeliveries.userId), eq(webhooksTable.id, webhookDeliveries.webhookId)),
-    )
-    .where(
-      and(
-        eq(webhookDeliveries.userId, userId),
-        eq(webhookDeliveries.webhookId, webhookId),
-        eq(webhookDeliveries.id, deliveryId),
-      ),
-    )
-    .get();
-  return row ?? null;
-};
+  now: number,
+): Promise<{ target: WebhookTarget; delivery: typeof webhookDeliveries.$inferSelect } | null> =>
+  db.transaction((tx) => {
+    purgeDeliveries(tx, userId, now);
+    const row = tx
+      .select({
+        target: { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret },
+        delivery: webhookDeliveries,
+      })
+      .from(webhookDeliveries)
+      .innerJoin(
+        webhooksTable,
+        and(eq(webhooksTable.userId, webhookDeliveries.userId), eq(webhooksTable.id, webhookDeliveries.webhookId)),
+      )
+      .where(
+        and(
+          eq(webhookDeliveries.userId, userId),
+          eq(webhookDeliveries.webhookId, webhookId),
+          eq(webhookDeliveries.id, deliveryId),
+        ),
+      )
+      .get();
+    return row ?? null;
+  });
