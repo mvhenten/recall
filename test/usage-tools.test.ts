@@ -280,7 +280,10 @@ describe("usage tools", () => {
 
     const unbounded = await client.request("GET", "/v2/usage?to=99999999999999999");
     expect(unbounded.status).toBe(400);
-    expect(await unbounded.json()).toEqual({ error: "to 99999999999999999 is past the last instant a date can name" });
+    expect(await unbounded.json()).toEqual({ error: "to 99999999999999999 falls outside the years 0000 to 9999" });
+    const fifthDigit = await client.request("GET", "/v2/usage?from=253402300800000&to=2026-11-02");
+    expect(fifthDigit.status).toBe(400);
+    expect(await fifthDigit.json()).toEqual({ error: "from 253402300800000 falls outside the years 0000 to 9999" });
     const tool = await mcp.tool("recall_usage", { from: 8.64e15 + 1 }).catch((error: Error) => error.message);
     expect(tool).toBe("recall: from must be epoch milliseconds");
   });

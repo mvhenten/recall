@@ -463,9 +463,13 @@ export const saveTags = (type: MemoryType, global: boolean | undefined, extra: s
 // Every tool that takes an instant takes it in the three forms a model writes one in. The field
 // is named by its caller, so a bad `to` is refused as `to` and not as the first field that ever
 // took an instant.
-// An instant past the last one a Date can hold parses as a number and fails only where something
-// formats it, so it is refused here with the rest of the bad arguments.
-const representable = (ms: number): boolean => !Number.isNaN(new Date(ms).getTime());
+// The rollup keys a day as YYYY-MM-DD, so an instant outside the years 0000 to 9999 names no day
+// it can hold: a fifth digit of year would sort before every real one. It is refused here with the
+// rest of the bad arguments, before anything compares or formats it.
+const FIRST_KEYED = Date.parse("0000-01-01T00:00:00.000Z");
+const LAST_KEYED = Date.parse("9999-12-31T23:59:59.999Z");
+
+const representable = (ms: number): boolean => ms >= FIRST_KEYED && ms <= LAST_KEYED;
 
 export const parseSinceArgument = (value: unknown, field = "since"): Parsed<number> => {
   if (value === undefined) return { ok: true, value: 0 };
@@ -475,16 +479,13 @@ export const parseSinceArgument = (value: unknown, field = "since"): Parsed<numb
       : fail(`${field} must be epoch milliseconds`);
   }
   if (typeof value !== "string") return fail(`${field} must be an ISO 8601 time, date or epoch ms`);
-  if (/^\d+$/.test(value)) {
-    const ms = Number(value);
-    return representable(ms)
-      ? { ok: true, value: ms }
-      : fail(`${field} ${value} is past the last instant a date can name`);
-  }
-  const parsed = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value);
-  return Number.isNaN(parsed)
-    ? fail(`${field} ${value} is neither epoch ms nor ISO 8601`)
-    : { ok: true, value: parsed };
+  const parsed = /^\d+$/.test(value)
+    ? Number(value)
+    : Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value);
+  if (Number.isNaN(parsed)) return fail(`${field} ${value} is neither epoch ms nor ISO 8601`);
+  return representable(parsed)
+    ? { ok: true, value: parsed }
+    : fail(`${field} ${value} falls outside the years 0000 to 9999`);
 };
 
 // No scope means every memory. A search that quietly covered global alone answered a question

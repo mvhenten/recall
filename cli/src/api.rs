@@ -1406,14 +1406,20 @@ impl Client {
         request.header("authorization", format!("Bearer {}", self.config.token))
     }
 
-    /// `GET /v2/usage`, answered as the service's own JSON, which is the document recall_usage
-    /// answers.
-    pub fn usage(&self, window: &UsageWindow, period: Option<&str>) -> Result<String> {
+    /// `GET /v2/usage`, the service's own JSON as it arrives, which is the document recall_usage
+    /// answers. A report is read a buffer at a time, the way a transcript is, rather than gathered
+    /// in memory first.
+    pub fn usage(&self, window: &UsageWindow, period: Option<&str>) -> Result<ureq::BodyReader<'static>> {
         self.read_usage("/v2/usage", window, [("period", period)])
     }
 
     /// `GET /v2/usage/sessions`, answered as the document recall_session_usage answers.
-    pub fn session_usage(&self, window: &UsageWindow, session: Option<&str>, limit: Option<&str>) -> Result<String> {
+    pub fn session_usage(
+        &self,
+        window: &UsageWindow,
+        session: Option<&str>,
+        limit: Option<&str>,
+    ) -> Result<ureq::BodyReader<'static>> {
         self.read_usage("/v2/usage/sessions", window, [("session", session), ("limit", limit)])
     }
 
@@ -1422,7 +1428,7 @@ impl Client {
         path: &str,
         window: &UsageWindow,
         extra: [(&str, Option<&str>); N],
-    ) -> Result<String> {
+    ) -> Result<ureq::BodyReader<'static>> {
         let given = [
             ("from", window.from.as_deref()),
             ("to", window.to.as_deref()),
@@ -1433,7 +1439,7 @@ impl Client {
             .chain(extra)
             .filter_map(|(key, value)| value.map(|value| (key, value)));
         let response = self.authed(self.agent.get(self.url(path)).query_pairs(pairs)).call()?;
-        Ok(check(response, "reading usage")?.body_mut().read_to_string()?)
+        Ok(check(response, "reading usage")?.into_body().into_reader())
     }
 
     pub fn devices(&self) -> Result<Vec<Device>> {

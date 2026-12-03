@@ -1354,19 +1354,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         Command::Usage { window, period } => {
-            let report = client()?.usage(&window, period.as_deref())?;
+            let mut report = client()?.usage(&window, period.as_deref())?;
             if cli.json {
-                println!("{report}");
+                std::io::copy(&mut report, &mut std::io::stdout().lock())?;
             } else {
-                print!("{}", markdown::render_usage(&serde_json::from_str(&report)?));
+                print!("{}", markdown::render_usage(&serde_json::from_reader(report)?));
             }
         }
         Command::SessionUsage { window, session, limit } => {
-            let list = client()?.session_usage(&window, session.as_deref(), limit.as_deref())?;
+            let mut list = client()?.session_usage(&window, session.as_deref(), limit.as_deref())?;
             if cli.json {
-                println!("{list}");
+                std::io::copy(&mut list, &mut std::io::stdout().lock())?;
             } else {
-                print!("{}", markdown::render_session_usage(&serde_json::from_str(&list)?));
+                print!("{}", markdown::render_session_usage(&serde_json::from_reader(list)?));
             }
         }
         Command::Repo => match current_repo_tag() {
