@@ -126,6 +126,7 @@ describe("the connector handshake", () => {
     expect(result.capabilities).toEqual({ tools: {} });
     expect((result.serverInfo as { name: string }).name).toBe("recall");
     expect(result.instructions).toContain("durable memory");
+    expect(result.instructions).toContain('call recall_list once with tags ["standard"] and limit 100');
 
     const listed = await mcp.call("tools/list");
     const tools = (listed.result as { tools: ToolDefinition[] }).tools;
