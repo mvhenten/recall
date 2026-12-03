@@ -504,7 +504,9 @@ type ShareChange =
   | { do: "email"; address: unknown }
   | { do: "revoke"; scope: RevokeScope };
 
-// What a change came to. gone is an extend or relink with no live link, or a revoke of no row.
+// What a change came to. gone is an extend or relink with no live link, or a revoke of one id that
+// names no row; a collection revoke of no row is revoked with a count of 0. email-full is the cap on
+// email shares, which REST answers 409 rather than the 400 of a refused input.
 type ShareOutcome =
   | { kind: "minted"; share: ShareRecord; address: string; replaced: boolean }
   | { kind: "link-held" }
@@ -513,6 +515,7 @@ type ShareOutcome =
   | { kind: "revoked"; count: number }
   | { kind: "gone" }
   | { kind: "bad-share-id"; error: string }
+  | { kind: "email-full"; error: string }
   | { kind: "refused"; error: string };
 
 export interface App {
@@ -1306,7 +1309,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const addresses = (await artifactShareList(db, userId, name, now)).filter((one) => one.mode === "email");
       if (!addresses.some((one) => one.subject === address.value) && addresses.length >= MAX_EMAIL_SHARES) {
         return {
-          kind: "refused",
+          kind: "email-full",
           error: `${name} holds ${MAX_EMAIL_SHARES} email shares, the most one artifact takes, so ${address.value} was not shared.`,
         };
       }
@@ -1368,7 +1371,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (todo === "email") {
       const typed = form.get("address") ?? "";
       const outcome = await changeShares(db, host, record, { do: "email", address: typed }, now);
-      if (outcome.kind === "refused") {
+      if (outcome.kind === "refused" || outcome.kind === "email-full") {
         return kept({ flash: { tone: "refused", text: outcome.error }, emailDraft: typed });
       }
       if (outcome.kind !== "emailed") throw new Error(`an email share answered ${outcome.kind}`);
