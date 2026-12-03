@@ -127,9 +127,13 @@ describe("the connector handshake", () => {
     expect((result.serverInfo as { name: string }).name).toBe("recall");
     expect(result.instructions).toContain("durable memory");
     expect(result.instructions).toContain('call recall_list once with tags ["standard"] and limit 100');
+    expect(result.instructions).toContain("Otherwise read the answer later with recall_inbox_thread.");
 
     const listed = await mcp.call("tools/list");
     const tools = (listed.result as { tools: ToolDefinition[] }).tools;
+    expect(tools.find((tool) => tool.name === "recall_inbox_post")?.description).toContain(
+      "Every question for the user always goes here, never in chat: post kind question with enough context to be answered cold, numbered options with your recommendation first, and your session_id.",
+    );
     artifactToolSchemas(tools);
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "recall_artifacts",
