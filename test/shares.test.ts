@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { ArtifactView } from "../src/artifacts";
+import { accountStoreOf } from "../src/db";
 import {
   hashShareToken,
   MAX_EMAIL_SHARES,
@@ -15,9 +16,51 @@ import {
   type ShareView,
   shareTimeLeft,
 } from "../src/shares";
+import { createLinkShare, replaceLiveLinkShare } from "../src/store";
 import { ARTIFACT_AUDIENCE, type Client, harness } from "./harness";
 
 const DAY = 86_400_000;
+
+describe("a relink in the share store", () => {
+  const db = accountStoreOf(env.DB);
+  const AT = 1_000_000;
+  const input = async (name: string, at: number) => ({
+    shareId: newShareId(),
+    userId: "relink-owner",
+    name,
+    subject: await hashShareToken(newShareToken()),
+    at,
+    expiresAt: at + SHARE_WINDOW_MS,
+  });
+  const rows = (name: string) =>
+    env.DB.prepare("SELECT * FROM artifact_shares WHERE user_id = ? AND name = ?").bind("relink-owner", name).all();
+
+  it("puts a new token on the live link and retires the old one", async () => {
+    const live = await createLinkShare(db, await input("relink-live", AT));
+    const next = await input("relink-live", AT + DAY);
+    const replaced = await replaceLiveLinkShare(db, next, AT + DAY);
+    expect(replaced).toMatchObject({
+      shareId: next.shareId,
+      subject: next.subject,
+      expiresAt: next.expiresAt,
+      uses: 0,
+    });
+    expect(replaced?.shareId).not.toBe(live?.shareId);
+    expect((await rows("relink-live")).results).toHaveLength(1);
+  });
+
+  it("writes nothing and answers null where the link has expired or never was", async () => {
+    await createLinkShare(db, await input("relink-expired", AT));
+    const before = (await rows("relink-expired")).results;
+    expect(before).toHaveLength(1);
+    const late = AT + SHARE_WINDOW_MS;
+    expect(await replaceLiveLinkShare(db, await input("relink-expired", late), late)).toBeNull();
+    expect((await rows("relink-expired")).results).toEqual(before);
+
+    expect(await replaceLiveLinkShare(db, await input("relink-absent", AT), AT)).toBeNull();
+    expect((await rows("relink-absent")).results).toEqual([]);
+  });
+});
 
 describe("the address an email share is made for", () => {
   it("lower-cases and trims what was typed, so one address is one share", () => {

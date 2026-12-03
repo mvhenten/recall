@@ -371,6 +371,19 @@ describe("the share page", () => {
     expect(gone.html).not.toContain("jo@example.org");
   });
 
+  it("flashes a relink after a revoke as gone and mints nothing", async () => {
+    const o = await owner();
+    await publishDocument(o.alice, "release-notes");
+    await post(o, "release-notes", { do: "link" });
+    await post(o, "release-notes", { do: "revoke-all" });
+
+    const relinked = await post(o, "release-notes", { do: "relink" });
+    expect(relinked.html).toContain("That share is already gone.");
+    expect(relinked.html).not.toContain("/link/");
+    expect(relinked.html).toContain("release-notes is shared with nobody.");
+    expect((await sharePage(o, "release-notes")).html).toContain("release-notes is shared with nobody.");
+  });
+
   it("carries a share count on the Artifacts row that is itself the link to the share page", async () => {
     const o = await owner();
     await publishDocument(o.alice, "quarterly-plan");

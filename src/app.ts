@@ -317,6 +317,7 @@ import {
   recordUsage,
   releaseArtifactName,
   replaceLinkShare,
+  replaceLiveLinkShare,
   requestPeek,
   resolveArtifact,
   revokeShares,
@@ -492,6 +493,27 @@ export interface TenantCall {
   embed(texts: string[]): Promise<Float32Array[]>;
   artifacts: { hostname: string; dashboard: string; sharing: boolean } | null;
 }
+
+// One change to one artifact's shares. link mints a link where none is live; relink replaces the
+// live link's address and only that; mint-link is the REST POST, which mints or replaces either way.
+type ShareChange =
+  | { do: "link" }
+  | { do: "relink" }
+  | { do: "mint-link" }
+  | { do: "extend" }
+  | { do: "email"; address: unknown }
+  | { do: "revoke"; scope: RevokeScope };
+
+// What a change came to. gone is an extend or relink with no live link, or a revoke of no row.
+type ShareOutcome =
+  | { kind: "minted"; share: ShareRecord; address: string; replaced: boolean }
+  | { kind: "link-held" }
+  | { kind: "emailed"; share: ShareRecord; address: string; recipient: string; renewed: boolean }
+  | { kind: "extended"; share: ShareRecord }
+  | { kind: "revoked"; count: number }
+  | { kind: "gone" }
+  | { kind: "bad-share-id"; error: string }
+  | { kind: "refused"; error: string };
 
 export interface App {
   fetch(request: Request, env: AppEnv): Promise<Response>;
@@ -1254,54 +1276,39 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return sharesPage(email, live, url, { kind: "page", page });
   };
 
-  // Every mutation the page posts, each one write against the artifact's own shares. Nothing is a
-  // redirect: the response carries the page, because a minted address exists on that one response
-  // and nowhere else.
-  const shareMutation = async (
+  // Every change to one artifact's shares, as data, with what came of it. It writes the share
+  // store and nothing else, and knows nothing of HTTP or HTML: each caller renders the outcome.
+  const changeShares = async (
     db: AccountDb,
     host: ArtifactSurface,
     record: ArtifactRecord,
-    shares: ShareView[],
-    form: URLSearchParams,
+    change: ShareChange,
     now: number,
-  ): Promise<ShareState> => {
+  ): Promise<ShareOutcome> => {
     const { ownerUserId: userId, name } = record;
     const expiresAt = now + SHARE_WINDOW_MS;
-    const kept = (extra: Partial<ShareState>): ShareState => ({
-      shares,
-      flash: null,
-      minted: null,
-      ask: null,
-      emailDraft: "",
-      ...extra,
-    });
-    const mintedLink = async (replacing: boolean): Promise<ShareState> => {
-      const token = newShareToken();
-      const input = { shareId: newShareId(), userId, name, subject: await hashShareToken(token), at: now, expiresAt };
-      const made = replacing ? await replaceLinkShare(db, input) : await createLinkShare(db, input);
-      // A live link refused the write, which is the one reload worth catching: the page asks
-      // whether to retire the address already in use rather than minting a second one.
-      if (made === null) return kept({ ask: { kind: "relink" } });
-      return kept({
-        shares: relisted(shares, shareViewOf(made)),
-        minted: { mode: "link", address: shareAddress(host, "link", token), expiresAt: made.expiresAt },
-      });
-    };
-    const todo = form.get("do") ?? "";
-    if (todo === "email") {
-      const typed = form.get("address") ?? "";
-      const address = parseShareAddress(typed);
-      if (!address.ok) return kept({ flash: { tone: "refused", text: address.error }, emailDraft: typed });
-      const addresses = shares.filter((share) => share.mode === "email");
-      const renewing = addresses.some((share) => share.mode === "email" && share.address === address.value);
-      if (!renewing && addresses.length >= MAX_EMAIL_SHARES) {
-        return kept({
-          flash: {
-            tone: "refused",
-            text: `${name} holds ${MAX_EMAIL_SHARES} email shares, the most one artifact takes, so ${address.value} was not shared.`,
-          },
-          emailDraft: typed,
-        });
+    if (change.do === "revoke") {
+      const { scope } = change;
+      if (scope.kind === "one") {
+        const shareId = parseShareId(scope.shareId);
+        if (!shareId.ok) return { kind: "bad-share-id", error: shareId.error };
+      }
+      const count = await revokeShares(db, userId, name, scope);
+      return count === 0 && scope.kind === "one" ? { kind: "gone" } : { kind: "revoked", count };
+    }
+    if (change.do === "extend") {
+      const share = await extendLinkShare(db, userId, name, now, expiresAt);
+      return share === null ? { kind: "gone" } : { kind: "extended", share };
+    }
+    if (change.do === "email") {
+      const address = parseShareAddress(change.address);
+      if (!address.ok) return { kind: "refused", error: address.error };
+      const addresses = (await artifactShareList(db, userId, name, now)).filter((one) => one.mode === "email");
+      if (!addresses.some((one) => one.subject === address.value) && addresses.length >= MAX_EMAIL_SHARES) {
+        return {
+          kind: "refused",
+          error: `${name} holds ${MAX_EMAIL_SHARES} email shares, the most one artifact takes, so ${address.value} was not shared.`,
+        };
       }
       await deleteDeadEmailShare(db, userId, name, address.value, now);
       const made = await createEmailShare(db, {
@@ -1312,35 +1319,98 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         at: now,
         expiresAt,
       });
+      return {
+        kind: "emailed",
+        share: made.share,
+        address: shareAddress(host, "email", made.share.shareId),
+        recipient: address.value,
+        renewed: made.renewed,
+      };
+    }
+    const held =
+      change.do === "mint-link" && (await artifactShareList(db, userId, name, now)).some((one) => one.mode === "link");
+    const token = newShareToken();
+    const input = { shareId: newShareId(), userId, name, subject: await hashShareToken(token), at: now, expiresAt };
+    if (change.do === "link") {
+      const share = await createLinkShare(db, input);
+      if (share === null) return { kind: "link-held" };
+      return { kind: "minted", share, address: shareAddress(host, "link", token), replaced: false };
+    }
+    if (change.do === "relink") {
+      const share = await replaceLiveLinkShare(db, input, now);
+      if (share === null) return { kind: "gone" };
+      return { kind: "minted", share, address: shareAddress(host, "link", token), replaced: true };
+    }
+    const share = await replaceLinkShare(db, input);
+    return { kind: "minted", share, address: shareAddress(host, "link", token), replaced: held };
+  };
+
+  // The page's posts, rendered from what changeShares made of them. Nothing is a redirect: the
+  // response carries the page, because a minted address exists on that one response and nowhere
+  // else.
+  const shareMutation = async (
+    db: AccountDb,
+    host: ArtifactSurface,
+    record: ArtifactRecord,
+    shares: ShareView[],
+    form: URLSearchParams,
+    now: number,
+  ): Promise<ShareState> => {
+    const kept = (extra: Partial<ShareState>): ShareState => ({
+      shares,
+      flash: null,
+      minted: null,
+      ask: null,
+      emailDraft: "",
+      ...extra,
+    });
+    const todo = form.get("do") ?? "";
+    if (todo === "email") {
+      const typed = form.get("address") ?? "";
+      const outcome = await changeShares(db, host, record, { do: "email", address: typed }, now);
+      if (outcome.kind === "refused") {
+        return kept({ flash: { tone: "refused", text: outcome.error }, emailDraft: typed });
+      }
+      if (outcome.kind !== "emailed") throw new Error(`an email share answered ${outcome.kind}`);
       return kept({
-        shares: relisted(shares, shareViewOf(made.share)),
-        flash: made.renewed
-          ? { tone: "done", text: `${address.value} already held a share, so its expiry moved instead.` }
+        shares: relisted(shares, shareViewOf(outcome.share)),
+        flash: outcome.renewed
+          ? { tone: "done", text: `${outcome.recipient} already held a share, so its expiry moved instead.` }
           : null,
         minted: {
           mode: "email",
-          address: shareAddress(host, "email", made.share.shareId),
-          recipient: address.value,
-          expiresAt: made.share.expiresAt,
+          address: outcome.address,
+          recipient: outcome.recipient,
+          expiresAt: outcome.share.expiresAt,
         },
       });
     }
-    if (todo === "link") return mintedLink(false);
-    if (todo === "relink") return mintedLink(true);
-    if (todo === "extend") {
-      const extended = await extendLinkShare(db, userId, name, now, expiresAt);
-      if (extended === null) return kept({ flash: GONE_FLASH });
+    if (todo === "link" || todo === "relink") {
+      const outcome = await changeShares(db, host, record, { do: todo }, now);
+      // A live link refused the write, which is the one reload worth catching: the page asks
+      // whether to retire the address already in use rather than minting a second one.
+      if (outcome.kind === "link-held") return kept({ ask: { kind: "relink" } });
+      if (outcome.kind === "gone") return kept({ flash: GONE_FLASH });
+      if (outcome.kind !== "minted") throw new Error(`a link share answered ${outcome.kind}`);
       return kept({
-        shares: relisted(shares, shareViewOf(extended)),
-        flash: { tone: "done", text: `The link share now stops working on ${dayOf(extended.expiresAt)}.` },
+        shares: relisted(shares, shareViewOf(outcome.share)),
+        minted: { mode: "link", address: outcome.address, expiresAt: outcome.share.expiresAt },
+      });
+    }
+    if (todo === "extend") {
+      const outcome = await changeShares(db, host, record, { do: "extend" }, now);
+      if (outcome.kind !== "extended") return kept({ flash: GONE_FLASH });
+      return kept({
+        shares: relisted(shares, shareViewOf(outcome.share)),
+        flash: { tone: "done", text: `The link share now stops working on ${dayOf(outcome.share.expiresAt)}.` },
       });
     }
     if (todo === "revoke") {
       const shareId = form.get("share") ?? "";
       const going = shares.find((share) => share.shareId === shareId);
       if (going === undefined) return kept({ flash: GONE_FLASH });
-      const revoked = await revokeShares(db, userId, name, { kind: "one", shareId });
-      if (revoked === 0) return kept({ flash: GONE_FLASH });
+      const outcome = await changeShares(db, host, record, { do: "revoke", scope: { kind: "one", shareId } }, now);
+      if (outcome.kind !== "revoked") return kept({ flash: GONE_FLASH });
       return kept({
         shares: shares.filter((share) => share.shareId !== shareId),
         flash: {
@@ -1350,10 +1420,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       });
     }
     if (todo === "revoke-all") {
-      const revoked = await revokeShares(db, userId, name, { kind: "all" });
+      const outcome = await changeShares(db, host, record, { do: "revoke", scope: { kind: "all" } }, now);
+      const count = outcome.kind === "revoked" ? outcome.count : 0;
       return kept({
         shares: [],
-        flash: revoked === 0 ? GONE_FLASH : { tone: "done", text: `Every share on ${name} is revoked.` },
+        flash: count === 0 ? GONE_FLASH : { tone: "done", text: `Every share on ${record.name} is revoked.` },
       });
     }
     return kept({});

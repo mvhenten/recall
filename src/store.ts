@@ -2319,6 +2319,36 @@ export const replaceLinkShare = async (db: AccountDb, input: ShareInput): Promis
   return toShare(row);
 };
 
+// A relink: a new token on the link share that is live now, and nothing where none is. A revoked or
+// expired link stays gone rather than coming back as a new public address nobody asked for.
+export const replaceLiveLinkShare = async (
+  db: AccountDb,
+  input: ShareInput,
+  now: number,
+): Promise<ShareRecord | null> => {
+  const row = await db
+    .update(artifactShares)
+    .set({
+      shareId: input.shareId,
+      subject: input.subject,
+      createdAt: input.at,
+      expiresAt: input.expiresAt,
+      lastUsedAt: input.at,
+      uses: 0,
+    })
+    .where(
+      and(
+        eq(artifactShares.userId, input.userId),
+        eq(artifactShares.name, input.name),
+        eq(artifactShares.mode, "link"),
+        gt(artifactShares.expiresAt, now),
+      ),
+    )
+    .returning(SHARE_FIELDS)
+    .get();
+  return row === undefined ? null : toShare(row);
+};
+
 // The window moved forward on a live link share. A row that is already gone changes nothing and
 // answers null, which the page draws as the share having been revoked by another request.
 export const extendLinkShare = async (
