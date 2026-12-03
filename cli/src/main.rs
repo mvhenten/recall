@@ -385,6 +385,30 @@ enum Command {
         #[arg(long, default_value_t = 10, help = "How many sessions --search answers with")]
         limit: u32,
     },
+    #[command(about = "What your sessions spent, by bucket, by repository and by model")]
+    Usage {
+        #[command(flatten)]
+        window: api::UsageWindow,
+        #[arg(
+            long,
+            value_parser = ["day", "week", "month"],
+            help = "Bucket grain: day (default), week starting Monday, or month"
+        )]
+        period: Option<String>,
+    },
+    #[command(about = "What each session spent, newest activity first")]
+    SessionUsage {
+        #[command(flatten)]
+        window: api::UsageWindow,
+        #[arg(
+            long,
+            value_name = "NAME",
+            help = "One session, by its name, its handle or its Claude Code session id; every session when omitted"
+        )]
+        session: Option<String>,
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=100), help = "At most this many sessions (default 20)")]
+        limit: Option<u32>,
+    },
     #[command(about = "Send a message to another host signed in as you, or to one session on it")]
     Send {
         #[arg(
@@ -1331,6 +1355,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         if device.current { "  (this device)" } else { "" }
                     );
                 }
+            }
+        }
+        Command::Usage { window, period } => {
+            let report = client()?.usage(&window, period.as_deref())?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                print!("{}", markdown::render_usage(&report));
+            }
+        }
+        Command::SessionUsage { window, session, limit } => {
+            let list = client()?.session_usage(&window, session.as_deref(), limit)?;
+            if cli.json {
+                print_json(&list)?;
+            } else {
+                print!("{}", markdown::render_session_usage(&list));
             }
         }
         Command::Repo => match current_repo_tag() {

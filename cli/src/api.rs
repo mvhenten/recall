@@ -612,6 +612,119 @@ pub struct Device {
     pub current: bool,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenSplit {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
+    pub total_tokens: i64,
+    pub cache_hit_rate: f64,
+}
+
+/// One model's reading. `cost` is None where the service's price table names no such model.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsage {
+    pub provider: String,
+    pub model: String,
+    #[serde(flatten)]
+    pub split: TokenSplit,
+    pub cost: Option<f64>,
+}
+
+/// A reading over several models. `cost` is None where none of them carries a price, and
+/// `cost_is_floor` marks a mix of priced and unpriced ones, which `unpriced_models` names.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenReport {
+    #[serde(flatten)]
+    pub split: TokenSplit,
+    pub cost: Option<f64>,
+    pub cost_is_floor: bool,
+    pub unpriced_models: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UsageTotals {
+    #[serde(flatten)]
+    pub report: TokenReport,
+    pub turns: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UsageBucket {
+    pub bucket: String,
+    #[serde(flatten)]
+    pub totals: UsageTotals,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UsageRepo {
+    pub repo: String,
+    #[serde(flatten)]
+    pub totals: UsageTotals,
+}
+
+/// What `GET /v2/usage` answers, the document the recall_usage tool returns.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UsageReport {
+    pub from: String,
+    pub to: String,
+    pub period: String,
+    pub repo: Option<String>,
+    pub totals: UsageTotals,
+    pub buckets: Vec<UsageBucket>,
+    pub repos: Vec<UsageRepo>,
+    pub models: Vec<ModelUsage>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionUsage {
+    pub session_id: String,
+    pub name: String,
+    pub agent_name: String,
+    pub host: String,
+    pub cwd: String,
+    pub repo: String,
+    pub started_at: String,
+    pub last_activity_at: String,
+    pub running: bool,
+    pub turns: i64,
+    pub accounts: Vec<String>,
+    pub models: Vec<ModelUsage>,
+    #[serde(flatten)]
+    pub report: TokenReport,
+}
+
+/// What `GET /v2/usage/sessions` answers, the document the recall_session_usage tool returns.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SessionUsageList {
+    pub from: String,
+    pub to: String,
+    pub repo: Option<String>,
+    pub sessions: Vec<SessionUsage>,
+}
+
+/// The arguments the two usage readings share, each crossing only where it was given.
+#[derive(Debug, Default, clap::Args)]
+pub struct UsageWindow {
+    #[arg(
+        long,
+        help = "First UTC day to count, as an ISO 8601 date or time, or epoch ms; defaults to 30 days back"
+    )]
+    pub from: Option<String>,
+    #[arg(long, help = "Last UTC day to count, inclusive; defaults to today")]
+    pub to: Option<String>,
+    #[arg(
+        long,
+        help = "Count only this repository, as recorded (repo:github.com/owner/project) or by an unambiguous tail of it, such as owner/project"
+    )]
+    pub repo: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Devices {
     devices: Vec<Device>,
@@ -1299,6 +1412,46 @@ impl Client {
 
     fn authed<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
         request.header("authorization", format!("Bearer {}", self.config.token))
+    }
+
+    pub fn usage(&self, window: &UsageWindow, period: Option<&str>) -> Result<UsageReport> {
+        self.read_usage("/v2/usage", window, &[("period", period.map(str::to_string))])
+    }
+
+    pub fn session_usage(
+        &self,
+        window: &UsageWindow,
+        session: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<SessionUsageList> {
+        let extra = [
+            ("session", session.map(str::to_string)),
+            ("limit", limit.map(|limit| limit.to_string())),
+        ];
+        self.read_usage("/v2/usage/sessions", window, &extra)
+    }
+
+    fn read_usage<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        window: &UsageWindow,
+        extra: &[(&str, Option<String>)],
+    ) -> Result<T> {
+        let given = [("from", &window.from), ("to", &window.to), ("repo", &window.repo)];
+        let params: Vec<String> = given
+            .into_iter()
+            .chain(extra.iter().map(|(key, value)| (*key, value)))
+            .filter_map(|(key, value)| value.as_ref().map(|value| format!("{key}={}", encode(value))))
+            .collect();
+        let query = if params.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", params.join("&"))
+        };
+        let response = self
+            .authed(self.agent.get(self.url(&format!("{path}{query}"))))
+            .call()?;
+        Ok(check(response, "reading usage")?.body_mut().read_json()?)
     }
 
     pub fn devices(&self) -> Result<Vec<Device>> {

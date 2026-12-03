@@ -1,6 +1,6 @@
 use crate::api::{
     Artifact, Audience, BoardEntry, BoardMessage, HeldFile, Hit, Injected, Memory, PastSession, Peek, PeekState,
-    ScopeCount, Session, SessionHit, Share,
+    ScopeCount, Session, SessionHit, SessionUsageList, Share, TokenSplit, UsageReport, UsageTotals,
 };
 use crate::sessions;
 use jiff::Timestamp;
@@ -489,6 +489,129 @@ pub fn render_board(entries: &[BoardEntry], now: i64) -> String {
         .collect()
 }
 
+/// A cost in dollars: "unpriced" where no model it covers carries a price, and a floor where only
+/// some of them do, so an unpriced model never reads as free.
+fn dollars(cost: Option<f64>, floor: bool) -> String {
+    match cost {
+        None => "unpriced".to_string(),
+        Some(cost) if floor => format!("at least ${cost:.2}"),
+        Some(cost) => format!("${cost:.2}"),
+    }
+}
+
+fn tokens(split: &TokenSplit) -> String {
+    format!(
+        "{} tokens ({} input, {} output, {} cache read, {} cache write, {:.0}% cache hit)",
+        split.total_tokens,
+        split.input_tokens,
+        split.output_tokens,
+        split.cache_read_tokens,
+        split.cache_write_tokens,
+        split.cache_hit_rate * 100.0
+    )
+}
+
+fn spent(totals: &UsageTotals) -> String {
+    let report = &totals.report;
+    format!(
+        "{}, {} turns, {}",
+        dollars(report.cost, report.cost_is_floor),
+        totals.turns,
+        tokens(&report.split)
+    )
+}
+
+fn window(from: &str, to: &str, repo: &Option<String>) -> String {
+    match repo {
+        Some(repo) => format!("{from} to {to} in {}", repo_name(repo)),
+        None => format!("{from} to {to}"),
+    }
+}
+
+fn repo_name(repo: &str) -> &str {
+    if repo.is_empty() { "no repository" } else { repo }
+}
+
+fn unpriced(models: &[String]) -> String {
+    if models.is_empty() {
+        String::new()
+    } else {
+        format!("\nNo price for {}.\n", models.join(", "))
+    }
+}
+
+pub fn render_usage(report: &UsageReport) -> String {
+    let buckets: String = report
+        .buckets
+        .iter()
+        .map(|bucket| format!("- {}: {}\n", bucket.bucket, spent(&bucket.totals)))
+        .collect();
+    let repos: String = report
+        .repos
+        .iter()
+        .map(|repo| format!("- {}: {}\n", repo_name(&repo.repo), spent(&repo.totals)))
+        .collect();
+    let models: String = report
+        .models
+        .iter()
+        .map(|model| {
+            format!(
+                "- {}: {}, {}\n",
+                model.model,
+                dollars(model.cost, false),
+                tokens(&model.split)
+            )
+        })
+        .collect();
+    format!(
+        "## Usage {}\n\n{}\n\n### By {}\n\n{buckets}\n### By repository\n\n{repos}\n### By model\n\n{models}{}",
+        window(&report.from, &report.to, &report.repo),
+        spent(&report.totals),
+        report.period,
+        unpriced(&report.totals.report.unpriced_models)
+    )
+}
+
+pub fn render_session_usage(list: &SessionUsageList) -> String {
+    let sessions: String = list
+        .sessions
+        .iter()
+        .map(|session| {
+            let report = &session.report;
+            format!(
+                "- **{}** ({}) {}, {} turns, {}\n  {} · {} · {} to {}{}\n",
+                if session.name.is_empty() {
+                    &session.session_id
+                } else {
+                    &session.name
+                },
+                session.session_id,
+                dollars(report.cost, report.cost_is_floor),
+                session.turns,
+                tokens(&report.split),
+                session.host,
+                if session.repo.is_empty() {
+                    &session.cwd
+                } else {
+                    &session.repo
+                },
+                session.started_at,
+                session.last_activity_at,
+                if session.running { " (running)" } else { "" }
+            )
+        })
+        .collect();
+    format!(
+        "## Session usage {}\n\n{}",
+        window(&list.from, &list.to, &list.repo),
+        if sessions.is_empty() {
+            "No session spent anything in this window.\n".to_string()
+        } else {
+            sessions
+        }
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,6 +636,33 @@ mod tests {
             share_id: "sh_two".into(),
             ..link_share(name, 0)
         }
+    }
+
+    #[test]
+    fn a_usage_report_prints_as_the_service_sent_it_and_never_prices_an_unpriced_model_as_free() {
+        let split = r#""inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 90, "cacheWriteTokens": 5, "totalTokens": 125, "cacheHitRate": 0.9"#;
+        let totals = format!(r#"{split}, "cost": 1.5, "costIsFloor": true, "unpricedModels": ["gpt-x"], "turns": 3"#);
+        let sent: serde_json::Value = serde_json::from_str(&format!(
+            r#"{{"from": "2026-11-01", "to": "2026-11-30", "period": "week", "repo": null,
+                "totals": {{{totals}}},
+                "buckets": [{{"bucket": "2026-11-02", {totals}}}],
+                "repos": [{{"repo": "", {totals}}}],
+                "models": [{{"provider": "claude", "model": "claude-opus-5-5", {split}, "cost": 1.5}},
+                           {{"provider": "openai", "model": "gpt-x", {split}, "cost": null}}]}}"#
+        ))
+        .unwrap();
+        let report: UsageReport = serde_json::from_value(sent.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&report).unwrap(), sent);
+        let rendered = render_usage(&report);
+        assert!(rendered.contains("## Usage 2026-11-01 to 2026-11-30\n"), "{rendered}");
+        assert!(
+            rendered.contains("### By week\n\n- 2026-11-02: at least $1.50, 3 turns, 125 tokens"),
+            "{rendered}"
+        );
+        assert!(rendered.contains("- no repository: at least $1.50"), "{rendered}");
+        assert!(rendered.contains("- gpt-x: unpriced, 125 tokens"), "{rendered}");
+        assert!(rendered.contains("90% cache hit"), "{rendered}");
+        assert!(rendered.ends_with("No price for gpt-x.\n"), "{rendered}");
     }
 
     #[test]

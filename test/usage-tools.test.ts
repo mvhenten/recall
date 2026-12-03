@@ -79,7 +79,7 @@ const spending = async () => {
     cacheWriteTokens: 0,
     cacheReadTokens: 0,
   });
-  return { h, mcp };
+  return { h, mcp, client };
 };
 
 type Connector = Awaited<ReturnType<typeof spending>>["mcp"];
@@ -258,5 +258,26 @@ describe("usage tools", () => {
 
     const rollup = await usage(mcp, { from: "2026-11-02", to: "2026-11-02", repo: "recall" });
     expect(rollup.totals.cost).toBe(recall?.cost);
+  });
+
+  // The CLI reads the same two documents over HTTP, so a figure on the command line is the figure a
+  // chat reads.
+  it("answers the CLI's reads over HTTP with the tools' own documents", async () => {
+    const { mcp, client } = await spending();
+    const read = async (path: string): Promise<unknown> => {
+      const response = await client.request("GET", path);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await read("/v2/usage?period=week&repo=recall")).toEqual(
+      await usage(mcp, { period: "week", repo: "recall" }),
+    );
+    expect(await read("/v2/usage/sessions?session=s-reader&limit=1")).toEqual(
+      await mcp.json("recall_session_usage", { session: "s-reader", limit: 1 }),
+    );
+
+    const refused = await client.request("GET", "/v2/usage/sessions?limit=0");
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: "limit must be a whole number from 1 to 100" });
   });
 });

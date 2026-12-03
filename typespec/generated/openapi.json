@@ -6,6 +6,129 @@
   },
   "tags": [],
   "paths": {
+    "/v2/usage": {
+      "get": {
+        "operationId": "readUsage",
+        "description": "What the account's sessions spent, as the recall_usage tool reports it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UsageWindow.from"
+          },
+          {
+            "$ref": "#/components/parameters/UsageWindow.to"
+          },
+          {
+            "$ref": "#/components/parameters/UsageWindow.repo"
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "description": "Bucket grain: day, week starting Monday, or month.",
+            "schema": {
+              "$ref": "#/components/schemas/UsagePeriod",
+              "default": "day"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/usage/sessions": {
+      "get": {
+        "operationId": "readSessionUsage",
+        "description": "What each session spent, as the recall_session_usage tool reports it.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UsageWindow.from"
+          },
+          {
+            "$ref": "#/components/parameters/UsageWindow.to"
+          },
+          {
+            "$ref": "#/components/parameters/UsageWindow.repo"
+          },
+          {
+            "name": "session",
+            "in": "query",
+            "required": false,
+            "description": "One session, by its name, its handle or its session id. Omit to take every session.",
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "At most this many sessions, newest activity first.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionUsageList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v2/webhooks": {
       "post": {
         "operationId": "registerWebhook",
@@ -212,6 +335,38 @@
     }
   },
   "components": {
+    "parameters": {
+      "UsageWindow.from": {
+        "name": "from",
+        "in": "query",
+        "required": false,
+        "description": "First UTC day to count. Defaults to 30 days back.",
+        "schema": {
+          "type": "string"
+        },
+        "explode": false
+      },
+      "UsageWindow.repo": {
+        "name": "repo",
+        "in": "query",
+        "required": false,
+        "description": "Count only this repository, named as recorded (repo:github.com/owner/project) or by any\nunambiguous tail of it, such as owner/project or project.",
+        "schema": {
+          "type": "string"
+        },
+        "explode": false
+      },
+      "UsageWindow.to": {
+        "name": "to",
+        "in": "query",
+        "required": false,
+        "description": "Last UTC day to count, inclusive. Defaults to today.",
+        "schema": {
+          "type": "string"
+        },
+        "explode": false
+      }
+    },
     "schemas": {
       "AnswerPosted": {
         "type": "object",
@@ -876,6 +1031,65 @@
           }
         }
       },
+      "ModelUsage": {
+        "type": "object",
+        "required": [
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "totalTokens",
+          "cacheHitRate",
+          "provider",
+          "model",
+          "cost"
+        ],
+        "properties": {
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Cache reads over cache reads and fresh input, from 0 to 1."
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "format": "double"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "One model's reading. `cost` is null where the price table names no such model."
+      },
       "PastSession": {
         "type": "object",
         "required": [
@@ -1349,16 +1563,337 @@
         "type": "string",
         "maxLength": 500
       },
+      "SessionUsage": {
+        "type": "object",
+        "required": [
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "totalTokens",
+          "cacheHitRate",
+          "cost",
+          "costIsFloor",
+          "unpricedModels",
+          "sessionId",
+          "name",
+          "agentName",
+          "host",
+          "cwd",
+          "repo",
+          "startedAt",
+          "lastActivityAt",
+          "running",
+          "turns",
+          "accounts",
+          "models"
+        ],
+        "properties": {
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Cache reads over cache reads and fresh input, from 0 to 1."
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "format": "double"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "costIsFloor": {
+            "type": "boolean"
+          },
+          "unpricedModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "agentName": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastActivityAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "turns": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            }
+          }
+        }
+      },
+      "SessionUsageList": {
+        "type": "object",
+        "required": ["from", "to", "repo", "sessions"],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionUsage"
+            }
+          }
+        },
+        "description": "What each session spent over one window, newest activity first."
+      },
       "TokenCount": {
         "type": "integer",
         "format": "int64",
         "minimum": 0,
         "maximum": 1000000000
       },
+      "TokenReport": {
+        "type": "object",
+        "required": [
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "totalTokens",
+          "cacheHitRate",
+          "cost",
+          "costIsFloor",
+          "unpricedModels"
+        ],
+        "properties": {
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Cache reads over cache reads and fresh input, from 0 to 1."
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "format": "double"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "costIsFloor": {
+            "type": "boolean"
+          },
+          "unpricedModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "A reading over several models. `cost` is null where none of them carries a price,\n`costIsFloor` marks a mix of priced and unpriced models, and `unpricedModels` names the ones\nleft out of the money."
+      },
+      "TokenSplit": {
+        "type": "object",
+        "required": [
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "totalTokens",
+          "cacheHitRate"
+        ],
+        "properties": {
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Cache reads over cache reads and fresh input, from 0 to 1."
+          }
+        },
+        "description": "The four token classes a reading is kept in, never folded into one number, and its cost at\nAnthropic's list prices in US dollars."
+      },
       "TranscriptLine": {
         "type": "string",
         "minLength": 1,
         "description": "One line of a transcript file, redacted, under the ordinal it holds in that file. A line that is\nnot valid UTF-8 would cross as a JSON string lossily, so it is carried as the marker\n`\\u0000base64:` and the line's own bytes in base64; the archive decodes it back and holds the\nbytes the host read. A line that is valid UTF-8 and opens with that marker is carried the same\nway, which is what makes reading one unambiguous."
+      },
+      "UsageBucket": {
+        "type": "object",
+        "required": [
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "totalTokens",
+          "cacheHitRate",
+          "cost",
+          "costIsFloor",
+          "unpricedModels",
+          "turns",
+          "bucket"
+        ],
+        "properties": {
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Cache reads over cache reads and fresh input, from 0 to 1."
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "format": "double"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "costIsFloor": {
+            "type": "boolean"
+          },
+          "unpricedModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "turns": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bucket": {
+            "type": "string",
+            "description": "The UTC day a bucket opens on."
+          }
+        }
       },
       "UsageDelta": {
         "type": "object",
@@ -1431,6 +1966,198 @@
               "type": "string"
             },
             "maxItems": 500
+          }
+        }
+      },
+      "UsagePeriod": {
+        "type": "string",
+        "enum": ["day", "week", "month"]
+      },
+      "UsageRepo": {
+        "type": "object",
+        "required": [
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "totalTokens",
+          "cacheHitRate",
+          "cost",
+          "costIsFloor",
+          "unpricedModels",
+          "turns",
+          "repo"
+        ],
+        "properties": {
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Cache reads over cache reads and fresh input, from 0 to 1."
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "format": "double"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "costIsFloor": {
+            "type": "boolean"
+          },
+          "unpricedModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "turns": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "repo": {
+            "type": "string"
+          }
+        }
+      },
+      "UsageReport": {
+        "type": "object",
+        "required": ["from", "to", "period", "repo", "totals", "buckets", "repos", "models"],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "First UTC day counted."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "Last UTC day counted, inclusive."
+          },
+          "period": {
+            "$ref": "#/components/schemas/UsagePeriod"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The repository counted, or null for every one of them."
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageBucket"
+            }
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageRepo"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            }
+          }
+        },
+        "description": "What the account's sessions spent over one window, by bucket, by repository and by model."
+      },
+      "UsageTotals": {
+        "type": "object",
+        "required": [
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheWriteTokens",
+          "totalTokens",
+          "cacheHitRate",
+          "cost",
+          "costIsFloor",
+          "unpricedModels",
+          "turns"
+        ],
+        "properties": {
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheHitRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Cache reads over cache reads and fresh input, from 0 to 1."
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number",
+                "format": "double"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "costIsFloor": {
+            "type": "boolean"
+          },
+          "unpricedModels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "turns": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
