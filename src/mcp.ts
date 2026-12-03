@@ -24,7 +24,7 @@ const BASE64_SENTINEL = /^=\?base64\?(.*)\?=$/;
 const SERVER_INFO = { name: "recall", version: manifest.version };
 
 const INSTRUCTIONS =
-  "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. This connector runs in no repository, so a call that names no tags covers global memories; name tags, or any, to look wider.";
+  "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. This connector runs in no repository, so a call that names no tags covers global memories; name tags, or any, to look wider. At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.";
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
