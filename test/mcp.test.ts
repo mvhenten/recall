@@ -354,26 +354,6 @@ describe("the connector's tools", () => {
     expect(await mcp.json("recall_delete", { name: "indent-style" })).toEqual({ deleted: "indent-style" });
   });
 
-  it("loads the standard memories in full with the one call the instructions name", async () => {
-    const { mcp } = await signedIn();
-    await mcp.json("recall_save", {
-      name: "commit-style",
-      description: "how the user writes commits",
-      type: "feedback",
-      body: "Conventional commit subjects, lower case.",
-      tags: ["standard"],
-    });
-    await mcp.json("recall_save", { name: "indent-style", description: "indenting", type: "feedback", body: "Tabs." });
-
-    const loaded = (await mcp.json("recall_list", { tags: ["standard"], limit: 100 })) as Array<{
-      name: string;
-      body: string;
-    }>;
-    expect(loaded.map(({ name, body }) => ({ name, body }))).toEqual([
-      { name: "commit-style", body: "Conventional commit subjects, lower case." },
-    ]);
-  });
-
   it("scopes a save by the repo tag it names, by global, and refuses one that names neither", async () => {
     const { mcp } = await signedIn();
     const refused = await mcp

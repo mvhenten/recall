@@ -107,7 +107,7 @@ Both modes add matching memories to each prompt.
 
 `recall mcp` serves the operations as MCP tools for a harness that speaks MCP and has no shell of its own: `recall_search`, `recall_get`, `recall_list`, `recall_save`, `recall_edit`, `recall_delete`, `recall_publish`, `recall_artifacts` and `recall_unpublish`. The inbox tools `recall_inbox_post`, `recall_inbox_unread`, `recall_inbox_thread` and `recall_inbox_mark_read` are always available; `recall_send`, `recall_order` and `recall_peek` are registered while messaging is on. They tag like the CLI, from the directory the harness runs in, and `recall_save` tags `user` and `feedback` memories global unless told otherwise. A failure comes back as a tool error with the CLI's message, such as `run recall login`. Register it where you want it; the Claude Code plugin does not.
 
-Tag a memory `standard` to make it a standing instruction. The MCP initialize result tells the model to load every `standard` memory with one `recall_list` call before its first reply in a session, and to follow them. The tag is the only convention, and you decide which memories carry it.
+Tag a memory `standard` to make it a standing instruction. The MCP initialize result tells the model to load up to 100 `standard` memories with one `recall_list` call before its first reply in a session, and to follow them. The tag is the only convention, and you decide which memories carry it.
 
 ## Settings
 
