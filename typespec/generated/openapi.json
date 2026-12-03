@@ -79,7 +79,7 @@
             "name": "session",
             "in": "query",
             "required": false,
-            "description": "One session, by its name, its handle or its session id. Omit to take every session.",
+            "description": "One session, by its name, its handle or its session id. Omit to take the newest sessions in the window, up to `limit`.",
             "schema": {
               "type": "string"
             },
@@ -89,7 +89,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "At most this many sessions, newest activity first.",
+            "description": "At most this many sessions, newest activity first; 20 by default.",
             "schema": {
               "type": "integer",
               "format": "int32",
@@ -1817,7 +1817,7 @@
             "description": "Cache reads over cache reads and fresh input, from 0 to 1."
           }
         },
-        "description": "The four token classes a reading is kept in, never folded into one number, and its cost at\nAnthropic's list prices in US dollars."
+        "description": "The four token classes a reading is kept in, never folded into one number, and its cache-hit rate."
       },
       "TranscriptLine": {
         "type": "string",

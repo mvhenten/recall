@@ -308,24 +308,34 @@ export const NEVER_RECALLED_AFTER_DAYS = 14;
 
 // One window, derived once and read everywhere: the UTC days the rollup is keyed by and the epoch
 // bounds the session tables are keyed by, so a page never slices usage by one day and sessions by
-// another.
-export interface DayWindow {
-  days: string[];
+// another. A read that only filters on the window takes its bounds; a chart that draws a bar per day
+// takes the days as well.
+export interface DayBounds {
   from: string;
   to: string;
   since: number;
   until: number;
 }
 
+export interface DayWindow extends DayBounds {
+  days: string[];
+}
+
 // A window named by its two ends, which is how a caller asks for one: it closes at the last
 // instant of the day it names rather than at the midnight opening it, so a day asked for is a day
 // counted.
+export const dayBounds = (from: string, to: string): DayBounds => ({
+  from,
+  to,
+  since: Date.parse(`${from}T00:00:00Z`),
+  until: Date.parse(`${to}T00:00:00Z`) + DAY_MS - 1,
+});
+
 export const daysBetween = (from: string, to: string): DayWindow => {
-  const since = Date.parse(`${from}T00:00:00Z`);
-  const until = Date.parse(`${to}T00:00:00Z`) + DAY_MS - 1;
+  const bounds = dayBounds(from, to);
   const span: string[] = [];
-  for (let at = since; at < until; at += DAY_MS) span.push(usageDay(at));
-  return { days: span, from, to, since, until };
+  for (let at = bounds.since; at < bounds.until; at += DAY_MS) span.push(usageDay(at));
+  return { ...bounds, days: span };
 };
 
 // A window named by its length, which is how a page asks for one. It ends at the moment it is
@@ -375,7 +385,7 @@ export type UsagePeriod = (typeof usagePeriods)[number];
 // A repository is named by the tag it was recorded under, where the empty tag is a reading taken
 // outside a working copy; naming none is null and counts them all.
 export interface UsageQuery {
-  window: DayWindow;
+  window: DayBounds;
   repo: string | null;
   period: UsagePeriod;
 }
@@ -389,7 +399,7 @@ export interface UsageRow extends ModelBucket {
 // the same test the repo ranking applies, so one that opened last week and ran into today answers
 // for today; what it spent is still bounded by the window, so the two usage reads reconcile.
 export interface SessionUsageQuery {
-  window: DayWindow;
+  window: DayBounds;
   sessionId: string;
   repo: string | null;
   limit: number;

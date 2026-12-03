@@ -389,11 +389,7 @@ enum Command {
     Usage {
         #[command(flatten)]
         window: api::UsageWindow,
-        #[arg(
-            long,
-            value_parser = ["day", "week", "month"],
-            help = "Bucket grain: day (default), week starting Monday, or month"
-        )]
+        #[arg(long, help = "Bucket grain: day (default), week starting Monday, or month")]
         period: Option<String>,
     },
     #[command(about = "What each session spent, newest activity first")]
@@ -403,11 +399,11 @@ enum Command {
         #[arg(
             long,
             value_name = "NAME",
-            help = "One session, by its name, its handle or its Claude Code session id; every session when omitted"
+            help = "One session, by its name, its handle or its Claude Code session id; the newest sessions in the window, up to --limit, when omitted"
         )]
         session: Option<String>,
-        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=100), help = "At most this many sessions (default 20)")]
-        limit: Option<u32>,
+        #[arg(long, help = "At most this many sessions, newest activity first (default 20)")]
+        limit: Option<String>,
     },
     #[command(about = "Send a message to another host signed in as you, or to one session on it")]
     Send {
@@ -1360,17 +1356,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Usage { window, period } => {
             let report = client()?.usage(&window, period.as_deref())?;
             if cli.json {
-                print_json(&report)?;
+                println!("{report}");
             } else {
-                print!("{}", markdown::render_usage(&report));
+                print!("{}", markdown::render_usage(&serde_json::from_str(&report)?));
             }
         }
         Command::SessionUsage { window, session, limit } => {
-            let list = client()?.session_usage(&window, session.as_deref(), limit)?;
+            let list = client()?.session_usage(&window, session.as_deref(), limit.as_deref())?;
             if cli.json {
-                print_json(&list)?;
+                println!("{list}");
             } else {
-                print!("{}", markdown::render_session_usage(&list));
+                print!("{}", markdown::render_session_usage(&serde_json::from_str(&list)?));
             }
         }
         Command::Repo => match current_repo_tag() {

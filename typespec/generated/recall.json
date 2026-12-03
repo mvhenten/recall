@@ -514,7 +514,7 @@
         }
       },
       "required": ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens", "cacheHitRate"],
-      "description": "The four token classes a reading is kept in, never folded into one number, and its cost at\nAnthropic's list prices in US dollars."
+      "description": "The four token classes a reading is kept in, never folded into one number, and its cache-hit rate."
     },
     "ModelUsage": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -263,10 +263,7 @@ enum UsagePeriod {
   month,
 }
 
-@doc("""
-  The four token classes a reading is kept in, never folded into one number, and its cost at
-  Anthropic's list prices in US dollars.
-  """)
+@doc("The four token classes a reading is kept in, never folded into one number, and its cache-hit rate.")
 model TokenSplit {
   inputTokens: safeint;
   outputTokens: safeint;
@@ -911,11 +908,11 @@ namespace Usage {
   op sessions(
     ...UsageWindow,
 
-    @doc("One session, by its name, its handle or its session id. Omit to take every session.")
+    @doc("One session, by its name, its handle or its session id. Omit to take the newest sessions in the window, up to `limit`.")
     @query
     session?: string,
 
-    @doc("At most this many sessions, newest activity first.")
+    @doc("At most this many sessions, newest activity first; 20 by default.")
     @query
     @minValue(1)
     @maxValue(100)

@@ -260,8 +260,6 @@ describe("usage tools", () => {
     expect(rollup.totals.cost).toBe(recall?.cost);
   });
 
-  // The CLI reads the same two documents over HTTP, so a figure on the command line is the figure a
-  // chat reads.
   it("answers the CLI's reads over HTTP with the tools' own documents", async () => {
     const { mcp, client } = await spending();
     const read = async (path: string): Promise<unknown> => {
@@ -279,5 +277,11 @@ describe("usage tools", () => {
     const refused = await client.request("GET", "/v2/usage/sessions?limit=0");
     expect(refused.status).toBe(400);
     expect(await refused.json()).toEqual({ error: "limit must be a whole number from 1 to 100" });
+
+    const unbounded = await client.request("GET", "/v2/usage?to=99999999999999999");
+    expect(unbounded.status).toBe(400);
+    expect(await unbounded.json()).toEqual({ error: "to 99999999999999999 is past the last instant a date can name" });
+    const tool = await mcp.tool("recall_usage", { from: 8.64e15 + 1 }).catch((error: Error) => error.message);
+    expect(tool).toBe("recall: from must be epoch milliseconds");
   });
 });

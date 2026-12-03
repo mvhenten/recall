@@ -56,6 +56,7 @@ import {
 } from "./inbox";
 import {
   DAY_MS,
+  type DayBounds,
   type DayWindow,
   type HistoryFilters,
   type HistoryInput,
@@ -1423,7 +1424,7 @@ export const sessionSpend = async (
   db: TenantDb,
   userId: string,
   sessionIds: string[],
-  window: DayWindow | null,
+  window: DayBounds | null,
 ): Promise<Map<string, SessionSpend[]>> => {
   if (sessionIds.length === 0) return new Map();
   const results = db

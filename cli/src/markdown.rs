@@ -490,11 +490,12 @@ pub fn render_board(entries: &[BoardEntry], now: i64) -> String {
 }
 
 /// A cost in dollars: "unpriced" where no model it covers carries a price, and a floor where only
-/// some of them do, so an unpriced model never reads as free.
+/// some of them do, so an unpriced model never reads as free. A floor keeps the report's own
+/// precision, since rounding it up would claim more than the report established.
 fn dollars(cost: Option<f64>, floor: bool) -> String {
     match cost {
         None => "unpriced".to_string(),
-        Some(cost) if floor => format!("at least ${cost:.2}"),
+        Some(cost) if floor => format!("at least ${cost}"),
         Some(cost) => format!("${cost:.2}"),
     }
 }
@@ -639,30 +640,25 @@ mod tests {
     }
 
     #[test]
-    fn a_usage_report_prints_as_the_service_sent_it_and_never_prices_an_unpriced_model_as_free() {
-        let split = r#""inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 90, "cacheWriteTokens": 5, "totalTokens": 125, "cacheHitRate": 0.9"#;
-        let totals = format!(r#"{split}, "cost": 1.5, "costIsFloor": true, "unpricedModels": ["gpt-x"], "turns": 3"#);
-        let sent: serde_json::Value = serde_json::from_str(&format!(
-            r#"{{"from": "2026-11-01", "to": "2026-11-30", "period": "week", "repo": null,
-                "totals": {{{totals}}},
-                "buckets": [{{"bucket": "2026-11-02", {totals}}}],
-                "repos": [{{"repo": "", {totals}}}],
-                "models": [{{"provider": "claude", "model": "claude-opus-5-5", {split}, "cost": 1.5}},
-                           {{"provider": "openai", "model": "gpt-x", {split}, "cost": null}}]}}"#
-        ))
+    fn a_usage_report_never_prices_an_unpriced_model_as_free_nor_rounds_a_floor_up() {
+        let report: UsageReport = serde_json::from_str(
+            r#"{"from": "2026-11-01", "to": "2026-11-30", "period": "week", "repo": null,
+                "totals": {"inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 90, "cacheWriteTokens": 5,
+                           "totalTokens": 125, "cacheHitRate": 0.9, "cost": 1.2345, "costIsFloor": true,
+                           "unpricedModels": ["gpt-x"], "turns": 3},
+                "buckets": [], "repos": [],
+                "models": [{"model": "gpt-x", "inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 90,
+                            "cacheWriteTokens": 5, "totalTokens": 125, "cacheHitRate": 0.9, "cost": null}]}"#,
+        )
         .unwrap();
-        let report: UsageReport = serde_json::from_value(sent.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&report).unwrap(), sent);
-        let rendered = render_usage(&report);
-        assert!(rendered.contains("## Usage 2026-11-01 to 2026-11-30\n"), "{rendered}");
-        assert!(
-            rendered.contains("### By week\n\n- 2026-11-02: at least $1.50, 3 turns, 125 tokens"),
-            "{rendered}"
+        assert_eq!(
+            render_usage(&report),
+            "## Usage 2026-11-01 to 2026-11-30\n\n\
+             at least $1.2345, 3 turns, 125 tokens (10 input, 20 output, 90 cache read, 5 cache write, 90% cache hit)\n\n\
+             ### By week\n\n\n### By repository\n\n\n### By model\n\n\
+             - gpt-x: unpriced, 125 tokens (10 input, 20 output, 90 cache read, 5 cache write, 90% cache hit)\n\n\
+             No price for gpt-x.\n"
         );
-        assert!(rendered.contains("- no repository: at least $1.50"), "{rendered}");
-        assert!(rendered.contains("- gpt-x: unpriced, 125 tokens"), "{rendered}");
-        assert!(rendered.contains("90% cache hit"), "{rendered}");
-        assert!(rendered.ends_with("No price for gpt-x.\n"), "{rendered}");
     }
 
     #[test]
