@@ -1,3 +1,4 @@
+import { readPermissions, writePermissions } from "./artifacts";
 import type { Device } from "./device";
 import {
   type DayWindow,
@@ -29,6 +30,7 @@ import {
   usageDay,
   usagePeriods,
 } from "./model";
+import { shareModes } from "./shares";
 import { groupBy, type ModelReport, modelReports, type TokenReport, tokenReport, turnsIn } from "./usage";
 import { sessionNameOf, type V2Device, type V2Peek, type V2Session } from "./v2";
 
@@ -124,6 +126,8 @@ const schema = (properties: Record<string, unknown>, required: string[] = []): T
   additionalProperties: false,
 });
 
+const ARTIFACT_NAME = { type: "string", minLength: 1, maxLength: 100, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" };
+
 const NAME_SCHEMA = schema({ name: text("The memory's kebab-case name.") }, ["name"]);
 
 const inboxCursor = (description: string, minimum = 0): Record<string, unknown> => ({
@@ -216,7 +220,7 @@ export const TOOLS: ToolDefinition[] = [
       "Publish self-contained HTML as a private site with index.html. A new site uses its name as title. Republishing your own site replaces its HTML at the same URL, preserving title, description, permissions, shares and creation time. Refuses non-sites and other users' artifacts. Returns ArtifactView metadata, never the HTML.",
     inputSchema: schema(
       {
-        name: { type: "string", minLength: 1, maxLength: 100, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        name: ARTIFACT_NAME,
         content: {
           type: "string",
           minLength: 1,
@@ -239,6 +243,54 @@ export const TOOLS: ToolDefinition[] = [
       limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
       cursor: { type: "string", maxLength: 2_048, default: "" },
     }),
+  },
+  {
+    name: "recall_share",
+    description:
+      "Share one of your artifacts for 30 days, as the dashboard's share button does. mode link mints the one link anyone holding it opens and retires any link the artifact already held; mode email shares with one address, which proves itself with a one-time code, and renews that address's share where it already holds one. A share opens the artifact whatever its read permission says. Returns {share, address, replaced} for a link or {share, address, renewed} for an email; a link's address is shown only on this answer.",
+    inputSchema: schema(
+      {
+        name: ARTIFACT_NAME,
+        mode: { type: "string", enum: [...shareModes] },
+        address: text("The reader's email address. Required with mode email."),
+      },
+      ["name", "mode"],
+    ),
+  },
+  {
+    name: "recall_shares",
+    description:
+      "List the live shares on one of your artifacts. Returns {shares}, each with its shareId, mode, expiry and uses, and the address an email share was made for. Read-only.",
+    inputSchema: schema({ name: ARTIFACT_NAME }, ["name"]),
+  },
+  {
+    name: "recall_unshare",
+    description:
+      "Revoke one share on one of your artifacts, named by the shareId recall_shares lists, or every share on it with all true. Its address stops working at once. Returns {revoked, shares}.",
+    inputSchema: {
+      ...schema(
+        {
+          name: ARTIFACT_NAME,
+          share_id: text("The share to revoke."),
+          all: { type: "boolean", const: true, description: "Revoke every share on the artifact." },
+        },
+        ["name"],
+      ),
+      oneOf: [{ required: ["share_id"] }, { required: ["all"] }],
+    },
+  },
+  {
+    name: "recall_permissions",
+    description:
+      "Read or change an artifact's permissions. read private lets only its owner read it, read account every account of this recall; write owner lets only its owner replace it, write account every account. With neither read nor write it only reads. A change keeps the files, title, description and shares and moves updatedAt. Returns ArtifactView.",
+    inputSchema: schema(
+      {
+        name: ARTIFACT_NAME,
+        read: { type: "string", enum: [...readPermissions] },
+        write: { type: "string", enum: [...writePermissions] },
+      },
+      ["name"],
+    ),
   },
   {
     name: "recall_search",

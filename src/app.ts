@@ -33,7 +33,9 @@ import {
   parseFilePath,
   parseManifest,
   RAW_INLINE_BYTES,
+  type ReadPermission,
   readArtifactFile,
+  type WritePermission,
 } from "./artifacts";
 import { type BoardAddress, type BoardPost, type BoardTaker, parseV2Post } from "./board";
 import { type Chunk, chunkTurnsCarrying, closeChunks } from "./chunks";
@@ -514,6 +516,14 @@ export interface AccountApi {
     bytes: Uint8Array,
   ): Promise<Response>;
   listArtifacts(account: AccountDb, store: ArtifactStore, caller: Caller, params: URLSearchParams): Promise<Response>;
+  permitArtifact(
+    account: AccountDb,
+    store: ArtifactStore,
+    caller: Caller,
+    name: string,
+    read: ReadPermission | undefined,
+    write: WritePermission | undefined,
+  ): Promise<Response>;
 
   artifacts(
     request: Request,
@@ -3219,6 +3229,24 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       url.search = params.toString();
       return artifactsListing(url, account, store, host, caller.userId, deps.now());
     },
+    // A permission change is a replace that keeps every file, so it takes the publish's own gates:
+    // the write permission, the claim on an account-readable name and the compare-and-swap.
+    async permitArtifact(account, store, caller, name, read, write) {
+      const host = deps.artifacts;
+      if (host === null)
+        return error(404, "this recall publishes no artifacts; its deployment names no artifact hostname");
+      const record = await resolveArtifact(account, store, caller.userId, name);
+      if (record === null) return error(404, `no artifact named ${name}`);
+      const manifest: Manifest = {
+        type: record.type,
+        title: record.title,
+        description: record.description,
+        read: read ?? record.read,
+        write: write ?? record.write,
+        files: record.files.map((file) => ({ path: file.path, keep: true })),
+      };
+      return publishArtifact(account, store, host, caller, name, manifest, "replace", async () => null);
+    },
     tool(made: ToolCall, env: TenantEnv, caller: Caller): Promise<ToolResult> {
       return runTool(env, caller)(made);
     },
@@ -3867,8 +3895,17 @@ export const createApp = (deps: Deps): App => {
       const tenant = tenantOf(env, caller.userId);
       const store = artifactStoreFor(env);
       return authenticatedTools(
-        (name, bytes) => account.publishContent(env.DB, store, caller, name, bytes),
-        (params) => account.listArtifacts(env.DB, store, caller, params),
+        {
+          publish: (name, bytes) => account.publishContent(env.DB, store, caller, name, bytes),
+          list: (params) => account.listArtifacts(env.DB, store, caller, params),
+          route: (method, path, body) => {
+            const url = new URL(path, request.url);
+            const [, , rawName, ...rest] = url.pathname.split("/").filter((part) => part !== "");
+            const sent = new Request(url, { method, body: body === undefined ? null : JSON.stringify(body) });
+            return account.artifacts(sent, url, env.DB, store, caller, rawName, rest);
+          },
+          permit: (name, read, write) => account.permitArtifact(env.DB, store, caller, name, read, write),
+        },
         (made) =>
           made.name === "recall_inbox_wait"
             ? waitInbox(

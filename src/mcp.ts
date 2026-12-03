@@ -1,7 +1,13 @@
 import manifest from "../.claude-plugin/plugin.json";
-import { MAX_CONNECTOR_HTML_BYTES } from "./artifacts";
+import {
+  MAX_CONNECTOR_HTML_BYTES,
+  type ReadPermission,
+  readPermissions,
+  type WritePermission,
+  writePermissions,
+} from "./artifacts";
 import { type InboxPage, type InboxQuery, type InboxResult, parseInboxWait } from "./inbox";
-import { parseName } from "./model";
+import { isOneOf, parseName } from "./model";
 import { TOOLS, toolArguments } from "./tools";
 
 // The remote MCP endpoint, on streamable HTTP. It answers both eras of the transport: a client that
@@ -45,15 +51,29 @@ export type RunTool = (call: ToolCall) => Promise<ToolResult>;
 
 export type Authorize = () => Promise<RunTool | Response>;
 
+// The tools the Worker answers itself, off the artifacts collection, rather than in the tenant object.
+const ARTIFACT_TOOLS = [
+  "recall_publish",
+  "recall_artifacts",
+  "recall_share",
+  "recall_shares",
+  "recall_unshare",
+  "recall_permissions",
+];
+
+export interface ArtifactTools {
+  publish: (name: string, bytes: Uint8Array) => Promise<Response>;
+  list: (params: URLSearchParams) => Promise<Response>;
+  // One request against /v2/artifacts/<name>, answered by the same routes the CLI calls.
+  route: (method: string, path: string, body?: unknown) => Promise<Response>;
+  permit: (name: string, read: ReadPermission | undefined, write: WritePermission | undefined) => Promise<Response>;
+}
+
 // Artifact bytes stay in the Worker; only the remaining tools cross to the tenant object.
 export const authenticatedTools =
-  (
-    publish: (name: string, bytes: Uint8Array) => Promise<Response>,
-    artifacts: (params: URLSearchParams) => Promise<Response>,
-    tenant: RunTool,
-  ): RunTool =>
+  (artifacts: ArtifactTools, tenant: RunTool): RunTool =>
   async (call) => {
-    if (call.name !== "recall_publish" && call.name !== "recall_artifacts") return tenant(call);
+    if (!ARTIFACT_TOOLS.includes(call.name)) return tenant(call);
     const refused = (reason: string): ToolResult => ({ ok: false, error: `recall: ${reason}` });
     const definition = toolNamed(call.name);
     if (definition === undefined) return refused(`no tool named ${call.name}`);
@@ -61,23 +81,7 @@ export const authenticatedTools =
     if (!parsed.ok) return refused(parsed.error);
     const args = parsed.value;
     let response: Response;
-    if (call.name === "recall_publish") {
-      if (typeof args.name !== "string") return refused("name must be a kebab-case slug");
-      const name = parseName(args.name);
-      if (!name.ok) return refused(name.error);
-      if (typeof args.content !== "string" || args.content.trim().length === 0) {
-        return refused("content must be a nonblank HTML string");
-      }
-      if (args.content.length > MAX_CONNECTOR_HTML_BYTES) {
-        return refused(`content must hold at most ${MAX_CONNECTOR_HTML_BYTES} UTF-8 bytes`);
-      }
-      const buffer = new Uint8Array(Math.min(MAX_CONNECTOR_HTML_BYTES, args.content.length * 3));
-      const { read, written } = new TextEncoder().encodeInto(args.content, buffer);
-      if (read < args.content.length) {
-        return refused(`content must hold at most ${MAX_CONNECTOR_HTML_BYTES} UTF-8 bytes`);
-      }
-      response = await publish(name.value, buffer.subarray(0, written));
-    } else {
+    if (call.name === "recall_artifacts") {
       const params = new URLSearchParams();
       for (const [field, max] of [
         ["query", 2_000],
@@ -104,11 +108,55 @@ export const authenticatedTools =
           return refused("limit must be a whole number from 1 to 100");
         params.set("limit", String(args.limit));
       }
-      response = await artifacts(params);
+      response = await artifacts.list(params);
+    } else {
+      if (typeof args.name !== "string") return refused("name must be a kebab-case slug");
+      const parsedName = parseName(args.name);
+      if (!parsedName.ok) return refused(parsedName.error);
+      const name = parsedName.value;
+      const shares = `/v2/artifacts/${name}/shares`;
+      if (call.name === "recall_publish") {
+        if (typeof args.content !== "string" || args.content.trim().length === 0) {
+          return refused("content must be a nonblank HTML string");
+        }
+        if (args.content.length > MAX_CONNECTOR_HTML_BYTES) {
+          return refused(`content must hold at most ${MAX_CONNECTOR_HTML_BYTES} UTF-8 bytes`);
+        }
+        const buffer = new Uint8Array(Math.min(MAX_CONNECTOR_HTML_BYTES, args.content.length * 3));
+        const { read, written } = new TextEncoder().encodeInto(args.content, buffer);
+        if (read < args.content.length) {
+          return refused(`content must hold at most ${MAX_CONNECTOR_HTML_BYTES} UTF-8 bytes`);
+        }
+        response = await artifacts.publish(name, buffer.subarray(0, written));
+      } else if (call.name === "recall_share") {
+        response = await artifacts.route("POST", shares, { mode: args.mode, address: args.address });
+      } else if (call.name === "recall_shares") {
+        response = await artifacts.route("GET", shares);
+      } else if (call.name === "recall_unshare") {
+        if (args.all === true && args.share_id === undefined) {
+          response = await artifacts.route("DELETE", `${shares}?all=true`);
+        } else if (typeof args.share_id === "string" && args.all === undefined) {
+          response = await artifacts.route("DELETE", `${shares}/${encodeURIComponent(args.share_id)}`);
+        } else {
+          return refused("recall_unshare names exactly one of share_id and all: true");
+        }
+      } else {
+        const { read, write } = args;
+        if (read !== undefined && !isOneOf(readPermissions, read)) {
+          return refused(`read must be one of ${readPermissions.join(", ")}`);
+        }
+        if (write !== undefined && !isOneOf(writePermissions, write)) {
+          return refused(`write must be one of ${writePermissions.join(", ")}`);
+        }
+        response =
+          read === undefined && write === undefined
+            ? await artifacts.route("GET", `/v2/artifacts/${name}`)
+            : await artifacts.permit(name, read, write);
+      }
     }
     const result: { error?: string; artifact?: unknown } = await response.json();
     if (!response.ok) return refused(result.error ?? `artifact operation failed (${response.status})`);
-    return { ok: true, text: JSON.stringify(call.name === "recall_publish" ? result.artifact : result) };
+    return { ok: true, text: JSON.stringify(result.artifact ?? result) };
   };
 
 type Id = string | number | null;
@@ -184,7 +232,7 @@ const callResult = async (id: Id, params: unknown, run: RunTool): Promise<Respon
   const args = params.arguments;
   if (args !== undefined && !isRecord(args)) {
     const text = `${tool.name} takes its arguments as a JSON object`;
-    if (tool.name === "recall_publish" || tool.name === "recall_artifacts") {
+    if (ARTIFACT_TOOLS.includes(tool.name)) {
       return reply(id, { content: [{ type: "text", text: `recall: ${text}` }], isError: true });
     }
     return refuse(id, INVALID_PARAMS, text, 200);
