@@ -144,7 +144,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_post",
     description:
-      "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works independently of transient messaging and board pickup. Every question for the user always goes here, never in chat: post kind question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. To answer a question, post with reply_to set to its id, which sends answer.posted to every webhook registered for it. Read the answer with recall_inbox_thread, or wait on the answer.posted webhook.",
+      "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works independently of transient messaging and board pickup. Every question for the user always goes here, never in chat: post kind question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. To answer a question, post with reply_to set to its id; recall attempts one answer.posted delivery to each webhook registered at that moment. A client that can subscribe registers its answer.posted webhook before posting the question, ends its turn, and reads the answer with recall_inbox_thread when notified. A client without a subscription reads the answer later with recall_inbox_thread.",
     inputSchema: schema(
       {
         sender: { ...text("Nonblank caller-supplied label, at most 64 UTF-8 bytes."), minLength: 1, maxLength: 64 },
