@@ -8,6 +8,7 @@ import {
 } from "./artifacts";
 import { type InboxPage, type InboxQuery, type InboxResult, parseInboxWait } from "./inbox";
 import { isOneOf, parseName } from "./model";
+import type { ShareAction } from "./store";
 import { TOOLS, toolArguments } from "./tools";
 
 // The remote MCP endpoint, on streamable HTTP. It answers both eras of the transport: a client that
@@ -61,11 +62,22 @@ const ARTIFACT_TOOLS = [
   "recall_permissions",
 ];
 
+// A publish's HTML as UTF-8, or null past the cap. The buffer is sized to what the content can
+// encode to rather than to the cap, so a small page never allocates sixteen megabytes.
+export const encodeContent = (content: string): Uint8Array | null => {
+  if (content.length > MAX_CONNECTOR_HTML_BYTES) return null;
+  const buffer = new Uint8Array(Math.min(MAX_CONNECTOR_HTML_BYTES, content.length * 3));
+  const { read, written } = new TextEncoder().encodeInto(content, buffer);
+  return read < content.length ? null : buffer.subarray(0, written);
+};
+
+const SHARE_ACTIONS = ["link", "relink", "extend", "email"] as const;
+
 export interface ArtifactTools {
   publish: (name: string, bytes: Uint8Array) => Promise<Response>;
   list: (params: URLSearchParams) => Promise<Response>;
-  // One request against /v2/artifacts/<name>, answered by the same routes the CLI calls.
-  route: (method: string, path: string, body?: unknown) => Promise<Response>;
+  // The owner-checked share operation the /v2 share routes parse a request into.
+  share: (name: string, action: ShareAction) => Promise<Response>;
   permit: (name: string, read: ReadPermission | undefined, write: WritePermission | undefined) => Promise<Response>;
 }
 
@@ -114,29 +126,30 @@ export const authenticatedTools =
       const parsedName = parseName(args.name);
       if (!parsedName.ok) return refused(parsedName.error);
       const name = parsedName.value;
-      const shares = `/v2/artifacts/${name}/shares`;
       if (call.name === "recall_publish") {
         if (typeof args.content !== "string" || args.content.trim().length === 0) {
           return refused("content must be a nonblank HTML string");
         }
-        if (args.content.length > MAX_CONNECTOR_HTML_BYTES) {
-          return refused(`content must hold at most ${MAX_CONNECTOR_HTML_BYTES} UTF-8 bytes`);
-        }
-        const buffer = new Uint8Array(Math.min(MAX_CONNECTOR_HTML_BYTES, args.content.length * 3));
-        const { read, written } = new TextEncoder().encodeInto(args.content, buffer);
-        if (read < args.content.length) {
-          return refused(`content must hold at most ${MAX_CONNECTOR_HTML_BYTES} UTF-8 bytes`);
-        }
-        response = await artifacts.publish(name, buffer.subarray(0, written));
+        const bytes = encodeContent(args.content);
+        if (bytes === null) return refused(`content must hold at most ${MAX_CONNECTOR_HTML_BYTES} UTF-8 bytes`);
+        response = await artifacts.publish(name, bytes);
       } else if (call.name === "recall_share") {
-        response = await artifacts.route("POST", shares, { mode: args.mode, address: args.address });
+        const action = args.action;
+        if (!isOneOf(SHARE_ACTIONS, action)) return refused(`action must be one of ${SHARE_ACTIONS.join(", ")}`);
+        response = await artifacts.share(
+          name,
+          action === "email" ? { do: action, address: args.address } : { do: action },
+        );
       } else if (call.name === "recall_shares") {
-        response = await artifacts.route("GET", shares);
+        response = await artifacts.share(name, { do: "list" });
       } else if (call.name === "recall_unshare") {
         if (args.all === true && args.share_id === undefined) {
-          response = await artifacts.route("DELETE", `${shares}?all=true`);
-        } else if (typeof args.share_id === "string" && args.all === undefined) {
-          response = await artifacts.route("DELETE", `${shares}/${encodeURIComponent(args.share_id)}`);
+          response = await artifacts.share(name, { do: "revoke", scope: { kind: "all" } });
+        } else if (args.share_id !== undefined && args.all === undefined) {
+          response = await artifacts.share(name, {
+            do: "revoke",
+            scope: { kind: "one", shareId: String(args.share_id) },
+          });
         } else {
           return refused("recall_unshare names exactly one of share_id and all: true");
         }
@@ -148,10 +161,7 @@ export const authenticatedTools =
         if (write !== undefined && !isOneOf(writePermissions, write)) {
           return refused(`write must be one of ${writePermissions.join(", ")}`);
         }
-        response =
-          read === undefined && write === undefined
-            ? await artifacts.route("GET", `/v2/artifacts/${name}`)
-            : await artifacts.permit(name, read, write);
+        response = await artifacts.permit(name, read, write);
       }
     }
     const result: { error?: string; artifact?: unknown } = await response.json();

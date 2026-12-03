@@ -236,6 +236,7 @@ import {
   newShareToken,
   PLAYER_SEGMENT,
   parseShareAddress,
+  parseShareId,
   SHARE_EMAIL_PREFIX,
   SHARE_LINK_PREFIX,
   SHARE_WINDOW_MS,
@@ -319,6 +320,7 @@ import {
   requestPeek,
   resolveArtifact,
   revokeShares,
+  type ShareAction,
   saveMemory,
   searchSessionHistory,
   sessionHistoryFilters,
@@ -516,6 +518,13 @@ export interface AccountApi {
     bytes: Uint8Array,
   ): Promise<Response>;
   listArtifacts(account: AccountDb, store: ArtifactStore, caller: Caller, params: URLSearchParams): Promise<Response>;
+  shareArtifact(
+    account: AccountDb,
+    store: ArtifactStore,
+    caller: Caller,
+    name: string,
+    action: ShareAction,
+  ): Promise<Response>;
   permitArtifact(
     account: AccountDb,
     store: ArtifactStore,
@@ -731,6 +740,8 @@ const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
   claimArtifactRevision: (userId, name) => tenantOf(env, userId).claimArtifactRevision(userId, name),
   createArtifact: (commit) => tenantOf(env, commit.userId).createArtifact(commit),
   replaceArtifact: (commit, fromRev) => tenantOf(env, commit.userId).replaceArtifact(commit, fromRev),
+  setArtifactPermissions: (userId, name, from, to) =>
+    tenantOf(env, userId).setArtifactPermissions(userId, name, from, to),
   deleteArtifact: (userId, name) => tenantOf(env, userId).deleteArtifact(userId, name),
   adoptArtifacts: (userId) => tenantOf(env, userId).adoptArtifacts(userId),
 });
@@ -2140,18 +2151,16 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return { ok: true, value: scope };
   };
 
-  // The shares of one artifact, nested under the artifact that owns them: a share is meaningless
-  // without it, and the ownership check that answers the 403 falls out of the lookup the path
-  // already requires.
-  const artifactShareRoutes = async (
-    request: Request,
-    url: URL,
+  // Every share operation on one artifact, as data: the routes below parse a request into one and
+  // the connector's tools name one directly. The ownership check that answers the 403 falls out of
+  // the lookup the operation already requires.
+  const shareAction = async (
     db: AccountDb,
     store: ArtifactReads,
     host: ArtifactSurface,
     userId: string,
     name: string,
-    rawShareId: string | undefined,
+    action: ShareAction,
     now: number,
   ): Promise<Response> => {
     if (!host.sharing) {
@@ -2162,42 +2171,41 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (record.ownerUserId !== userId) return error(403, "only an artifact's owner shares it");
     const remaining = async (): Promise<ShareView[]> =>
       (await artifactShareList(db, userId, name, now)).map(shareViewOf);
-    if (rawShareId !== undefined) {
-      if (request.method !== "DELETE") return error(405, "method not allowed");
-      const revoked = await revokeShares(db, userId, name, { kind: "one", shareId: rawShareId });
-      if (revoked === 0) return error(404, `no share ${rawShareId} on ${name}`);
+    if (action.do === "list") return json({ shares: await remaining() });
+    if (action.do === "revoke") {
+      const { scope } = action;
+      if (scope.kind === "one") {
+        const shareId = parseShareId(scope.shareId);
+        if (!shareId.ok) return error(400, shareId.error);
+      }
+      const revoked = await revokeShares(db, userId, name, scope);
+      if (revoked === 0 && scope.kind === "one") return error(404, `no share ${scope.shareId} on ${name}`);
       return json({ revoked, shares: await remaining() });
     }
-    if (request.method === "GET") return json({ shares: await remaining() });
-    if (request.method === "DELETE") {
-      const scope = revokeSelector(url);
-      if (!scope.ok) return error(400, scope.error);
-      const revoked = await revokeShares(db, userId, name, scope.value);
-      return json({ revoked, shares: await remaining() });
-    }
-    if (request.method !== "POST") return error(405, "method not allowed");
-    const body = await readJson(request);
-    if (!isRecord(body)) return error(400, "a share names a mode of link or email");
     const expiresAt = now + SHARE_WINDOW_MS;
-    if (body.mode === "link") {
+    if (action.do === "extend") {
+      const extended = await extendLinkShare(db, userId, name, now, expiresAt);
+      if (extended === null) return error(404, `${name} holds no live link share to extend`);
+      return json({ share: shareViewOf(extended) });
+    }
+    if (action.do === "link" || action.do === "relink") {
       const shares = await artifactShareList(db, userId, name, now);
       const token = newShareToken();
-      const share = await replaceLinkShare(db, {
-        shareId: newShareId(),
-        userId,
-        name,
-        subject: await hashShareToken(token),
-        at: now,
-        expiresAt,
-      });
+      const input = { shareId: newShareId(), userId, name, subject: await hashShareToken(token), at: now, expiresAt };
+      const share = action.do === "relink" ? await replaceLinkShare(db, input) : await createLinkShare(db, input);
+      if (share === null) {
+        return error(
+          409,
+          `${name} already holds a live link share; relink replaces its address and extend moves its expiry`,
+        );
+      }
       return json({
         share: shareViewOf(share),
         address: shareAddress(host, "link", token),
         replaced: shares.some((one) => one.mode === "link"),
       });
     }
-    if (body.mode !== "email") return error(400, "a share names a mode of link or email");
-    const address = parseShareAddress(body.address);
+    const address = parseShareAddress(action.address);
     if (!address.ok) return error(400, address.error);
     const shares = await artifactShareList(db, userId, name, now);
     const addresses = shares.filter((one) => one.mode === "email");
@@ -2218,6 +2226,37 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       address: shareAddress(host, "email", made.share.shareId),
       renewed: made.renewed,
     });
+  };
+
+  // The shares of one artifact, nested under the artifact that owns them: a share is meaningless
+  // without it. A POST of a link replaces any live one, which is what `recall share` has always done.
+  const artifactShareRoutes = async (
+    request: Request,
+    url: URL,
+    db: AccountDb,
+    store: ArtifactReads,
+    host: ArtifactSurface,
+    userId: string,
+    name: string,
+    rawShareId: string | undefined,
+    now: number,
+  ): Promise<Response> => {
+    const act = (action: ShareAction): Promise<Response> => shareAction(db, store, host, userId, name, action, now);
+    if (rawShareId !== undefined) {
+      if (request.method !== "DELETE") return error(405, "method not allowed");
+      return act({ do: "revoke", scope: { kind: "one", shareId: rawShareId } });
+    }
+    if (request.method === "GET") return act({ do: "list" });
+    if (request.method === "DELETE") {
+      const scope = revokeSelector(url);
+      if (!scope.ok) return error(400, scope.error);
+      return act({ do: "revoke", scope: scope.value });
+    }
+    if (request.method !== "POST") return error(405, "method not allowed");
+    const body = await readJson(request);
+    if (isRecord(body) && body.mode === "link") return act({ do: "relink" });
+    if (isRecord(body) && body.mode === "email") return act({ do: "email", address: body.address });
+    return error(400, "a share names a mode of link or email");
   };
 
   const artifacts = async (
@@ -3229,23 +3268,50 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       url.search = params.toString();
       return artifactsListing(url, account, store, host, caller.userId, deps.now());
     },
-    // A permission change is a replace that keeps every file, so it takes the publish's own gates:
-    // the write permission, the claim on an account-readable name and the compare-and-swap.
+    async shareArtifact(account, store, caller, name, action) {
+      const host = deps.artifacts;
+      if (host === null)
+        return error(404, "this recall publishes no artifacts; its deployment names no artifact hostname");
+      return shareAction(account, store, host, caller.userId, name, action, deps.now());
+    },
+    // Who may read and replace an artifact is its owner's policy, so only the owner changes it, even
+    // where the write permission lets other accounts replace its content. The change touches the two
+    // permissions alone. The claim on the name follows the change only once its compare-and-swap has
+    // won, so a change that lost the race leaves no read permission of its own behind; a claim lost
+    // to another account in between puts the row back, as a publish collects its revision.
     async permitArtifact(account, store, caller, name, read, write) {
       const host = deps.artifacts;
       if (host === null)
         return error(404, "this recall publishes no artifacts; its deployment names no artifact hostname");
-      const record = await resolveArtifact(account, store, caller.userId, name);
+      const { userId } = caller;
+      const record = await resolveArtifact(account, store, userId, name);
       if (record === null) return error(404, `no artifact named ${name}`);
-      const manifest: Manifest = {
-        type: record.type,
-        title: record.title,
-        description: record.description,
-        read: read ?? record.read,
-        write: write ?? record.write,
-        files: record.files.map((file) => ({ path: file.path, keep: true })),
+      if (record.ownerUserId !== userId) return error(403, "only an artifact's owner changes its permissions");
+      const from = { read: record.read, write: record.write };
+      const to = { read: read ?? from.read, write: write ?? from.write };
+      const now = deps.now();
+      const answer = async (): Promise<Response> => {
+        const saved = await store.artifact(userId, name);
+        if (saved === null) return error(404, `no artifact named ${name}`);
+        return json({ artifact: viewOf(host, saved, await sharesHeld(account, host, saved, userId, now)) });
       };
-      return publishArtifact(account, store, host, caller, name, manifest, "replace", async () => null);
+      if (to.read === from.read && to.write === from.write) return answer();
+      if (to.read === "account" && (await accountReadableElsewhere(account, userId, name))) return nameTaken(name);
+      if (!(await store.setArtifactPermissions(userId, name, from, to))) {
+        return error(
+          409,
+          `${name}'s permissions changed while this request was changing them; read them and try again`,
+        );
+      }
+      if (
+        to.read !== from.read &&
+        !(await claimArtifactName(account, userId, name, to.read)) &&
+        to.read === "account"
+      ) {
+        await store.setArtifactPermissions(userId, name, to, from);
+        return nameTaken(name);
+      }
+      return answer();
     },
     tool(made: ToolCall, env: TenantEnv, caller: Caller): Promise<ToolResult> {
       return runTool(env, caller)(made);
@@ -3898,12 +3964,7 @@ export const createApp = (deps: Deps): App => {
         {
           publish: (name, bytes) => account.publishContent(env.DB, store, caller, name, bytes),
           list: (params) => account.listArtifacts(env.DB, store, caller, params),
-          route: (method, path, body) => {
-            const url = new URL(path, request.url);
-            const [, , rawName, ...rest] = url.pathname.split("/").filter((part) => part !== "");
-            const sent = new Request(url, { method, body: body === undefined ? null : JSON.stringify(body) });
-            return account.artifacts(sent, url, env.DB, store, caller, rawName, rest);
-          },
+          share: (name, action) => account.shareArtifact(env.DB, store, caller, name, action),
           permit: (name, read, write) => account.permitArtifact(env.DB, store, caller, name, read, write),
         },
         (made) =>

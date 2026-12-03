@@ -89,6 +89,15 @@ export const newShareToken = (): string => base64url(crypto.getRandomValues(new 
 
 export const hashShareToken = (token: string): Promise<string> => sha256Hex(token);
 
+const SHARE_ID = /^sh_[A-Za-z0-9_-]{22}$/;
+
+// What newShareId mints and nothing else, so a revoke that names anything else is refused before
+// any row is read.
+export const parseShareId = (value: unknown): Parsed<string> =>
+  typeof value === "string" && SHARE_ID.test(value)
+    ? { ok: true, value }
+    : fail(`a share id is ${SHARE_ID_PREFIX} and 22 characters of [A-Za-z0-9_-], as recall_shares lists it`);
+
 export const parseShareAddress = (value: unknown): Parsed<string> => {
   if (typeof value !== "string") return fail(ADDRESS_MESSAGE);
   const address = value.trim().toLowerCase();

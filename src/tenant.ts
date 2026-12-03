@@ -12,6 +12,7 @@ import {
   type ArtifactCounts,
   type ArtifactMatches,
   type ArtifactPage,
+  type ArtifactPermissions,
   adoptArtifacts,
   artifactCounts,
   type Cursor,
@@ -24,6 +25,7 @@ import {
   postInbox,
   replaceArtifact,
   searchArtifacts,
+  setArtifactPermissions,
   unreadInbox,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
@@ -114,6 +116,15 @@ export class Tenant extends DurableObject<Env> {
 
   replaceArtifact(commit: ArtifactCommit, fromRev: number): Promise<boolean> {
     return replaceArtifact(this.db, commit, fromRev);
+  }
+
+  setArtifactPermissions(
+    userId: string,
+    name: string,
+    from: ArtifactPermissions,
+    to: ArtifactPermissions,
+  ): Promise<boolean> {
+    return setArtifactPermissions(this.db, userId, name, from, to);
   }
 
   deleteArtifact(userId: string, name: string): Promise<void> {

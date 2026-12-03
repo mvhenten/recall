@@ -30,7 +30,6 @@ import {
   usageDay,
   usagePeriods,
 } from "./model";
-import { shareModes } from "./shares";
 import { groupBy, type ModelReport, modelReports, type TokenReport, tokenReport, turnsIn } from "./usage";
 import { sessionNameOf, type V2Device, type V2Peek, type V2Session } from "./v2";
 
@@ -247,14 +246,14 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "recall_share",
     description:
-      "Share one of your artifacts for 30 days, as the dashboard's share button does. mode link mints the one link anyone holding it opens and retires any link the artifact already held; mode email shares with one address, which proves itself with a one-time code, and renews that address's share where it already holds one. A share opens the artifact whatever its read permission says. Returns {share, address, replaced} for a link or {share, address, renewed} for an email; a link's address is shown only on this answer.",
+      "Share one of your artifacts for 30 days, with the actions of the dashboard's share page. link mints the one link anyone holding it opens and is refused where a live link exists; relink replaces the live link, so the address in use stops working; extend moves the live link's expiry 30 days out and keeps its address; email shares with one address, which proves itself with a one-time code, and renews that address's share where it already holds one. A share opens the artifact whatever its read permission says. Returns {share, address} and a link's address only on the link or relink answer, never again.",
     inputSchema: schema(
       {
         name: ARTIFACT_NAME,
-        mode: { type: "string", enum: [...shareModes] },
-        address: text("The reader's email address. Required with mode email."),
+        action: { type: "string", enum: ["link", "relink", "extend", "email"] },
+        address: text("The reader's email address. Required with action email."),
       },
-      ["name", "mode"],
+      ["name", "action"],
     ),
   },
   {
@@ -282,7 +281,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "recall_permissions",
     description:
-      "Read or change an artifact's permissions. read private lets only its owner read it, read account every account of this recall; write owner lets only its owner replace it, write account every account. With neither read nor write it only reads. A change keeps the files, title, description and shares and moves updatedAt. Returns ArtifactView.",
+      "Read or change the permissions of one of your artifacts; only its owner does either. read private lets only its owner read it, read account every account of this recall; write owner lets only its owner replace it, write account every account. With neither read nor write it only reads. A change touches the two permissions alone: files, title, description, updatedAt and shares stay. Returns ArtifactView.",
     inputSchema: schema(
       {
         name: ARTIFACT_NAME,

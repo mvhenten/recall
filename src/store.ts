@@ -1755,6 +1755,12 @@ export interface ArtifactStore extends ArtifactReads {
   claimArtifactRevision(userId: string, name: string): Promise<number>;
   createArtifact(commit: ArtifactCommit): Promise<boolean>;
   replaceArtifact(commit: ArtifactCommit, fromRev: number): Promise<boolean>;
+  setArtifactPermissions(
+    userId: string,
+    name: string,
+    from: ArtifactPermissions,
+    to: ArtifactPermissions,
+  ): Promise<boolean>;
   deleteArtifact(userId: string, name: string): Promise<void>;
   adoptArtifacts(userId: string): Promise<number>;
 }
@@ -1911,6 +1917,37 @@ export const replaceArtifact = async (db: TenantDb, commit: ArtifactCommit, from
     .update(artifacts)
     .set(artifactValues(commit))
     .where(and(eq(artifacts.userId, commit.userId), eq(artifacts.name, commit.name), eq(artifacts.rev, fromRev)))
+    .returning({ name: artifacts.name })
+    .all();
+  return written.length > 0;
+};
+
+export interface ArtifactPermissions {
+  read: ReadPermission;
+  write: WritePermission;
+}
+
+// A permission change touches the two permissions and nothing else: no revision, no file, no
+// metadata. The WHERE is a compare-and-swap on the pair read before the write, so of two changes
+// racing from one state one lands and the other changes nothing and is told so.
+export const setArtifactPermissions = async (
+  db: TenantDb,
+  userId: string,
+  name: string,
+  from: ArtifactPermissions,
+  to: ArtifactPermissions,
+): Promise<boolean> => {
+  const written = db
+    .update(artifacts)
+    .set({ readPerm: to.read, writePerm: to.write })
+    .where(
+      and(
+        eq(artifacts.userId, userId),
+        eq(artifacts.name, name),
+        eq(artifacts.readPerm, from.read),
+        eq(artifacts.writePerm, from.write),
+      ),
+    )
     .returning({ name: artifacts.name })
     .all();
   return written.length > 0;
@@ -2314,6 +2351,16 @@ export type RevokeScope =
   | { kind: "link" }
   | { kind: "email"; address: string }
   | { kind: "all" };
+
+// One share operation on one artifact, named as data. link mints a link where none is live, relink
+// replaces the live one's address and extend moves its expiry.
+export type ShareAction =
+  | { do: "list" }
+  | { do: "link" }
+  | { do: "relink" }
+  | { do: "extend" }
+  | { do: "email"; address: unknown }
+  | { do: "revoke"; scope: RevokeScope };
 
 const revokeFilter = (scope: RevokeScope): SQL | undefined => {
   if (scope.kind === "one") return eq(artifactShares.shareId, scope.shareId);

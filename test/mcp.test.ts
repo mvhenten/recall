@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { type ArtifactView, artifactPrefix, MAX_CONNECTOR_HTML_BYTES } from "../src/artifacts";
 import { NO_PEEK_LISTENING, ORDERS, ORDERS_HEADER, type PeekFrame, type PeekOrder } from "../src/mailbox";
-import { authenticatedTools, MCP_PATH, waitInbox } from "../src/mcp";
+import { encodeContent, MCP_PATH, waitInbox } from "../src/mcp";
 import type { Peek } from "../src/model";
 import {
   PEEK_ATTACH_MS,
@@ -715,17 +715,10 @@ describe("reusing a peek the session already holds", () => {
 });
 
 describe("publishing from the connector", () => {
-  it("keeps a tiny publish's encoding buffer below the full cap", async () => {
-    const publish = vi.fn(async (_name: string, bytes: Uint8Array) => {
-      expect(bytes.buffer.byteLength).toBeLessThan(MAX_CONNECTOR_HTML_BYTES);
-      return Response.json({ artifact: { bytes: bytes.byteLength } });
-    });
-    const run = authenticatedTools({ publish, list: vi.fn(), route: vi.fn(), permit: vi.fn() }, vi.fn());
-    expect(await run({ name: "recall_publish", arguments: { name: "tiny", content: "<p>x</p>" } })).toEqual({
-      ok: true,
-      text: JSON.stringify({ bytes: 8 }),
-    });
-    expect(publish).toHaveBeenCalledOnce();
+  it("keeps a tiny publish's encoding buffer below the full cap", () => {
+    const bytes = encodeContent("<p>x</p>");
+    expect(bytes?.byteLength).toBe(8);
+    expect(bytes?.buffer.byteLength).toBeLessThan(MAX_CONNECTOR_HTML_BYTES);
   });
 
   it("publishes, lists and replaces verbatim HTML at one URL", async () => {
@@ -955,69 +948,185 @@ describe("publishing from the connector", () => {
   });
 });
 
+// Holds the first read of the name claims until released, so a second request can run to the end
+// while the first sits between reading the artifact and writing it.
+const holdNameRead = () => {
+  let release = (): void => {};
+  let reached = (): void => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  let held = false;
+  const prepare = env.DB.prepare.bind(env.DB);
+  const gated = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, field) {
+        const value = Reflect.get(target, field);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          const result = value.apply(target, args);
+          if (field === "bind") return gated(result);
+          reached();
+          return gate.then(() => result);
+        };
+      },
+    });
+  const spy = vi.spyOn(env.DB, "prepare").mockImplementation((query: string) => {
+    const statement = prepare(query);
+    if (held || !query.startsWith("select") || !query.includes('"artifact_names"')) return statement;
+    held = true;
+    return gated(statement);
+  });
+  return {
+    waiting,
+    release: () => {
+      release();
+      spy.mockRestore();
+    },
+  };
+};
+
 describe("sharing from the connector", () => {
-  it("shares by link and by email, lists and revokes as the API does", async () => {
+  it("shares by link and by email, extends and relinks, lists and revokes as the API does", async () => {
     const { h, email, mcp } = await signedIn();
     const client = h.clientWithToken(await h.login(email));
     await mcp.json("recall_publish", { name: "board", content: "<p>board</p>" });
 
-    const link = await mcp.json("recall_share", { name: "board", mode: "link" });
+    const link = await mcp.json("recall_share", { name: "board", action: "link" });
     expect(link).toMatchObject({ share: { mode: "link" }, replaced: false });
-    const page = await h.sendToSharePrefix(new URL(link.address).pathname, null);
-    expect(page.status).toBe(200);
-    const mailed = await mcp.json("recall_share", { name: "board", mode: "email", address: "Reader@Example.com" });
+    expect((await h.sendToSharePrefix(new URL(link.address).pathname, null)).status).toBe(200);
+    await expect(mcp.tool("recall_share", { name: "board", action: "link" })).rejects.toThrow(
+      "already holds a live link share",
+    );
+    h.advance(1000);
+    const extended = await mcp.json("recall_share", { name: "board", action: "extend" });
+    expect(extended.share).toMatchObject({ shareId: link.share.shareId, expiresAt: link.share.expiresAt + 1000 });
+    expect((await h.sendToSharePrefix(new URL(link.address).pathname, null)).status).toBe(200);
+    const relinked = await mcp.json("recall_share", { name: "board", action: "relink" });
+    expect(relinked).toMatchObject({ share: { mode: "link" }, replaced: true });
+    expect((await h.sendToSharePrefix(new URL(link.address).pathname, null)).status).not.toBe(200);
+
+    const mailed = await mcp.json("recall_share", { name: "board", action: "email", address: "Reader@Example.com" });
     expect(mailed).toMatchObject({ share: { mode: "email", address: "reader@example.com" }, renewed: false });
-    await expect(mcp.tool("recall_share", { name: "board", mode: "email" })).rejects.toThrow("an address holds");
+    await expect(mcp.tool("recall_share", { name: "board", action: "email" })).rejects.toThrow("an address holds");
 
     const listed = await mcp.json("recall_shares", { name: "board" });
     expect(listed).toEqual(await (await client.request("GET", "/v2/artifacts/board/shares")).json());
     expect(listed.shares).toHaveLength(2);
-    expect((await mcp.json("recall_artifacts")).artifacts[0].shareCount).toBe(2);
 
-    const revoked = await mcp.json("recall_unshare", { name: "board", share_id: link.share.shareId });
+    const revoked = await mcp.json("recall_unshare", { name: "board", share_id: relinked.share.shareId });
     expect(revoked).toEqual({ revoked: 1, shares: [mailed.share] });
-    expect((await h.sendToSharePrefix(new URL(link.address).pathname, null)).status).not.toBe(200);
-    await expect(mcp.tool("recall_unshare", { name: "board", share_id: link.share.shareId })).rejects.toThrow(
+    expect((await h.sendToSharePrefix(new URL(relinked.address).pathname, null)).status).not.toBe(200);
+    await expect(mcp.tool("recall_unshare", { name: "board", share_id: relinked.share.shareId })).rejects.toThrow(
       "no share",
     );
     await expect(mcp.tool("recall_unshare", { name: "board" })).rejects.toThrow("exactly one of share_id and all");
     expect(await mcp.json("recall_unshare", { name: "board", all: true })).toEqual({ revoked: 1, shares: [] });
   });
 
+  it("refuses a malformed share id and leaves the artifact, its files and its shares alone", async () => {
+    const { h, email, mcp } = await signedIn();
+    const published = (await mcp.json("recall_publish", { name: "notes", content: "<p>notes</p>" })) as ArtifactView;
+    await mcp.json("recall_share", { name: "notes", action: "link" });
+    const before = await mcp.json("recall_shares", { name: "notes" });
+    for (const share_id of ["../..", "..", "sh_short", "%2e%2e", `${before.shares[0].shareId}/x`]) {
+      await expect(mcp.tool("recall_unshare", { name: "notes", share_id })).rejects.toThrow("a share id is");
+    }
+    expect(await mcp.json("recall_shares", { name: "notes" })).toEqual(before);
+    expect(await mcp.json("recall_permissions", { name: "notes" })).toEqual({ ...published, shareCount: 1 });
+    const assertion = await h.assertionFor(email, ARTIFACT_AUDIENCE);
+    expect(await (await h.sendToArtifactHost(new URL(published.url).pathname, assertion)).text()).toBe("<p>notes</p>");
+  });
+
   it("refuses sharing an artifact another account owns", async () => {
     const { h, email } = await signedIn();
     const client = h.clientWithToken(await h.login(email));
     await client.publishArtifact("team-page", { read: "account", files: [{ path: "index.html", body: "team" }] });
-    const other = await h.connector(await h.invite(`bob-${crypto.randomUUID()}@example.com`));
-    await expect(other.tool("recall_share", { name: "team-page", mode: "link" })).rejects.toThrow(
+    const other = await h.connector(await h.invite("share-reader@example.com"));
+    await expect(other.tool("recall_share", { name: "team-page", action: "link" })).rejects.toThrow(
       "only an artifact's owner shares it",
     );
   });
 
-  it("reads permissions without writing and changes them keeping files and shares", async () => {
-    const { h, mcp } = await signedIn();
+  it("reads permissions without writing and changes them alone", async () => {
+    const { h, email, mcp } = await signedIn();
     const first = (await mcp.json("recall_publish", { name: "plan", content: "<p>plan</p>" })) as ArtifactView;
-    await mcp.json("recall_share", { name: "plan", mode: "link" });
+    await mcp.json("recall_share", { name: "plan", action: "link" });
+    const userId = await h.userIdFor(email);
+    const files = async () =>
+      (await env.ARTIFACTS.list({ prefix: artifactPrefix(userId, "plan") })).objects.map((o) => o.key);
+    const stored = await files();
     h.advance(1000);
-    expect(await mcp.json("recall_permissions", { name: "plan" })).toEqual({ ...first, shareCount: 1 });
+    const shared = { ...first, shareCount: 1 };
+    expect(await mcp.json("recall_permissions", { name: "plan" })).toEqual(shared);
 
-    const bob = await h.invite(`bob-${crypto.randomUUID()}@example.com`);
-    const other = await h.connector(bob);
+    const bob = await h.invite("permission-reader@example.com");
     const assertion = await h.assertionFor(bob, ARTIFACT_AUDIENCE);
     const path = new URL(first.url).pathname;
     expect((await h.sendToArtifactHost(path, assertion)).status).not.toBe(200);
-    const changed = (await mcp.json("recall_permissions", { name: "plan", read: "account" })) as ArtifactView;
-    expect(changed).toMatchObject({ read: "account", write: "owner", bytes: first.bytes, shareCount: 1 });
-    expect(changed.updatedAt).toBe(h.now());
+    expect(await mcp.json("recall_permissions", { name: "plan", read: "account" })).toEqual({
+      ...shared,
+      read: "account",
+    });
+    expect(await files()).toEqual(stored);
     expect(await (await h.sendToArtifactHost(path, assertion)).text()).toBe("<p>plan</p>");
-    await expect(other.tool("recall_permissions", { name: "plan", read: "private" })).rejects.toThrow(
-      "write permission is owner",
-    );
     await expect(mcp.tool("recall_permissions", { name: "plan", read: "public" })).rejects.toThrow(
       "read must be one of private, account",
     );
-    expect(await mcp.json("recall_permissions", { name: "plan", read: "private" })).toMatchObject({ read: "private" });
+    expect(await mcp.json("recall_permissions", { name: "plan", read: "private" })).toEqual(shared);
     expect((await h.sendToArtifactHost(path, assertion)).status).not.toBe(200);
+  });
+
+  // Content writers of an account-writable artifact still replace its content, but who reads and
+  // writes it stays its owner's call.
+  it("refuses a permission change from an account that may write the artifact", async () => {
+    const { h, email } = await signedIn();
+    const client = h.clientWithToken(await h.login(email));
+    await client.publishArtifact("team-page", {
+      read: "account",
+      write: "account",
+      files: [{ path: "index.html", body: "team" }],
+    });
+    const other = await h.connector(await h.invite("account-writer@example.com"));
+    for (const change of [{ read: "private" }, { write: "owner" }, {}]) {
+      await expect(other.tool("recall_permissions", { name: "team-page", ...change })).rejects.toThrow(
+        "only an artifact's owner changes its permissions",
+      );
+    }
+  });
+
+  it("lets one of two overlapping changes land and leaves the name claim to the one that won", async () => {
+    const { h, email, mcp } = await signedIn();
+    await mcp.json("recall_publish", { name: "permission-race", content: "<p>race</p>" });
+    const held = holdNameRead();
+    const losing = mcp.call("tools/call", {
+      name: "recall_permissions",
+      arguments: { name: "permission-race", read: "account" },
+    });
+    try {
+      await held.waiting;
+      expect(await mcp.json("recall_permissions", { name: "permission-race", write: "account" })).toMatchObject({
+        read: "private",
+        write: "account",
+      });
+    } finally {
+      held.release();
+    }
+    expect((await losing).result).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("permissions changed while this request was changing them") }],
+    });
+    expect(await mcp.json("recall_permissions", { name: "permission-race" })).toMatchObject({
+      read: "private",
+      write: "account",
+    });
+    const claim = await env.DB.prepare("SELECT user_id, read_perm FROM artifact_names WHERE name = ?")
+      .bind("permission-race")
+      .first();
+    expect(claim).toEqual({ user_id: await h.userIdFor(email), read_perm: "private" });
   });
 });
 
