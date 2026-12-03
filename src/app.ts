@@ -358,10 +358,12 @@ import {
   reusablePeek,
   SEARCH_LIMIT,
   type SendTarget,
+  type SessionUsageReport,
   sessionDigest,
   sessionUsageReport,
   TOOLS,
   toolArguments,
+  type UsageReport,
   usageReport,
 } from "./tools";
 import type { RecordReach } from "./transcript-plan";
@@ -2497,6 +2499,46 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return resolveTarget(devices, labels, sessions, to);
   };
 
+  // A usage call names a repository by a tail of the tag it was recorded under, so the name is
+  // resolved against the ones on record before anything is counted.
+  const forRepo = async (db: TenantDb, userId: string, named: string | null): Promise<Parsed<string | null>> =>
+    named === null ? { ok: true, value: null } : matchRepo(await usageRepos(db, userId), named);
+
+  // The two usage readings read what the stats page and the session page read, under a window the
+  // caller names rather than the fixed ones those pages hold. The recall_usage and
+  // recall_session_usage tools answer with them, and so do `GET /v2/usage` and `/v2/usage/sessions`.
+  const usage = async (db: TenantDb, userId: string, args: Record<string, unknown>): Promise<Parsed<UsageReport>> => {
+    const asked = parseUsageArgs(args, deps.now());
+    if (!asked.ok) return asked;
+    const repo = await forRepo(db, userId, asked.value.repo);
+    if (!repo.ok) return repo;
+    const query = { ...asked.value, repo: repo.value };
+    return { ok: true, value: usageReport(query, await readUsage(db, userId, query)) };
+  };
+
+  const sessionUsage = async (
+    db: TenantDb,
+    userId: string,
+    args: Record<string, unknown>,
+  ): Promise<Parsed<{ from: string; to: string; repo: string | null; sessions: SessionUsageReport[] }>> => {
+    const asked = parseSessionUsageArgs(args, deps.now());
+    if (!asked.ok) return asked;
+    const repo = await forRepo(db, userId, asked.value.repo);
+    if (!repo.ok) return repo;
+    const { window, session, limit } = asked.value;
+    // A session is named by its id, by the name its harness gave it or by the handle every
+    // listing shows, live or long over, which is what findSession resolves for the CLI.
+    const found = session === "" ? null : await findSession(db, userId, session, deps.now());
+    if (session !== "" && found === null) return { ok: false, error: `no session named ${session}` };
+    const query = { window, sessionId: found === null ? "" : found.session.sessionId, repo: repo.value, limit };
+    const sessions = await readSessionUsage(db, userId, query, deps.now());
+    if (session !== "" && sessions.length === 0) return { ok: false, error: `${session} spent nothing in this window` };
+    return {
+      ok: true,
+      value: { from: window.from, to: window.to, repo: query.repo, sessions: sessions.map(sessionUsageReport) },
+    };
+  };
+
   const runTool = (env: TenantEnv, caller: Caller): RunTool => {
     // Every tool but the two listings and the send one reads or writes a memory, which is a row of
     // this account's own.
@@ -2510,9 +2552,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const written = await saveMemory(db, userId, name, input, quantize(vector), deps.now());
       return document({ name: written.memory.name, created: written.created, tags: written.memory.tags });
     };
-    // A usage call names a repository by a tail of the tag it was recorded under, so the name is
-    // resolved against the ones on record before anything is counted.
-    const forRepo = async (wanted: string): Promise<Parsed<string>> => matchRepo(await usageRepos(db, userId), wanted);
+    const reported = (read: Parsed<unknown>): ToolResult => (read.ok ? document(read.value) : refused(read.error));
     return async (call: ToolCall): Promise<ToolResult> => {
       const definition = TOOLS.find((tool) => tool.name === call.name);
       if (definition === undefined) return refused(`no tool named ${call.name}`);
@@ -2629,43 +2669,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         );
         return document({ sessionId: toSessionId, peek });
       }
-      // The two usage tools read what the stats page and the session page read, under a window
-      // the caller names rather than the fixed ones those pages hold.
-      if (call.name === "recall_usage") {
-        const asked = parseUsageArgs(args.value, deps.now());
-        if (!asked.ok) return refused(asked.error);
-        const named = asked.value.repo;
-        const repo = named === null ? null : await forRepo(named);
-        if (repo !== null && !repo.ok) return refused(repo.error);
-        const query = { ...asked.value, repo: repo === null ? null : repo.value };
-        return document(usageReport(query, await readUsage(db, userId, query)));
-      }
-      if (call.name === "recall_session_usage") {
-        const asked = parseSessionUsageArgs(args.value, deps.now());
-        if (!asked.ok) return refused(asked.error);
-        const named = asked.value.repo;
-        const repo = named === null ? null : await forRepo(named);
-        if (repo !== null && !repo.ok) return refused(repo.error);
-        const { window, session, limit } = asked.value;
-        // A session is named by its id, by the name its harness gave it or by the handle every
-        // listing shows, live or long over, which is what findSession resolves for the CLI.
-        const found = session === "" ? null : await findSession(db, userId, session, deps.now());
-        if (session !== "" && found === null) return refused(`no session named ${session}`);
-        const query = {
-          window,
-          sessionId: found === null ? "" : found.session.sessionId,
-          repo: repo === null ? null : repo.value,
-          limit,
-        };
-        const sessions = await readSessionUsage(db, userId, query, deps.now());
-        if (session !== "" && sessions.length === 0) return refused(`${session} spent nothing in this window`);
-        return document({
-          from: window.from,
-          to: window.to,
-          repo: query.repo,
-          sessions: sessions.map(sessionUsageReport),
-        });
-      }
+      if (call.name === "recall_usage") return reported(await usage(db, userId, args.value));
+      if (call.name === "recall_session_usage") return reported(await sessionUsage(db, userId, args.value));
       const input = parseSendArgs(args.value);
       if (!input.ok) return refused(input.error);
       const now = deps.now();
@@ -3090,6 +3095,18 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json({ hits: hits.value.map((hit) => sessionHitView(hit, labels)) });
   };
 
+  // The usage readings over HTTP, for the CLI. A query string carries text, so the one whole-number
+  // argument is read as a number before it meets the parser the tools share.
+  const v2Readings = async (request: Request, url: URL, db: TenantDb, caller: Caller, rawName: string | undefined) => {
+    if (rawName !== undefined && rawName !== "sessions") return error(404, "not found");
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const args: Record<string, unknown> = Object.fromEntries(url.searchParams);
+    if (typeof args.limit === "string") args.limit = Number(args.limit);
+    const read =
+      rawName === undefined ? await usage(db, caller.userId, args) : await sessionUsage(db, caller.userId, args);
+    return read.ok ? json(read.value) : error(400, read.error);
+  };
+
   const v2SendMessage = async (request: Request, env: TenantEnv, caller: Caller): Promise<Response> => {
     const input = parseV2Send(await readJson(request));
     if (!input.ok) return error(400, input.error);
@@ -3177,6 +3194,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (rawName !== undefined) return error(404, "not found");
       return v2History(request, url, db, caller);
     }
+    if (collection === "usage") return v2Readings(request, url, db, caller, rawName);
     if (collection === "memories") return v2Memories(request, url, env, caller, rawName, rest[0]);
     if (collection !== "messages") return error(404, "not found");
     if (rawName !== undefined) return error(404, "not found");

@@ -612,6 +612,111 @@ pub struct Device {
     pub current: bool,
 }
 
+// The fields of a usage reading the markdown prints. `--json` prints the service's own document
+// and never passes through these, so a field the service adds reaches it unchanged.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenSplit {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
+    pub total_tokens: i64,
+    pub cache_hit_rate: f64,
+}
+
+#[derive(Deserialize)]
+pub struct ModelUsage {
+    pub model: String,
+    #[serde(flatten)]
+    pub split: TokenSplit,
+    pub cost: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenReport {
+    #[serde(flatten)]
+    pub split: TokenSplit,
+    pub cost: Option<f64>,
+    pub cost_is_floor: bool,
+    pub unpriced_models: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UsageTotals {
+    #[serde(flatten)]
+    pub report: TokenReport,
+    pub turns: i64,
+}
+
+#[derive(Deserialize)]
+pub struct UsageBucket {
+    pub bucket: String,
+    #[serde(flatten)]
+    pub totals: UsageTotals,
+}
+
+#[derive(Deserialize)]
+pub struct UsageRepo {
+    pub repo: String,
+    #[serde(flatten)]
+    pub totals: UsageTotals,
+}
+
+#[derive(Deserialize)]
+pub struct UsageReport {
+    pub from: String,
+    pub to: String,
+    pub period: String,
+    pub repo: Option<String>,
+    pub totals: UsageTotals,
+    pub buckets: Vec<UsageBucket>,
+    pub repos: Vec<UsageRepo>,
+    pub models: Vec<ModelUsage>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionUsage {
+    pub session_id: String,
+    pub name: String,
+    pub host: String,
+    pub cwd: String,
+    pub repo: String,
+    pub started_at: String,
+    pub last_activity_at: String,
+    pub running: bool,
+    pub turns: i64,
+    #[serde(flatten)]
+    pub report: TokenReport,
+}
+
+#[derive(Deserialize)]
+pub struct SessionUsageList {
+    pub from: String,
+    pub to: String,
+    pub repo: Option<String>,
+    pub sessions: Vec<SessionUsage>,
+}
+
+/// The arguments the two usage readings share, each crossing only where it was given.
+#[derive(Debug, Default, clap::Args)]
+pub struct UsageWindow {
+    #[arg(
+        long,
+        help = "First UTC day to count, as an ISO 8601 date or time, or epoch ms; defaults to 30 days back"
+    )]
+    pub from: Option<String>,
+    #[arg(long, help = "Last UTC day to count, inclusive; defaults to today")]
+    pub to: Option<String>,
+    #[arg(
+        long,
+        help = "Count only this repository, as recorded (repo:github.com/owner/project) or by an unambiguous tail of it, such as owner/project"
+    )]
+    pub repo: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Devices {
     devices: Vec<Device>,
@@ -1299,6 +1404,42 @@ impl Client {
 
     fn authed<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
         request.header("authorization", format!("Bearer {}", self.config.token))
+    }
+
+    /// `GET /v2/usage`, the service's own JSON as it arrives, which is the document recall_usage
+    /// answers. A report is read a buffer at a time, the way a transcript is, rather than gathered
+    /// in memory first.
+    pub fn usage(&self, window: &UsageWindow, period: Option<&str>) -> Result<ureq::BodyReader<'static>> {
+        self.read_usage("/v2/usage", window, [("period", period)])
+    }
+
+    /// `GET /v2/usage/sessions`, answered as the document recall_session_usage answers.
+    pub fn session_usage(
+        &self,
+        window: &UsageWindow,
+        session: Option<&str>,
+        limit: Option<&str>,
+    ) -> Result<ureq::BodyReader<'static>> {
+        self.read_usage("/v2/usage/sessions", window, [("session", session), ("limit", limit)])
+    }
+
+    fn read_usage<const N: usize>(
+        &self,
+        path: &str,
+        window: &UsageWindow,
+        extra: [(&str, Option<&str>); N],
+    ) -> Result<ureq::BodyReader<'static>> {
+        let given = [
+            ("from", window.from.as_deref()),
+            ("to", window.to.as_deref()),
+            ("repo", window.repo.as_deref()),
+        ];
+        let pairs = given
+            .into_iter()
+            .chain(extra)
+            .filter_map(|(key, value)| value.map(|value| (key, value)));
+        let response = self.authed(self.agent.get(self.url(path)).query_pairs(pairs)).call()?;
+        Ok(check(response, "reading usage")?.into_body().into_reader())
     }
 
     pub fn devices(&self) -> Result<Vec<Device>> {

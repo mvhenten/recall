@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const SessionModeSchema = z.enum(["Interactive", "Headless", "Unknown"]);
 
+export const UsagePeriodSchema = z.enum(["day", "week", "month"]);
+
 export const PeekStateSchema = z.enum(["Pending", "Ready"]);
 
 export const MemoryTypeSchema = z.enum(["User", "Feedback", "Project", "Reference"]);
@@ -121,6 +123,128 @@ export const SessionHitSchema = z.object({
   session: PastSessionSchema,
   score: z.number(),
   excerpt: SessionExcerptSchema,
+});
+
+export const TokenSplitSchema = z.object({
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  totalTokens: z.int(),
+  cacheHitRate: z.number(),
+});
+
+export const ModelUsageSchema = z.object({
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  totalTokens: z.int(),
+  cacheHitRate: z.number(),
+  provider: z.string(),
+  model: z.string(),
+  cost: z.union([z.number(), z.null()]),
+});
+
+export const TokenReportSchema = z.object({
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  totalTokens: z.int(),
+  cacheHitRate: z.number(),
+  cost: z.union([z.number(), z.null()]),
+  costIsFloor: z.boolean(),
+  unpricedModels: z.array(z.string()),
+});
+
+export const UsageTotalsSchema = z.object({
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  totalTokens: z.int(),
+  cacheHitRate: z.number(),
+  cost: z.union([z.number(), z.null()]),
+  costIsFloor: z.boolean(),
+  unpricedModels: z.array(z.string()),
+  turns: z.int(),
+});
+
+export const UsageBucketSchema = z.object({
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  totalTokens: z.int(),
+  cacheHitRate: z.number(),
+  cost: z.union([z.number(), z.null()]),
+  costIsFloor: z.boolean(),
+  unpricedModels: z.array(z.string()),
+  turns: z.int(),
+  bucket: z.string(),
+});
+
+export const UsageRepoSchema = z.object({
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  totalTokens: z.int(),
+  cacheHitRate: z.number(),
+  cost: z.union([z.number(), z.null()]),
+  costIsFloor: z.boolean(),
+  unpricedModels: z.array(z.string()),
+  turns: z.int(),
+  repo: z.string(),
+});
+
+export const UsageReportSchema = z.object({
+  from: z.string().date(),
+  to: z.string().date(),
+  period: UsagePeriodSchema,
+  repo: z.union([z.string(), z.null()]),
+  totals: UsageTotalsSchema,
+  buckets: z.array(UsageBucketSchema),
+  repos: z.array(UsageRepoSchema),
+  models: z.array(ModelUsageSchema),
+});
+
+export const SessionUsageSchema = z.object({
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  totalTokens: z.int(),
+  cacheHitRate: z.number(),
+  cost: z.union([z.number(), z.null()]),
+  costIsFloor: z.boolean(),
+  unpricedModels: z.array(z.string()),
+  sessionId: z.string(),
+  name: z.string(),
+  agentName: z.string(),
+  host: z.string(),
+  cwd: z.string(),
+  repo: z.string(),
+  startedAt: z.string().datetime({ offset: true }),
+  lastActivityAt: z.string().datetime({ offset: true }),
+  running: z.boolean(),
+  turns: z.int(),
+  accounts: z.array(z.string()),
+  models: z.array(ModelUsageSchema),
+});
+
+export const SessionUsageListSchema = z.object({
+  from: z.string().date(),
+  to: z.string().date(),
+  repo: z.union([z.string(), z.null()]),
+  sessions: z.array(SessionUsageSchema),
+});
+
+export const UsageWindowSchema = z.object({
+  from: z.string().optional(),
+  to: z.string().optional(),
+  repo: z.string().optional(),
 });
 
 export const PeekSchema = z.object({

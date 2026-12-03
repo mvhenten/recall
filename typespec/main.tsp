@@ -257,6 +257,125 @@ model SessionHit {
   excerpt: SessionExcerpt;
 }
 
+enum UsagePeriod {
+  day,
+  week,
+  month,
+}
+
+@doc("The four token classes a reading is kept in, never folded into one number, and its cache-hit rate.")
+model TokenSplit {
+  inputTokens: safeint;
+  outputTokens: safeint;
+  cacheReadTokens: safeint;
+  cacheWriteTokens: safeint;
+  totalTokens: safeint;
+
+  @doc("Cache reads over cache reads and fresh input, from 0 to 1.")
+  cacheHitRate: float64;
+}
+
+@doc("One model's reading. `cost` is null where the price table names no such model.")
+model ModelUsage {
+  ...TokenSplit;
+  provider: string;
+  `model`: string;
+  cost: float64 | null;
+}
+
+@doc("""
+  A reading over several models. `cost` is null where none of them carries a price,
+  `costIsFloor` marks a mix of priced and unpriced models, and `unpricedModels` names the ones
+  left out of the money.
+  """)
+model TokenReport {
+  ...TokenSplit;
+  cost: float64 | null;
+  costIsFloor: boolean;
+  unpricedModels: string[];
+}
+
+model UsageTotals {
+  ...TokenReport;
+  turns: safeint;
+}
+
+model UsageBucket {
+  ...UsageTotals;
+
+  @doc("The UTC day a bucket opens on.")
+  bucket: string;
+}
+
+model UsageRepo {
+  ...UsageTotals;
+  repo: string;
+}
+
+@doc("What the account's sessions spent over one window, by bucket, by repository and by model.")
+model UsageReport {
+  @doc("First UTC day counted.")
+  from: plainDate;
+
+  @doc("Last UTC day counted, inclusive.")
+  to: plainDate;
+
+  period: UsagePeriod;
+
+  @doc("The repository counted, or null for every one of them.")
+  repo: string | null;
+
+  totals: UsageTotals;
+  buckets: UsageBucket[];
+  repos: UsageRepo[];
+  models: ModelUsage[];
+}
+
+model SessionUsage {
+  ...TokenReport;
+  sessionId: string;
+  name: string;
+  agentName: string;
+  host: string;
+  cwd: string;
+  repo: string;
+  startedAt: offsetDateTime;
+  lastActivityAt: offsetDateTime;
+  running: boolean;
+  turns: safeint;
+  accounts: string[];
+  models: ModelUsage[];
+}
+
+@doc("What each session spent over one window, newest activity first.")
+model SessionUsageList {
+  from: plainDate;
+  to: plainDate;
+  repo: string | null;
+  sessions: SessionUsage[];
+}
+
+@doc("""
+  The window a usage reading counts. A date is an ISO 8601 date or time or epoch milliseconds, and
+  names the UTC day it falls on.
+  """)
+model UsageWindow {
+  @doc("First UTC day to count. Defaults to 30 days back.")
+  @query
+  from?: string;
+
+  @doc("Last UTC day to count, inclusive. Defaults to today.")
+  @query
+  to?: string;
+
+  @doc("""
+    Count only this repository, named as recorded (repo:github.com/owner/project) or by any
+    unambiguous tail of it, such as owner/project or project.
+    """)
+  @query
+  repo?: string;
+}
+
 enum PeekState {
   Pending,
   Ready,
@@ -761,6 +880,45 @@ namespace Webhooks {
   @route("/{id}/deliveries/{deliveryId}/redeliver")
   op redeliver(@path id: string, @path deliveryId: string): WebhookDelivery | {
     @statusCode statusCode: 404;
+    @body problem: Problem;
+  };
+}
+
+@useAuth(BearerAuth)
+@route("/v2/usage")
+namespace Usage {
+  @doc("What the account's sessions spent, as the recall_usage tool reports it.")
+  @TypeSpec.OpenAPI.operationId("readUsage")
+  @get
+  op usage(
+    ...UsageWindow,
+
+    @doc("Bucket grain: day, week starting Monday, or month.")
+    @query
+    period?: UsagePeriod = UsagePeriod.day,
+  ): UsageReport | {
+    @statusCode statusCode: 400;
+    @body problem: Problem;
+  };
+
+  @doc("What each session spent, as the recall_session_usage tool reports it.")
+  @TypeSpec.OpenAPI.operationId("readSessionUsage")
+  @get
+  @route("/sessions")
+  op sessions(
+    ...UsageWindow,
+
+    @doc("One session, by its name, its handle or its session id. Omit to take the newest sessions in the window, up to `limit`.")
+    @query
+    session?: string,
+
+    @doc("At most this many sessions, newest activity first; 20 by default.")
+    @query
+    @minValue(1)
+    @maxValue(100)
+    limit?: int32 = 20,
+  ): SessionUsageList | {
+    @statusCode statusCode: 400;
     @body problem: Problem;
   };
 }

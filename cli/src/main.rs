@@ -385,6 +385,26 @@ enum Command {
         #[arg(long, default_value_t = 10, help = "How many sessions --search answers with")]
         limit: u32,
     },
+    #[command(about = "What your sessions spent, by bucket, by repository and by model")]
+    Usage {
+        #[command(flatten)]
+        window: api::UsageWindow,
+        #[arg(long, help = "Bucket grain: day (default), week starting Monday, or month")]
+        period: Option<String>,
+    },
+    #[command(about = "What each session spent, newest activity first")]
+    SessionUsage {
+        #[command(flatten)]
+        window: api::UsageWindow,
+        #[arg(
+            long,
+            value_name = "NAME",
+            help = "One session, by its name, its handle or its Claude Code session id; the newest sessions in the window, up to --limit, when omitted"
+        )]
+        session: Option<String>,
+        #[arg(long, help = "At most this many sessions, newest activity first (default 20)")]
+        limit: Option<String>,
+    },
     #[command(about = "Send a message to another host signed in as you, or to one session on it")]
     Send {
         #[arg(
@@ -1331,6 +1351,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         if device.current { "  (this device)" } else { "" }
                     );
                 }
+            }
+        }
+        Command::Usage { window, period } => {
+            let mut report = client()?.usage(&window, period.as_deref())?;
+            if cli.json {
+                std::io::copy(&mut report, &mut std::io::stdout().lock())?;
+            } else {
+                print!("{}", markdown::render_usage(&serde_json::from_reader(report)?));
+            }
+        }
+        Command::SessionUsage { window, session, limit } => {
+            let mut list = client()?.session_usage(&window, session.as_deref(), limit.as_deref())?;
+            if cli.json {
+                std::io::copy(&mut list, &mut std::io::stdout().lock())?;
+            } else {
+                print!("{}", markdown::render_session_usage(&serde_json::from_reader(list)?));
             }
         }
         Command::Repo => match current_repo_tag() {
