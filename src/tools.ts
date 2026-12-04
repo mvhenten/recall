@@ -373,7 +373,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "recall_session_find",
     description:
-      "Read one session this user has on record, live or long over, on any host. Returns {session, matches, files, peeks}: the session, how many sessions the name answered for (the most recently active is taken), the transcript files held with their sizes, and its peeks. Read-only.",
+      "Read one session this user has on record, live or long over, on any host. Returns {session, matches, files, peeks, transcripts}: the session, how many sessions the name answered for (the most recently active is taken), the transcript files held with their sizes, its peeks, and each held file's stored transcript as JSONL keyed by file name. Read-only.",
     inputSchema: schema(
       {
         session: text("The session, by its session id, the name it was given, or the handle a listing shows."),

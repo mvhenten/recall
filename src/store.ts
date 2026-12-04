@@ -587,6 +587,17 @@ export const endSession = async (db: TenantDb, userId: string, sessionId: string
   return ended.length === 1;
 };
 
+// The live sessions as a lookup reads them, which expires nothing: a row past its time is left
+// for the next write to delete, so a refused request leaves every row as it found them.
+export const liveSessions = async (db: TenantDb, userId: string, now: number): Promise<Session[]> =>
+  db
+    .select(SESSION_FIELDS)
+    .from(sessions)
+    .where(and(eq(sessions.userId, userId), gt(sessions.lastActivityAt, now - SESSION_TTL_MS)))
+    .orderBy(desc(sessions.lastActivityAt), asc(sessions.sessionId))
+    .all()
+    .map(toSession);
+
 export const listSessions = async (db: TenantDb, userId: string, now: number): Promise<Session[]> =>
   db
     .transaction((tx) => {

@@ -292,6 +292,7 @@ import {
   listSessions,
   listWebhooks,
   liveSessionDevice,
+  liveSessions,
   liveTally,
   markInboxRead,
   memoryCounts,
@@ -2506,7 +2507,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const addressed = async (env: TenantEnv, userId: string, to: string, now: number): Promise<Parsed<SendTarget>> => {
     const [devices, sessions, labels] = await Promise.all([
       listDevices(env.ACCOUNT, userId),
-      listSessions(env.DB, userId, now),
+      liveSessions(env.DB, userId, now),
       readLabels(env.DB, userId),
     ]);
     return resolveTarget(devices, labels, sessions, to);
@@ -2566,16 +2567,22 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return document({ name: written.memory.name, created: written.created, tags: written.memory.tags });
     };
     const reported = (read: Parsed<unknown>): ToolResult => (read.ok ? document(read.value) : refused(read.error));
-    // A route that answers 204 has no document of its own, so the tool answers `done` for it.
-    const routed = async (method: string, path: string, body?: unknown, done?: unknown): Promise<ToolResult> => {
+    const route = (method: string, path: string, body?: unknown): Promise<Response> => {
       const init: RequestInit =
         body === undefined
           ? { method }
           : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-      const response = await api(new Request(`https://recall${path}`, init), env, caller);
-      if (response.status === 204) return document(done);
+      return api(new Request(`https://recall${path}`, init), env, caller);
+    };
+    const failed = async (response: Response): Promise<ToolResult> => {
       const answer: { error: string } = await response.json();
-      return response.ok ? document(answer) : refused(answer.error);
+      return refused(answer.error);
+    };
+    // A route that answers 204 has no document of its own, so the tool answers `done` for it.
+    const routed = async (method: string, path: string, body?: unknown, done?: unknown): Promise<ToolResult> => {
+      const response = await route(method, path, body);
+      if (!response.ok) return failed(response);
+      return document(response.status === 204 ? done : await response.json());
     };
     return async (call: ToolCall): Promise<ToolResult> => {
       const definition = TOOLS.find((tool) => tool.name === call.name);
@@ -2695,14 +2702,36 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       // These four ask the /v2 route `recall sessions` and `recall devices` call, so its owner
       // checks, its name resolution and the document it answers hold here unchanged.
+      // The session as `GET /v2/sessions/{target}` answers it, and each file it holds as the
+      // transcript route answers it. A target that is no single path segment would address the
+      // collection instead, so it is refused before any URL is built.
       if (call.name === "recall_session_find") {
         const { session } = args.value;
-        if (typeof session !== "string") return refused("session must be a string");
-        return routed("GET", `/v2/sessions/${encodeURIComponent(session)}`);
+        if (
+          typeof session !== "string" ||
+          session === "" ||
+          session === "." ||
+          session === ".." ||
+          session.includes("/")
+        ) {
+          return refused("session must be a session id, a name or a handle, and cannot be empty, . or .. or hold /");
+        }
+        const found = await route("GET", `/v2/sessions/${encodeURIComponent(session)}`);
+        if (!found.ok) return failed(found);
+        const stored: { session: { sessionId: string }; files: Array<{ file: string }> } = await found.json();
+        const transcripts: Record<string, string> = {};
+        for (const { file } of stored.files) {
+          const params = new URLSearchParams({ file });
+          const read = await route("GET", `/v2/sessions/${stored.session.sessionId}/transcript?${params}`);
+          if (!read.ok) return failed(read);
+          transcripts[file] = await read.text();
+        }
+        return document({ ...stored, transcripts });
       }
       if (call.name === "recall_session_search") {
         const { query, limit } = args.value;
         if (typeof query !== "string") return refused("query must be a string");
+        if (limit !== undefined && typeof limit !== "number") return refused("limit must be a number");
         const params = new URLSearchParams({ q: query });
         if (limit !== undefined) params.set("limit", String(limit));
         return routed("GET", `/v2/history?${params}`);
@@ -3116,7 +3145,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (rawSessionId === undefined) {
       return request.method === "GET" ? v2SessionsList(db, caller) : error(405, "method not allowed");
     }
-    const sessionId = parseSessionId(decodeSegment(rawSessionId) ?? "");
+    const target = decodeSegment(rawSessionId) ?? "";
+    // One session is read by any name a listing shows for it, and a handle carries the device
+    // name, spaces and dots and all. Every other address here takes the session id alone.
+    if (subresource === undefined && request.method === "GET") return v2Session(bucket, db, caller, target);
+    const sessionId = parseSessionId(target);
     if (!sessionId.ok) return error(400, sessionId.error);
     if (subresource === "usage") return v2Usage(request, db, caller, sessionId.value);
     if (subresource === "records") return v2Records(request, bucket, db, caller, sessionId.value);
@@ -3127,7 +3160,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return v2Transcript(request, url, bucket, db, caller, sessionId.value);
     }
     if (subresource !== undefined) return error(404, "not found");
-    if (request.method === "GET") return v2Session(bucket, db, caller, sessionId.value);
     if (request.method === "PUT") {
       const input = parseSessionSync(await readJson(request));
       if (!input.ok) return error(400, input.error);

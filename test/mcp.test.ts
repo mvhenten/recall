@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type ArtifactView, artifactPrefix, MAX_CONNECTOR_HTML_BYTES } from "../src/artifacts";
 import { NO_PEEK_LISTENING, ORDERS, ORDERS_HEADER, type PeekFrame, type PeekOrder } from "../src/mailbox";
 import { authenticatedTools, MCP_PATH, waitInbox } from "../src/mcp";
-import type { Peek } from "../src/model";
+import { type Peek, SESSION_TTL_MS } from "../src/model";
 import {
   PEEK_ATTACH_MS,
   PEEK_FRESH_MS,
@@ -531,82 +531,100 @@ describe("the connector's tools", () => {
 });
 
 describe("stored sessions and hosts from the connector", () => {
-  // Two accounts, each with a connector, and a host of the first holding one session it ended.
-  const hosted = async () => {
+  // Two accounts named for the case, each with a connector, and one host of the first. `rest` is
+  // the first connector's own bearer on `/v2`, which a tool's answer is compared with.
+  const hosted = async (slug: string, host: string) => {
     const h = await harness();
-    const userId = `user-${crypto.randomUUID()}`;
-    const email = await h.invite(`owner-${crypto.randomUUID()}@example.com`, userId);
+    const userId = `user-${slug}`;
+    const email = await h.invite(`${slug}@example.com`, userId);
     const mcp = await h.connector(email);
-    const laptop = h.clientWithToken(await h.login(email, "laptop"), userId);
-    const said = JSON.stringify({
+    const laptop = h.clientWithToken(await h.login(email, host), userId);
+    const other = await h.connector(await h.invite(`other-${slug}@example.com`, `user-other-${slug}`));
+    return { h, userId, mcp, laptop, other, rest: h.clientWithToken(mcp.accessToken, userId) };
+  };
+
+  // A live row past its time, which only a write deletes. It is synced after every other write of
+  // the case, so it is on record until something expires it.
+  const stale = async (h: Harness, laptop: Client): Promise<void> => {
+    const at = h.now() - SESSION_TTL_MS - 1;
+    expect((await laptop.sync("s-stale", { host: "laptop", startedAt: at, lastActivityAt: at })).status).toBe(204);
+  };
+  const staleHeld = async (userId: string): Promise<number> =>
+    (await tenantRows(userId, "SELECT session_id FROM sessions WHERE session_id = 's-stale'")).length;
+
+  it("finds a session by the handle a listing shows, with its transcript, and searches it", async () => {
+    const { h, userId, mcp, laptop, rest } = await hosted("find", "work laptop");
+    const said = "the quarterly reconciliation runs against the ledger snapshot";
+    const record = JSON.stringify({
       type: "user",
       timestamp: new Date(h.now()).toISOString(),
       origin: { kind: "human" },
-      message: { content: "the quarterly reconciliation runs against the ledger snapshot" },
+      message: { content: said },
     });
-    expect((await laptop.sync("s-ship", { host: "laptop", lastActivityAt: h.now() })).status).toBe(204);
-    expect((await laptop.v2.records("s-ship", "main", 0, [said])).status).toBe(200);
-    const other = await h.connector(await h.invite(`other-${crypto.randomUUID()}@example.com`));
-    return { h, userId, mcp, laptop, other };
-  };
-
-  // Every row of the account's own store, so a read is seen to leave all of them as they were.
-  const everyRow = async (userId: string): Promise<string> => {
-    const tables = await tenantRows<{ name: string }>(
-      userId,
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT LIKE '_cf%' ORDER BY name",
-    );
-    const rows = await Promise.all(tables.map(({ name }) => tenantRows(userId, `SELECT * FROM "${name}"`)));
-    return JSON.stringify(rows);
-  };
-
-  it("finds and searches a session as the routes answer, and writes nothing", async () => {
-    const { userId, mcp, laptop } = await hosted();
+    expect((await laptop.sync("s-ship", { host: "work laptop", lastActivityAt: h.now() })).status).toBe(204);
+    expect((await laptop.v2.records("s-ship", "main", 0, [record])).status).toBe(200);
+    const [listed] = (await mcp.json("recall_sessions")) as Array<{ handle: string }>;
+    const handle = listed?.handle ?? "";
+    expect(handle).toMatch(/^work laptop-/);
     expect((await laptop.v2.end("s-ship")).status).toBe(204);
-    const before = await everyRow(userId);
-    expect(before).toContain("reconciliation");
+    await stale(h, laptop);
 
-    const found = await mcp.json("recall_session_find", { session: "s-ship" });
+    for (const session of ["", ".", "..", "s-ship/files"]) {
+      expect(await mcp.tool("recall_session_find", { session }).catch((error: Error) => error.message)).toContain(
+        "cannot be empty, . or .. or hold /",
+      );
+    }
+    const found = (await mcp.json("recall_session_find", { session: handle })) as Record<string, unknown>;
     const hits = await mcp.json("recall_session_search", { query: "reconciliation ledger snapshot", limit: 5 });
 
-    expect(await everyRow(userId)).toBe(before);
-    expect(found).toEqual(await (await laptop.v2.session("s-ship")).json());
-    expect(hits).toEqual(await (await laptop.v2.searchHistory("reconciliation ledger snapshot", 5)).json());
+    expect(await staleHeld(userId)).toBe(1);
+    const { transcripts, ...stored } = found as { transcripts: Record<string, string> };
+    expect(stored).toEqual(await (await rest.v2.session(handle)).json());
+    const main = await (await rest.v2.transcript("s-ship", "main")).text();
+    expect(main).toContain(said);
+    expect(transcripts).toEqual({ main });
+    expect(hits).toEqual(await (await rest.v2.searchHistory("reconciliation ledger snapshot", 5)).json());
     expect(
       (hits as { hits: Array<{ session: { sessionId: string } }> }).hits.map((hit) => hit.session.sessionId),
     ).toEqual(["s-ship"]);
     expect(await mcp.tool("recall_session_find", { session: "s-gone" }).catch((error: Error) => error.message)).toBe(
       "recall: no session named s-gone",
     );
+    expect(await mcp.tool("recall_session_search", { query: "x", limit: [5] }).catch((e: Error) => e.message)).toBe(
+      "recall: limit must be a number",
+    );
     expect(await mcp.tool("recall_session_search", { query: "x", limit: 51 }).catch((e: Error) => e.message)).toBe(
       "recall: limit must be a whole number from 1 to 50",
     );
   });
 
-  it("labels a session of its own account and no other", async () => {
-    const { mcp, laptop, other } = await hosted();
-    const refused = await other
-      .tool("recall_session_label", { session: "s-ship", label: "deal sync" })
-      .catch((error: Error) => error.message);
-    expect(refused).toContain("no host or session named s-ship");
+  it("labels a session of its own account and no other, expiring nothing", async () => {
+    const { h, userId, mcp, laptop, other, rest } = await hosted("label", "laptop");
+    expect((await laptop.sync("s-ship", { host: "laptop", lastActivityAt: h.now() })).status).toBe(204);
+    await stale(h, laptop);
 
-    const [session] = (await mcp.json("recall_sessions")) as Array<{ handle: string }>;
-    expect(await mcp.json("recall_session_label", { session: session?.handle ?? "", label: "deal sync" })).toEqual({
-      sessionId: "s-ship",
-      label: "deal sync",
-    });
-    const read = (await (await laptop.v2.session("s-ship")).json()) as { session: { label: string } };
+    const label = { session: "s-ship", label: "deal sync" };
+    expect(await other.tool("recall_session_label", label).catch((error: Error) => error.message)).toContain(
+      "no host or session named s-ship",
+    );
+    expect(
+      await mcp.tool("recall_session_label", { ...label, session: "s-gone" }).catch((error: Error) => error.message),
+    ).toContain("no host or session named s-gone");
+    expect(await staleHeld(userId)).toBe(1);
+
+    expect(await mcp.json("recall_session_label", label)).toEqual({ sessionId: "s-ship", label: "deal sync" });
+    const read = (await (await rest.v2.session("s-ship")).json()) as { session: { label: string } };
     expect(read.session.label).toBe("deal sync");
+    expect(await staleHeld(userId)).toBe(1);
   });
 
   it("revokes a host of its own account, never another's and never itself", async () => {
-    const { userId, mcp, laptop, other } = await hosted();
-    const listed = (await (await laptop.request("GET", "/v2/devices")).json()) as {
+    const { userId, mcp, laptop, other, rest } = await hosted("revoke", "laptop");
+    const listed = (await (await rest.request("GET", "/v2/devices")).json()) as {
       devices: Array<{ deviceId: string }>;
     };
+    expect(listed.devices).toHaveLength(1);
     const deviceId = listed.devices[0]?.deviceId ?? "";
-    // The connector acts as a row of its own, made on its first call, which no listing shows.
-    expect(await mcp.json("recall_devices")).toHaveLength(1);
     const [connector] = (
       await env.DB.prepare("SELECT device_id FROM devices WHERE user_id = ? AND kind = 'connector'")
         .bind(userId)
@@ -617,11 +635,11 @@ describe("stored sessions and hosts from the connector", () => {
     expect(await other.tool("recall_device_revoke", { device: deviceId }).catch((e: Error) => e.message)).toBe(
       `recall: no device ${deviceId}`,
     );
-    expect((await laptop.request("DELETE", `/v2/devices/${self}`)).status).toBe(404);
+    expect((await rest.request("DELETE", `/v2/devices/${self}`)).status).toBe(404);
     expect(await mcp.tool("recall_device_revoke", { device: self }).catch((e: Error) => e.message)).toBe(
       `recall: no device ${self}`,
     );
-    expect((await laptop.request("GET", "/v2/devices")).status).toBe(200);
+    expect((await rest.request("GET", "/v2/devices")).status).toBe(200);
 
     expect(await mcp.json("recall_device_revoke", { device: deviceId })).toEqual({ revoked: deviceId });
     expect((await laptop.request("GET", "/v2/devices")).status).toBe(401);
