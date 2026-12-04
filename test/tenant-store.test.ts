@@ -287,7 +287,7 @@ describe("the tenant store", () => {
           writer: "someone@example.com",
         }),
       );
-      expect(written).toBe(true);
+      expect(written).toMatchObject({ name, artifactId: expect.stringMatching(/^[0-9a-f]{32}$/) });
     }
     for (const query of ARTIFACT_QUERIES) {
       const ranked = (await tenantRows<{ name: string }>(userId, ARTIFACT_RANKING, userId, query)).map(

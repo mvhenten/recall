@@ -252,16 +252,15 @@ const readTool = async (name: string, args: Record<string, unknown>, route: Arti
       nextCursor: next < pinned.bytes ? encodeReadCursor({ ...pinned, offset: next }) : "",
     }),
   });
-  if (pinned.offset >= pinned.bytes) return answer("", pinned.bytes);
+  if (pinned.bytes > 0 && pinned.offset >= pinned.bytes) return answer("", pinned.bytes);
   const end = Math.min(pinned.offset + READ_BYTES, pinned.bytes);
+  // An empty file is still read, with both pins and no range, so a read whose artifact went away
+  // since its metadata answers the error rather than empty text.
+  const range: Record<string, string> = pinned.bytes === 0 ? {} : { range: `bytes=${pinned.offset}-${end - 1}` };
   const address = new URL(`https://recall/v2/artifacts/${name}/files/${pinned.path}`);
   address.searchParams.set("artifactVersion", String(pinned.artifactVersion));
   address.searchParams.set("artifactId", pinned.artifactId);
-  const response = await route(
-    new Request(address, { headers: { range: `bytes=${pinned.offset}-${end - 1}` } }),
-    name,
-    ["files", ...pinned.path.split("/")],
-  );
+  const response = await route(new Request(address, { headers: range }), name, ["files", ...pinned.path.split("/")]);
   if (response.status === 404 && resuming) {
     return refused(`${pinned.path} of ${name} changed since this read began; read it again from the start`);
   }

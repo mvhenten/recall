@@ -1774,7 +1774,7 @@ export interface ArtifactReads {
 // off one incarnation of an artifact. Every member names the owner whose object holds the rows.
 export interface ArtifactStore extends ArtifactReads {
   claimArtifactRevision(userId: string, name: string): Promise<number>;
-  createArtifact(commit: ArtifactCommit): Promise<boolean>;
+  createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null>;
   replaceArtifact(commit: ArtifactCommit, from: ArtifactRecord): Promise<ReplaceOutcome>;
   pendingTrims(userId: string, artifactId: string): Promise<TrimVersion[]>;
   dropVersions(userId: string, artifactId: string, revs: number[]): Promise<void>;
@@ -1782,8 +1782,8 @@ export interface ArtifactStore extends ArtifactReads {
   pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null>;
   finishDeletion(userId: string, artifactId: string): Promise<void>;
   adoptArtifacts(userId: string): Promise<number>;
-  artifactVersions(userId: string, name: string, artifactId: string): Promise<ArtifactVersionRecord[] | null>;
-  artifactVersion(userId: string, name: string, artifactId: string, rev: number): Promise<ArtifactVersionRecord | null>;
+  artifactVersions(target: ReviewTarget): Promise<ArtifactVersionRecord[] | null>;
+  artifactVersion(target: ReviewTarget, rev: number): Promise<ArtifactVersionRecord | null>;
   postComment(input: CommentInput): Promise<ReviewOutcome<ArtifactCommentPosted>>;
   postReply(input: ReplyInput): Promise<ReviewOutcome<ArtifactCommentReply>>;
   setCommentStatus(input: StatusInput): Promise<ReviewOutcome<ArtifactComment>>;
@@ -1922,14 +1922,14 @@ const artifactValues = (commit: ArtifactCommit) => ({
 // The publish of a name that held nothing when the gates ran. `UNIQUE (user_id, name)` is what
 // decides a race between two first publishes: the second writes no row and is told the name is
 // taken rather than replacing what the first one just committed.
-export const createArtifact = async (db: TenantDb, commit: ArtifactCommit): Promise<boolean> => {
+export const createArtifact = async (db: TenantDb, commit: ArtifactCommit): Promise<ArtifactRecord | null> => {
   const written = db
     .insert(artifacts)
     .values({ ...artifactValues(commit), createdAt: commit.at, artifactId: newArtifactId() })
     .onConflictDoNothing({ target: [artifacts.userId, artifacts.name] })
-    .returning({ name: artifacts.name })
-    .all();
-  return written.length > 0;
+    .returning(ARTIFACT_FIELDS)
+    .get();
+  return written === undefined ? null : toArtifact(written);
 };
 
 // The publish of a name that held an artifact, as a compare-and-swap on the revision and the
@@ -1967,22 +1967,42 @@ export const replaceArtifact = async (
       })
       .onConflictDoNothing()
       .run();
-    tx.update(artifacts).set(artifactValues(commit)).where(matches).run();
-    return { kind: "replaced", trims: trimsOf(tx, row.artifactId) };
+    const written = tx.update(artifacts).set(artifactValues(commit)).where(matches).returning(ARTIFACT_FIELDS).get();
+    if (written === undefined) throw new Error(`replacing ${commit.name} matched a row and updated none`);
+    return { kind: "replaced", record: toArtifact(written), trims: trimsOf(tx, row.artifactId) };
   });
 
-// What the account store holds of a name once the artifact itself is gone: every share keyed to it
-// and the claim on the name. One batch, because a failure between the two would leave shares
-// keyed to a name no artifact holds and a later publish of that name would revive them.
+// What the account store holds of a name once the artifact itself is gone: every share keyed to it,
+// the claim on the name and the invites to that incarnation. One batch, because a failure between
+// them would leave shares keyed to a name no artifact holds. Shares and the claim are keyed by
+// name, so only those made at or before the unpublish began go: a retry that runs after the
+// owner recreated and shared the name leaves the new claim and shares alone.
 export const releaseArtifactName = async (
   db: AccountDb,
   userId: string,
   name: string,
-  artifactId: string,
+  deletion: Pick<PendingDeletion, "artifactId" | "createdAt">,
 ): Promise<void> => {
+  const { artifactId } = deletion;
   await db.batch([
-    db.delete(artifactShares).where(and(eq(artifactShares.userId, userId), eq(artifactShares.name, name))),
-    db.delete(artifactNames).where(and(eq(artifactNames.name, name), eq(artifactNames.userId, userId))),
+    db
+      .delete(artifactShares)
+      .where(
+        and(
+          eq(artifactShares.userId, userId),
+          eq(artifactShares.name, name),
+          lte(artifactShares.createdAt, deletion.createdAt),
+        ),
+      ),
+    db
+      .delete(artifactNames)
+      .where(
+        and(
+          eq(artifactNames.name, name),
+          eq(artifactNames.userId, userId),
+          lte(artifactNames.claimedAt, deletion.createdAt),
+        ),
+      ),
     db
       .delete(artifactInvites)
       .where(and(eq(artifactInvites.userId, userId), eq(artifactInvites.artifactId, artifactId))),
@@ -2014,13 +2034,14 @@ export const claimArtifactName = async (
   userId: string,
   name: string,
   readPerm: ReadPermission,
+  at: number,
 ): Promise<boolean> => {
   const claimed = await db
     .insert(artifactNames)
-    .values({ name, userId, readPerm })
+    .values({ name, userId, readPerm, claimedAt: at })
     .onConflictDoUpdate({
       target: artifactNames.name,
-      set: { userId: sql`excluded.user_id`, readPerm: sql`excluded.read_perm` },
+      set: { userId: sql`excluded.user_id`, readPerm: sql`excluded.read_perm`, claimedAt: sql`excluded.claimed_at` },
       setWhere: or(
         eq(artifactNames.userId, sql`excluded.user_id`),
         and(eq(artifactNames.readPerm, "private"), eq(sql`excluded.read_perm`, "account")),
@@ -2412,11 +2433,15 @@ export interface TrimVersion {
   files: ArtifactFile[];
 }
 
-export type ReplaceOutcome = { kind: "replaced"; trims: TrimVersion[] } | { kind: "raced" } | { kind: "backlog" };
+export type ReplaceOutcome =
+  | { kind: "replaced"; record: ArtifactRecord; trims: TrimVersion[] }
+  | { kind: "raced" }
+  | { kind: "backlog" };
 
 export interface PendingDeletion {
   artifactId: string;
   keys: string[];
+  createdAt: number;
 }
 
 export type ArtifactComment = z.infer<typeof ArtifactCommentSchema>;
@@ -2443,6 +2468,9 @@ export interface ReviewTarget {
   userId: string;
   name: string;
   artifactId: string;
+  // The caller reads this artifact only because it is published for the account to read, so every
+  // tenant read checks that it still is.
+  accountOnly: boolean;
 }
 
 export interface CommentInput extends ReviewTarget {
@@ -2551,6 +2579,7 @@ const liveRow = (tx: TenantTx | TenantDb, target: ReviewTarget): ArtifactRow | u
         eq(artifacts.userId, target.userId),
         eq(artifacts.name, target.name),
         eq(artifacts.artifactId, target.artifactId),
+        target.accountOnly ? eq(artifacts.readPerm, "account") : undefined,
       ),
     )
     .get();
@@ -2618,7 +2647,7 @@ export const beginUnpublish = async (
   at: number,
 ): Promise<string[] | null> =>
   db.transaction((tx) => {
-    const row = liveRow(tx, { userId, name, artifactId });
+    const row = liveRow(tx, { userId, name, artifactId, accountOnly: false });
     if (row === undefined || row.rev !== rev) return null;
     const versions = tx
       .select({ rev: artifactVersions.rev, files: artifactVersions.files })
@@ -2626,10 +2655,14 @@ export const beginUnpublish = async (
       .where(eq(artifactVersions.artifactId, artifactId))
       .all()
       .map((version) => ({ rev: version.rev, files: JSON.parse(version.files) as ArtifactFile[] }));
-    const keys = revisionKeys(userId, name, [
-      { rev: row.rev, files: JSON.parse(row.files) as ArtifactFile[] },
-      ...versions,
-    ]);
+    // The bare key goes whatever the incarnation holds: an unadopted legacy object under the name
+    // would otherwise answer on the hostname again once the row is gone.
+    const keys = [
+      ...new Set([
+        fileKey(userId, name, 0, ""),
+        ...revisionKeys(userId, name, [{ rev: row.rev, files: JSON.parse(row.files) as ArtifactFile[] }, ...versions]),
+      ]),
+    ];
     tx.delete(artifactCommentReplies).where(eq(artifactCommentReplies.artifactId, artifactId)).run();
     tx.delete(artifactCommentAnchors).where(eq(artifactCommentAnchors.artifactId, artifactId)).run();
     tx.delete(artifactComments).where(eq(artifactComments.artifactId, artifactId)).run();
@@ -2645,13 +2678,19 @@ export const beginUnpublish = async (
 
 export const pendingDeletion = async (db: TenantDb, userId: string, name: string): Promise<PendingDeletion | null> => {
   const row = db
-    .select({ artifactId: artifactDeletions.artifactId, keys: artifactDeletions.keys })
+    .select({
+      artifactId: artifactDeletions.artifactId,
+      keys: artifactDeletions.keys,
+      createdAt: artifactDeletions.createdAt,
+    })
     .from(artifactDeletions)
     .where(and(eq(artifactDeletions.userId, userId), eq(artifactDeletions.name, name)))
     .orderBy(asc(artifactDeletions.createdAt), asc(artifactDeletions.artifactId))
     .limit(1)
     .get();
-  return row === undefined ? null : { artifactId: row.artifactId, keys: JSON.parse(row.keys) as string[] };
+  return row === undefined
+    ? null
+    : { artifactId: row.artifactId, keys: JSON.parse(row.keys) as string[], createdAt: row.createdAt };
 };
 
 export const finishDeletion = async (db: TenantDb, userId: string, artifactId: string): Promise<void> => {
@@ -2662,29 +2701,25 @@ export const finishDeletion = async (db: TenantDb, userId: string, artifactId: s
 
 export const listArtifactVersions = async (
   db: TenantDb,
-  userId: string,
-  name: string,
-  artifactId: string,
+  target: ReviewTarget,
 ): Promise<ArtifactVersionRecord[] | null> =>
   db.transaction((tx) => {
-    const row = liveRow(tx, { userId, name, artifactId });
+    const row = liveRow(tx, target);
     if (row === undefined) return null;
-    return [currentVersion(row), ...keptVersions(tx, artifactId).map(toVersion)];
+    return [currentVersion(row), ...keptVersions(tx, row.artifactId).map(toVersion)];
   });
 
 // One version of the live incarnation, current or kept. A trim waiting on R2 reads as gone.
 export const readArtifactVersion = async (
   db: TenantDb,
-  userId: string,
-  name: string,
-  artifactId: string,
+  target: ReviewTarget,
   rev: number,
 ): Promise<ArtifactVersionRecord | null> =>
   db.transaction((tx) => {
-    const row = liveRow(tx, { userId, name, artifactId });
+    const row = liveRow(tx, target);
     if (row === undefined) return null;
     if (row.rev === rev) return currentVersion(row);
-    const kept = keptVersions(tx, artifactId).find((version) => version.rev === rev);
+    const kept = keptVersions(tx, row.artifactId).find((version) => version.rev === rev);
     return kept === undefined ? null : toVersion(kept);
   });
 
@@ -3063,47 +3098,62 @@ export interface InviteInput {
 }
 
 // One statement for a first invite and a renewal: inviting the same account to the same
-// incarnation again moves the expiry of the row it already holds.
+// incarnation again moves the expiry of the row it already holds. The cap is counted inside the
+// statement, over every other account's live invite, so two new invites racing at the limit cannot
+// both land and a renewal at the limit still does. Null means the cap refused it.
 export const writeInvite = async (
   db: AccountDb,
   input: InviteInput,
-): Promise<{ invite: ArtifactInvite; renewed: boolean }> => {
+): Promise<{ invite: ArtifactInvite; renewed: boolean } | null> => {
   const artifactInviteId = crypto.randomUUID();
-  const row = await db
-    .insert(artifactInvites)
-    .values({
-      artifactInviteId,
-      userId: input.userId,
-      name: input.name,
-      artifactId: input.artifactId,
-      address: input.address,
-      inviteeUserId: input.inviteeUserId,
-      createdAt: input.at,
-      expiresAt: input.expiresAt,
-    })
-    .onConflictDoUpdate({
-      target: [artifactInvites.artifactId, artifactInvites.inviteeUserId],
-      set: { address: sql`excluded.address`, expiresAt: sql`excluded.expires_at` },
-    })
-    .returning(INVITE_FIELDS)
-    .get();
-  if (row === undefined) throw new Error(`inviting an account to ${input.name} wrote no row`);
-  return { invite: row, renewed: row.artifactInviteId !== artifactInviteId };
+  const row = await db.get<{
+    artifact_invite_id: string;
+    name: string;
+    address: string;
+    created_at: number;
+    expires_at: number;
+  }>(sql`
+    INSERT INTO ${artifactInvites}
+      (artifact_invite_id, user_id, name, artifact_id, address, invitee_user_id, created_at, expires_at)
+    SELECT ${artifactInviteId}, ${input.userId}, ${input.name}, ${input.artifactId}, ${input.address},
+      ${input.inviteeUserId}, ${input.at}, ${input.expiresAt}
+    WHERE (SELECT COUNT(*) FROM ${artifactInvites}
+      WHERE artifact_id = ${input.artifactId} AND invitee_user_id <> ${input.inviteeUserId}
+        AND expires_at > ${input.at}) < ${MAX_INVITES}
+    ON CONFLICT (artifact_id, invitee_user_id)
+      DO UPDATE SET address = excluded.address, expires_at = excluded.expires_at
+    RETURNING artifact_invite_id, name, address, created_at, expires_at`);
+  if (row === undefined || row === null) return null;
+  const invite = {
+    artifactInviteId: row.artifact_invite_id,
+    name: row.name,
+    address: row.address,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+  };
+  return { invite, renewed: invite.artifactInviteId !== artifactInviteId };
 };
 
+// The invite to one incarnation stored under this address, or held by the account that signs in
+// with it now. The stored address still revokes after the address moved to another account or
+// left recall, and another address of the same account revokes as well.
 export const revokeInvite = async (
   db: AccountDb,
   userId: string,
-  name: string,
-  inviteeUserId: string,
+  artifactId: string,
+  address: string,
+  inviteeUserId: string | null,
 ): Promise<number> => {
   const revoked = await db
     .delete(artifactInvites)
     .where(
       and(
         eq(artifactInvites.userId, userId),
-        eq(artifactInvites.name, name),
-        eq(artifactInvites.inviteeUserId, inviteeUserId),
+        eq(artifactInvites.artifactId, artifactId),
+        or(
+          eq(artifactInvites.address, address),
+          inviteeUserId === null ? undefined : eq(artifactInvites.inviteeUserId, inviteeUserId),
+        ),
       ),
     )
     .returning({ artifactInviteId: artifactInvites.artifactInviteId })
@@ -3113,7 +3163,10 @@ export const revokeInvite = async (
 
 const INVITES_READ = 3;
 
-export type Readable = { kind: "found"; record: ArtifactRecord } | { kind: "none" } | { kind: "ambiguous" };
+export type Readable =
+  | { kind: "found"; record: ArtifactRecord; accountOnly: boolean }
+  | { kind: "none" }
+  | { kind: "ambiguous" };
 
 // Which artifact a name means to a reader through the API: the reader's own, then one artifact a
 // live invite names, then the account-readable claim. An invite is checked against its owner's
@@ -3128,7 +3181,7 @@ export const resolveReadable = async (
   now: number,
 ): Promise<Readable> => {
   const own = await store.artifact(readerUserId, name);
-  if (own !== null) return { kind: "found", record: own };
+  if (own !== null) return { kind: "found", record: own, accountOnly: false };
   const invites = await account
     .select({
       artifactInviteId: artifactInvites.artifactInviteId,
@@ -3143,7 +3196,7 @@ export const resolveReadable = async (
         gt(artifactInvites.expiresAt, now),
       ),
     )
-    .orderBy(desc(artifactInvites.createdAt), desc(artifactInvites.artifactInviteId))
+    .orderBy(desc(artifactInvites.expiresAt), desc(artifactInvites.artifactInviteId))
     .limit(INVITES_READ)
     .all();
   let invited: ArtifactRecord | null = null;
@@ -3164,9 +3217,9 @@ export const resolveReadable = async (
     if (invited !== null) return { kind: "ambiguous" };
     invited = record;
   }
-  if (invited !== null) return { kind: "found", record: invited };
+  if (invited !== null) return { kind: "found", record: invited, accountOnly: false };
   const shared = await resolveArtifact(account, store, readerUserId, name);
-  return shared === null ? { kind: "none" } : { kind: "found", record: shared };
+  return shared === null ? { kind: "none" } : { kind: "found", record: shared, accountOnly: true };
 };
 
 const LEGACY_PAGE = 1_000;
@@ -3187,14 +3240,21 @@ export const adoptArtifacts = async (db: TenantDb, bucket: R2Bucket, userId: str
     if (!page.truncated) break;
     cursor = page.cursor;
   }
-  const known = new Set(
-    db
+  // A name an unpublish is still deleting stays out too, or its bare key would come back to life.
+  const known = new Set([
+    ...db
       .select({ name: artifacts.name })
       .from(artifacts)
       .where(eq(artifacts.userId, userId))
       .all()
       .map((row) => row.name),
-  );
+    ...db
+      .select({ name: artifactDeletions.name })
+      .from(artifactDeletions)
+      .where(eq(artifactDeletions.userId, userId))
+      .all()
+      .map((row) => row.name),
+  ]);
   const taking = legacy.filter((object) => !known.has(object.key.slice(prefix.length)));
   if (taking.length === 0) return 0;
   // One statement per object, never one insert of many rows, for the hundred-parameter ceiling.

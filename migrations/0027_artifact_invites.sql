@@ -10,5 +10,6 @@ CREATE TABLE `artifact_invites` (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `artifact_invites_one_per_invitee` ON `artifact_invites` (`artifact_id`,`invitee_user_id`);--> statement-breakpoint
-CREATE INDEX `artifact_invites_by_invitee` ON `artifact_invites` (`name`,`invitee_user_id`,`created_at`);--> statement-breakpoint
-CREATE INDEX `artifact_invites_by_artifact` ON `artifact_invites` (`user_id`,`name`);
+CREATE INDEX `artifact_invites_by_invitee` ON `artifact_invites` (`name`,`invitee_user_id`,`expires_at`);--> statement-breakpoint
+CREATE INDEX `artifact_invites_by_artifact` ON `artifact_invites` (`user_id`,`name`);--> statement-breakpoint
+ALTER TABLE `artifact_names` ADD `claimed_at` integer DEFAULT 0 NOT NULL;

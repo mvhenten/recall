@@ -54,6 +54,9 @@ export const artifactNames = sqliteTable("artifact_names", {
   name: text("name").primaryKey(),
   userId: text("user_id").notNull(),
   readPerm: text("read_perm", { enum: ["private", "account"] }).notNull(),
+  // When this account last took or moved the claim, so an unpublish retry releases only a claim
+  // taken before that unpublish began.
+  claimedAt: integer("claimed_at").notNull().default(0),
 });
 
 // A web MCP client that registered itself under RFC 7591. It carries no secret: a client running
@@ -150,7 +153,7 @@ export const artifactInvites = sqliteTable(
   },
   (table) => [
     uniqueIndex("artifact_invites_one_per_invitee").on(table.artifactId, table.inviteeUserId),
-    index("artifact_invites_by_invitee").on(table.name, table.inviteeUserId, table.createdAt),
+    index("artifact_invites_by_invitee").on(table.name, table.inviteeUserId, table.expiresAt),
     index("artifact_invites_by_artifact").on(table.userId, table.name),
   ],
 );

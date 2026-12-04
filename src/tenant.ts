@@ -42,6 +42,7 @@ import {
   type ReplyInput,
   type ReplyPageInput,
   type ReviewOutcome,
+  type ReviewTarget,
   readArtifactVersion,
   replaceArtifact,
   replyPage,
@@ -133,7 +134,7 @@ export class Tenant extends DurableObject<Env> {
     return claimRevision(this.db, userId, name);
   }
 
-  createArtifact(commit: ArtifactCommit): Promise<boolean> {
+  createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null> {
     return createArtifact(this.db, commit);
   }
 
@@ -161,17 +162,12 @@ export class Tenant extends DurableObject<Env> {
     return finishDeletion(this.db, userId, artifactId);
   }
 
-  artifactVersions(userId: string, name: string, artifactId: string): Promise<ArtifactVersionRecord[] | null> {
-    return listArtifactVersions(this.db, userId, name, artifactId);
+  artifactVersions(target: ReviewTarget): Promise<ArtifactVersionRecord[] | null> {
+    return listArtifactVersions(this.db, target);
   }
 
-  artifactVersion(
-    userId: string,
-    name: string,
-    artifactId: string,
-    rev: number,
-  ): Promise<ArtifactVersionRecord | null> {
-    return readArtifactVersion(this.db, userId, name, artifactId, rev);
+  artifactVersion(target: ReviewTarget, rev: number): Promise<ArtifactVersionRecord | null> {
+    return readArtifactVersion(this.db, target, rev);
   }
 
   postComment(input: CommentInput): Promise<ReviewOutcome<ArtifactCommentPosted>> {

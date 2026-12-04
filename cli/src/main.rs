@@ -1735,9 +1735,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let client = client()?;
             match out {
                 Some(out) => {
-                    let mut file =
-                        std::fs::File::create(&out).with_context(|| format!("creating {}", out.display()))?;
-                    let written = client.read_file(&name, path.as_deref(), version, &mut file)?;
+                    let written = client.read_file_to(&name, path.as_deref(), version, &out)?;
                     if cli.json {
                         print_json(&serde_json::json!({ "name": name, "out": out, "bytes": written }))?;
                     } else {

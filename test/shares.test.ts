@@ -580,7 +580,9 @@ describe("a deployment that binds no share audience", () => {
     const refused = await o.alice.request("POST", "/v2/artifacts/quarterly-plan/shares", { mode: "link" });
     expect(refused.status).toBe(404);
     expect((await refused.json<{ error: string }>()).error).toContain("binds no share audience");
-    expect((await o.alice.request("GET", "/v2/artifacts/quarterly-plan/shares")).status).toBe(404);
+    const listed = await o.alice.request("GET", "/v2/artifacts/quarterly-plan/shares");
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({ shares: [], invites: [] });
 
     expect((await o.h.sendToSharePrefix(`${SHARE_LINK_PREFIX}/${newShareToken()}`, null)).status).toBe(404);
     expect((await o.h.sendToSharePrefix(`${SHARE_EMAIL_PREFIX}/${newShareId()}`, null)).status).toBe(404);

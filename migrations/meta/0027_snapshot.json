@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "28fc3ef2-c4ab-4a51-9f38-24ca565e0565",
+  "id": "10964d33-6d2a-49f6-b62c-012386a92089",
   "prevId": "f2ab2f55-82fc-4529-a903-167e4020692e",
   "tables": {
     "artifact_invites": {
@@ -72,7 +72,7 @@
         },
         "artifact_invites_by_invitee": {
           "name": "artifact_invites_by_invitee",
-          "columns": ["name", "invitee_user_id", "created_at"],
+          "columns": ["name", "invitee_user_id", "expires_at"],
           "isUnique": false
         },
         "artifact_invites_by_artifact": {
@@ -109,6 +109,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         }
       },
       "indexes": {},

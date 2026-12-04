@@ -492,16 +492,18 @@ pub fn read_piece(client: &Client, params: &ReadParams) -> Result<ReadPiece> {
             },
         })
     };
-    if pinned.offset >= pinned.bytes {
+    if pinned.bytes > 0 && pinned.offset >= pinned.bytes {
         return piece(String::new(), pinned.bytes);
     }
     let end = (pinned.offset + READ_BYTES).min(pinned.bytes);
+    // An empty file is still read, with both pins and no range, so a read whose artifact went away
+    // since its metadata answers the error rather than empty text.
     let body = client.file_body(&api::FileRead {
         name,
         path: &pinned.path,
         version: Some(pinned.artifact_version),
         artifact_id: Some(&pinned.artifact_id),
-        range: Some((pinned.offset, end - 1)),
+        range: (pinned.bytes > 0).then(|| (pinned.offset, end - 1)),
     })?;
     let Some(mut body) = body else {
         if resuming {
@@ -1439,10 +1441,11 @@ mod tests {
         long.extend("\u{1F600} and the tail".as_bytes());
         let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let client = file_service(vec![("doc", long.clone()), ("empty", Vec::new())], gone.clone());
+        let dir = crate::scratch("read-out");
         for name in ["doc", "empty"] {
-            let mut written = Vec::new();
-            client.read_file(name, None, None, &mut written).unwrap();
-            assert_eq!(read_all(&client, name), written, "{name}");
+            let out = dir.join(format!("{name}.md"));
+            client.read_file_to(name, None, None, &out).unwrap();
+            assert_eq!(read_all(&client, name), std::fs::read(&out).unwrap(), "{name}");
         }
         let first = read_piece(
             &client,
@@ -1467,6 +1470,27 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.to_string().contains("read it again from the start"), "{error}");
+
+        let empty = ReadParams {
+            name: "empty".into(),
+            path: None,
+            artifact_version: None,
+            cursor: None,
+        };
+        let error = read_piece(&client, &empty).unwrap_err();
+        assert!(error.to_string().contains("no file notes.md"), "{error}");
+    }
+
+    #[test]
+    fn a_refused_read_leaves_the_out_file_as_it_was() {
+        let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let client = file_service(vec![("doc", b"new".to_vec())], gone);
+        let dir = crate::scratch("read-refused");
+        let out = dir.join("notes.md");
+        std::fs::write(&out, "kept").unwrap();
+        assert!(client.read_file_to("doc", Some("notes.md"), None, &out).is_err());
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "kept");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     }
 
     #[test]

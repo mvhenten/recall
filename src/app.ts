@@ -314,6 +314,7 @@ import {
   postInbox,
   putSession,
   type ReviewOutcome,
+  type ReviewTarget,
   type RevokeScope,
   readInsights,
   readLabels,
@@ -654,6 +655,12 @@ const inviteViewOf = (invite: ArtifactInvite): ArtifactInvite => ({
   expiresAt: invite.expiresAt,
 });
 
+// An artifact the read resolver found, and whether the account read permission is the only grant.
+interface Granted {
+  record: ArtifactRecord;
+  accountOnly: boolean;
+}
+
 const reviewAnswer = <T>(outcome: ReviewOutcome<T>, status = 200): Response =>
   outcome.ok ? json(outcome.value, status) : json({ error: outcome.error }, outcome.status);
 
@@ -794,9 +801,8 @@ const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
   pendingDeletion: (userId, name) => tenantOf(env, userId).pendingDeletion(userId, name),
   finishDeletion: (userId, artifactId) => tenantOf(env, userId).finishDeletion(userId, artifactId),
   adoptArtifacts: (userId) => tenantOf(env, userId).adoptArtifacts(userId),
-  artifactVersions: (userId, name, artifactId) => tenantOf(env, userId).artifactVersions(userId, name, artifactId),
-  artifactVersion: (userId, name, artifactId, rev) =>
-    tenantOf(env, userId).artifactVersion(userId, name, artifactId, rev),
+  artifactVersions: (target) => tenantOf(env, target.userId).artifactVersions(target),
+  artifactVersion: (target, rev) => tenantOf(env, target.userId).artifactVersion(target, rev),
   postComment: (input) => tenantOf(env, input.userId).postComment(input),
   postReply: (input) => tenantOf(env, input.userId).postReply(input),
   setCommentStatus: (input) => tenantOf(env, input.userId).setCommentStatus(input),
@@ -2139,7 +2145,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     // what decides a race between two of them rather than a read either could win. A private
     // publish wants the name and does not need it: it loses the claim to the account that holds
     // it and is reachable through this account's own object all the same.
-    const claimed = await claimArtifactName(account, owner, name, manifest.read);
+    const claimed = await claimArtifactName(account, owner, name, manifest.read, deps.now());
     if (!claimed && manifest.read === "account") {
       await collect(host.bucket, owner, name, rev);
       return nameTaken(name);
@@ -2162,27 +2168,20 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const held = await store.artifact(owner, name);
       return held === null || ownSite ? raced() : conflict(held);
     };
-    if (target === null) {
-      if (!(await store.createArtifact(commit))) return lost();
-    } else {
-      await trim(
-        host.bucket,
-        store,
-        owner,
-        name,
-        target.artifactId,
-        await store.pendingTrims(owner, target.artifactId),
-      );
-      const replaced = await store.replaceArtifact(commit, target);
-      if (replaced.kind === "backlog") {
-        return refuse(503, `recall failed to delete old versions of ${name} from storage; publish again`);
-      }
-      if (replaced.kind === "raced") return lost();
-      await trim(host.bucket, store, owner, name, target.artifactId, replaced.trims);
+    if (target === null) return (await store.createArtifact(commit)) ?? lost();
+    // The trims already waiting are tried before the commit and the one it evicts after it, so one
+    // request touches at most four revisions.
+    const waiting = await store.pendingTrims(owner, target.artifactId);
+    await trim(host.bucket, store, owner, name, target.artifactId, waiting);
+    const replaced = await store.replaceArtifact(commit, target);
+    if (replaced.kind === "backlog") {
+      return refuse(503, `recall failed to delete old versions of ${name} from storage; publish again`);
     }
-    const saved = await store.artifact(owner, name);
-    if (saved === null) throw new Error(`artifact ${name} vanished right after it was published`);
-    return saved;
+    if (replaced.kind === "raced") return lost();
+    const tried = new Set(waiting.map((one) => one.rev));
+    const evicted = replaced.trims.filter((one) => !tried.has(one.rev));
+    await trim(host.bucket, store, owner, name, target.artifactId, evicted);
+    return replaced.record;
   };
 
   // Everything after the row is gone: the shares, the claim and the invites in one D1 batch, the
@@ -2196,7 +2195,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     deletion: PendingDeletion,
   ): Promise<Response> => {
     const [first, ...rest] = deletion.keys;
-    return releaseArtifactName(account, owner, name, deletion.artifactId)
+    return releaseArtifactName(account, owner, name, deletion)
       .then(() => (first === undefined ? undefined : bucket.delete(first)))
       .then(() => (rest.length === 0 ? undefined : bucket.delete(rest)))
       .then(() => store.finishDeletion(owner, deletion.artifactId))
@@ -2220,11 +2219,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     name: string,
   ): Promise<Response> => {
+    // A caller with no row of its own finishes its own pending deletion before anything else, so
+    // a retry never reaches another account's writable artifact that took the name since.
+    if ((await store.artifact(caller.userId, name)) === null) {
+      const pending = await store.pendingDeletion(caller.userId, name);
+      if (pending !== null) return finishUnpublish(account, store, bucket, caller.userId, name, pending);
+    }
     const target = await writeTarget(account, store, caller.userId, name, true);
     if (target instanceof Response) return target;
     if (target === null) {
-      const pending = await store.pendingDeletion(caller.userId, name);
-      if (pending !== null) return finishUnpublish(account, store, bucket, caller.userId, name, pending);
       // An artifact published before a row carried its type has bytes and no row, and unpublishing
       // it is still deleting what the address serves.
       const legacy = await bucket.head(fileKey(caller.userId, name, 0, ""));
@@ -2233,9 +2236,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return new Response(null, { status: 204 });
     }
     const owner = target.ownerUserId;
-    const keys = await store.beginUnpublish(owner, name, target.artifactId, target.rev, deps.now());
+    const at = deps.now();
+    const keys = await store.beginUnpublish(owner, name, target.artifactId, target.rev, at);
     if (keys === null) return error(409, `${name} changed while unpublishing; run unpublish again`);
-    return finishUnpublish(account, store, bucket, owner, name, { artifactId: target.artifactId, keys });
+    return finishUnpublish(account, store, bucket, owner, name, { artifactId: target.artifactId, keys, createdAt: at });
   };
 
   const artifactsListing = async (
@@ -2322,7 +2326,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const body = request.method === "POST" && rawShareId === undefined ? await readJson(request) : null;
     const inviting =
       rawShareId === undefined &&
-      ((isRecord(body) && body.mode === "invite") || (request.method === "DELETE" && url.searchParams.has("invite")));
+      (request.method === "GET" ||
+        (isRecord(body) && body.mode === "invite") ||
+        (request.method === "DELETE" && url.searchParams.has("invite")));
     if (!host.sharing && !inviting) {
       return error(404, "this recall shares no artifacts; its deployment binds no share audience");
     }
@@ -2339,14 +2345,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (revoked === 0) return error(404, `no share ${rawShareId} on ${name}`);
       return json({ revoked, shares: await remaining(), invites: await invites() });
     }
-    if (request.method === "GET") return json({ shares: await remaining(), invites: await invites() });
+    if (request.method === "GET") {
+      return json({ shares: host.sharing ? await remaining() : [], invites: await invites() });
+    }
     if (request.method === "DELETE") {
       const scope = revokeSelector(url);
       if (!scope.ok) return error(400, scope.error);
       if (scope.value.kind === "invite") {
         const invitee = await userForEmail(db, scope.value.address);
-        if (invitee === null) return error(400, `${scope.value.address} signs in to no account of this recall`);
-        const revoked = await revokeInvite(db, userId, name, invitee);
+        const revoked = await revokeInvite(db, userId, record.artifactId, scope.value.address, invitee);
         return json({ revoked, shares: await remaining(), invites: await invites() });
       }
       const revoked = await revokeShares(db, userId, name, scope.value);
@@ -2360,10 +2367,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (!address.ok) return error(400, address.error);
       const invitee = await userForEmail(db, address.value);
       if (invitee === null) return error(400, `${address.value} signs in to no account of this recall`);
-      const held = await listInvites(db, userId, record.artifactId, now);
-      if (!held.some((one) => one.inviteeUserId === invitee) && held.length >= MAX_INVITES) {
-        return error(409, `${name} holds ${MAX_INVITES} invites, the most one artifact takes`);
-      }
       const made = await writeInvite(db, {
         userId,
         name,
@@ -2373,6 +2376,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         at: now,
         expiresAt,
       });
+      if (made === null) return error(409, `${name} holds ${MAX_INVITES} invites, the most one artifact takes`);
       return json({ invite: inviteViewOf(made.invite), renewed: made.renewed, invites: await invites() });
     }
     if (body.mode === "link") {
@@ -2418,6 +2422,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     });
   };
 
+  // What the tenant rechecks on every read: the incarnation, and the account read permission
+  // where that is the only grant the caller holds.
+  const reviewTargetOf = (granted: Granted): ReviewTarget => ({
+    userId: granted.record.ownerUserId,
+    name: granted.record.name,
+    artifactId: granted.record.artifactId,
+    accountOnly: granted.accountOnly,
+  });
+
   // The artifact a read, a comment or a revert means, or the answer that says why there is none.
   const readTarget = async (
     account: AccountDb,
@@ -2425,9 +2438,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     userId: string,
     name: string,
     now: number,
-  ): Promise<ArtifactRecord | Response> => {
+  ): Promise<Granted | Response> => {
     const readable = await resolveReadable(account, store, userId, name, now);
-    if (readable.kind === "found") return readable.record;
+    if (readable.kind === "found") return { record: readable.record, accountOnly: readable.accountOnly };
     if (readable.kind === "ambiguous") {
       return error(409, `${name} is shared with you by 2 accounts; ask one owner to remove the invite`);
     }
@@ -2441,10 +2454,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     url: URL,
     store: ArtifactStore,
     bucket: R2Bucket,
-    record: ArtifactRecord,
+    granted: Granted,
     path: string,
     lost: () => Response,
   ): Promise<Response> => {
+    const { record } = granted;
     const pinned = url.searchParams.get("artifactId");
     if (pinned !== null && pinned !== record.artifactId) return lost();
     const asked = url.searchParams.get("artifactVersion");
@@ -2453,7 +2467,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (asked === "" || !isInteger(rev, 0, MAX_INT32)) {
       return error(400, "artifactVersion must be a whole number of 0 or more");
     }
-    const version = await store.artifactVersion(record.ownerUserId, record.name, record.artifactId, rev);
+    const version = await store.artifactVersion(reviewTargetOf(granted), rev);
     if (version === null) return lost();
     return artifactFile(request, bucket, { ...record, rev: version.rev, files: version.files }, path, lost);
   };
@@ -2471,9 +2485,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const [rawVersion, action, ...extra] = tail;
     if (rawVersion === undefined) {
       if (request.method !== "GET") return error(405, "method not allowed");
-      const record = await readTarget(account, store, caller.userId, name, now);
-      if (record instanceof Response) return record;
-      const versions = await store.artifactVersions(record.ownerUserId, name, record.artifactId);
+      const granted = await readTarget(account, store, caller.userId, name, now);
+      if (granted instanceof Response) return granted;
+      const versions = await store.artifactVersions(reviewTargetOf(granted));
       if (versions === null) return error(404, `no artifact named ${name}`);
       return json({ versions: versions.map(versionViewOf) });
     }
@@ -2496,13 +2510,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     rev: number,
     now: number,
   ): Promise<Response> => {
-    const record = await readTarget(account, store, caller.userId, name, now);
-    if (record instanceof Response) return record;
+    const granted = await readTarget(account, store, caller.userId, name, now);
+    if (granted instanceof Response) return granted;
+    const { record } = granted;
     if (record.ownerUserId !== caller.userId && !(record.read === "account" && record.write === "account")) {
       if (record.read !== "account") return error(404, `no artifact named ${name}`);
       return error(403, "this artifact's write permission is owner, and only its owner reverts it");
     }
-    const version = await store.artifactVersion(record.ownerUserId, name, record.artifactId, rev);
+    const version = await store.artifactVersion(reviewTargetOf(granted), rev);
     if (version === null) return error(404, `${name} keeps no version ${rev}`);
     const manifest: Manifest = {
       type: version.type,
@@ -2573,9 +2588,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const allowed =
       artifactCommentId === undefined ? ["GET", "POST"] : replies === undefined ? ["PATCH"] : ["GET", "POST"];
     if (!allowed.includes(request.method)) return error(405, "method not allowed");
-    const record = await readTarget(account, store, caller.userId, name, now);
-    if (record instanceof Response) return record;
-    const target = { userId: record.ownerUserId, name, artifactId: record.artifactId };
+    const granted = await readTarget(account, store, caller.userId, name, now);
+    if (granted instanceof Response) return granted;
+    const target = reviewTargetOf(granted);
     const author = async () => ({
       userId: caller.userId,
       email: await emailForUser(account, caller.userId),
@@ -2682,9 +2697,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const subpath = tail.join("/");
       const lost = (): Response => error(404, `no file ${subpath} in artifact ${name.value}`);
       if (subpath === "") return lost();
-      const record = await readTarget(account, store, userId, name.value, now);
-      if (record instanceof Response) return record.status === 404 ? lost() : record;
-      return versionFile(request, url, store, bucket, record, subpath, lost);
+      const granted = await readTarget(account, store, userId, name.value, now);
+      if (granted instanceof Response) return granted.status === 404 ? lost() : granted;
+      return versionFile(request, url, store, bucket, granted, subpath, lost);
     }
     if (word === "versions") return versionRoutes(request, account, store, host, caller, name.value, tail, now);
     if (word === "comments") return commentRoutes(request, url, account, store, caller, name.value, tail, now);
@@ -2694,8 +2709,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (request.method !== "GET") return error(405, "method not allowed");
     // The same artifact a read of one of its files names, so a shared artifact never answers its
     // files over the API while refusing to say anything about itself.
-    const record = await readTarget(account, store, userId, name.value, now);
-    if (record instanceof Response) return record;
+    const granted = await readTarget(account, store, userId, name.value, now);
+    if (granted instanceof Response) return granted;
+    const { record } = granted;
     return json({ artifact: viewOf(host, record, await sharesHeld(account, host, record, userId, now)) });
   };
 
@@ -4020,7 +4036,15 @@ export const createApp = (deps: Deps): App => {
 
   // An artifact published before a row carried its type. Its bytes are at the bare key and no row
   // names them, so the address keeps working and the tab lists it once the operator adopts it.
-  const legacySite = async (host: ArtifactHost, userId: string, name: string): Promise<Response | null> => {
+  // A name an unpublish is still deleting answers nothing, so a bare key whose delete failed stays
+  // unreadable until the owner finishes the unpublish.
+  const legacySite = async (
+    host: ArtifactHost,
+    store: ArtifactStore,
+    userId: string,
+    name: string,
+  ): Promise<Response | null> => {
+    if ((await store.pendingDeletion(userId, name)) !== null) return null;
     const object = await host.bucket.get(fileKey(userId, name, 0, ""));
     return object === null ? null : artifactPage(object.body);
   };
@@ -4074,7 +4098,9 @@ export const createApp = (deps: Deps): App => {
     if (route.kind === "elsewhere") return lost();
     const record = await resolveArtifact(db, artifactStoreFor(env), userId, name.value);
     if (record === null) {
-      return route.kind === "page" ? ((await legacySite(host, userId, name.value)) ?? lost()) : lost();
+      return route.kind === "page"
+        ? ((await legacySite(host, artifactStoreFor(env), userId, name.value)) ?? lost())
+        : lost();
     }
     const audience = await audienceFor(db, host, record, userId, deps.now());
     const editable = record.ownerUserId === userId && record.type === "document";

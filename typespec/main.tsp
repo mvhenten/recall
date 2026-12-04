@@ -1127,7 +1127,7 @@ namespace ArtifactReview {
   @get
   @route("/versions")
   op listVersions(@path name: string): ArtifactVersionList | {
-    @statusCode statusCode: 404 | 409;
+    @statusCode statusCode: 400 | 401 | 404 | 409;
     @body problem: Problem;
   };
 
@@ -1136,7 +1136,7 @@ namespace ArtifactReview {
   @post
   @route("/versions/{artifactVersion}/revert")
   op revert(@path name: string, @path artifactVersion: int32): ArtifactVersion | {
-    @statusCode statusCode: 403 | 404 | 409 | 503;
+    @statusCode statusCode: 400 | 401 | 403 | 404 | 409 | 503;
     @body problem: Problem;
   };
 
@@ -1151,7 +1151,7 @@ namespace ArtifactReview {
     @query @minValue(1) @maxValue(maxReviewPage) limit?: int32 = 20,
     @query @maxLength(maxReviewCursor) cursor?: string,
   ): ArtifactCommentPage | {
-    @statusCode statusCode: 400 | 404 | 409;
+    @statusCode statusCode: 400 | 401 | 404 | 409;
     @body problem: Problem;
   };
 
@@ -1162,7 +1162,7 @@ namespace ArtifactReview {
     @statusCode statusCode: 201;
     @body posted: ArtifactCommentPosted;
   } | {
-    @statusCode statusCode: 400 | 404 | 409;
+    @statusCode statusCode: 400 | 401 | 404 | 409;
     @body problem: Problem;
   };
 
@@ -1176,7 +1176,7 @@ namespace ArtifactReview {
     @query @minValue(1) @maxValue(maxReviewPage) limit?: int32 = 20,
     @query @maxLength(maxReviewCursor) cursor?: string,
   ): ArtifactCommentReplyPage | {
-    @statusCode statusCode: 400 | 404 | 409;
+    @statusCode statusCode: 400 | 401 | 404 | 409;
     @body problem: Problem;
   };
 
@@ -1187,7 +1187,7 @@ namespace ArtifactReview {
     @statusCode statusCode: 201;
     @body posted: ArtifactCommentReply;
   } | {
-    @statusCode statusCode: 400 | 404 | 409;
+    @statusCode statusCode: 400 | 401 | 404 | 409;
     @body problem: Problem;
   };
 
@@ -1200,7 +1200,7 @@ namespace ArtifactReview {
     @path artifactCommentId: string,
     @body change: ArtifactCommentStatusChange,
   ): ArtifactComment | {
-    @statusCode statusCode: 400 | 403 | 404 | 409;
+    @statusCode statusCode: 400 | 401 | 403 | 404 | 409;
     @body problem: Problem;
   };
 }

@@ -131,8 +131,9 @@ const invite = (owner: Account, name: string, address: string): Promise<Answer> 
 // Every R2 delete answers this failure until the spy is restored.
 const failDeletes = () => vi.spyOn(env.ARTIFACTS, "delete").mockRejectedValue(new Error("R2 answered 503"));
 
-// One store call of whichever tenant object answers it runs `before` first, once.
-const beforeStoreCall = (method: string, before: () => Promise<void>): void => {
+// One store call of whichever tenant object answers it runs `hook` first, or once it has
+// answered, once. Calls the hook itself makes pass straight through.
+const storeCall = (method: string, when: "before" | "after", hook: () => Promise<void>): void => {
   const get = env.TENANT.get.bind(env.TENANT);
   let done = false;
   vi.spyOn(env.TENANT, "get").mockImplementation((id) => {
@@ -143,11 +144,39 @@ const beforeStoreCall = (method: string, before: () => Promise<void>): void => {
         if (property !== method || done || typeof value !== "function") return value;
         return async (...args: unknown[]) => {
           done = true;
-          await before();
+          if (when === "before") await hook();
+          const answered = await Reflect.apply(value, target, args);
+          if (when === "after") await hook();
+          return answered;
+        };
+      },
+    });
+  });
+};
+
+// The first D1 statement that inserts into `table` runs `hook` just before it executes, once.
+const beforeD1Insert = (table: string, hook: () => Promise<void>): void => {
+  const prepare = env.DB.prepare.bind(env.DB);
+  let done = false;
+  const held = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, property, receiver) {
+        const value = Reflect.get(target, property, receiver);
+        if (typeof value !== "function") return value;
+        if (property === "bind") return (...args: unknown[]) => held(Reflect.apply(value, target, args));
+        if (!["all", "raw", "run", "first"].includes(String(property))) return value.bind(target);
+        return async (...args: unknown[]) => {
+          if (!done) {
+            done = true;
+            await hook();
+          }
           return Reflect.apply(value, target, args);
         };
       },
     });
+  vi.spyOn(env.DB, "prepare").mockImplementation((query: string) => {
+    const statement = prepare(query);
+    return !done && new RegExp(`insert into "${table}"`, "i").test(query) ? held(statement) : statement;
   });
 };
 
@@ -322,6 +351,84 @@ describe("versions", () => {
   });
 });
 
+describe("commits racing other writes", () => {
+  it("answers a revert with the row it wrote even when the owner republishes during its cleanup", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("notes");
+    for (let commit = 1; commit <= 10; commit += 1) await publishDoc(owner, name, `# v${commit}`);
+    storeCall("dropVersions", "before", async () => {
+      await owner.client.publishArtifact(name, {
+        type: "document",
+        read: "private",
+        files: [{ path: "later.md", body: "# later" }],
+        replace: true,
+      });
+    });
+    const reverted = await call(owner, "POST", `/v2/artifacts/${name}/versions/9/revert`);
+    expect(reverted.status).toBe(200);
+    expect(ArtifactVersionSchema.parse(reverted.body)).toMatchObject({
+      artifactVersion: 11,
+      files: [{ path: "notes.md" }],
+    });
+  });
+
+  it("tries at most four revisions of trims in one commit while R2 fails", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("notes");
+    for (let commit = 1; commit <= 10; commit += 1) await publishDoc(owner, name, `# v${commit}`);
+    const failing = failDeletes();
+    await publishDoc(owner, name, "# v11");
+    await publishDoc(owner, name, "# v12");
+    failing.mockClear();
+    expect((await publishDoc(owner, name, "# v13")).status).toBe(200);
+    const keys = failing.mock.calls.flatMap(([asked]) => (Array.isArray(asked) ? asked : [asked]));
+    expect(keys.length).toBeLessThanOrEqual(4);
+  });
+
+  it("lets only one of two new invites racing at the cap land", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# plan");
+    const held: Account[] = [];
+    for (let at = 0; at < 19; at += 1) {
+      const reader = await account(`reader${at}`);
+      await invite(owner, name, reader.email);
+      held.push(reader);
+    }
+    const [left, right] = [await account("left"), await account("right")];
+    const statuses: number[] = [];
+    beforeD1Insert("artifact_invites", async () => {
+      statuses.push((await invite(owner, name, right.email)).status);
+    });
+    const first = await invite(owner, name, left.email);
+    vi.restoreAllMocks();
+    expect([first.status, ...statuses].sort()).toEqual([200, 409]);
+    expect((await call(owner, "GET", `/v2/artifacts/${name}/shares`)).body.invites).toHaveLength(20);
+    expect((await invite(owner, name, held[0]?.email ?? "")).status).toBe(200);
+  });
+
+  it("rechecks the account read permission when that is the reader's only grant", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const reader = await account("reader");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# shared", { read: "account" });
+    storeCall("artifactVersions", "before", async () => {
+      await publishDoc(owner, name, "# private now", { read: "private" });
+    });
+    expect((await call(reader, "GET", `/v2/artifacts/${name}/versions`)).status).toBe(404);
+    vi.restoreAllMocks();
+    await publishDoc(owner, name, "# shared again", { read: "account" });
+    storeCall("postComment", "before", async () => {
+      await publishDoc(owner, name, "# private again", { read: "private" });
+    });
+    expect((await call(reader, "POST", `/v2/artifacts/${name}/comments`, { body: "late" })).status).toBe(404);
+  });
+});
+
 describe("read resolution", () => {
   it("resolves own, then invite, then the account claim, and stops at expiry, revoke and unpublish", async () => {
     const { h, account } = await world();
@@ -473,6 +580,24 @@ describe("invites", () => {
       expect((await call(owner, "POST", `/v2/artifacts/${name}/shares`, body)).status).toBe(404);
     }
     expect((await invite(owner, name, "nobody@example.com")).status).toBe(400);
+
+    await invite(owner, name, reader.email);
+    expect((await call(owner, "GET", `/v2/artifacts/${name}/shares`)).body).toMatchObject({
+      shares: [],
+      invites: [{ address: reader.email }],
+    });
+    await env.DB.prepare("UPDATE principals SET user_id = ? WHERE email = ?").bind("someone-else", reader.email).run();
+    const moved = await call(
+      owner,
+      "DELETE",
+      `/v2/artifacts/${name}/shares?invite=${encodeURIComponent(reader.email)}`,
+    );
+    expect(moved.body).toMatchObject({ revoked: 1, invites: [] });
+    const gone = await account("gone");
+    await invite(owner, name, gone.email);
+    await env.DB.prepare("DELETE FROM principals WHERE email = ?").bind(gone.email).run();
+    const left = await call(owner, "DELETE", `/v2/artifacts/${name}/shares?invite=${encodeURIComponent(gone.email)}`);
+    expect(left.body).toMatchObject({ revoked: 1, invites: [] });
   });
 
   it("lists invites apart from shares and caps an artifact at 20", async () => {
@@ -503,7 +628,7 @@ describe("unpublish", () => {
     const writer = await account("writer");
     const name = unique("plan");
     await publishDoc(owner, name, "# shared", { read: "account", write: "account" });
-    beforeStoreCall("beginUnpublish", async () => {
+    storeCall("beginUnpublish", "before", async () => {
       expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
       await publishDoc(owner, name, "# private again");
     });
@@ -521,7 +646,7 @@ describe("unpublish", () => {
     await publishDoc(owner, name, "# one");
     await publishDoc(owner, name, "# two");
     const { artifactId } = await viewOf(owner, name);
-    beforeStoreCall("replaceArtifact", async () => {
+    storeCall("replaceArtifact", "before", async () => {
       expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
     });
     expect((await publishDoc(owner, name, "# three")).status).toBe(409);
@@ -557,8 +682,8 @@ describe("unpublish", () => {
     expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(404);
   });
 
-  it("deletes versions, review rows, shares, the claim and invites, and a resume leaves a recreate alone", async () => {
-    const { account } = await world();
+  it("deletes versions, review rows, shares, the claim and invites, and a late retry leaves a recreate alone", async () => {
+    const { h, account } = await world();
     const owner = await account("owner");
     const reader = await account("reader");
     const name = unique("plan");
@@ -592,18 +717,63 @@ describe("unpublish", () => {
       (await env.DB.prepare("SELECT * FROM artifact_invites WHERE artifact_id = ?").bind(artifactId).all()).results,
     ).toEqual([]);
 
-    await publishDoc(owner, name, "# recreated");
-    const [pending] = await tenantRows<{ keys: string }>(
-      owner.userId,
-      "SELECT keys FROM artifact_deletions WHERE name = ?",
-      name,
-    );
-    const recreated = await viewOf(owner, name);
-    const listed: string[] = JSON.parse(pending?.keys ?? "[]");
-    expect(listed.some((key) => key.split("/")[2] === String(recreated.artifactVersion))).toBe(false);
+    // This retry has read its pending deletion when a second retry finishes it and the owner
+    // recreates the name for the account to read and shares it.
+    storeCall("pendingDeletion", "after", async () => {
+      expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+      h.advance(1000);
+      await publishDoc(owner, name, "# recreated", { read: "account" });
+      await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" });
+    });
     expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    vi.restoreAllMocks();
+    expect((await fileText(owner, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# recreated");
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# recreated");
+    expect((await viewOf(owner, name)).shareCount).toBe(1);
+  });
+
+  it("finishes the caller's own pending deletion before reaching another account's writable artifact", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const other = await account("other");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# owner's");
+    failDeletes();
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
+    vi.restoreAllMocks();
+    h.advance(1000);
+    await publishDoc(other, name, "# other's", { read: "account", write: "account" });
     expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
-    expect(await keysUnder(owner.userId, name)).toEqual([]);
+    expect((await fileText(other, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# other's");
+    expect(await tenantRows(owner.userId, "SELECT * FROM artifact_deletions WHERE name = ?", name)).toEqual([]);
+  });
+
+  it("keeps an adopted revision 0 off the hostname and out of adoption while its delete is unfinished", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("legacy");
+    await h.writeLegacyArtifact(owner.userId, name, "<p>legacy</p>");
+    await call(owner, "POST", "/v2/artifacts/adopt");
+    vi.spyOn(env.ARTIFACTS, "delete").mockRejectedValueOnce(new Error("R2 answered 503"));
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
+    vi.restoreAllMocks();
+    const assertion = await h.assertionFor(owner.email, ARTIFACT_AUDIENCE);
+    expect((await h.sendToArtifactHost(`/a/${name}`, assertion)).status).toBe(404);
+    expect((await call(owner, "POST", "/v2/artifacts/adopt")).body.adopted).toBe(0);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect(await env.ARTIFACTS.head(`${owner.userId}/${name}`)).toBeNull();
+  });
+
+  it("deletes an unadopted legacy key under the name when a newer artifact is unpublished", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("legacy");
+    await h.writeLegacyArtifact(owner.userId, name, "<p>legacy</p>");
+    await publishDoc(owner, name, "# newer");
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect(await env.ARTIFACTS.head(`${owner.userId}/${name}`)).toBeNull();
+    const assertion = await h.assertionFor(owner.email, ARTIFACT_AUDIENCE);
+    expect((await h.sendToArtifactHost(`/a/${name}`, assertion)).status).toBe(404);
   });
 });
 
@@ -622,7 +792,7 @@ describe("comments", () => {
 
   it("refuses a comment whose artifact was unpublished and recreated, and a comment id of another artifact", async () => {
     const { owner, reader, name } = await commented();
-    beforeStoreCall("postComment", async () => {
+    storeCall("postComment", "before", async () => {
       await call(owner, "DELETE", `/v2/artifacts/${name}`);
       await publishDoc(owner, name, "# again");
     });
@@ -747,7 +917,7 @@ describe("comments", () => {
   });
 
   it("answers only the status codes the contract declares for each review route", async () => {
-    const { owner, reader, third, name } = await commented();
+    const { h, owner, reader, third, name } = await commented();
     const paths = openapi.paths as Record<string, Record<string, { responses: Record<string, unknown> }>>;
     const declared = (method: string, template: string): string[] =>
       Object.keys(paths[template]?.[method.toLowerCase()]?.responses ?? {});
@@ -782,6 +952,21 @@ describe("comments", () => {
     await checked(third, "PATCH", one, `${base}/comments/${id}`, { status: "Resolved" });
     await checked(owner, "PATCH", one, `${base}/comments/${id}`, { status: "Resolved" });
     await checked(owner, "PATCH", one, `${base}/comments/${id}`, { status: "nope" });
+    await checked(reader, "GET", versions, "/v2/artifacts/Not_A_Name/versions");
+    await checked(owner, "POST", revert, "/v2/artifacts/Not_A_Name/versions/1/revert");
+    for (const [method, template, path] of [
+      ["GET", versions, `${base}/versions`],
+      ["POST", revert, `${base}/versions/1/revert`],
+      ["GET", comments, `${base}/comments`],
+      ["POST", comments, `${base}/comments`],
+      ["GET", replies, `${base}/comments/${id}/replies`],
+      ["POST", replies, `${base}/comments/${id}/replies`],
+      ["PATCH", one, `${base}/comments/${id}`],
+    ] as const) {
+      const signedOut = await h.send(path, { method });
+      expect(signedOut.status).toBe(401);
+      expect(declared(method, template)).toContain("401");
+    }
   });
 });
 
@@ -859,6 +1044,10 @@ describe("recall_read", () => {
     const empty = unique("empty");
     await publishDoc(owner, empty, "");
     expect(await mcp.json("recall_read", { name: empty })).toMatchObject({ text: "", nextCursor: "" });
+    storeCall("artifactVersion", "before", async () => {
+      expect((await call(owner, "DELETE", `/v2/artifacts/${empty}`)).status).toBe(204);
+    });
+    await expect(mcp.tool("recall_read", { name: empty })).rejects.toThrow("no file notes.md");
   });
 
   it("never returns another owner's bytes when the name moves between calls", async () => {
