@@ -139,6 +139,12 @@ pub struct Artifact {
     pub created_at: i64,
     pub updated_at: i64,
     pub last_writer: String,
+    /// The incarnation of the name, which a replace keeps and an unpublish and a recreate change.
+    /// A service older than versions sends neither of these two.
+    #[serde(default)]
+    pub artifact_id: String,
+    #[serde(default)]
+    pub artifact_version: i64,
     #[serde(default)]
     pub share_count: i64,
     /// The artifact's live shares, present only where the listing was asked for them. It is what
@@ -188,20 +194,167 @@ pub struct Shared {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Shares {
     pub shares: Vec<Share>,
+    #[serde(default)]
+    pub invites: Vec<Invite>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Revoked {
     pub revoked: i64,
     pub shares: Vec<Share>,
+    #[serde(default)]
+    pub invites: Vec<Invite>,
 }
 
-/// Which shares a revoke names, which is exactly one of the three.
+/// One account invited to read and comment on an artifact through the API. Invites are listed
+/// apart from shares, so a share count never includes them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invite {
+    pub artifact_invite_id: String,
+    pub name: String,
+    pub address: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Invited {
+    pub invite: Invite,
+    pub renewed: bool,
+    pub invites: Vec<Invite>,
+}
+
+/// Which shares a revoke names, which is exactly one of the four.
 #[derive(Debug)]
 pub enum Unshare {
     Link,
     Email(String),
+    Invite(String),
     All,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionFile {
+    pub path: String,
+    pub bytes: i64,
+    pub content_type: String,
+}
+
+/// One kept version of an artifact, the current one included. The entry file comes first.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Version {
+    pub name: String,
+    pub artifact_version: i64,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub files: Vec<VersionFile>,
+    pub bytes: i64,
+    pub last_writer: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Versions {
+    pub versions: Vec<Version>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comment {
+    pub artifact_comment_id: String,
+    pub name: String,
+    pub artifact_version: i64,
+    pub body: String,
+    pub author_user_id: String,
+    pub author_email: String,
+    pub author_device: String,
+    pub status: String,
+    pub reply_count: i64,
+    pub reply_cursor: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// A quoted passage, as a W3C TextQuoteSelector on one file of the comment's version.
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Quote {
+    /// The file the passage is in.
+    pub path: String,
+    /// The passage itself.
+    pub exact: String,
+    /// The text just before the passage, or empty.
+    pub prefix: String,
+    /// The text just after the passage, or empty.
+    pub suffix: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Anchor {
+    pub artifact_comment_id: String,
+    pub path: String,
+    pub exact: String,
+    pub prefix: String,
+    pub suffix: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reply {
+    pub artifact_comment_reply_id: String,
+    pub artifact_comment_id: String,
+    pub body: String,
+    pub author_user_id: String,
+    pub author_email: String,
+    pub author_device: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentPage {
+    pub comments: Vec<Comment>,
+    pub anchors: Vec<Anchor>,
+    pub replies: Vec<Reply>,
+    pub next_cursor: String,
+    pub total: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplyPage {
+    pub replies: Vec<Reply>,
+    pub next_cursor: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CommentPosted {
+    pub comment: Comment,
+    pub anchors: Vec<Anchor>,
+}
+
+/// What a comment listing asks for. Each field passes straight to `GET .../comments`.
+#[derive(Debug, Default)]
+pub struct CommentQuery {
+    pub version: Option<i64>,
+    pub status: Option<String>,
+    pub limit: Option<u32>,
+    pub cursor: String,
+}
+
+/// One file of one version of one incarnation, and the byte range of it to read. Every field
+/// but the name and the path is optional, and the service reads the current version without one.
+#[derive(Debug, Default)]
+pub struct FileRead<'a> {
+    pub name: &'a str,
+    pub path: &'a str,
+    pub version: Option<i64>,
+    pub artifact_id: Option<&'a str>,
+    pub range: Option<(u64, u64)>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -461,6 +614,10 @@ const MAX_NAME_LENGTH: usize = 100;
 /// The cursor the service sends is what ends the walk through every share, so the walk is bounded
 /// rather than trusting it to empty.
 const MAX_SHARE_PAGES: usize = 100;
+
+/// An artifact holds at most 1,000 comments and a comment 100 replies, so 50 a page reaches the
+/// end of either well inside this many reads.
+const MAX_REVIEW_PAGES: usize = 40;
 
 /// The service names an artifact by a kebab-case slug of at most 100 characters: lower case, every run
 /// of anything else a single dash.
@@ -2067,6 +2224,7 @@ impl Client {
         let selector = match scope {
             Unshare::Link => "link".to_string(),
             Unshare::Email(address) => format!("email={}", encode(address)),
+            Unshare::Invite(address) => format!("invite={}", encode(address)),
             Unshare::All => "all=true".to_string(),
         };
         let response = self
@@ -2079,6 +2237,309 @@ impl Client {
             .body_mut()
             .read_json()?)
     }
+}
+
+fn artifact_path(name: &str, rest: &str) -> String {
+    format!("/v2/artifacts/{}{rest}", encode(name))
+}
+
+fn query_string(params: &[(&str, String)]) -> String {
+    if params.is_empty() {
+        return String::new();
+    }
+    let joined: Vec<String> = params
+        .iter()
+        .map(|(key, value)| format!("{key}={}", encode(value)))
+        .collect();
+    format!("?{}", joined.join("&"))
+}
+
+impl Client {
+    /// Invites the one account that signs in with `address` to read and comment on the artifact
+    /// through the API for 30 days. Inviting it again renews the invite.
+    pub fn invite(&self, name: &str, address: &str) -> Result<Invited> {
+        let response = self
+            .authed(self.agent.post(self.url(&artifact_path(name, "/shares"))))
+            .send_json(serde_json::json!({ "mode": "invite", "address": address }))?;
+        Ok(check(response, &format!("inviting {address} to {name}"))?
+            .body_mut()
+            .read_json()?)
+    }
+
+    pub fn versions(&self, name: &str) -> Result<Versions> {
+        let response = self
+            .authed(self.agent.get(self.url(&artifact_path(name, "/versions"))))
+            .call()?;
+        Ok(check(response, &format!("listing the versions of {name}"))?
+            .body_mut()
+            .read_json()?)
+    }
+
+    pub fn revert(&self, name: &str, version: i64) -> Result<Version> {
+        let response = self
+            .authed(
+                self.agent
+                    .post(self.url(&artifact_path(name, &format!("/versions/{version}/revert")))),
+            )
+            .send_empty()?;
+        Ok(check(response, &format!("reverting {name} to version {version}"))?
+            .body_mut()
+            .read_json()?)
+    }
+
+    pub fn comments(&self, name: &str, query: &CommentQuery) -> Result<CommentPage> {
+        let mut params: Vec<(&str, String)> = Vec::new();
+        if let Some(version) = query.version {
+            params.push(("artifactVersion", version.to_string()));
+        }
+        if let Some(status) = &query.status {
+            params.push(("status", status.clone()));
+        }
+        if let Some(limit) = query.limit {
+            params.push(("limit", limit.to_string()));
+        }
+        if !query.cursor.is_empty() {
+            params.push(("cursor", query.cursor.clone()));
+        }
+        let path = artifact_path(name, &format!("/comments{}", query_string(&params)));
+        let response = self.authed(self.agent.get(self.url(&path))).call()?;
+        Ok(check(response, &format!("listing the comments on {name}"))?
+            .body_mut()
+            .read_json()?)
+    }
+
+    pub fn replies(&self, name: &str, comment_id: &str, cursor: &str, limit: Option<u32>) -> Result<ReplyPage> {
+        let mut params: Vec<(&str, String)> = Vec::new();
+        if let Some(limit) = limit {
+            params.push(("limit", limit.to_string()));
+        }
+        if !cursor.is_empty() {
+            params.push(("cursor", cursor.to_string()));
+        }
+        let rest = format!("/comments/{}/replies{}", encode(comment_id), query_string(&params));
+        let response = self
+            .authed(self.agent.get(self.url(&artifact_path(name, &rest))))
+            .call()?;
+        Ok(check(response, &format!("listing the replies to {comment_id}"))?
+            .body_mut()
+            .read_json()?)
+    }
+
+    pub fn comment(
+        &self,
+        name: &str,
+        body: &str,
+        version: Option<i64>,
+        quote: Option<&Quote>,
+    ) -> Result<CommentPosted> {
+        let mut sent = serde_json::json!({ "body": body });
+        if let Some(version) = version {
+            sent["artifactVersion"] = serde_json::json!(version);
+        }
+        if let Some(quote) = quote {
+            sent["quote"] = serde_json::to_value(quote)?;
+        }
+        let response = self
+            .authed(self.agent.post(self.url(&artifact_path(name, "/comments"))))
+            .send_json(&sent)?;
+        Ok(check(response, &format!("commenting on {name}"))?
+            .body_mut()
+            .read_json()?)
+    }
+
+    pub fn reply(&self, name: &str, comment_id: &str, body: &str) -> Result<Reply> {
+        let rest = format!("/comments/{}/replies", encode(comment_id));
+        let response = self
+            .authed(self.agent.post(self.url(&artifact_path(name, &rest))))
+            .send_json(serde_json::json!({ "body": body }))?;
+        Ok(check(response, &format!("replying to {comment_id}"))?
+            .body_mut()
+            .read_json()?)
+    }
+
+    /// `status` is Open or Resolved, as the contract spells them.
+    pub fn comment_status(&self, name: &str, comment_id: &str, status: &str) -> Result<Comment> {
+        let rest = format!("/comments/{}", encode(comment_id));
+        let response = self
+            .authed(self.agent.patch(self.url(&artifact_path(name, &rest))))
+            .send_json(serde_json::json!({ "status": status }))?;
+        Ok(check(response, &format!("setting {comment_id} to {status}"))?
+            .body_mut()
+            .read_json()?)
+    }
+
+    /// One file of an artifact, as it arrives. A 404 is `None`, which a resumed read takes as the
+    /// file it pinned being gone.
+    pub fn file_body(&self, read: &FileRead) -> Result<Option<ureq::BodyReader<'static>>> {
+        let mut params: Vec<(&str, String)> = Vec::new();
+        if let Some(version) = read.version {
+            params.push(("artifactVersion", version.to_string()));
+        }
+        if let Some(artifact_id) = read.artifact_id {
+            params.push(("artifactId", artifact_id.to_string()));
+        }
+        let segments: Vec<String> = read.path.split('/').map(encode).collect();
+        let rest = format!("/files/{}{}", segments.join("/"), query_string(&params));
+        let mut request = self
+            .agent
+            .get(self.url(&artifact_path(read.name, &rest)))
+            .config()
+            .timeout_global(Some(PUBLISH_TIMEOUT))
+            .build();
+        if let Some((from, to)) = read.range {
+            request = request.header("range", &format!("bytes={from}-{to}"));
+        }
+        let response = self.authed(request).call()?;
+        if response.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        let body = check(response, &format!("reading {} of {}", read.path, read.name))?.into_body();
+        Ok(Some(body.into_reader()))
+    }
+
+    /// The whole of one file, written out as it arrives. Without a path it is the entry file of
+    /// the version, which the version listing names first.
+    pub fn read_file(
+        &self,
+        name: &str,
+        path: Option<&str>,
+        version: Option<i64>,
+        into: &mut impl std::io::Write,
+    ) -> Result<u64> {
+        let path = match path {
+            Some(path) => path.to_string(),
+            None => {
+                let versions = self.versions(name)?.versions;
+                let chosen = match version {
+                    Some(asked) => versions.into_iter().find(|one| one.artifact_version == asked),
+                    None => versions.into_iter().next(),
+                };
+                let chosen =
+                    chosen.ok_or_else(|| anyhow::anyhow!("{name} keeps no version {}", version.unwrap_or(0)))?;
+                chosen.files.first().map(|file| file.path.clone()).unwrap_or_default()
+            }
+        };
+        let mut body = self
+            .file_body(&FileRead {
+                name,
+                path: &path,
+                version,
+                ..FileRead::default()
+            })?
+            .ok_or_else(|| anyhow::anyhow!("no file {path} in artifact {name}"))?;
+        Ok(std::io::copy(&mut body, into)?)
+    }
+
+    /// The whole of one file, written beside `out` and moved over it only once every byte has
+    /// arrived, so a refused or broken read leaves whatever `out` held before.
+    pub fn read_file_to(&self, name: &str, path: Option<&str>, version: Option<i64>, out: &Path) -> Result<u64> {
+        let dir = match out.parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir,
+            _ => Path::new("."),
+        };
+        out.file_name()
+            .ok_or_else(|| anyhow::anyhow!("{} names no file to write", out.display()))?;
+        let (partial, mut file) = private_file(dir)?;
+        let written = self
+            .read_file(name, path, version, &mut file)
+            .and_then(|written| Ok(file.sync_all().map(|()| written)?))
+            .and_then(|written| {
+                std::fs::rename(&partial, out).with_context(|| format!("moving the file into {}", out.display()))?;
+                Ok(written)
+            });
+        if written.is_err() {
+            let _ = std::fs::remove_file(&partial);
+        }
+        written
+    }
+
+    /// Every comment the filters match, walked page to page into one page.
+    pub fn every_comment(&self, name: &str, version: Option<i64>, status: Option<String>) -> Result<CommentPage> {
+        let mut whole = CommentPage {
+            comments: Vec::new(),
+            anchors: Vec::new(),
+            replies: Vec::new(),
+            next_cursor: String::new(),
+            total: 0,
+        };
+        let mut cursor = String::new();
+        for _ in 0..MAX_REVIEW_PAGES {
+            let page = self.comments(
+                name,
+                &CommentQuery {
+                    version,
+                    status: status.clone(),
+                    limit: Some(50),
+                    cursor: cursor.clone(),
+                },
+            )?;
+            whole.total = page.total;
+            whole.comments.extend(page.comments);
+            whole.anchors.extend(page.anchors);
+            whole.replies.extend(page.replies);
+            if page.next_cursor.is_empty() {
+                return Ok(whole);
+            }
+            cursor = page.next_cursor;
+        }
+        bail!("listing the comments on {name} did not reach its last page in {MAX_REVIEW_PAGES} reads");
+    }
+
+    pub fn every_reply(&self, name: &str, comment_id: &str) -> Result<Vec<Reply>> {
+        let mut replies = Vec::new();
+        let mut cursor = String::new();
+        for _ in 0..MAX_REVIEW_PAGES {
+            let page = self.replies(name, comment_id, &cursor, Some(50))?;
+            replies.extend(page.replies);
+            if page.next_cursor.is_empty() {
+                return Ok(replies);
+            }
+            cursor = page.next_cursor;
+        }
+        bail!("listing the replies to {comment_id} did not reach its last page in {MAX_REVIEW_PAGES} reads");
+    }
+
+    pub fn artifact(&self, name: &str) -> Result<Artifact> {
+        #[derive(Deserialize)]
+        struct One {
+            artifact: Artifact,
+        }
+        let response = self.authed(self.agent.get(self.url(&artifact_path(name, "")))).call()?;
+        let one: One = check(response, &format!("reading {name}"))?.body_mut().read_json()?;
+        Ok(one.artifact)
+    }
+}
+
+/// A file no other process holds, created beside the destination and readable by its owner alone.
+/// `create_new` refuses a name that exists, a symlink included, so nothing already there is ever
+/// opened or truncated; a taken name is passed over for the next one.
+fn private_file(dir: &Path) -> Result<(PathBuf, std::fs::File)> {
+    let seed = u128::from(std::process::id())
+        ^ SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|since| since.as_nanos())
+            .unwrap_or_default();
+    private_file_seeded(dir, seed)
+}
+
+/// The name holds no part of the destination's, so a destination name at the filesystem's length
+/// limit still downloads.
+fn private_file_seeded(dir: &Path, mut seed: u128) -> Result<(PathBuf, std::fs::File)> {
+    for _ in 0..16 {
+        let partial = dir.join(format!(".recall-{seed:032x}.partial"));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&partial) {
+            Ok(file) => return Ok((partial, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            }
+            Err(error) => return Err(error).with_context(|| format!("creating {}", partial.display())),
+        }
+    }
+    bail!("found no free name beside {} to download into", dir.display())
 }
 
 /// The boundary of one publish body. A file holds arbitrary bytes, so a fixed boundary is a string
@@ -2389,6 +2850,39 @@ mod tests {
             serde_json::json!({ "scope": "session", "target": "9f8a1b2c" }),
             "the device a session runs on is read off the session rather than named twice"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_passes_over_a_link_already_at_its_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::scratch("private-file");
+        let victim = dir.join("victim");
+        std::fs::write(&victim, "theirs").unwrap();
+        let seed: u128 = 0x1234;
+        let taken = dir.join(format!(".recall-{seed:032x}.partial"));
+        std::os::unix::fs::symlink(&victim, &taken).unwrap();
+        let (partial, _file) = private_file_seeded(&dir, seed).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "theirs");
+        assert!(std::fs::symlink_metadata(&taken).unwrap().file_type().is_symlink());
+        assert_ne!(partial, taken);
+        let made = std::fs::symlink_metadata(&partial).unwrap();
+        assert!(made.file_type().is_file());
+        assert_eq!(made.permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn reads_an_artifact_with_and_without_its_incarnation_and_version() {
+        let older = serde_json::json!({ "name": "plan", "url": "u", "type": "site", "title": "t", "description": "",
+            "read": "private", "write": "owner", "fileCount": 1, "bytes": 1, "createdAt": 0, "updatedAt": 0,
+            "lastWriter": "" });
+        let read: Artifact = serde_json::from_value(older.clone()).unwrap();
+        assert_eq!((read.artifact_id.as_str(), read.artifact_version), ("", 0));
+        let mut newer = older;
+        newer["artifactId"] = serde_json::json!("inc-1");
+        newer["artifactVersion"] = serde_json::json!(4);
+        let read: Artifact = serde_json::from_value(newer).unwrap();
+        assert_eq!((read.artifact_id.as_str(), read.artifact_version), ("inc-1", 4));
     }
 
     #[test]

@@ -81,6 +81,8 @@ describe("the artifacts tab's type chips", () => {
     createdAt: 1_700_000_000_000,
     updatedAt: 1_700_000_000_000,
     lastWriter: "alice@example.com",
+    artifactId: "a1",
+    artifactVersion: 1,
     shareCount: 0,
   };
 

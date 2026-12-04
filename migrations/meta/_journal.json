@@ -43,6 +43,13 @@
       "when": 1794245896649,
       "tag": "0026_drop_mcp_clients",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1796409192024,
+      "tag": "0027_artifact_invites",
+      "breakpoints": true
     }
   ]
 }

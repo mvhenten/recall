@@ -1,5 +1,5 @@
 use crate::api::{
-    Artifact, Audience, BoardEntry, BoardMessage, HeldFile, Hit, Injected, Memory, PastSession, Peek, PeekState,
+    self, Artifact, Audience, BoardEntry, BoardMessage, HeldFile, Hit, Injected, Memory, PastSession, Peek, PeekState,
     ScopeCount, Session, SessionHit, SessionUsageList, Share, TokenSplit, UsageReport, UsageTotals,
 };
 use crate::sessions;
@@ -186,6 +186,71 @@ fn admits(share: &Share) -> (&'static str, &str) {
 
 /// The fields one share row carries. `never opened` comes off the use count rather than off a
 /// comparison of two timestamps.
+pub fn render_versions(versions: &[api::Version]) -> String {
+    versions
+        .iter()
+        .map(|version| {
+            let files: Vec<&str> = version.files.iter().map(|file| file.path.as_str()).collect();
+            format!(
+                "- {} `{}` {} by {}: {}\n",
+                version.artifact_version,
+                version.kind,
+                iso(version.created_at),
+                if version.last_writer.is_empty() {
+                    "a device of this account"
+                } else {
+                    &version.last_writer
+                },
+                files.join(", ")
+            )
+        })
+        .collect()
+}
+
+pub fn render_replies(replies: &[api::Reply]) -> String {
+    replies
+        .iter()
+        .map(|reply| format!("  - {} {}: {}\n", reply.author_email, iso(reply.created_at), reply.body))
+        .collect()
+}
+
+pub fn render_comments(page: &api::CommentPage) -> String {
+    let mut out = String::new();
+    for comment in &page.comments {
+        out.push_str(&format!(
+            "## {} on version {}, {}\n{} {}\n",
+            comment.artifact_comment_id,
+            comment.artifact_version,
+            comment.status.to_lowercase(),
+            comment.author_email,
+            iso(comment.created_at)
+        ));
+        for anchor in page
+            .anchors
+            .iter()
+            .filter(|anchor| anchor.artifact_comment_id == comment.artifact_comment_id)
+        {
+            out.push_str(&format!("> {}: {}\n", anchor.path, anchor.exact));
+        }
+        out.push_str(&format!("\n{}\n", comment.body));
+        let replies: Vec<api::Reply> = page
+            .replies
+            .iter()
+            .filter(|reply| reply.artifact_comment_id == comment.artifact_comment_id)
+            .cloned()
+            .collect();
+        out.push_str(&render_replies(&replies));
+        if !comment.reply_cursor.is_empty() {
+            out.push_str(&format!(
+                "  ({} replies; recall comments {} --replies {} lists every one)\n",
+                comment.reply_count, comment.name, comment.artifact_comment_id
+            ));
+        }
+        out.push('\n');
+    }
+    out
+}
+
 pub fn render_shares(shares: &[Share]) -> String {
     shares
         .iter()
@@ -695,6 +760,8 @@ mod tests {
             created_at: 0,
             updated_at: 0,
             last_writer: "alice@example.com".into(),
+            artifact_id: String::new(),
+            artifact_version: 0,
             share_count: shares.len() as i64,
             shares,
         };
@@ -722,6 +789,8 @@ mod tests {
             created_at: 0,
             updated_at: 0,
             last_writer: "alice@example.com".into(),
+            artifact_id: String::new(),
+            artifact_version: 0,
             share_count: count,
             shares: Vec::new(),
         };
@@ -958,6 +1027,8 @@ mod tests {
             created_at: 1_761_744_000_000,
             updated_at: 1_761_744_000_000,
             last_writer: "you@example.com".into(),
+            artifact_id: String::new(),
+            artifact_version: 0,
             share_count: 0,
             shares: Vec::new(),
         }];

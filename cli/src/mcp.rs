@@ -237,6 +237,304 @@ pub struct ArtifactsParams {
     pub limit: Option<u32>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactNameParams {
+    /// The artifact's kebab-case name.
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadParams {
+    /// The artifact's kebab-case name.
+    pub name: String,
+    /// The file to read, as recall_versions lists it. Defaults to the version's entry file.
+    pub path: Option<String>,
+    /// A version number recall_versions lists. Omit for the current version.
+    #[serde(rename = "artifactVersion")]
+    pub artifact_version: Option<i64>,
+    /// The nextCursor of the previous call.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevertParams {
+    /// The artifact's kebab-case name.
+    pub name: String,
+    /// The kept version to copy into a new version.
+    #[serde(rename = "artifactVersion")]
+    pub artifact_version: i64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+pub enum CommentStatus {
+    Open,
+    Resolved,
+}
+
+impl CommentStatus {
+    fn as_str(self) -> &'static str {
+        match self {
+            CommentStatus::Open => "Open",
+            CommentStatus::Resolved => "Resolved",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommentsParams {
+    /// The artifact's kebab-case name.
+    pub name: String,
+    /// Only comments on this version.
+    #[serde(rename = "artifactVersion")]
+    pub artifact_version: Option<i64>,
+    /// Only comments with this status.
+    pub status: Option<CommentStatus>,
+    /// At most this many comments, 1 to 50 (default 20).
+    pub limit: Option<u32>,
+    /// The nextCursor of the previous page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RepliesParams {
+    /// The artifact's kebab-case name.
+    pub name: String,
+    /// The artifactCommentId a listing shows.
+    #[serde(rename = "artifactCommentId")]
+    pub artifact_comment_id: String,
+    /// At most this many replies, 1 to 50 (default 20).
+    pub limit: Option<u32>,
+    /// The nextCursor of the previous page, or a comment's replyCursor.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommentParams {
+    /// The artifact's kebab-case name.
+    pub name: String,
+    /// The comment, at most 8,000 characters.
+    pub body: String,
+    /// The version the comment is about. Omit for the current version.
+    #[serde(rename = "artifactVersion")]
+    pub artifact_version: Option<i64>,
+    /// The passage the comment is about, as a W3C TextQuoteSelector on one file.
+    pub quote: Option<api::Quote>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReplyParams {
+    /// The artifact's kebab-case name.
+    pub name: String,
+    /// The artifactCommentId a listing shows.
+    #[serde(rename = "artifactCommentId")]
+    pub artifact_comment_id: String,
+    /// The reply, at most 8,000 characters.
+    pub body: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StatusParams {
+    /// The artifact's kebab-case name.
+    pub name: String,
+    /// The artifactCommentId a listing shows.
+    #[serde(rename = "artifactCommentId")]
+    pub artifact_comment_id: String,
+    /// Resolved closes the comment and Open reopens it.
+    pub status: CommentStatus,
+}
+
+/// How much of a file one recall_read call returns. A tool result lands in the agent's context
+/// whole, so a long file is read in windows.
+pub const READ_BYTES: u64 = 65_536;
+
+const READABLE_TYPES: [&str; 3] = ["text/", "application/json", "image/svg+xml"];
+
+/// Where one window of a file ends. A window that stops inside a character ends before that
+/// character, so the next window starts on it. None means the bytes are not UTF-8.
+pub fn utf8_cut(bytes: &[u8], at_end: bool) -> Option<usize> {
+    let mut cut = bytes.len();
+    if !at_end && !bytes.is_empty() {
+        let mut start = bytes.len() - 1;
+        while start > 0 && start + 4 > bytes.len() && bytes[start] & 0xc0 == 0x80 {
+            start -= 1;
+        }
+        let lead = bytes[start];
+        let width = match lead {
+            0xf0.. => 4,
+            0xe0.. => 3,
+            0xc0.. => 2,
+            _ => 1,
+        };
+        if start + width > bytes.len() {
+            cut = start;
+        }
+    }
+    if cut == 0 && !bytes.is_empty() {
+        return None;
+    }
+    std::str::from_utf8(&bytes[..cut]).ok().map(|_| cut)
+}
+
+/// Everything a resumed read needs, pinned on the first call: the incarnation, the version, the
+/// file and how far into it the reader is.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReadCursor {
+    artifact_id: String,
+    artifact_version: i64,
+    path: String,
+    offset: u64,
+    bytes: u64,
+    content_type: String,
+}
+
+fn encode_cursor(cursor: &ReadCursor) -> Result<String> {
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_vec(cursor)?))
+}
+
+fn decode_cursor(text: &str) -> Result<ReadCursor> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(text)
+        .map_err(|_| anyhow::anyhow!("cursor is malformed; pass the nextCursor of the previous call"))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|_| anyhow::anyhow!("cursor is malformed; pass the nextCursor of the previous call"))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadPiece {
+    pub name: String,
+    pub path: String,
+    pub artifact_version: i64,
+    pub content_type: String,
+    pub bytes: u64,
+    pub offset: u64,
+    pub text: String,
+    pub next_cursor: String,
+}
+
+fn start_read(client: &Client, params: &ReadParams) -> Result<ReadCursor> {
+    let artifact = client.artifact(&params.name)?;
+    let asked = params.artifact_version.unwrap_or(artifact.artifact_version);
+    let versions = client.versions(&params.name)?;
+    let version = versions
+        .versions
+        .into_iter()
+        .find(|version| version.artifact_version == asked)
+        .ok_or_else(|| anyhow::anyhow!("{} keeps no version {asked}", params.name))?;
+    let path = params
+        .path
+        .clone()
+        .or_else(|| version.files.first().map(|file| file.path.clone()))
+        .unwrap_or_default();
+    let file = version
+        .files
+        .into_iter()
+        .find(|file| file.path == path)
+        .ok_or_else(|| anyhow::anyhow!("version {asked} of {} holds no file {path}", params.name))?;
+    Ok(ReadCursor {
+        artifact_id: artifact.artifact_id,
+        artifact_version: asked,
+        path: file.path,
+        offset: 0,
+        bytes: u64::try_from(file.bytes).unwrap_or(0),
+        content_type: file.content_type,
+    })
+}
+
+/// One window of one text file. The first call pins the incarnation and the version, and every
+/// later call sends both pins with the next byte range, so a replace in between leaves the
+/// reader on the bytes it started on and a trim or a recreate ends the read.
+pub fn read_piece(client: &Client, params: &ReadParams) -> Result<ReadPiece> {
+    let resuming = params.cursor.as_deref().is_some_and(|cursor| !cursor.is_empty());
+    let pinned = match params.cursor.as_deref() {
+        Some(cursor) if resuming => decode_cursor(cursor)?,
+        _ => start_read(client, params)?,
+    };
+    // No read of an empty file hands out a cursor, so one naming size zero is not one this tool made.
+    if resuming && pinned.bytes == 0 {
+        bail!("cursor is malformed; pass the nextCursor of the previous call");
+    }
+    let name = &params.name;
+    let unreadable = || {
+        anyhow::anyhow!(
+            "{} of {name} is {}, which this tool does not read as text; run recall read {name} {} --out FILE",
+            pinned.path,
+            pinned.content_type,
+            pinned.path
+        )
+    };
+    if !READABLE_TYPES.iter().any(|kind| pinned.content_type.starts_with(kind)) {
+        return Err(unreadable());
+    }
+    let piece = |text: String, next: u64| -> Result<ReadPiece> {
+        Ok(ReadPiece {
+            name: name.clone(),
+            path: pinned.path.clone(),
+            artifact_version: pinned.artifact_version,
+            content_type: pinned.content_type.clone(),
+            bytes: pinned.bytes,
+            offset: pinned.offset,
+            text,
+            next_cursor: if next < pinned.bytes {
+                encode_cursor(&ReadCursor {
+                    offset: next,
+                    ..pinned.clone()
+                })?
+            } else {
+                String::new()
+            },
+        })
+    };
+    if pinned.bytes > 0 && pinned.offset >= pinned.bytes {
+        return piece(String::new(), pinned.bytes);
+    }
+    let end = (pinned.offset + READ_BYTES).min(pinned.bytes);
+    // An empty file is still read, with both pins and no range, so a read whose artifact went away
+    // since its metadata answers the error rather than empty text.
+    let body = client.file_body(&api::FileRead {
+        name,
+        path: &pinned.path,
+        version: Some(pinned.artifact_version),
+        artifact_id: Some(&pinned.artifact_id),
+        range: (pinned.bytes > 0).then(|| (pinned.offset, end - 1)),
+    })?;
+    let Some(mut body) = body else {
+        if resuming {
+            bail!(
+                "{} of {name} changed since this read began; read it again from the start",
+                pinned.path
+            );
+        }
+        bail!("no file {} in artifact {name}", pinned.path);
+    };
+    // A file the pins still name never answers with more than the window asked for, so the read
+    // stops one byte past it rather than buffering what it would drop.
+    let limit = end - pinned.offset;
+    let mut window = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(&mut body, limit + 1), &mut window)?;
+    if window.len() as u64 > limit {
+        bail!(
+            "{} of {name} changed since this read began; read it again from the start",
+            pinned.path
+        );
+    }
+    let at_end = pinned.offset + window.len() as u64 >= pinned.bytes;
+    let cut = utf8_cut(&window, at_end).ok_or_else(unreadable)?;
+    let text = String::from_utf8(window[..cut].to_vec()).map_err(|_| unreadable())?;
+    piece(text, pinned.offset + cut as u64)
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Edited {
     pub description: String,
@@ -348,21 +646,29 @@ async fn blocking(work: impl FnOnce() -> Result<String> + Send + 'static) -> Res
     }
 }
 
+/// How a tool reaches the service: the signed-in host's own config, or a test's listener.
+pub type Connect = std::sync::Arc<dyn Fn() -> Result<Client> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Recall {
     tool_router: ToolRouter<Self>,
+    connect: Connect,
 }
 
 #[tool_router]
 impl Recall {
     pub fn new(messaging_enabled: bool) -> Recall {
+        Recall::connected(messaging_enabled, std::sync::Arc::new(client))
+    }
+
+    pub fn connected(messaging_enabled: bool, connect: Connect) -> Recall {
         let mut tool_router = Self::tool_router();
         if !messaging_enabled {
             tool_router.remove_route(SEND_TOOL);
             tool_router.remove_route(ORDER_TOOL);
             tool_router.remove_route(PEEK_TOOL);
         }
-        Recall { tool_router }
+        Recall { tool_router, connect }
     }
 
     #[tool(
@@ -607,6 +913,102 @@ impl Recall {
     }
 
     #[tool(
+        name = "recall_read",
+        description = "Read one text file of an artifact: text/*, application/json or image/svg+xml, at most 65,536 bytes a call, cut on a UTF-8 character boundary. Returns {name, path, artifactVersion, contentType, bytes, offset, text, nextCursor}. Pass nextCursor alone with name to read on; an empty nextCursor ends the file. Each call checks access again, and a cursor stays on the version it started on."
+    )]
+    async fn read(&self, Parameters(params): Parameters<ReadParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
+        blocking(move || to_json(&read_piece(&connect()?, &params)?)).await
+    }
+
+    #[tool(
+        name = "recall_versions",
+        description = "List an artifact's current version and up to 9 previous ones, newest first, each with its files. Returns {versions}."
+    )]
+    async fn versions(&self, Parameters(params): Parameters<ArtifactNameParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.versions(&params.name)?)).await
+    }
+
+    #[tool(
+        name = "recall_revert",
+        description = "Copy a kept version's files into a new version of an artifact you can write. The title, description and permissions stay as they are. Returns the new current version."
+    )]
+    async fn revert(&self, Parameters(params): Parameters<RevertParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.revert(&params.name, params.artifact_version)?)).await
+    }
+
+    #[tool(
+        name = "recall_comments",
+        description = "List the comments on an artifact's kept versions, oldest first. Returns {comments, anchors, replies, nextCursor, total}: each comment's quote is in anchors, and replies holds at most its first 10 replies. A comment whose replyCursor is not empty has more, which recall_comment_replies reads."
+    )]
+    async fn comments(&self, Parameters(params): Parameters<CommentsParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
+        blocking(move || {
+            let query = api::CommentQuery {
+                version: params.artifact_version,
+                status: params.status.map(|status| status.as_str().to_string()),
+                limit: params.limit,
+                cursor: params.cursor.unwrap_or_default(),
+            };
+            to_json(&connect()?.comments(&params.name, &query)?)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "recall_comment_replies",
+        description = "List the replies to one comment, oldest first. Returns {replies, nextCursor}."
+    )]
+    async fn comment_replies(&self, Parameters(params): Parameters<RepliesParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
+        blocking(move || {
+            let cursor = params.cursor.unwrap_or_default();
+            to_json(&connect()?.replies(&params.name, &params.artifact_comment_id, &cursor, params.limit)?)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "recall_comment",
+        description = "Comment on one version of an artifact, optionally quoting a passage of one of its files. Returns {comment, anchors}."
+    )]
+    async fn comment(&self, Parameters(params): Parameters<CommentParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
+        blocking(move || {
+            to_json(&connect()?.comment(
+                &params.name,
+                &params.body,
+                params.artifact_version,
+                params.quote.as_ref(),
+            )?)
+        })
+        .await
+    }
+
+    #[tool(
+        name = "recall_comment_reply",
+        description = "Reply to one comment on an artifact. A reply leaves the comment's status as it is."
+    )]
+    async fn comment_reply(&self, Parameters(params): Parameters<ReplyParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.reply(&params.name, &params.artifact_comment_id, &params.body)?)).await
+    }
+
+    #[tool(
+        name = "recall_comment_status",
+        description = "Resolve or reopen one comment. Only the comment's author account or the artifact's owner can. Returns the comment."
+    )]
+    async fn comment_status(&self, Parameters(params): Parameters<StatusParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
+        blocking(move || {
+            to_json(&connect()?.comment_status(&params.name, &params.artifact_comment_id, params.status.as_str())?)
+        })
+        .await
+    }
+
+    #[tool(
         name = "recall_delete",
         description = "Delete a memory that turned out wrong or no longer holds."
     )]
@@ -637,6 +1039,106 @@ pub fn serve(messaging_enabled: bool) -> Result<()> {
         service.waiting().await?;
         Ok(())
     })
+}
+
+/// One document the way the service holds it: an incarnation, its current version and every
+/// version it keeps, newest first. A test moves it on between reads.
+#[cfg(test)]
+pub(crate) struct Held {
+    pub artifact_id: String,
+    pub current: i64,
+    pub versions: Vec<(i64, Vec<u8>)>,
+}
+
+/// A service holding the document `doc` with one file, `notes.md`, that answers the reads a
+/// recall_read and a recall read make. A file read pinned to an incarnation or a version the
+/// document no longer holds answers 404, as the Worker's file route does.
+#[cfg(test)]
+pub(crate) fn revision_service(held: std::sync::Arc<std::sync::Mutex<Held>>) -> String {
+    use std::io::{BufRead, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut range: Option<(usize, usize)> = None;
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                if header == "\r\n" || header.is_empty() {
+                    break;
+                }
+                if let Some(value) = header.to_lowercase().strip_prefix("range: bytes=") {
+                    let (from, to) = value.trim().split_once('-').unwrap();
+                    range = Some((from.parse().unwrap(), to.parse().unwrap()));
+                }
+            }
+            let target = first.split(' ').nth(1).unwrap().to_string();
+            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+            let asked = |key: &str| {
+                query
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix(&format!("{key}=")))
+                    .map(str::to_string)
+            };
+            let held = held.lock().unwrap();
+            let listed = |version: i64, bytes: usize| {
+                serde_json::json!({ "name": "doc", "artifactVersion": version, "type": "document",
+                    "files": [{ "path": "notes.md", "bytes": bytes, "contentType": "text/markdown; charset=utf-8" }],
+                    "bytes": bytes, "lastWriter": "", "createdAt": 0 })
+            };
+            let (status, body): (u16, Vec<u8>) = match path {
+                "/v2/artifacts/doc" => (
+                    200,
+                    serde_json::json!({ "artifact": { "name": "doc", "url": "", "type": "document", "title": "doc",
+                        "description": "", "read": "private", "write": "owner", "fileCount": 1, "bytes": 0,
+                        "createdAt": 0, "updatedAt": 0, "lastWriter": "", "artifactId": held.artifact_id,
+                        "artifactVersion": held.current, "shareCount": 0 } })
+                    .to_string()
+                    .into_bytes(),
+                ),
+                "/v2/artifacts/doc/versions" => (
+                    200,
+                    serde_json::json!({ "versions": held.versions.iter()
+                        .map(|(version, bytes)| listed(*version, bytes.len())).collect::<Vec<_>>() })
+                    .to_string()
+                    .into_bytes(),
+                ),
+                "/v2/artifacts/doc/files/notes.md" => {
+                    let incarnation = asked("artifactId").is_none_or(|id| id == held.artifact_id);
+                    let version = asked("artifactVersion").map_or(held.current, |version| version.parse().unwrap());
+                    match held.versions.iter().find(|(kept, _)| *kept == version) {
+                        Some((_, bytes)) if incarnation => match range {
+                            Some((from, to)) => (206, bytes[from..=to].to_vec()),
+                            None => (200, bytes.clone()),
+                        },
+                        _ => (
+                            404,
+                            serde_json::json!({ "error": "no file notes.md" })
+                                .to_string()
+                                .into_bytes(),
+                        ),
+                    }
+                }
+                _ => (
+                    404,
+                    serde_json::json!({ "error": "not found" }).to_string().into_bytes(),
+                ),
+            };
+            drop(held);
+            write!(
+                stream,
+                "HTTP/1.1 {status} OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    endpoint
 }
 
 #[cfg(test)]
@@ -769,6 +1271,11 @@ mod tests {
             names(false),
             [
                 "recall_artifacts",
+                "recall_comment",
+                "recall_comment_replies",
+                "recall_comment_reply",
+                "recall_comment_status",
+                "recall_comments",
                 "recall_delete",
                 "recall_edit",
                 "recall_get",
@@ -778,21 +1285,29 @@ mod tests {
                 "recall_inbox_unread",
                 "recall_list",
                 "recall_publish",
+                "recall_read",
+                "recall_revert",
                 "recall_save",
                 "recall_search",
-                "recall_unpublish"
+                "recall_unpublish",
+                "recall_versions"
             ]
         );
     }
 
-    // Sharing stays on the CLI and the dashboard. A tool that minted a bypassed public address for
-    // any artifact would give a prompt-injected session a way out, so the rule is a test and not a
-    // convention; `recall_artifacts` carries each artifact's share count instead, which lets an
-    // agent read what is shared and change none of it.
+    // Sharing and inviting stay on the CLI, the dashboard and the connector. A tool that minted a
+    // public address or invited another account would give a prompt-injected local session a way
+    // out, so the rule is a test and not a convention; `recall_artifacts` carries each artifact's
+    // share count instead, which lets an agent read what is shared and change none of it.
     #[test]
-    fn serves_no_tool_that_shares_or_unshares_an_artifact() {
+    fn serves_no_tool_that_shares_unshares_or_invites() {
         for served in [names(false), names(true)] {
-            assert!(!served.iter().any(|name| name.contains("share")), "{served:?}");
+            assert!(
+                !served
+                    .iter()
+                    .any(|name| name.contains("share") || name.contains("invite")),
+                "{served:?}"
+            );
         }
     }
 
@@ -911,5 +1426,318 @@ mod tests {
         assert_eq!(apply_edit(&memory(), params).unwrap().kind, "user");
         let params: EditParams = serde_json::from_value(json!({ "name": "indent" })).unwrap();
         assert!(apply_edit(&memory(), params).is_err());
+    }
+
+    #[derive(Deserialize)]
+    struct Vector {
+        name: String,
+        prefix: usize,
+        hex: String,
+        window: usize,
+        cut: Option<usize>,
+        #[serde(rename = "startsWith")]
+        starts_with: String,
+    }
+
+    #[test]
+    fn cuts_a_window_on_the_vectors_the_connector_shares() {
+        let vectors: Vec<Vector> = serde_json::from_str(include_str!("../../test/utf8-cut-vectors.json")).unwrap();
+        for vector in vectors {
+            let mut whole = vec![b'a'; vector.prefix];
+            for at in (0..vector.hex.len()).step_by(2) {
+                whole.push(u8::from_str_radix(&vector.hex[at..at + 2], 16).unwrap());
+            }
+            let window = &whole[..whole.len().min(vector.window)];
+            let cut = utf8_cut(window, whole.len() <= vector.window);
+            assert_eq!(cut, vector.cut, "{}", vector.name);
+            if let Some(cut) = cut {
+                assert!(
+                    std::str::from_utf8(&window[..cut])
+                        .unwrap()
+                        .starts_with(&vector.starts_with),
+                    "{}",
+                    vector.name
+                );
+            }
+        }
+    }
+
+    /// A service that knows two documents and answers the reads a recall_read and a recall read
+    /// make, ranges included. Once `gone` is set the files answer 404, which is what a trim or a
+    /// recreate looks like from here.
+    fn file_service(
+        files: Vec<(&'static str, Vec<u8>)>,
+        gone: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> api::Client {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut range: Option<(usize, usize)> = None;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header == "\r\n" || header.is_empty() {
+                        break;
+                    }
+                    if let Some(value) = header.to_lowercase().strip_prefix("range: bytes=") {
+                        let (from, to) = value.trim().split_once('-').unwrap();
+                        range = Some((from.parse().unwrap(), to.parse().unwrap()));
+                    }
+                }
+                let target = first.split(' ').nth(1).unwrap().to_string();
+                let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+                let segments: Vec<&str> = path.trim_start_matches("/v2/artifacts/").split('/').collect();
+                let held = files.iter().find(|(name, _)| *name == segments[0]);
+                let (status, body): (u16, Vec<u8>) = match (held, &segments[1..]) {
+                    (Some((name, _)), []) => (
+                        200,
+                        json!({ "artifact": { "name": name, "url": "", "type": "document", "title": name,
+                            "description": "", "read": "private", "write": "owner", "fileCount": 1, "bytes": 0,
+                            "createdAt": 0, "updatedAt": 0, "lastWriter": "", "artifactId": "inc-1",
+                            "artifactVersion": 3, "shareCount": 0 } })
+                        .to_string()
+                        .into_bytes(),
+                    ),
+                    (Some((name, bytes)), ["versions"]) => (
+                        200,
+                        json!({ "versions": [{ "name": name, "artifactVersion": 3, "type": "document",
+                            "files": [{ "path": "notes.md", "bytes": bytes.len(),
+                                "contentType": "text/markdown; charset=utf-8" }],
+                            "bytes": bytes.len(), "lastWriter": "", "createdAt": 0 }] })
+                        .to_string()
+                        .into_bytes(),
+                    ),
+                    (Some(_), ["files", "notes.md"]) if gone.load(std::sync::atomic::Ordering::SeqCst) => {
+                        (404, json!({ "error": "no file notes.md" }).to_string().into_bytes())
+                    }
+                    (Some((_, bytes)), ["files", "notes.md"]) => {
+                        if query.contains("artifactId=") {
+                            assert!(
+                                query.contains("artifactId=inc-1") && query.contains("artifactVersion=3"),
+                                "{query}"
+                            );
+                        }
+                        match range {
+                            Some((from, to)) => (206, bytes[from..=to].to_vec()),
+                            None => (200, bytes.clone()),
+                        }
+                    }
+                    _ => (404, json!({ "error": "not found" }).to_string().into_bytes()),
+                };
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                stream.write_all(&body).unwrap();
+            }
+        });
+        api::Client::new(crate::config::Config {
+            endpoint,
+            token: "read-token".into(),
+        })
+    }
+
+    fn read_all(client: &api::Client, name: &str) -> Vec<u8> {
+        let mut joined = Vec::new();
+        let mut params = ReadParams {
+            name: name.into(),
+            path: None,
+            artifact_version: None,
+            cursor: None,
+        };
+        loop {
+            let piece = read_piece(client, &params).unwrap();
+            joined.extend_from_slice(piece.text.as_bytes());
+            if piece.next_cursor.is_empty() {
+                return joined;
+            }
+            params.cursor = Some(piece.next_cursor);
+        }
+    }
+
+    #[test]
+    fn the_pieces_of_a_read_join_into_the_bytes_recall_read_writes() {
+        let mut long = "\u{feff}".as_bytes().to_vec();
+        long.extend(std::iter::repeat_n(b'a', 65_531));
+        long.extend("\u{1F600} and the tail".as_bytes());
+        let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let client = file_service(vec![("doc", long.clone()), ("empty", Vec::new())], gone.clone());
+        let dir = crate::scratch("read-out");
+        for name in ["doc", "empty"] {
+            let out = dir.join(format!("{name}.md"));
+            client.read_file_to(name, None, None, &out).unwrap();
+            assert_eq!(read_all(&client, name), std::fs::read(&out).unwrap(), "{name}");
+        }
+        let first = read_piece(
+            &client,
+            &ReadParams {
+                name: "doc".into(),
+                path: None,
+                artifact_version: None,
+                cursor: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(first.text.len(), 65_534);
+        gone.store(true, std::sync::atomic::Ordering::SeqCst);
+        let error = read_piece(
+            &client,
+            &ReadParams {
+                name: "doc".into(),
+                path: None,
+                artifact_version: None,
+                cursor: Some(first.next_cursor),
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("read it again from the start"), "{error}");
+
+        let empty = ReadParams {
+            name: "empty".into(),
+            path: None,
+            artifact_version: None,
+            cursor: None,
+        };
+        let error = read_piece(&client, &empty).unwrap_err();
+        assert!(error.to_string().contains("no file notes.md"), "{error}");
+    }
+
+    #[test]
+    fn a_refused_read_leaves_the_out_file_as_it_was() {
+        let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let client = file_service(vec![("doc", b"new".to_vec())], gone);
+        let dir = crate::scratch("read-refused");
+        let out = dir.join("notes.md");
+        std::fs::write(&out, "kept").unwrap();
+        assert!(client.read_file_to("doc", Some("notes.md"), None, &out).is_err());
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "kept");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_destination_with_a_250_byte_name_downloads() {
+        let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let client = file_service(vec![("doc", b"served".to_vec())], gone);
+        let dir = crate::scratch("read-long-name");
+        let out = dir.join("n".repeat(250));
+        client.read_file_to("doc", Some("notes.md"), None, &out).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), b"served");
+    }
+
+    fn tool_over(endpoint: String) -> Recall {
+        Recall::connected(
+            false,
+            std::sync::Arc::new(move || {
+                Ok(api::Client::new(crate::config::Config {
+                    endpoint: endpoint.clone(),
+                    token: "read-token".into(),
+                }))
+            }),
+        )
+    }
+
+    async fn read_call(tool: &Recall, version: Option<i64>, cursor: Option<String>) -> Result<Value, String> {
+        let params = ReadParams {
+            name: "doc".into(),
+            path: None,
+            artifact_version: version,
+            cursor,
+        };
+        tool.read(Parameters(params))
+            .await
+            .map(|text| serde_json::from_str(&text).unwrap())
+    }
+
+    fn cursor_of(piece: &Value) -> Option<String> {
+        Some(piece["nextCursor"].as_str().unwrap().to_string())
+    }
+
+    #[tokio::test]
+    async fn the_read_tool_keeps_both_pins_across_replace_trim_recreate_and_a_new_owner() {
+        let first: Vec<u8> = std::iter::repeat_n(b'a', 70_000).collect();
+        let held = std::sync::Arc::new(std::sync::Mutex::new(Held {
+            artifact_id: "inc-1".into(),
+            current: 3,
+            versions: vec![(3, first.clone())],
+        }));
+        let tool = tool_over(revision_service(held.clone()));
+
+        let opened = read_call(&tool, None, None).await.unwrap();
+        held.lock().unwrap().current = 4;
+        held.lock().unwrap().versions.insert(0, (4, vec![b'b'; 70_000]));
+        let rest = read_call(&tool, None, cursor_of(&opened)).await.unwrap();
+        let joined = format!("{}{}", opened["text"].as_str().unwrap(), rest["text"].as_str().unwrap());
+        assert_eq!(joined.as_bytes(), first.as_slice());
+        assert_eq!(rest["nextCursor"], "");
+
+        let kept = read_call(&tool, Some(3), None).await.unwrap();
+        held.lock().unwrap().versions.retain(|(version, _)| *version != 3);
+        let trimmed = read_call(&tool, None, cursor_of(&kept)).await.unwrap_err();
+        assert!(trimmed.contains("read it again from the start"), "{trimmed}");
+
+        let current = read_call(&tool, None, None).await.unwrap();
+        *held.lock().unwrap() = Held {
+            artifact_id: "inc-2".into(),
+            current: 4,
+            versions: vec![(4, vec![b'c'; 70_000])],
+        };
+        let recreated = read_call(&tool, None, cursor_of(&current)).await.unwrap_err();
+        assert!(recreated.contains("read it again from the start"), "{recreated}");
+
+        let mine = read_call(&tool, None, None).await.unwrap();
+        *held.lock().unwrap() = Held {
+            artifact_id: "inc-of-another-owner".into(),
+            current: 4,
+            versions: vec![(4, vec![b'x'; 70_000])],
+        };
+        let moved = read_call(&tool, None, cursor_of(&mine)).await.unwrap_err();
+        assert!(
+            moved.contains("read it again from the start") && !moved.contains('x'),
+            "{moved}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cursor_naming_an_empty_file_is_refused() {
+        let held = std::sync::Arc::new(std::sync::Mutex::new(Held {
+            artifact_id: "inc-1".into(),
+            current: 1,
+            versions: vec![(1, vec![b'a'; 100])],
+        }));
+        let tool = tool_over(revision_service(held));
+        let forged = encode_cursor(&ReadCursor {
+            artifact_id: "inc-1".into(),
+            artifact_version: 1,
+            path: "notes.md".into(),
+            offset: 0,
+            bytes: 0,
+            content_type: "text/markdown".into(),
+        })
+        .unwrap();
+        let refused = read_call(&tool, None, Some(forged)).await.unwrap_err();
+        assert!(refused.contains("cursor is malformed"), "{refused}");
+    }
+
+    #[test]
+    fn review_tools_take_the_contract_s_names() {
+        assert_eq!(required("recall_read"), ["name"]);
+        assert_eq!(required("recall_revert"), ["artifactVersion", "name"]);
+        assert_eq!(required("recall_comment"), ["body", "name"]);
+        assert_eq!(
+            required("recall_comment_status"),
+            ["artifactCommentId", "name", "status"]
+        );
+        let text = schema("recall_comment_status").to_string();
+        for status in ["Open", "Resolved"] {
+            assert!(text.contains(&format!("\"{status}\"")), "{status} in {text}");
+        }
     }
 }

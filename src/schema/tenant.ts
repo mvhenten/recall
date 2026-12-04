@@ -235,9 +235,89 @@ export const artifacts = sqliteTable(
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     lastWriter: text("last_writer").notNull(),
+    // One incarnation of the name: a replace and a revert keep it, and an unpublish and a recreate
+    // change it. Versions, comments and invites are keyed by it, so none of them outlive the
+    // artifact they were written against.
+    artifactId: text("artifact_id").notNull().default(""),
   },
   (table) => [unique().on(table.userId, table.name)],
 );
+
+// The revisions an artifact replaced and still keeps. Only the newest 9 are read; a row past them
+// is a trim whose files the Worker has not yet deleted from R2.
+export const artifactVersions = sqliteTable(
+  "artifact_versions",
+  {
+    artifactId: text("artifact_id").notNull(),
+    rev: integer("rev").notNull(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    type: text("type", { enum: ["site", "document", "audio"] }).notNull(),
+    files: text("files").notNull(),
+    bytes: integer("bytes").notNull(),
+    lastWriter: text("last_writer").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.artifactId, table.rev] })],
+);
+
+export const artifactComments = sqliteTable(
+  "artifact_comments",
+  {
+    artifactId: text("artifact_id").notNull(),
+    artifactCommentId: text("artifact_comment_id").notNull(),
+    rev: integer("rev").notNull(),
+    body: text("body").notNull(),
+    authorUserId: text("author_user_id").notNull(),
+    authorEmail: text("author_email").notNull(),
+    authorDevice: text("author_device").notNull(),
+    status: text("status", { enum: ["Open", "Resolved"] }).notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.artifactId, table.artifactCommentId] })],
+);
+
+export const artifactCommentAnchors = sqliteTable(
+  "artifact_comment_anchors",
+  {
+    artifactId: text("artifact_id").notNull(),
+    artifactCommentId: text("artifact_comment_id").notNull(),
+    path: text("path").notNull(),
+    exact: text("exact").notNull(),
+    prefix: text("prefix").notNull(),
+    suffix: text("suffix").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.artifactId, table.artifactCommentId] })],
+);
+
+export const artifactCommentReplies = sqliteTable(
+  "artifact_comment_replies",
+  {
+    artifactId: text("artifact_id").notNull(),
+    artifactCommentReplyId: text("artifact_comment_reply_id").notNull(),
+    artifactCommentId: text("artifact_comment_id").notNull(),
+    body: text("body").notNull(),
+    authorUserId: text("author_user_id").notNull(),
+    authorEmail: text("author_email").notNull(),
+    authorDevice: text("author_device").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.artifactId, table.artifactCommentReplyId] })],
+);
+
+// An unpublish in flight: the row is gone and these exact R2 keys are still to delete. Only the
+// owner's next unpublish of the name finishes one.
+export const artifactDeletions = sqliteTable("artifact_deletions", {
+  artifactId: text("artifact_id").primaryKey(),
+  userId: text("user_id").notNull(),
+  name: text("name").notNull(),
+  keys: text("keys").notNull(),
+  createdAt: integer("created_at").notNull(),
+  // Whether the account store has let go of the name. A retry that finds it set touches no claim
+  // and no share, which by then can belong to a recreated artifact.
+  released: integer("released", { mode: "boolean" }).notNull(),
+});
 
 // Which revision the next publish of a name owns, claimed before a byte of it lands, so two
 // publishes racing under one name stream into prefixes of their own. The counter never goes back.
