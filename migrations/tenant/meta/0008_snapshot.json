@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5cb04e1a-6382-4803-9b51-bbec4dbdb88a",
+  "id": "c4908d3d-c790-4eb2-8b27-ad2bf1ed370d",
   "prevId": "329274ee-bf6a-4c3d-ad5d-b3c25c485c04",
   "tables": {
     "artifact_comment_anchors": {
@@ -250,6 +250,13 @@
         },
         "created_at": {
           "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "released": {
+          "name": "released",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

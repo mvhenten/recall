@@ -1780,6 +1780,7 @@ export interface ArtifactStore extends ArtifactReads {
   dropVersions(userId: string, artifactId: string, revs: number[]): Promise<void>;
   beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<string[] | null>;
   pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null>;
+  markReleased(userId: string, artifactId: string): Promise<void>;
   finishDeletion(userId: string, artifactId: string): Promise<void>;
   adoptArtifacts(userId: string): Promise<number>;
   artifactVersions(target: ReviewTarget): Promise<ArtifactVersionRecord[] | null>;
@@ -1974,39 +1975,30 @@ export const replaceArtifact = async (
 
 // What the account store holds of a name once the artifact itself is gone: every share keyed to it,
 // the claim on the name and the invites to that incarnation. One batch, because a failure between
-// them would leave shares keyed to a name no artifact holds. Shares and the claim are keyed by
-// name, so only those made at or before the unpublish began go: a retry that runs after the
-// owner recreated and shared the name leaves the new claim and shares alone.
+// them would leave shares keyed to a name no artifact holds and a later publish of that name would
+// revive them.
 export const releaseArtifactName = async (
   db: AccountDb,
   userId: string,
   name: string,
-  deletion: Pick<PendingDeletion, "artifactId" | "createdAt">,
+  artifactId: string,
 ): Promise<void> => {
-  const { artifactId } = deletion;
   await db.batch([
-    db
-      .delete(artifactShares)
-      .where(
-        and(
-          eq(artifactShares.userId, userId),
-          eq(artifactShares.name, name),
-          lte(artifactShares.createdAt, deletion.createdAt),
-        ),
-      ),
-    db
-      .delete(artifactNames)
-      .where(
-        and(
-          eq(artifactNames.name, name),
-          eq(artifactNames.userId, userId),
-          lte(artifactNames.claimedAt, deletion.createdAt),
-        ),
-      ),
+    db.delete(artifactShares).where(and(eq(artifactShares.userId, userId), eq(artifactShares.name, name))),
+    db.delete(artifactNames).where(and(eq(artifactNames.name, name), eq(artifactNames.userId, userId))),
     db
       .delete(artifactInvites)
       .where(and(eq(artifactInvites.userId, userId), eq(artifactInvites.artifactId, artifactId))),
   ]);
+};
+
+// The invites to one incarnation and nothing keyed by name, for a retry that finds the name
+// already released or held by a recreated artifact.
+export const releaseInvites = async (db: AccountDb, userId: string, artifactId: string): Promise<void> => {
+  await db
+    .delete(artifactInvites)
+    .where(and(eq(artifactInvites.userId, userId), eq(artifactInvites.artifactId, artifactId)))
+    .run();
 };
 
 export interface ArtifactRoute {
@@ -2034,14 +2026,13 @@ export const claimArtifactName = async (
   userId: string,
   name: string,
   readPerm: ReadPermission,
-  at: number,
 ): Promise<boolean> => {
   const claimed = await db
     .insert(artifactNames)
-    .values({ name, userId, readPerm, claimedAt: at })
+    .values({ name, userId, readPerm })
     .onConflictDoUpdate({
       target: artifactNames.name,
-      set: { userId: sql`excluded.user_id`, readPerm: sql`excluded.read_perm`, claimedAt: sql`excluded.claimed_at` },
+      set: { userId: sql`excluded.user_id`, readPerm: sql`excluded.read_perm` },
       setWhere: or(
         eq(artifactNames.userId, sql`excluded.user_id`),
         and(eq(artifactNames.readPerm, "private"), eq(sql`excluded.read_perm`, "account")),
@@ -2441,7 +2432,7 @@ export type ReplaceOutcome =
 export interface PendingDeletion {
   artifactId: string;
   keys: string[];
-  createdAt: number;
+  released: boolean;
 }
 
 export type ArtifactComment = z.infer<typeof ArtifactCommentSchema>;
@@ -2671,7 +2662,7 @@ export const beginUnpublish = async (
       .where(and(eq(artifacts.userId, userId), eq(artifacts.name, name), eq(artifacts.artifactId, artifactId)))
       .run();
     tx.insert(artifactDeletions)
-      .values({ artifactId, userId, name, keys: JSON.stringify(keys), createdAt: at })
+      .values({ artifactId, userId, name, keys: JSON.stringify(keys), createdAt: at, released: false })
       .run();
     return keys;
   });
@@ -2681,7 +2672,7 @@ export const pendingDeletion = async (db: TenantDb, userId: string, name: string
     .select({
       artifactId: artifactDeletions.artifactId,
       keys: artifactDeletions.keys,
-      createdAt: artifactDeletions.createdAt,
+      released: artifactDeletions.released,
     })
     .from(artifactDeletions)
     .where(and(eq(artifactDeletions.userId, userId), eq(artifactDeletions.name, name)))
@@ -2690,7 +2681,14 @@ export const pendingDeletion = async (db: TenantDb, userId: string, name: string
     .get();
   return row === undefined
     ? null
-    : { artifactId: row.artifactId, keys: JSON.parse(row.keys) as string[], createdAt: row.createdAt };
+    : { artifactId: row.artifactId, keys: JSON.parse(row.keys) as string[], released: row.released };
+};
+
+export const markReleased = async (db: TenantDb, userId: string, artifactId: string): Promise<void> => {
+  db.update(artifactDeletions)
+    .set({ released: true })
+    .where(and(eq(artifactDeletions.userId, userId), eq(artifactDeletions.artifactId, artifactId)))
+    .run();
 };
 
 export const finishDeletion = async (db: TenantDb, userId: string, artifactId: string): Promise<void> => {
@@ -3134,9 +3132,8 @@ export const writeInvite = async (
   return { invite, renewed: invite.artifactInviteId !== artifactInviteId };
 };
 
-// The invite to one incarnation stored under this address, or held by the account that signs in
-// with it now. The stored address still revokes after the address moved to another account or
-// left recall, and another address of the same account revokes as well.
+// The invite to one incarnation stored under this address. Only where none is, the invite held by
+// the account that signs in with the address now, so a moved address never revokes two invites.
 export const revokeInvite = async (
   db: AccountDb,
   userId: string,
@@ -3144,21 +3141,19 @@ export const revokeInvite = async (
   address: string,
   inviteeUserId: string | null,
 ): Promise<number> => {
+  const owned = and(eq(artifactInvites.userId, userId), eq(artifactInvites.artifactId, artifactId));
   const revoked = await db
     .delete(artifactInvites)
-    .where(
-      and(
-        eq(artifactInvites.userId, userId),
-        eq(artifactInvites.artifactId, artifactId),
-        or(
-          eq(artifactInvites.address, address),
-          inviteeUserId === null ? undefined : eq(artifactInvites.inviteeUserId, inviteeUserId),
-        ),
-      ),
-    )
+    .where(and(owned, eq(artifactInvites.address, address)))
     .returning({ artifactInviteId: artifactInvites.artifactInviteId })
     .all();
-  return revoked.length;
+  if (revoked.length > 0 || inviteeUserId === null) return revoked.length;
+  const held = await db
+    .delete(artifactInvites)
+    .where(and(owned, eq(artifactInvites.inviteeUserId, inviteeUserId)))
+    .returning({ artifactInviteId: artifactInvites.artifactInviteId })
+    .all();
+  return held.length;
 };
 
 const INVITES_READ = 3;

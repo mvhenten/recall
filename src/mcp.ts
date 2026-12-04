@@ -146,6 +146,25 @@ export const utf8Cut = (bytes: Uint8Array, atEnd: boolean): { cut: number; text:
   }
 };
 
+// The body of one window, or null once it holds more than the window asked for: a file the pins
+// still name never answers with more, so the read stops rather than buffering what it would drop.
+const readAtMost = async (response: Response, limit: number): Promise<Uint8Array | null> => {
+  const window = new Uint8Array(limit);
+  let filled = 0;
+  if (response.body === null) return window.subarray(0, 0);
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return window.subarray(0, filled);
+    if (filled + value.length > limit) {
+      await reader.cancel();
+      return null;
+    }
+    window.set(value, filled);
+    filled += value.length;
+  }
+};
+
 interface ReadCursor {
   artifactId: string;
   artifactVersion: number;
@@ -233,7 +252,10 @@ const readTool = async (name: string, args: Record<string, unknown>, route: Arti
   if (args.path !== undefined && typeof args.path !== "string") return refused("path must be a string");
   const resuming = args.cursor !== undefined && args.cursor !== "";
   const pinned = resuming ? decodeReadCursor(String(args.cursor)) : await startRead(name, args, route);
-  if (pinned === null) return refused("cursor is malformed; pass the nextCursor of the previous call");
+  // No read of an empty file hands out a cursor, so one naming size zero is not one this tool made.
+  if (pinned === null || (resuming && "bytes" in pinned && pinned.bytes === 0)) {
+    return refused("cursor is malformed; pass the nextCursor of the previous call");
+  }
   if ("ok" in pinned) return pinned;
   const unreadable = refused(
     `${pinned.path} of ${name} is ${pinned.contentType}, which this tool does not read as text; run recall read ${name} ${pinned.path} --out FILE`,
@@ -268,7 +290,10 @@ const readTool = async (name: string, args: Record<string, unknown>, route: Arti
     const failed = await answerOf(response);
     return "value" in failed ? refused(`reading ${pinned.path} of ${name} failed (${response.status})`) : failed;
   }
-  const window = new Uint8Array(await response.arrayBuffer());
+  const window = await readAtMost(response, end - pinned.offset);
+  if (window === null) {
+    return refused(`${pinned.path} of ${name} changed since this read began; read it again from the start`);
+  }
   const decoded = utf8Cut(window, pinned.offset + window.length >= pinned.bytes);
   if (decoded === null) return unreadable;
   return answer(decoded.text, pinned.offset + decoded.cut);

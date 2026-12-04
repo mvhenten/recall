@@ -2441,20 +2441,18 @@ impl Client {
             .file_name()
             .ok_or_else(|| anyhow::anyhow!("{} names no file to write", out.display()))?
             .to_string_lossy();
-        let partial = dir.join(format!(".{leaf}.partial-{}", std::process::id()));
-        let written = std::fs::File::create(&partial)
-            .with_context(|| format!("creating {}", partial.display()))
-            .and_then(|mut file| {
-                let written = self.read_file(name, path, version, &mut file)?;
-                file.sync_all()?;
+        let (partial, mut file) = private_file(dir, &leaf)?;
+        let written = self
+            .read_file(name, path, version, &mut file)
+            .and_then(|written| Ok(file.sync_all().map(|()| written)?))
+            .and_then(|written| {
+                std::fs::rename(&partial, out).with_context(|| format!("moving the file into {}", out.display()))?;
                 Ok(written)
             });
-        let Ok(written) = written else {
+        if written.is_err() {
             let _ = std::fs::remove_file(&partial);
-            return written;
-        };
-        std::fs::rename(&partial, out).with_context(|| format!("moving the file into {}", out.display()))?;
-        Ok(written)
+        }
+        written
     }
 
     /// Every comment the filters match, walked page to page into one page.
@@ -2512,6 +2510,32 @@ impl Client {
         let one: One = check(response, &format!("reading {name}"))?.body_mut().read_json()?;
         Ok(one.artifact)
     }
+}
+
+/// A file no other process holds, created beside the destination and readable by its owner alone.
+/// `create_new` refuses a name that exists, a symlink included, so nothing already there is ever
+/// opened or truncated; a taken name is passed over for the next one.
+fn private_file(dir: &Path, leaf: &str) -> Result<(PathBuf, std::fs::File)> {
+    let mut seed = u128::from(std::process::id())
+        ^ SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|since| since.as_nanos())
+            .unwrap_or_default();
+    for _ in 0..16 {
+        let partial = dir.join(format!(".{leaf}.{seed:032x}.partial"));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&partial) {
+            Ok(file) => return Ok((partial, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            }
+            Err(error) => return Err(error).with_context(|| format!("creating {}", partial.display())),
+        }
+    }
+    bail!("found no free name beside {} to download into", dir.display())
 }
 
 /// The boundary of one publish body. A file holds arbitrary bytes, so a fixed boundary is a string
@@ -2822,69 +2846,6 @@ mod tests {
             serde_json::json!({ "scope": "session", "target": "9f8a1b2c" }),
             "the device a session runs on is read off the session rather than named twice"
         );
-    }
-
-    #[test]
-    fn an_invite_and_its_revoke_go_to_the_shares_route_by_address() {
-        use std::io::{BufRead, Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = Client::new(Config {
-            endpoint: format!("http://{}", listener.local_addr().unwrap()),
-            token: "invite-token".into(),
-        });
-        let invite = serde_json::json!({ "artifactInviteId": "i1", "name": "plan", "address": "jo@example.org",
-            "createdAt": 1, "expiresAt": 2 });
-        let answers = [
-            (
-                "POST /v2/artifacts/plan/shares HTTP/1.1",
-                Some(serde_json::json!({ "mode": "invite", "address": "jo@example.org" })),
-                serde_json::json!({ "invite": invite, "renewed": false, "invites": [invite] }),
-            ),
-            (
-                "DELETE /v2/artifacts/plan/shares?invite=jo%40example.org HTTP/1.1",
-                None,
-                serde_json::json!({ "revoked": 1, "shares": [], "invites": [] }),
-            ),
-        ];
-        let server = std::thread::spawn(move || {
-            for (line, body, answer) in answers {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
-                let mut first = String::new();
-                reader.read_line(&mut first).unwrap();
-                assert_eq!(first.trim_end(), line);
-                let mut size = 0;
-                loop {
-                    let mut header = String::new();
-                    reader.read_line(&mut header).unwrap();
-                    if header == "\r\n" {
-                        break;
-                    }
-                    if let Some(value) = header.to_lowercase().strip_prefix("content-length: ") {
-                        size = value.trim().parse().unwrap();
-                    }
-                }
-                if let Some(body) = body {
-                    let mut bytes = vec![0; size];
-                    reader.read_exact(&mut bytes).unwrap();
-                    assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(), body);
-                }
-                let text = answer.to_string();
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
-                    text.len()
-                )
-                .unwrap();
-            }
-        });
-        let invited = client.invite("plan", "jo@example.org").unwrap();
-        assert_eq!(invited.invites.len(), 1);
-        let revoked = client
-            .unshare("plan", &Unshare::Invite("jo@example.org".into()))
-            .unwrap();
-        assert_eq!((revoked.revoked, revoked.invites.len()), (1, 0));
-        server.join().unwrap();
     }
 
     #[test]

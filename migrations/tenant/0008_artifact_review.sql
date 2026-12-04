@@ -39,7 +39,8 @@ CREATE TABLE `artifact_deletions` (
 	`user_id` text NOT NULL,
 	`name` text NOT NULL,
 	`keys` text NOT NULL,
-	`created_at` integer NOT NULL
+	`created_at` integer NOT NULL,
+	`released` integer NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE `artifact_versions` (

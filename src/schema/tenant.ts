@@ -314,6 +314,9 @@ export const artifactDeletions = sqliteTable("artifact_deletions", {
   name: text("name").notNull(),
   keys: text("keys").notNull(),
   createdAt: integer("created_at").notNull(),
+  // Whether the account store has let go of the name. A retry that finds it set touches no claim
+  // and no share, which by then can belong to a recreated artifact.
+  released: integer("released", { mode: "boolean" }).notNull(),
 });
 
 // Which revision the next publish of a name owns, claimed before a byte of it lands, so two

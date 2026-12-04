@@ -328,6 +328,7 @@ import {
   recordShareUse,
   recordUsage,
   releaseArtifactName,
+  releaseInvites,
   replaceLinkShare,
   requestPeek,
   resolveArtifact,
@@ -799,6 +800,7 @@ const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
   beginUnpublish: (userId, name, artifactId, rev, at) =>
     tenantOf(env, userId).beginUnpublish(userId, name, artifactId, rev, at),
   pendingDeletion: (userId, name) => tenantOf(env, userId).pendingDeletion(userId, name),
+  markReleased: (userId, artifactId) => tenantOf(env, userId).markReleased(userId, artifactId),
   finishDeletion: (userId, artifactId) => tenantOf(env, userId).finishDeletion(userId, artifactId),
   adoptArtifacts: (userId) => tenantOf(env, userId).adoptArtifacts(userId),
   artifactVersions: (target) => tenantOf(env, target.userId).artifactVersions(target),
@@ -2145,7 +2147,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     // what decides a race between two of them rather than a read either could win. A private
     // publish wants the name and does not need it: it loses the claim to the account that holds
     // it and is reachable through this account's own object all the same.
-    const claimed = await claimArtifactName(account, owner, name, manifest.read, deps.now());
+    const claimed = await claimArtifactName(account, owner, name, manifest.read);
     if (!claimed && manifest.read === "account") {
       await collect(host.bucket, owner, name, rev);
       return nameTaken(name);
@@ -2185,7 +2187,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   };
 
   // Everything after the row is gone: the shares, the claim and the invites in one D1 batch, the
-  // listed keys with the bare revision 0 key first, then the record of the deletion itself.
+  // listed keys with the bare revision 0 key first, then the record of the deletion itself. The
+  // name-wide release runs once: a retry that finds it done, or finds the owner's row back under
+  // the name, deletes only this incarnation's invites, so it never takes a recreated artifact's
+  // claim or shares.
   const finishUnpublish = (
     account: AccountDb,
     store: ArtifactStore,
@@ -2195,7 +2200,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     deletion: PendingDeletion,
   ): Promise<Response> => {
     const [first, ...rest] = deletion.keys;
-    return releaseArtifactName(account, owner, name, deletion)
+    const release = async (): Promise<void> => {
+      if (deletion.released || (await store.artifact(owner, name)) !== null) {
+        return releaseInvites(account, owner, deletion.artifactId);
+      }
+      await releaseArtifactName(account, owner, name, deletion.artifactId);
+      await store.markReleased(owner, deletion.artifactId);
+    };
+    return release()
       .then(() => (first === undefined ? undefined : bucket.delete(first)))
       .then(() => (rest.length === 0 ? undefined : bucket.delete(rest)))
       .then(() => store.finishDeletion(owner, deletion.artifactId))
@@ -2220,12 +2232,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     name: string,
   ): Promise<Response> => {
     // A caller with no row of its own finishes its own pending deletion before anything else, so
-    // a retry never reaches another account's writable artifact that took the name since.
-    if ((await store.artifact(caller.userId, name)) === null) {
+    // a retry never reaches another account's writable artifact that took the name since. A caller
+    // with a row unpublishes that row and no other: the compare-and-delete below is conditioned on
+    // it, so a row that vanished in between answers 409 rather than resolving the name again.
+    const own = await store.artifact(caller.userId, name);
+    if (own === null) {
       const pending = await store.pendingDeletion(caller.userId, name);
       if (pending !== null) return finishUnpublish(account, store, bucket, caller.userId, name, pending);
     }
-    const target = await writeTarget(account, store, caller.userId, name, true);
+    const target = own ?? (await writeTarget(account, store, caller.userId, name, true));
     if (target instanceof Response) return target;
     if (target === null) {
       // An artifact published before a row carried its type has bytes and no row, and unpublishing
@@ -2236,10 +2251,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return new Response(null, { status: 204 });
     }
     const owner = target.ownerUserId;
-    const at = deps.now();
-    const keys = await store.beginUnpublish(owner, name, target.artifactId, target.rev, at);
+    const keys = await store.beginUnpublish(owner, name, target.artifactId, target.rev, deps.now());
     if (keys === null) return error(409, `${name} changed while unpublishing; run unpublish again`);
-    return finishUnpublish(account, store, bucket, owner, name, { artifactId: target.artifactId, keys, createdAt: at });
+    return finishUnpublish(account, store, bucket, owner, name, {
+      artifactId: target.artifactId,
+      keys,
+      released: false,
+    });
   };
 
   const artifactsListing = async (

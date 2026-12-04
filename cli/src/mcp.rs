@@ -461,6 +461,10 @@ pub fn read_piece(client: &Client, params: &ReadParams) -> Result<ReadPiece> {
         Some(cursor) if resuming => decode_cursor(cursor)?,
         _ => start_read(client, params)?,
     };
+    // No read of an empty file hands out a cursor, so one naming size zero is not one this tool made.
+    if resuming && pinned.bytes == 0 {
+        bail!("cursor is malformed; pass the nextCursor of the previous call");
+    }
     let name = &params.name;
     let unreadable = || {
         anyhow::anyhow!(
@@ -514,8 +518,17 @@ pub fn read_piece(client: &Client, params: &ReadParams) -> Result<ReadPiece> {
         }
         bail!("no file {} in artifact {name}", pinned.path);
     };
+    // A file the pins still name never answers with more than the window asked for, so the read
+    // stops one byte past it rather than buffering what it would drop.
+    let limit = end - pinned.offset;
     let mut window = Vec::new();
-    std::io::Read::read_to_end(&mut body, &mut window)?;
+    std::io::Read::read_to_end(&mut std::io::Read::take(&mut body, limit + 1), &mut window)?;
+    if window.len() as u64 > limit {
+        bail!(
+            "{} of {name} changed since this read began; read it again from the start",
+            pinned.path
+        );
+    }
     let at_end = pinned.offset + window.len() as u64 >= pinned.bytes;
     let cut = utf8_cut(&window, at_end).ok_or_else(unreadable)?;
     let text = String::from_utf8(window[..cut].to_vec()).map_err(|_| unreadable())?;
@@ -633,21 +646,29 @@ async fn blocking(work: impl FnOnce() -> Result<String> + Send + 'static) -> Res
     }
 }
 
+/// How a tool reaches the service: the signed-in host's own config, or a test's listener.
+pub type Connect = std::sync::Arc<dyn Fn() -> Result<Client> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Recall {
     tool_router: ToolRouter<Self>,
+    connect: Connect,
 }
 
 #[tool_router]
 impl Recall {
     pub fn new(messaging_enabled: bool) -> Recall {
+        Recall::connected(messaging_enabled, std::sync::Arc::new(client))
+    }
+
+    pub fn connected(messaging_enabled: bool, connect: Connect) -> Recall {
         let mut tool_router = Self::tool_router();
         if !messaging_enabled {
             tool_router.remove_route(SEND_TOOL);
             tool_router.remove_route(ORDER_TOOL);
             tool_router.remove_route(PEEK_TOOL);
         }
-        Recall { tool_router }
+        Recall { tool_router, connect }
     }
 
     #[tool(
@@ -896,7 +917,8 @@ impl Recall {
         description = "Read one text file of an artifact: text/*, application/json or image/svg+xml, at most 65,536 bytes a call, cut on a UTF-8 character boundary. Returns {name, path, artifactVersion, contentType, bytes, offset, text, nextCursor}. Pass nextCursor alone with name to read on; an empty nextCursor ends the file. Each call checks access again, and a cursor stays on the version it started on."
     )]
     async fn read(&self, Parameters(params): Parameters<ReadParams>) -> Result<String, String> {
-        blocking(move || to_json(&read_piece(&client()?, &params)?)).await
+        let connect = self.connect.clone();
+        blocking(move || to_json(&read_piece(&connect()?, &params)?)).await
     }
 
     #[tool(
@@ -904,7 +926,8 @@ impl Recall {
         description = "List an artifact's current version and up to 9 previous ones, newest first, each with its files. Returns {versions}."
     )]
     async fn versions(&self, Parameters(params): Parameters<ArtifactNameParams>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.versions(&params.name)?)).await
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.versions(&params.name)?)).await
     }
 
     #[tool(
@@ -912,7 +935,8 @@ impl Recall {
         description = "Copy a kept version's files into a new version of an artifact you can write. The title, description and permissions stay as they are. Returns the new current version."
     )]
     async fn revert(&self, Parameters(params): Parameters<RevertParams>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.revert(&params.name, params.artifact_version)?)).await
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.revert(&params.name, params.artifact_version)?)).await
     }
 
     #[tool(
@@ -920,6 +944,7 @@ impl Recall {
         description = "List the comments on an artifact's kept versions, oldest first. Returns {comments, anchors, replies, nextCursor, total}: each comment's quote is in anchors, and replies holds at most its first 10 replies. A comment whose replyCursor is not empty has more, which recall_comment_replies reads."
     )]
     async fn comments(&self, Parameters(params): Parameters<CommentsParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
         blocking(move || {
             let query = api::CommentQuery {
                 version: params.artifact_version,
@@ -927,7 +952,7 @@ impl Recall {
                 limit: params.limit,
                 cursor: params.cursor.unwrap_or_default(),
             };
-            to_json(&client()?.comments(&params.name, &query)?)
+            to_json(&connect()?.comments(&params.name, &query)?)
         })
         .await
     }
@@ -937,9 +962,10 @@ impl Recall {
         description = "List the replies to one comment, oldest first. Returns {replies, nextCursor}."
     )]
     async fn comment_replies(&self, Parameters(params): Parameters<RepliesParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
         blocking(move || {
             let cursor = params.cursor.unwrap_or_default();
-            to_json(&client()?.replies(&params.name, &params.artifact_comment_id, &cursor, params.limit)?)
+            to_json(&connect()?.replies(&params.name, &params.artifact_comment_id, &cursor, params.limit)?)
         })
         .await
     }
@@ -949,8 +975,9 @@ impl Recall {
         description = "Comment on one version of an artifact, optionally quoting a passage of one of its files. Returns {comment, anchors}."
     )]
     async fn comment(&self, Parameters(params): Parameters<CommentParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
         blocking(move || {
-            to_json(&client()?.comment(
+            to_json(&connect()?.comment(
                 &params.name,
                 &params.body,
                 params.artifact_version,
@@ -965,7 +992,8 @@ impl Recall {
         description = "Reply to one comment on an artifact. A reply leaves the comment's status as it is."
     )]
     async fn comment_reply(&self, Parameters(params): Parameters<ReplyParams>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.reply(&params.name, &params.artifact_comment_id, &params.body)?)).await
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.reply(&params.name, &params.artifact_comment_id, &params.body)?)).await
     }
 
     #[tool(
@@ -973,8 +1001,9 @@ impl Recall {
         description = "Resolve or reopen one comment. Only the comment's author account or the artifact's owner can. Returns the comment."
     )]
     async fn comment_status(&self, Parameters(params): Parameters<StatusParams>) -> Result<String, String> {
+        let connect = self.connect.clone();
         blocking(move || {
-            to_json(&client()?.comment_status(&params.name, &params.artifact_comment_id, params.status.as_str())?)
+            to_json(&connect()?.comment_status(&params.name, &params.artifact_comment_id, params.status.as_str())?)
         })
         .await
     }
@@ -1010,6 +1039,106 @@ pub fn serve(messaging_enabled: bool) -> Result<()> {
         service.waiting().await?;
         Ok(())
     })
+}
+
+/// One document the way the service holds it: an incarnation, its current version and every
+/// version it keeps, newest first. A test moves it on between reads.
+#[cfg(test)]
+pub(crate) struct Held {
+    pub artifact_id: String,
+    pub current: i64,
+    pub versions: Vec<(i64, Vec<u8>)>,
+}
+
+/// A service holding the document `doc` with one file, `notes.md`, that answers the reads a
+/// recall_read and a recall read make. A file read pinned to an incarnation or a version the
+/// document no longer holds answers 404, as the Worker's file route does.
+#[cfg(test)]
+pub(crate) fn revision_service(held: std::sync::Arc<std::sync::Mutex<Held>>) -> String {
+    use std::io::{BufRead, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut range: Option<(usize, usize)> = None;
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                if header == "\r\n" || header.is_empty() {
+                    break;
+                }
+                if let Some(value) = header.to_lowercase().strip_prefix("range: bytes=") {
+                    let (from, to) = value.trim().split_once('-').unwrap();
+                    range = Some((from.parse().unwrap(), to.parse().unwrap()));
+                }
+            }
+            let target = first.split(' ').nth(1).unwrap().to_string();
+            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+            let asked = |key: &str| {
+                query
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix(&format!("{key}=")))
+                    .map(str::to_string)
+            };
+            let held = held.lock().unwrap();
+            let listed = |version: i64, bytes: usize| {
+                serde_json::json!({ "name": "doc", "artifactVersion": version, "type": "document",
+                    "files": [{ "path": "notes.md", "bytes": bytes, "contentType": "text/markdown; charset=utf-8" }],
+                    "bytes": bytes, "lastWriter": "", "createdAt": 0 })
+            };
+            let (status, body): (u16, Vec<u8>) = match path {
+                "/v2/artifacts/doc" => (
+                    200,
+                    serde_json::json!({ "artifact": { "name": "doc", "url": "", "type": "document", "title": "doc",
+                        "description": "", "read": "private", "write": "owner", "fileCount": 1, "bytes": 0,
+                        "createdAt": 0, "updatedAt": 0, "lastWriter": "", "artifactId": held.artifact_id,
+                        "artifactVersion": held.current, "shareCount": 0 } })
+                    .to_string()
+                    .into_bytes(),
+                ),
+                "/v2/artifacts/doc/versions" => (
+                    200,
+                    serde_json::json!({ "versions": held.versions.iter()
+                        .map(|(version, bytes)| listed(*version, bytes.len())).collect::<Vec<_>>() })
+                    .to_string()
+                    .into_bytes(),
+                ),
+                "/v2/artifacts/doc/files/notes.md" => {
+                    let incarnation = asked("artifactId").is_none_or(|id| id == held.artifact_id);
+                    let version = asked("artifactVersion").map_or(held.current, |version| version.parse().unwrap());
+                    match held.versions.iter().find(|(kept, _)| *kept == version) {
+                        Some((_, bytes)) if incarnation => match range {
+                            Some((from, to)) => (206, bytes[from..=to].to_vec()),
+                            None => (200, bytes.clone()),
+                        },
+                        _ => (
+                            404,
+                            serde_json::json!({ "error": "no file notes.md" })
+                                .to_string()
+                                .into_bytes(),
+                        ),
+                    }
+                }
+                _ => (
+                    404,
+                    serde_json::json!({ "error": "not found" }).to_string().into_bytes(),
+                ),
+            };
+            drop(held);
+            write!(
+                stream,
+                "HTTP/1.1 {status} OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    endpoint
 }
 
 #[cfg(test)]
@@ -1491,6 +1620,117 @@ mod tests {
         assert!(client.read_file_to("doc", Some("notes.md"), None, &out).is_err());
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "kept");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_download_never_opens_a_file_or_a_link_already_beside_the_destination() {
+        let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let client = file_service(vec![("doc", b"new".to_vec())], gone);
+        let dir = crate::scratch("read-beside");
+        let out = dir.join("notes.md");
+        let victim = dir.join("victim");
+        std::fs::write(&victim, "theirs").unwrap();
+        let beside = dir.join(format!(".notes.md.partial-{}", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &beside).unwrap();
+        assert!(client.read_file_to("doc", Some("notes.md"), None, &out).is_err());
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "theirs");
+        assert!(std::fs::symlink_metadata(&beside).unwrap().file_type().is_symlink());
+        assert!(!out.exists());
+    }
+
+    fn tool_over(endpoint: String) -> Recall {
+        Recall::connected(
+            false,
+            std::sync::Arc::new(move || {
+                Ok(api::Client::new(crate::config::Config {
+                    endpoint: endpoint.clone(),
+                    token: "read-token".into(),
+                }))
+            }),
+        )
+    }
+
+    async fn read_call(tool: &Recall, version: Option<i64>, cursor: Option<String>) -> Result<Value, String> {
+        let params = ReadParams {
+            name: "doc".into(),
+            path: None,
+            artifact_version: version,
+            cursor,
+        };
+        tool.read(Parameters(params))
+            .await
+            .map(|text| serde_json::from_str(&text).unwrap())
+    }
+
+    fn cursor_of(piece: &Value) -> Option<String> {
+        Some(piece["nextCursor"].as_str().unwrap().to_string())
+    }
+
+    #[tokio::test]
+    async fn the_read_tool_keeps_both_pins_across_replace_trim_recreate_and_a_new_owner() {
+        let first: Vec<u8> = std::iter::repeat_n(b'a', 70_000).collect();
+        let held = std::sync::Arc::new(std::sync::Mutex::new(Held {
+            artifact_id: "inc-1".into(),
+            current: 3,
+            versions: vec![(3, first.clone())],
+        }));
+        let tool = tool_over(revision_service(held.clone()));
+
+        let opened = read_call(&tool, None, None).await.unwrap();
+        held.lock().unwrap().current = 4;
+        held.lock().unwrap().versions.insert(0, (4, vec![b'b'; 70_000]));
+        let rest = read_call(&tool, None, cursor_of(&opened)).await.unwrap();
+        let joined = format!("{}{}", opened["text"].as_str().unwrap(), rest["text"].as_str().unwrap());
+        assert_eq!(joined.as_bytes(), first.as_slice());
+        assert_eq!(rest["nextCursor"], "");
+
+        let kept = read_call(&tool, Some(3), None).await.unwrap();
+        held.lock().unwrap().versions.retain(|(version, _)| *version != 3);
+        let trimmed = read_call(&tool, None, cursor_of(&kept)).await.unwrap_err();
+        assert!(trimmed.contains("read it again from the start"), "{trimmed}");
+
+        let current = read_call(&tool, None, None).await.unwrap();
+        *held.lock().unwrap() = Held {
+            artifact_id: "inc-2".into(),
+            current: 4,
+            versions: vec![(4, vec![b'c'; 70_000])],
+        };
+        let recreated = read_call(&tool, None, cursor_of(&current)).await.unwrap_err();
+        assert!(recreated.contains("read it again from the start"), "{recreated}");
+
+        let mine = read_call(&tool, None, None).await.unwrap();
+        *held.lock().unwrap() = Held {
+            artifact_id: "inc-of-another-owner".into(),
+            current: 4,
+            versions: vec![(4, vec![b'x'; 70_000])],
+        };
+        let moved = read_call(&tool, None, cursor_of(&mine)).await.unwrap_err();
+        assert!(
+            moved.contains("read it again from the start") && !moved.contains('x'),
+            "{moved}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cursor_naming_an_empty_file_is_refused() {
+        let held = std::sync::Arc::new(std::sync::Mutex::new(Held {
+            artifact_id: "inc-1".into(),
+            current: 1,
+            versions: vec![(1, vec![b'a'; 100])],
+        }));
+        let tool = tool_over(revision_service(held));
+        let forged = encode_cursor(&ReadCursor {
+            artifact_id: "inc-1".into(),
+            artifact_version: 1,
+            path: "notes.md".into(),
+            offset: 0,
+            bytes: 0,
+            content_type: "text/markdown".into(),
+        })
+        .unwrap();
+        let refused = read_call(&tool, None, Some(forged)).await.unwrap_err();
+        assert!(refused.contains("cursor is malformed"), "{refused}");
     }
 
     #[test]

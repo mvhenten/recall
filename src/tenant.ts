@@ -32,6 +32,7 @@ import {
   listArtifactPage,
   listArtifactVersions,
   markInboxRead,
+  markReleased,
   type PendingDeletion,
   pendingDeletion,
   pendingTrims,
@@ -156,6 +157,10 @@ export class Tenant extends DurableObject<Env> {
 
   pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null> {
     return pendingDeletion(this.db, userId, name);
+  }
+
+  markReleased(userId: string, artifactId: string): Promise<void> {
+    return markReleased(this.db, userId, artifactId);
   }
 
   finishDeletion(userId: string, artifactId: string): Promise<void> {

@@ -1216,8 +1216,7 @@ fn editor_round_trip(memory: &Memory) -> Result<markdown::Document> {
     Ok(markdown::parse(&text))
 }
 
-fn run(cli: Cli) -> Result<ExitCode> {
-    let client = || -> Result<Client> { Ok(Client::new(config::load()?)) };
+fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
     match cli.command {
         Command::Login { endpoint, name } => login(endpoint, name)?,
         Command::Update => return update(),
@@ -1926,7 +1925,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
 
 fn main() -> ExitCode {
     settings::drop_empty_env();
-    match run(Cli::parse()) {
+    match run(Cli::parse(), &|| Ok(Client::new(config::load()?))) {
         Ok(code) => code,
         Err(error) => {
             eprintln!("recall: {error:#}");
@@ -2104,6 +2103,106 @@ mod tests {
             let mut args = vec!["unshare", "release-notes", "--invite", "jo@example.org"];
             args.extend(other);
             assert!(parse(&args).is_err(), "{args:?}");
+        }
+    }
+
+    fn connect(endpoint: &str) -> impl Fn() -> Result<Client> + '_ {
+        move || {
+            Ok(Client::new(config::Config {
+                endpoint: endpoint.to_string(),
+                token: "cli-token".into(),
+            }))
+        }
+    }
+
+    #[test]
+    fn share_and_unshare_with_invite_reach_the_shares_route_through_the_commands() {
+        use std::io::{BufRead, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let invite = serde_json::json!({ "artifactInviteId": "i1", "name": "plan", "address": "jo@example.org",
+            "createdAt": 1, "expiresAt": 2 });
+        let answers = [
+            (
+                "POST /v2/artifacts/plan/shares HTTP/1.1",
+                Some(serde_json::json!({ "mode": "invite", "address": "jo@example.org" })),
+                serde_json::json!({ "invite": invite, "renewed": false, "invites": [invite] }),
+            ),
+            (
+                "DELETE /v2/artifacts/plan/shares?invite=jo%40example.org HTTP/1.1",
+                None,
+                serde_json::json!({ "revoked": 1, "shares": [], "invites": [] }),
+            ),
+        ];
+        let server = std::thread::spawn(move || {
+            for (line, body, answer) in answers {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                assert_eq!(first.trim_end(), line);
+                let mut size = 0;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = header.to_lowercase().strip_prefix("content-length: ") {
+                        size = value.trim().parse().unwrap();
+                    }
+                }
+                if let Some(body) = body {
+                    let mut bytes = vec![0; size];
+                    reader.read_exact(&mut bytes).unwrap();
+                    assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(), body);
+                }
+                let text = answer.to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+                    text.len()
+                )
+                .unwrap();
+            }
+        });
+        let client = connect(&endpoint);
+        assert_eq!(
+            run(
+                parse(&["share", "plan", "--invite", "jo@example.org"]).unwrap(),
+                &client
+            )
+            .unwrap(),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            run(
+                parse(&["unshare", "plan", "--invite", "jo@example.org"]).unwrap(),
+                &client
+            )
+            .unwrap(),
+            ExitCode::SUCCESS
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn read_out_through_the_command_writes_every_byte_of_an_empty_and_a_bom_file() {
+        let mut bom = "\u{feff}".as_bytes().to_vec();
+        bom.extend(std::iter::repeat_n(b'a', 70_000));
+        let dir = scratch("read-dispatch");
+        for (label, bytes) in [("empty", Vec::new()), ("bom", bom)] {
+            let held = std::sync::Arc::new(std::sync::Mutex::new(mcp::Held {
+                artifact_id: "inc-1".into(),
+                current: 1,
+                versions: vec![(1, bytes.clone())],
+            }));
+            let endpoint = mcp::revision_service(held);
+            let out = dir.join(format!("{label}.md"));
+            let out_arg = out.to_string_lossy().into_owned();
+            let code = run(parse(&["read", "doc", "--out", &out_arg]).unwrap(), &connect(&endpoint)).unwrap();
+            assert_eq!(code, ExitCode::SUCCESS);
+            assert_eq!(std::fs::read(&out).unwrap(), bytes, "{label}");
         }
     }
 

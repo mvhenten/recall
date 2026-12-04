@@ -34,6 +34,7 @@ interface Reply {
   anchors: Array<z.infer<typeof ArtifactCommentAnchorSchema>>;
   invites: unknown[];
   shares: unknown[];
+  address: string;
   revoked: number;
   status: string;
   artifactVersion: number;
@@ -598,6 +599,14 @@ describe("invites", () => {
     await env.DB.prepare("DELETE FROM principals WHERE email = ?").bind(gone.email).run();
     const left = await call(owner, "DELETE", `/v2/artifacts/${name}/shares?invite=${encodeURIComponent(gone.email)}`);
     expect(left.body).toMatchObject({ revoked: 1, invites: [] });
+
+    const first = await account("first");
+    const second = await account("second");
+    await invite(owner, name, first.email);
+    await invite(owner, name, second.email);
+    await env.DB.prepare("UPDATE principals SET user_id = ? WHERE email = ?").bind(second.userId, first.email).run();
+    const one = await call(owner, "DELETE", `/v2/artifacts/${name}/shares?invite=${encodeURIComponent(first.email)}`);
+    expect(one.body).toMatchObject({ revoked: 1, invites: [{ address: second.email }] });
   });
 
   it("lists invites apart from shares and caps an artifact at 20", async () => {
@@ -622,6 +631,38 @@ describe("invites", () => {
 });
 
 describe("unpublish", () => {
+  it("unpublishes the row it found first, never one another account's write lets it reach after that", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const other = await account("other");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# owner's");
+    storeCall("artifact", "after", async () => {
+      expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+      await publishDoc(other, name, "# other's", { read: "account", write: "account" });
+    });
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(409);
+    vi.restoreAllMocks();
+    expect((await fileText(other, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# other's");
+  });
+
+  it("revokes a link minted while the unpublish was in flight, so it never opens a recreation", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# old");
+    let address = "";
+    storeCall("beginUnpublish", "before", async () => {
+      h.advance(1000);
+      const minted = await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" });
+      address = minted.body.address;
+    });
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    vi.restoreAllMocks();
+    await publishDoc(owner, name, "# private recreation");
+    expect((await h.sendToSharePrefix(new URL(address).pathname, null)).status).toBe(404);
+  });
+
   it("answers 409 when a private recreate lands before the row is taken, and leaves the recreate intact", async () => {
     const { account } = await world();
     const owner = await account("owner");
@@ -683,7 +724,7 @@ describe("unpublish", () => {
   });
 
   it("deletes versions, review rows, shares, the claim and invites, and a late retry leaves a recreate alone", async () => {
-    const { h, account } = await world();
+    const { account } = await world();
     const owner = await account("owner");
     const reader = await account("reader");
     const name = unique("plan");
@@ -721,7 +762,6 @@ describe("unpublish", () => {
     // recreates the name for the account to read and shares it.
     storeCall("pendingDeletion", "after", async () => {
       expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
-      h.advance(1000);
       await publishDoc(owner, name, "# recreated", { read: "account" });
       await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" });
     });
@@ -1048,6 +1088,23 @@ describe("recall_read", () => {
       expect((await call(owner, "DELETE", `/v2/artifacts/${empty}`)).status).toBe(204);
     });
     await expect(mcp.tool("recall_read", { name: empty })).rejects.toThrow("no file notes.md");
+    vi.restoreAllMocks();
+
+    const { artifactId: pinnedId } = await viewOf(owner, name);
+    const forged = btoa(
+      JSON.stringify({
+        artifactId: pinnedId,
+        artifactVersion: (await viewOf(owner, name)).artifactVersion,
+        path: "notes.md",
+        offset: 0,
+        bytes: 0,
+        contentType: "text/markdown; charset=utf-8",
+      }),
+    )
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replace(/=+$/, "");
+    await expect(mcp.tool("recall_read", { name, cursor: forged })).rejects.toThrow("cursor is malformed");
   });
 
   it("never returns another owner's bytes when the name moves between calls", async () => {
