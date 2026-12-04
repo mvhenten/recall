@@ -595,7 +595,7 @@ describe("stored sessions and hosts from the connector", () => {
       read[transcript.file] = (read[transcript.file] ?? "") + transcript.records;
       windows += 1;
       if (transcript.next === null) break;
-      asked = { session: handle, ...transcript.next };
+      asked = transcript.next;
     }
     const hits = await mcp.json("recall_session_search", { query: "reconciliation ledger snapshot", limit: 5 });
 
@@ -620,6 +620,56 @@ describe("stored sessions and hosts from the connector", () => {
     );
     expect(await mcp.tool("recall_session_search", { query: "x", limit: 51 }).catch((e: Error) => e.message)).toBe(
       "recall: limit must be a whole number from 1 to 50",
+    );
+  });
+
+  it("reads the next window of the session the first one read, whichever namesake synced since", async () => {
+    const { h, mcp, laptop } = await hosted("namesake", "laptop");
+    const record = (content: string): string =>
+      JSON.stringify({
+        type: "user",
+        timestamp: new Date(h.now()).toISOString(),
+        origin: { kind: "human" },
+        message: { content },
+      });
+    const named = JSON.stringify({ type: "agent-name", agentName: "kisuvpalas" });
+    const long = record("ledger ".repeat(6_000));
+    expect((await laptop.sync("s-first", { host: "laptop", lastActivityAt: h.now() })).status).toBe(204);
+    expect((await laptop.v2.records("s-first", "main", 0, [named])).status).toBe(200);
+    for (const from of [1, 2, 3]) {
+      expect((await laptop.v2.records("s-first", "main", from, [long])).status).toBe(200);
+    }
+    expect((await laptop.sync("s-second", { host: "laptop", lastActivityAt: h.now() - 1 })).status).toBe(204);
+    expect((await laptop.v2.records("s-second", "main", 0, [named])).status).toBe(200);
+
+    const first = (await mcp.json("recall_session_find", { session: "kisuvpalas" })) as {
+      session: { sessionId: string };
+      transcript: { next: Record<string, unknown> & { session: string } };
+    };
+    expect(first.session.sessionId).toBe("s-first");
+    expect((await laptop.sync("s-second", { host: "laptop", lastActivityAt: h.now() + 1 })).status).toBe(204);
+    const second = (await mcp.json("recall_session_find", first.transcript.next)) as { session: { sessionId: string } };
+
+    const renamed = (await mcp.json("recall_session_find", { session: "kisuvpalas" })) as {
+      session: { sessionId: string };
+    };
+    expect(renamed.session.sessionId).toBe("s-second");
+    expect(first.transcript.next.session).toBe("s-first");
+    expect(second.session.sessionId).toBe("s-first");
+  });
+
+  it("refuses a since inside an append", async () => {
+    const { h, mcp, laptop } = await hosted("inside", "laptop");
+    const record = JSON.stringify({
+      type: "user",
+      timestamp: new Date(h.now()).toISOString(),
+      message: { content: "x" },
+    });
+    expect((await laptop.sync("s-ship", { host: "laptop", lastActivityAt: h.now() })).status).toBe(204);
+    expect((await laptop.v2.records("s-ship", "main", 0, [record, record, record])).status).toBe(200);
+
+    expect(await mcp.tool("recall_session_find", { session: "s-ship", since: 1 }).catch((e: Error) => e.message)).toBe(
+      "recall: since must be 0 or a since next gave; no append of main starts at 1",
     );
   });
 

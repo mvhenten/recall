@@ -2730,6 +2730,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         const { sessionId } = stored.session;
         const bucket = env.TRANSCRIPTS;
         const spans = await recordSpansSince(bucket, userId, sessionId, held.file, cursor.value);
+        if (cursor.value > 0 && spans[0]?.from !== cursor.value) {
+          return refused(`since must be 0 or a since next gave; no append of ${held.file} starts at ${cursor.value}`);
+        }
         const window = followedRecords(spans, cursor.value, TRANSCRIPT_STEP_BYTES);
         let records = "";
         if (window.through > window.from) {
@@ -2744,10 +2747,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         const following = stored.files[at + 1];
         const next =
           window.through < held.records
-            ? { file: held.file, since: window.through }
+            ? { session: sessionId, file: held.file, since: window.through }
             : following === undefined
               ? null
-              : { file: following.file, since: 0 };
+              : { session: sessionId, file: following.file, since: 0 };
         const { from, through } = window;
         return document({ ...stored, transcript: { file: held.file, from, through, records, next } });
       }
