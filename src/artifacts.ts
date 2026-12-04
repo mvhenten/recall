@@ -31,6 +31,19 @@ export interface ArtifactRecord {
   updatedAt: number;
   ownerUserId: string;
   lastWriter: string;
+  artifactId: string;
+}
+
+// One revision of one incarnation: the current one off the artifact row, or a kept previous one.
+// `createdAt` is when that revision was published.
+export interface ArtifactVersionRecord {
+  name: string;
+  rev: number;
+  type: ArtifactType;
+  files: ArtifactFile[];
+  bytes: number;
+  lastWriter: string;
+  createdAt: number;
 }
 
 export interface ArtifactView {
@@ -46,6 +59,8 @@ export interface ArtifactView {
   createdAt: number;
   updatedAt: number;
   lastWriter: string;
+  artifactId: string;
+  artifactVersion: number;
   // How many live shares the artifact holds, and zero where the deployment shares nothing, so the
   // row, the owner's bar and an agent reading a listing all say what is shared from one field and
   // none of them can change it.
@@ -271,16 +286,9 @@ const deletePrefix = async (bucket: R2Bucket, prefix: string): Promise<void> => 
   }
 };
 
-// The revision a publish has just replaced. At revision 0 the bytes are the bare legacy key and
+// A revision a failed publish wrote. At revision 0 the bytes are the bare legacy key and
 // there is no prefix to walk.
 export const deleteRevision = async (bucket: R2Bucket, userId: string, name: string, rev: number): Promise<void> => {
   if (rev === 0) return bucket.delete(fileKey(userId, name, 0, ""));
   return deletePrefix(bucket, revisionPrefix(userId, name, rev));
-};
-
-// Everything one name holds: every revision under its prefix, and the legacy key beside it. One
-// unpublish collects the dead revisions a failed cleanup left behind.
-export const deleteArtifactFiles = async (bucket: R2Bucket, userId: string, name: string): Promise<void> => {
-  await deletePrefix(bucket, artifactPrefix(userId, name));
-  await bucket.delete(fileKey(userId, name, 0, ""));
 };

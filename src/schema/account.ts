@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 // The account's own tables, the ones a request reads before it knows which tenant it is for. The
 // tenant's tables are in `./tenant` and nothing joins across the two.
@@ -132,3 +132,25 @@ export const artifactShares = sqliteTable("artifact_shares", {
   lastUsedAt: integer("last_used_at").notNull(),
   uses: integer("uses").notNull(),
 });
+
+// One account invited by email to read and comment on one incarnation of an artifact through the
+// API. The invitee's user id is fixed when the invite is written, so a later change to who signs
+// in with the address grants nothing.
+export const artifactInvites = sqliteTable(
+  "artifact_invites",
+  {
+    artifactInviteId: text("artifact_invite_id").primaryKey(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    artifactId: text("artifact_id").notNull(),
+    address: text("address").notNull(),
+    inviteeUserId: text("invitee_user_id").notNull(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("artifact_invites_one_per_invitee").on(table.artifactId, table.inviteeUserId),
+    index("artifact_invites_by_invitee").on(table.name, table.inviteeUserId, table.createdAt),
+    index("artifact_invites_by_artifact").on(table.userId, table.name),
+  ],
+);

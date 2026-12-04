@@ -213,6 +213,124 @@ const ARTIFACT_NAME = { type: "string", minLength: 1, maxLength: 100, pattern: "
 const SHARE_RULES =
   "A share is for the owner's own artifact, and another user's artifact is refused. A page someone called confidential stays private unless its owner says otherwise. A link share opens with no sign-in for anyone holding the URL.";
 
+const ARTIFACT_VERSION = {
+  type: "integer",
+  minimum: 0,
+  maximum: 2_147_483_647,
+  description: "A version number recall_versions lists. Omit for the current version.",
+};
+const COMMENT_ID = {
+  type: "string",
+  minLength: 1,
+  maxLength: 100,
+  description: "The artifactCommentId a listing shows.",
+};
+const COMMENT_BODY = { type: "string", minLength: 1, maxLength: 8_000 };
+const COMMENT_STATUS = { type: "string", enum: ["Open", "Resolved"] };
+const REVIEW_PAGE = {
+  limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+  cursor: { type: "string", maxLength: 2_048, description: "The nextCursor of the previous page." },
+};
+
+// Reading and reviewing an artifact: yours, one another account invited you to, or one published
+// for the whole account to read.
+const REVIEW_TOOLS: ToolDefinition[] = [
+  {
+    name: "recall_read",
+    description:
+      "Read one text file of an artifact: text/*, application/json or image/svg+xml, at most 65,536 bytes a call, cut on a UTF-8 character boundary. Returns {name, path, artifactVersion, contentType, bytes, offset, text, nextCursor}. Pass nextCursor alone with name to read on; an empty nextCursor ends the file. Each call checks access again, and a cursor stays on the version it started on.",
+    inputSchema: schema(
+      {
+        name: ARTIFACT_NAME,
+        path: text("The file to read, as recall_versions lists it. Defaults to the version's entry file."),
+        artifactVersion: ARTIFACT_VERSION,
+        cursor: { type: "string", maxLength: 2_048, description: "The nextCursor of the previous call." },
+      },
+      ["name"],
+    ),
+  },
+  {
+    name: "recall_versions",
+    description:
+      "List an artifact's current version and up to 9 previous ones, newest first, each with its files. Returns {versions}.",
+    inputSchema: schema({ name: ARTIFACT_NAME }, ["name"]),
+  },
+  {
+    name: "recall_revert",
+    description:
+      "Copy a kept version's files into a new version of an artifact you can write. The title, description and permissions stay as they are. Returns the new current version.",
+    inputSchema: schema(
+      { name: ARTIFACT_NAME, artifactVersion: { ...ARTIFACT_VERSION, description: "The version to copy." } },
+      ["name", "artifactVersion"],
+    ),
+  },
+  {
+    name: "recall_comments",
+    description:
+      "List the comments on an artifact's kept versions, oldest first. Returns {comments, anchors, replies, nextCursor, total}: each comment's quote is in anchors, and replies holds at most its first 10 replies. A comment whose replyCursor is not empty has more, which recall_comment_replies reads.",
+    inputSchema: schema(
+      {
+        name: ARTIFACT_NAME,
+        artifactVersion: { ...ARTIFACT_VERSION, description: "Only comments on this version." },
+        status: COMMENT_STATUS,
+        ...REVIEW_PAGE,
+      },
+      ["name"],
+    ),
+  },
+  {
+    name: "recall_comment_replies",
+    description: "List the replies to one comment, oldest first. Returns {replies, nextCursor}.",
+    inputSchema: schema({ name: ARTIFACT_NAME, artifactCommentId: COMMENT_ID, ...REVIEW_PAGE }, [
+      "name",
+      "artifactCommentId",
+    ]),
+  },
+  {
+    name: "recall_comment",
+    description:
+      "Comment on one version of an artifact, optionally quoting a passage of one of its files. Returns {comment, anchors}.",
+    inputSchema: schema(
+      {
+        name: ARTIFACT_NAME,
+        body: { ...COMMENT_BODY, description: "The comment, at most 8,000 characters." },
+        artifactVersion: ARTIFACT_VERSION,
+        quote: {
+          type: "object",
+          description: "The passage the comment is about, as a W3C TextQuoteSelector on one file.",
+          properties: {
+            path: { type: "string", minLength: 1, maxLength: 200 },
+            exact: { type: "string", minLength: 1, maxLength: 2_000 },
+            prefix: { type: "string", maxLength: 200, description: "The text just before the quote, or empty." },
+            suffix: { type: "string", maxLength: 200, description: "The text just after the quote, or empty." },
+          },
+          required: ["path", "exact", "prefix", "suffix"],
+          additionalProperties: false,
+        },
+      },
+      ["name", "body"],
+    ),
+  },
+  {
+    name: "recall_comment_reply",
+    description: "Reply to one comment on an artifact. A reply leaves the comment's status as it is.",
+    inputSchema: schema(
+      { name: ARTIFACT_NAME, artifactCommentId: COMMENT_ID, body: { ...COMMENT_BODY, description: "The reply." } },
+      ["name", "artifactCommentId", "body"],
+    ),
+  },
+  {
+    name: "recall_comment_status",
+    description:
+      "Resolve or reopen one comment. Only the comment's author account or the artifact's owner can. Returns the comment.",
+    inputSchema: schema({ name: ARTIFACT_NAME, artifactCommentId: COMMENT_ID, status: COMMENT_STATUS }, [
+      "name",
+      "artifactCommentId",
+      "status",
+    ]),
+  },
+];
+
 export const TOOLS: ToolDefinition[] = [
   ...INBOX_TOOLS,
   {
@@ -248,28 +366,33 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_share",
-    description: `Share one of your own artifacts. ${SHARE_RULES} Mode account lets every invited email read it at its own address. Mode link returns an address that anyone holding it opens with no sign-in, and a second link replaces the first. Mode email lets one address open it after a one-time PIN sign-in. A link or email share expires 30 days after it is made.`,
+    description: `Share one of your own artifacts. ${SHARE_RULES} Mode account lets every invited email read it at its own address. Mode link returns an address that anyone holding it opens with no sign-in, and a second link replaces the first. Mode email lets one address open it after a one-time PIN sign-in. Mode invite lets the one account that signs in with address read and comment on it through the API and its tools for 30 days, and inviting again renews it. A link or email share expires 30 days after it is made.`,
     inputSchema: schema(
       {
         name: ARTIFACT_NAME,
-        mode: { type: "string", enum: ["account", "link", "email"] },
-        address: text("The email address to share with. Required for mode email and refused for any other mode."),
+        mode: { type: "string", enum: ["account", "link", "email", "invite"] },
+        address: text(
+          "The email address to share with or invite. Required for mode email and mode invite, and refused for any other mode.",
+        ),
       },
       ["name", "mode"],
     ),
   },
   {
     name: "recall_unshare",
-    description: `Unshare one of your own artifacts. ${SHARE_RULES} Mode account returns it to owner-only reading and keeps its shares. Mode link revokes the link, mode email revokes one address, and mode all revokes every share and keeps its read setting.`,
+    description: `Unshare one of your own artifacts. ${SHARE_RULES} Mode account returns it to owner-only reading and keeps its shares. Mode link revokes the link, mode email revokes one address, mode invite revokes the invite of the account that signs in with address, and mode all revokes every share and keeps its read setting and its invites.`,
     inputSchema: schema(
       {
         name: ARTIFACT_NAME,
-        mode: { type: "string", enum: ["account", "link", "email", "all"] },
-        address: text("The email address to revoke. Required for mode email and refused for any other mode."),
+        mode: { type: "string", enum: ["account", "link", "email", "invite", "all"] },
+        address: text(
+          "The email address to revoke. Required for mode email and mode invite, and refused for any other mode.",
+        ),
       },
       ["name", "mode"],
     ),
   },
+  ...REVIEW_TOOLS,
   {
     name: "recall_search",
     description:

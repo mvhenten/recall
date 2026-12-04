@@ -48,9 +48,11 @@ export type Authorize = () => Promise<RunTool | Response>;
 const ARTIFACT_TOOLS = ["recall_publish", "recall_artifacts", "recall_share", "recall_unshare"];
 
 const SHARE_MODES = {
-  recall_share: ["account", "link", "email"],
-  recall_unshare: ["account", "link", "email", "all"],
+  recall_share: ["account", "link", "email", "invite"],
+  recall_unshare: ["account", "link", "email", "invite", "all"],
 } as const;
+
+const ADDRESSED_MODES = ["email", "invite"];
 
 type ArtifactRoute = (request: Request, name: string, rest: readonly string[]) => Promise<Response>;
 
@@ -77,8 +79,9 @@ const shareTool = async (
   const modes: readonly string[] = SHARE_MODES[tool];
   const mode = modes.find((one) => one === args.mode);
   if (mode === undefined) return refused(`mode must be one of ${modes.join(", ")}`);
-  if (mode === "email" && typeof args.address !== "string") return refused("mode email needs an address");
-  if (mode !== "email" && args.address !== undefined) return refused(`mode ${mode} takes no address`);
+  const addressed = ADDRESSED_MODES.includes(mode);
+  if (addressed && typeof args.address !== "string") return refused(`mode ${mode} needs an address`);
+  if (!addressed && args.address !== undefined) return refused(`mode ${mode} takes no address`);
   const sharing = tool === "recall_share";
   if (mode === "account") {
     const changed = await answerOf(await setRead(name.value, sharing ? "account" : "private"));
@@ -90,7 +93,7 @@ const shareTool = async (
   const collection = new URL(`https://recall/v2/artifacts/${name.value}/shares`);
   let request: Request;
   if (sharing) {
-    const body = mode === "email" ? { mode, address: args.address } : { mode };
+    const body = addressed ? { mode, address: args.address } : { mode };
     request = new Request(collection, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -98,7 +101,7 @@ const shareTool = async (
     });
   } else {
     if (mode === "link") collection.search = "link";
-    if (mode === "email" && typeof args.address === "string") collection.searchParams.set("email", args.address);
+    if (addressed && typeof args.address === "string") collection.searchParams.set(mode, args.address);
     if (mode === "all") collection.searchParams.set("all", "true");
     request = new Request(collection, { method: "DELETE" });
   }
@@ -107,6 +110,209 @@ const shareTool = async (
   const read = await answerOf(await route(new Request(`https://recall/v2/artifacts/${name.value}`), name.value, []));
   if (!("value" in read)) return read;
   return { ok: true, text: JSON.stringify({ artifact: read.value.artifact, ...changed.value }) };
+};
+
+const REVIEW_TOOLS = [
+  "recall_read",
+  "recall_versions",
+  "recall_revert",
+  "recall_comments",
+  "recall_comment_replies",
+  "recall_comment",
+  "recall_comment_reply",
+  "recall_comment_status",
+];
+
+export const READ_BYTES = 65_536;
+
+const READABLE_TYPES = ["text/", "application/json", "image/svg+xml"];
+
+// Where one window of a file ends. A window that stops inside a character ends before that
+// character, so the next window starts on it. Null means the bytes are not UTF-8.
+export const utf8Cut = (bytes: Uint8Array, atEnd: boolean): { cut: number; text: string } | null => {
+  let cut = bytes.length;
+  if (!atEnd) {
+    let start = bytes.length - 1;
+    while (start > 0 && start > bytes.length - 4 && ((bytes[start] ?? 0) & 0xc0) === 0x80) start -= 1;
+    const lead = bytes[start] ?? 0;
+    const width = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+    if (start + width > bytes.length) cut = start;
+  }
+  if (cut === 0 && bytes.length > 0) return null;
+  try {
+    return { cut, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, cut)) };
+  } catch {
+    return null;
+  }
+};
+
+interface ReadCursor {
+  artifactId: string;
+  artifactVersion: number;
+  path: string;
+  offset: number;
+  bytes: number;
+  contentType: string;
+}
+
+const encodeReadCursor = (cursor: ReadCursor): string =>
+  btoa(JSON.stringify(cursor)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+
+const decodeReadCursor = (text: string): ReadCursor | null => {
+  const parsed: unknown = (() => {
+    try {
+      return JSON.parse(atob(text.replaceAll("-", "+").replaceAll("_", "/")));
+    } catch {
+      return null;
+    }
+  })();
+  if (!isRecord(parsed)) return null;
+  const { artifactId, artifactVersion, path, offset, bytes, contentType } = parsed;
+  if (typeof artifactId !== "string" || typeof path !== "string" || typeof contentType !== "string") return null;
+  if (![artifactVersion, offset, bytes].every((value) => Number.isSafeInteger(value) && Number(value) >= 0)) {
+    return null;
+  }
+  return {
+    artifactId,
+    artifactVersion: Number(artifactVersion),
+    path,
+    offset: Number(offset),
+    bytes: Number(bytes),
+    contentType,
+  };
+};
+
+const filesOf = (version: unknown): Array<{ path: string; bytes: number; contentType: string }> =>
+  isRecord(version) && Array.isArray(version.files)
+    ? version.files.filter(
+        (file): file is { path: string; bytes: number; contentType: string } =>
+          isRecord(file) &&
+          typeof file.path === "string" &&
+          typeof file.bytes === "number" &&
+          typeof file.contentType === "string",
+      )
+    : [];
+
+// The first call pins the incarnation and the version; every later call sends both pins with the
+// next byte range, and the file route answers 404 once either no longer holds.
+const startRead = async (
+  name: string,
+  args: Record<string, unknown>,
+  route: ArtifactRoute,
+): Promise<ReadCursor | ToolResult> => {
+  const viewed = await answerOf(await route(new Request(`https://recall/v2/artifacts/${name}`), name, []));
+  if (!("value" in viewed)) return viewed;
+  const artifact = viewed.value.artifact;
+  if (!isRecord(artifact) || typeof artifact.artifactId !== "string" || typeof artifact.artifactVersion !== "number") {
+    return refused(`reading ${name} answered no artifact`);
+  }
+  const listed = await answerOf(
+    await route(new Request(`https://recall/v2/artifacts/${name}/versions`), name, ["versions"]),
+  );
+  if (!("value" in listed)) return listed;
+  const asked = args.artifactVersion ?? artifact.artifactVersion;
+  const versions = Array.isArray(listed.value.versions) ? listed.value.versions : [];
+  const version = versions.find((one: unknown) => isRecord(one) && one.artifactVersion === asked);
+  if (version === undefined) return refused(`${name} keeps no version ${String(asked)}`);
+  const files = filesOf(version);
+  const path = args.path ?? files[0]?.path;
+  const file = files.find((one) => one.path === path);
+  if (file === undefined) return refused(`version ${String(asked)} of ${name} holds no file ${String(path)}`);
+  return {
+    artifactId: artifact.artifactId,
+    artifactVersion: Number(asked),
+    path: file.path,
+    offset: 0,
+    bytes: file.bytes,
+    contentType: file.contentType,
+  };
+};
+
+const readTool = async (name: string, args: Record<string, unknown>, route: ArtifactRoute): Promise<ToolResult> => {
+  if (args.cursor !== undefined && typeof args.cursor !== "string") return refused("cursor must be a string");
+  if (args.path !== undefined && typeof args.path !== "string") return refused("path must be a string");
+  const resuming = args.cursor !== undefined && args.cursor !== "";
+  const pinned = resuming ? decodeReadCursor(String(args.cursor)) : await startRead(name, args, route);
+  if (pinned === null) return refused("cursor is malformed; pass the nextCursor of the previous call");
+  if ("ok" in pinned) return pinned;
+  const unreadable = refused(
+    `${pinned.path} of ${name} is ${pinned.contentType}, which this tool does not read as text; run recall read ${name} ${pinned.path} --out FILE`,
+  );
+  if (!READABLE_TYPES.some((type) => pinned.contentType.startsWith(type))) return unreadable;
+  const answer = (text: string, next: number): ToolResult => ({
+    ok: true,
+    text: JSON.stringify({
+      name,
+      path: pinned.path,
+      artifactVersion: pinned.artifactVersion,
+      contentType: pinned.contentType,
+      bytes: pinned.bytes,
+      offset: pinned.offset,
+      text,
+      nextCursor: next < pinned.bytes ? encodeReadCursor({ ...pinned, offset: next }) : "",
+    }),
+  });
+  if (pinned.offset >= pinned.bytes) return answer("", pinned.bytes);
+  const end = Math.min(pinned.offset + READ_BYTES, pinned.bytes);
+  const address = new URL(`https://recall/v2/artifacts/${name}/files/${pinned.path}`);
+  address.searchParams.set("artifactVersion", String(pinned.artifactVersion));
+  address.searchParams.set("artifactId", pinned.artifactId);
+  const response = await route(
+    new Request(address, { headers: { range: `bytes=${pinned.offset}-${end - 1}` } }),
+    name,
+    ["files", ...pinned.path.split("/")],
+  );
+  if (response.status === 404 && resuming) {
+    return refused(`${pinned.path} of ${name} changed since this read began; read it again from the start`);
+  }
+  if (!response.ok) {
+    const failed = await answerOf(response);
+    return "value" in failed ? refused(`reading ${pinned.path} of ${name} failed (${response.status})`) : failed;
+  }
+  const window = new Uint8Array(await response.arrayBuffer());
+  const decoded = utf8Cut(window, pinned.offset + window.length >= pinned.bytes);
+  if (decoded === null) return unreadable;
+  return answer(decoded.text, pinned.offset + decoded.cut);
+};
+
+const reviewTool = async (tool: string, args: Record<string, unknown>, route: ArtifactRoute): Promise<ToolResult> => {
+  if (typeof args.name !== "string") return refused("name must be a kebab-case slug");
+  const name = parseName(args.name);
+  if (!name.ok) return refused(name.error);
+  if (tool === "recall_read") return readTool(name.value, args, route);
+  const base = `https://recall/v2/artifacts/${name.value}`;
+  const commentId = typeof args.artifactCommentId === "string" ? encodeURIComponent(args.artifactCommentId) : "";
+  const query = (fields: readonly string[]): string => {
+    const params = new URLSearchParams();
+    for (const field of fields) {
+      const value = args[field];
+      if (typeof value === "string" || typeof value === "number") params.set(field, String(value));
+    }
+    const text = params.toString();
+    return text === "" ? "" : `?${text}`;
+  };
+  const sent = (method: string, path: string, body?: unknown): Request =>
+    new Request(`${base}${path}`, {
+      method,
+      ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+  const asked: Record<string, () => Request> = {
+    recall_versions: () => sent("GET", "/versions"),
+    recall_revert: () => sent("POST", `/versions/${String(args.artifactVersion)}/revert`),
+    recall_comments: () => sent("GET", `/comments${query(["artifactVersion", "status", "limit", "cursor"])}`),
+    recall_comment_replies: () => sent("GET", `/comments/${commentId}/replies${query(["limit", "cursor"])}`),
+    recall_comment: () =>
+      sent("POST", "/comments", { artifactVersion: args.artifactVersion, body: args.body, quote: args.quote }),
+    recall_comment_reply: () => sent("POST", `/comments/${commentId}/replies`, { body: args.body }),
+    recall_comment_status: () => sent("PATCH", `/comments/${commentId}`, { status: args.status }),
+  };
+  const build = asked[tool];
+  if (build === undefined) return refused(`no tool named ${tool}`);
+  const request = build();
+  const rest = new URL(request.url).pathname.split("/").slice(4).map(decodeURIComponent);
+  const answered = await answerOf(await route(request, name.value, rest));
+  if (!("value" in answered)) return answered;
+  return { ok: true, text: JSON.stringify(answered.value) };
 };
 
 // Artifact bytes and shares stay in the Worker; only the remaining tools cross to the tenant object.
@@ -119,7 +325,7 @@ export const authenticatedTools =
     tenant: RunTool,
   ): RunTool =>
   async (call) => {
-    if (!ARTIFACT_TOOLS.includes(call.name)) return tenant(call);
+    if (!ARTIFACT_TOOLS.includes(call.name) && !REVIEW_TOOLS.includes(call.name)) return tenant(call);
     const definition = toolNamed(call.name);
     if (definition === undefined) return refused(`no tool named ${call.name}`);
     const parsed = toolArguments(definition, call.arguments);
@@ -128,6 +334,7 @@ export const authenticatedTools =
     if (call.name === "recall_share" || call.name === "recall_unshare") {
       return shareTool(call.name, args, route, setRead);
     }
+    if (REVIEW_TOOLS.includes(call.name)) return reviewTool(call.name, args, route);
     let response: Response;
     if (call.name === "recall_publish") {
       if (typeof args.name !== "string") return refused("name must be a kebab-case slug");
@@ -256,7 +463,7 @@ const callResult = async (id: Id, params: unknown, run: RunTool): Promise<Respon
   const args = params.arguments;
   if (args !== undefined && !isRecord(args)) {
     const text = `${tool.name} takes its arguments as a JSON object`;
-    if (ARTIFACT_TOOLS.includes(tool.name)) {
+    if (ARTIFACT_TOOLS.includes(tool.name) || REVIEW_TOOLS.includes(tool.name)) {
       return reply(id, { content: [{ type: "text", text: `recall: ${text}` }], isError: true });
     }
     return refuse(id, INVALID_PARAMS, text, 200);

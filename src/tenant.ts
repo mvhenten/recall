@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { createTenant, type TenantApi, type TenantCall, type TenantEnv } from "./app";
-import type { ArtifactListInput, ArtifactRecord } from "./artifacts";
+import type { ArtifactListInput, ArtifactRecord, ArtifactVersionRecord } from "./artifacts";
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "./db";
 import type { Caller } from "./device";
 import { migrateDurableObject } from "./durable-migrate";
@@ -8,22 +8,47 @@ import type { InboxMessage, InboxPage, InboxResult } from "./inbox";
 import type { Env } from "./index";
 import type { ToolCall, ToolResult } from "./mcp";
 import {
+  type ArtifactComment,
+  type ArtifactCommentPage,
+  type ArtifactCommentPosted,
+  type ArtifactCommentReply,
+  type ArtifactCommentReplyPage,
   type ArtifactCommit,
   type ArtifactCounts,
   type ArtifactMatches,
   type ArtifactPage,
   adoptArtifacts,
   artifactCounts,
+  beginUnpublish,
+  type CommentInput,
+  type CommentPageInput,
   type Cursor,
   claimRevision,
+  commentPage,
   createArtifact,
-  deleteArtifact,
+  dropVersions,
+  finishDeletion,
   getArtifact,
   listArtifactPage,
+  listArtifactVersions,
   markInboxRead,
+  type PendingDeletion,
+  pendingDeletion,
+  pendingTrims,
+  postComment,
   postInbox,
+  postReply,
+  type ReplaceOutcome,
+  type ReplyInput,
+  type ReplyPageInput,
+  type ReviewOutcome,
+  readArtifactVersion,
   replaceArtifact,
+  replyPage,
+  type StatusInput,
   searchArtifacts,
+  setCommentStatus,
+  type TrimVersion,
   unreadInbox,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
@@ -112,12 +137,61 @@ export class Tenant extends DurableObject<Env> {
     return createArtifact(this.db, commit);
   }
 
-  replaceArtifact(commit: ArtifactCommit, fromRev: number): Promise<boolean> {
-    return replaceArtifact(this.db, commit, fromRev);
+  replaceArtifact(commit: ArtifactCommit, from: ArtifactRecord): Promise<ReplaceOutcome> {
+    return replaceArtifact(this.db, commit, from);
   }
 
-  deleteArtifact(userId: string, name: string): Promise<void> {
-    return deleteArtifact(this.db, userId, name);
+  pendingTrims(_userId: string, artifactId: string): Promise<TrimVersion[]> {
+    return pendingTrims(this.db, artifactId);
+  }
+
+  dropVersions(_userId: string, artifactId: string, revs: number[]): Promise<void> {
+    return dropVersions(this.db, artifactId, revs);
+  }
+
+  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<string[] | null> {
+    return beginUnpublish(this.db, userId, name, artifactId, rev, at);
+  }
+
+  pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null> {
+    return pendingDeletion(this.db, userId, name);
+  }
+
+  finishDeletion(userId: string, artifactId: string): Promise<void> {
+    return finishDeletion(this.db, userId, artifactId);
+  }
+
+  artifactVersions(userId: string, name: string, artifactId: string): Promise<ArtifactVersionRecord[] | null> {
+    return listArtifactVersions(this.db, userId, name, artifactId);
+  }
+
+  artifactVersion(
+    userId: string,
+    name: string,
+    artifactId: string,
+    rev: number,
+  ): Promise<ArtifactVersionRecord | null> {
+    return readArtifactVersion(this.db, userId, name, artifactId, rev);
+  }
+
+  postComment(input: CommentInput): Promise<ReviewOutcome<ArtifactCommentPosted>> {
+    return postComment(this.db, input);
+  }
+
+  postReply(input: ReplyInput): Promise<ReviewOutcome<ArtifactCommentReply>> {
+    return postReply(this.db, input);
+  }
+
+  setCommentStatus(input: StatusInput): Promise<ReviewOutcome<ArtifactComment>> {
+    return setCommentStatus(this.db, input);
+  }
+
+  commentPage(input: CommentPageInput): Promise<ReviewOutcome<ArtifactCommentPage>> {
+    return commentPage(this.db, input);
+  }
+
+  replyPage(input: ReplyPageInput): Promise<ReviewOutcome<ArtifactCommentReplyPage>> {
+    return replyPage(this.db, input);
   }
 
   // The one artifact call that reads storage, because the listing it walks is this account's own

@@ -10,6 +10,10 @@ export const MemoryTypeSchema = z.enum(["User", "Feedback", "Project", "Referenc
 
 export const SearchModeSchema = z.enum(["Hybrid", "Vector", "Text"]);
 
+export const ArtifactCommentStatusSchema = z.enum(["Open", "Resolved"]);
+
+export const ArtifactTypeSchema = z.enum(["site", "document", "audio"]);
+
 export const AppendRecordsSchema = z.object({
   file: z.string().min(1),
   from: z.int().min(0),
@@ -568,4 +572,104 @@ export const AnswerPostedSchema = z.strictObject({
 
 export const ProblemSchema = z.object({
   error: z.string(),
+});
+
+export const ArtifactVersionFileSchema = z.strictObject({
+  path: z.string(),
+  bytes: z.int(),
+  contentType: z.string(),
+});
+
+export const ArtifactVersionSchema = z.strictObject({
+  name: z.string(),
+  artifactVersion: z.int(),
+  type: ArtifactTypeSchema,
+  files: z.array(ArtifactVersionFileSchema).max(50),
+  bytes: z.int(),
+  lastWriter: z.string(),
+  createdAt: z.int(),
+});
+
+export const ArtifactVersionListSchema = z.strictObject({
+  versions: z.array(ArtifactVersionSchema).max(10),
+});
+
+export const ArtifactCommentSchema = z.strictObject({
+  artifactCommentId: z.string(),
+  name: z.string(),
+  artifactVersion: z.int(),
+  body: z.string().max(8000),
+  authorUserId: z.string(),
+  authorEmail: z.string(),
+  authorDevice: z.string(),
+  status: ArtifactCommentStatusSchema,
+  replyCount: z.int(),
+  replyCursor: z.string().max(2048),
+  createdAt: z.int(),
+  updatedAt: z.int(),
+});
+
+export const ArtifactCommentAnchorSchema = z.strictObject({
+  artifactCommentId: z.string(),
+  path: z.string().max(200),
+  exact: z.string().max(2000),
+  prefix: z.string().max(200),
+  suffix: z.string().max(200),
+});
+
+export const ArtifactCommentReplySchema = z.strictObject({
+  artifactCommentReplyId: z.string(),
+  artifactCommentId: z.string(),
+  body: z.string().max(8000),
+  authorUserId: z.string(),
+  authorEmail: z.string(),
+  authorDevice: z.string(),
+  createdAt: z.int(),
+});
+
+export const ArtifactCommentPageSchema = z.strictObject({
+  comments: z.array(ArtifactCommentSchema),
+  anchors: z.array(ArtifactCommentAnchorSchema),
+  replies: z.array(ArtifactCommentReplySchema),
+  nextCursor: z.string(),
+  total: z.int(),
+});
+
+export const ArtifactCommentReplyPageSchema = z.strictObject({
+  replies: z.array(ArtifactCommentReplySchema),
+  nextCursor: z.string(),
+});
+
+export const ArtifactQuoteSchema = z.strictObject({
+  path: z.string().min(1).max(200),
+  exact: z.string().min(1).max(2000),
+  prefix: z.string().max(200),
+  suffix: z.string().max(200),
+});
+
+export const ArtifactCommentCreateSchema = z.strictObject({
+  artifactVersion: z.int().optional(),
+  body: z.string().min(1).max(8000),
+  quote: ArtifactQuoteSchema.optional(),
+});
+
+export const ArtifactReplyCreateSchema = z.strictObject({
+  body: z.string().min(1).max(8000),
+});
+
+export const ArtifactCommentStatusChangeSchema = z.strictObject({
+  status: ArtifactCommentStatusSchema,
+});
+
+export const ArtifactCommentPostedSchema = z.strictObject({
+  comment: ArtifactCommentSchema,
+  anchors: z.array(ArtifactCommentAnchorSchema),
+});
+
+export const ArtifactInviteSchema = z.strictObject({
+  artifactInviteId: z.string(),
+  name: z.string(),
+  address: z.string(),
+  createdAt: z.int(),
+  expiresAt: z.int(),
 });

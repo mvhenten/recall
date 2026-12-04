@@ -1,4 +1,10 @@
 import openapi from "../typespec/generated/openapi.json";
+import {
+  ArtifactCommentCreateSchema,
+  ArtifactCommentStatusChangeSchema,
+  ArtifactCommentStatusSchema,
+  ArtifactReplyCreateSchema,
+} from "../typespec/generated/schemas";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
   type ArtifactChrome,
@@ -20,9 +26,9 @@ import {
   type ArtifactFile,
   type ArtifactListInput,
   type ArtifactRecord,
+  type ArtifactVersionRecord,
   type ArtifactView,
   contentTypeFor,
-  deleteArtifactFiles,
   deleteRevision,
   fileKey,
   headArtifactFile,
@@ -135,6 +141,7 @@ import {
   FRESH_WINDOW_MS,
   fail,
   type InjectInput,
+  isInteger,
   isRecord,
   type Live,
   MAIN_FILE,
@@ -245,6 +252,7 @@ import {
 } from "./shares";
 import {
   type ArtifactCounts,
+  type ArtifactInvite,
   type ArtifactReads,
   type ArtifactStore,
   accountReadableElsewhere,
@@ -286,6 +294,7 @@ import {
   labelTargets,
   listBoard,
   listDeliveries,
+  listInvites,
   listMemories,
   listPeeks,
   listSessionHistory,
@@ -294,14 +303,17 @@ import {
   listWebhooks,
   liveSessionDevice,
   liveTally,
+  MAX_INVITES,
   markInboxRead,
   memoryCounts,
   memoryCursorDirection,
   nameSession,
   openChunks,
+  type PendingDeletion,
   postBoardMessage,
   postInbox,
   putSession,
+  type ReviewOutcome,
   type RevokeScope,
   readInsights,
   readLabels,
@@ -318,6 +330,9 @@ import {
   replaceLinkShare,
   requestPeek,
   resolveArtifact,
+  resolveReadable,
+  revisionKeys,
+  revokeInvite,
   revokeShares,
   saveMemory,
   searchSessionHistory,
@@ -331,12 +346,14 @@ import {
   shareCountsFor,
   sharesFor,
   startCursor,
+  type TrimVersion,
   tagsOfMemories,
   textCandidates,
   unreadInbox,
   usageRepos,
   vectorCandidates,
   webhookTargets,
+  writeInvite,
   writeLabels,
   writePeek,
 } from "./store";
@@ -592,6 +609,11 @@ export const CHUNK_RECENT = 500;
 // at most fifty paths, so a body past this is not a manifest.
 const MANIFEST_BYTES = 64 * 1024;
 
+const MAX_INT32 = 2_147_483_647;
+const DEFAULT_REVIEW_PAGE = 20;
+const MAX_REVIEW_PAGE = 50;
+const MAX_REVIEW_CURSOR = 2_048;
+
 // Every artifact address begins with the artifact prefix, which is the one place that address is
 // built and the reason a name can never collide with a route on that hostname.
 const artifactBase = (name: string): string => `${ARTIFACT_PREFIX}/${encodeURIComponent(name)}`;
@@ -609,8 +631,41 @@ const viewOf = (host: ArtifactSurface, record: ArtifactRecord, shares: number): 
   createdAt: record.createdAt,
   updatedAt: record.updatedAt,
   lastWriter: record.lastWriter,
+  artifactId: record.artifactId,
+  artifactVersion: record.rev,
   shareCount: shares,
 });
+
+const versionViewOf = (version: ArtifactVersionRecord) => ({
+  name: version.name,
+  artifactVersion: version.rev,
+  type: version.type,
+  files: version.files,
+  bytes: version.bytes,
+  lastWriter: version.lastWriter,
+  createdAt: version.createdAt,
+});
+
+const inviteViewOf = (invite: ArtifactInvite): ArtifactInvite => ({
+  artifactInviteId: invite.artifactInviteId,
+  name: invite.name,
+  address: invite.address,
+  createdAt: invite.createdAt,
+  expiresAt: invite.expiresAt,
+});
+
+const reviewAnswer = <T>(outcome: ReviewOutcome<T>, status = 200): Response =>
+  outcome.ok ? json(outcome.value, status) : json({ error: outcome.error }, outcome.status);
+
+const logFailure = (failure: unknown, context: Record<string, string>): void => {
+  console.error(
+    JSON.stringify({
+      error: failure instanceof Error ? failure.message : String(failure),
+      ...context,
+      stack: failure instanceof Error ? failure.stack : "",
+    }),
+  );
+};
 
 // What crosses to a page and to the CLI. A link share carries no address field, so neither can
 // print one for it by accident, and the token's hash never leaves storage.
@@ -731,9 +786,22 @@ const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
   artifactTally: (userId) => tenantOf(env, userId).artifactTally(userId),
   claimArtifactRevision: (userId, name) => tenantOf(env, userId).claimArtifactRevision(userId, name),
   createArtifact: (commit) => tenantOf(env, commit.userId).createArtifact(commit),
-  replaceArtifact: (commit, fromRev) => tenantOf(env, commit.userId).replaceArtifact(commit, fromRev),
-  deleteArtifact: (userId, name) => tenantOf(env, userId).deleteArtifact(userId, name),
+  replaceArtifact: (commit, from) => tenantOf(env, commit.userId).replaceArtifact(commit, from),
+  pendingTrims: (userId, artifactId) => tenantOf(env, userId).pendingTrims(userId, artifactId),
+  dropVersions: (userId, artifactId, revs) => tenantOf(env, userId).dropVersions(userId, artifactId, revs),
+  beginUnpublish: (userId, name, artifactId, rev, at) =>
+    tenantOf(env, userId).beginUnpublish(userId, name, artifactId, rev, at),
+  pendingDeletion: (userId, name) => tenantOf(env, userId).pendingDeletion(userId, name),
+  finishDeletion: (userId, artifactId) => tenantOf(env, userId).finishDeletion(userId, artifactId),
   adoptArtifacts: (userId) => tenantOf(env, userId).adoptArtifacts(userId),
+  artifactVersions: (userId, name, artifactId) => tenantOf(env, userId).artifactVersions(userId, name, artifactId),
+  artifactVersion: (userId, name, artifactId, rev) =>
+    tenantOf(env, userId).artifactVersion(userId, name, artifactId, rev),
+  postComment: (input) => tenantOf(env, input.userId).postComment(input),
+  postReply: (input) => tenantOf(env, input.userId).postReply(input),
+  setCommentStatus: (input) => tenantOf(env, input.userId).setCommentStatus(input),
+  commentPage: (input) => tenantOf(env, input.userId).commentPage(input),
+  replyPage: (input) => tenantOf(env, input.userId).replyPage(input),
 });
 
 // Everything the dashboard reads off an address before it knows who is asking: which tab the
@@ -1875,19 +1943,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return error(403, "this artifact's write permission is owner, and only its owner replaces or deletes it");
   };
 
-  // The revision a failed publish wrote, and the one a publish that worked replaced. Neither is
-  // reachable from any address once the commit has run, so a delete that fails costs a dead
-  // revision an unpublish collects later rather than the answer the caller is owed.
+  // The revision a failed publish wrote. No address reaches it, so a delete that fails costs a dead
+  // revision in R2 rather than the answer the caller is owed.
   const collect = (bucket: R2Bucket, userId: string, name: string, rev: number): Promise<void> =>
-    deleteRevision(bucket, userId, name, rev).catch((failure: unknown) => {
-      console.error(
-        JSON.stringify({
-          error: failure instanceof Error ? failure.message : String(failure),
-          collecting: `${userId}/${name}/${rev}`,
-          stack: failure instanceof Error ? failure.stack : "",
-        }),
-      );
-    });
+    deleteRevision(bucket, userId, name, rev).catch((failure: unknown) =>
+      logFailure(failure, { collecting: `${userId}/${name}/${rev}` }),
+    );
 
   // The publish. The manifest, the stored row and the gates come first and write nothing; then the
   // revision is claimed in D1, so the prefix every file streams into is one no other writer can
@@ -1933,7 +1994,29 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     );
   };
 
-  // Both publishing entry points commit through this revision and storage path.
+  // The files of trimmed versions, then their rows. A failed R2 delete leaves the rows, which no
+  // listing or read shows, and the next commit of the name tries them again.
+  const trim = (
+    bucket: R2Bucket,
+    store: ArtifactStore,
+    owner: string,
+    name: string,
+    artifactId: string,
+    trims: TrimVersion[],
+  ): Promise<void> => {
+    if (trims.length === 0) return Promise.resolve();
+    return bucket
+      .delete(revisionKeys(owner, name, trims))
+      .then(() =>
+        store.dropVersions(
+          owner,
+          artifactId,
+          trims.map((one) => one.rev),
+        ),
+      )
+      .catch((failure: unknown) => logFailure(failure, { trimming: `${owner}/${name}` }));
+  };
+
   const publishArtifact = async (
     account: AccountDb,
     store: ArtifactStore,
@@ -1948,6 +2031,29 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     ) => Promise<{ ok: boolean; bytes: number } | null>,
     expected?: ArtifactRecord,
   ): Promise<Response> => {
+    const saved = await commitArtifact(account, store, host, caller, name, manifest, mode, upload, expected, null);
+    if (saved instanceof Response) return saved;
+    const shares = await sharesHeld(account, host, saved, caller.userId, deps.now());
+    return json({ artifact: viewOf(host, saved, shares), ownedByAnother: saved.ownerUserId !== caller.userId });
+  };
+
+  // Every publishing entry point commits through this revision and storage path. A revert names
+  // the kept version its files are copied from; everything else keeps files of the current one.
+  const commitArtifact = async (
+    account: AccountDb,
+    store: ArtifactStore,
+    host: ArtifactSurface,
+    caller: Caller,
+    name: string,
+    manifest: Manifest,
+    mode: "create" | "replace" | "own-site",
+    upload: (
+      file: { path: string; bytes: number },
+      into: WritableStream<Uint8Array>,
+    ) => Promise<{ ok: boolean; bytes: number } | null>,
+    expected: ArtifactRecord | undefined,
+    source: ArtifactVersionRecord | null,
+  ): Promise<ArtifactRecord | Response> => {
     const tooLarge = (): Response =>
       error(413, `a file holds at most ${MAX_FILE_BYTES} bytes and an artifact at most ${MAX_ARTIFACT_BYTES}`);
     const raced = (): Response =>
@@ -1960,7 +2066,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const target = await writeTarget(account, store, caller.userId, name, mode !== "create");
     if (target instanceof Response) return target;
     // A caller that authorized one record writes over that record or nothing.
-    if (expected !== undefined && (target?.ownerUserId !== expected.ownerUserId || target.rev !== expected.rev)) {
+    if (
+      expected !== undefined &&
+      (target?.ownerUserId !== expected.ownerUserId ||
+        target.rev !== expected.rev ||
+        target.artifactId !== expected.artifactId)
+    ) {
       return raced();
     }
     if (target !== null && mode === "create") return conflict(target);
@@ -1978,7 +2089,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       };
     }
     const owner = target?.ownerUserId ?? caller.userId;
-    const current = new Map((target?.files ?? []).map((file) => [file.path, file.bytes]));
+    const kept = source ?? target;
+    const current = new Map((kept?.files ?? []).map((file) => [file.path, file.bytes]));
     const sizes = declaredFiles.map((file) => ("keep" in file ? current.get(file.path) : file.bytes));
     const unheld = declaredFiles.find((_file, at) => sizes[at] === undefined);
     if (unheld !== undefined) {
@@ -1997,12 +2109,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const files: ArtifactFile[] = [];
     for (const file of declaredFiles) {
       if ("keep" in file) {
-        const source = target === null ? null : await readArtifactFile(host.bucket, owner, name, target.rev, file.path);
-        if (source === null)
+        const held = kept === null ? null : await readArtifactFile(host.bucket, owner, name, kept.rev, file.path);
+        if (held === null)
           return refuse(409, `${file.path} is gone from storage; send its bytes instead of keeping it`);
-        const copy = source.body.pipeThrough(new FixedLengthStream(source.size));
+        const copy = held.body.pipeThrough(new FixedLengthStream(held.size));
         await host.bucket.put(fileKey(owner, name, rev, file.path), copy);
-        files.push({ path: file.path, bytes: source.size, contentType: contentTypeFor(file.path) });
+        files.push({ path: file.path, bytes: held.size, contentType: contentTypeFor(file.path) });
         continue;
       }
       // R2 takes a stream whose length is known, so the length the manifest declared is the length
@@ -2045,24 +2157,62 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       at: deps.now(),
       writer: await emailForUser(account, caller.userId),
     };
-    const committed =
-      target === null ? await store.createArtifact(commit) : await store.replaceArtifact(commit, target.rev);
-    if (!committed) {
+    const lost = async (): Promise<Response> => {
       await collect(host.bucket, owner, name, rev);
       const held = await store.artifact(owner, name);
       return held === null || ownSite ? raced() : conflict(held);
+    };
+    if (target === null) {
+      if (!(await store.createArtifact(commit))) return lost();
+    } else {
+      await trim(
+        host.bucket,
+        store,
+        owner,
+        name,
+        target.artifactId,
+        await store.pendingTrims(owner, target.artifactId),
+      );
+      const replaced = await store.replaceArtifact(commit, target);
+      if (replaced.kind === "backlog") {
+        return refuse(503, `recall failed to delete old versions of ${name} from storage; publish again`);
+      }
+      if (replaced.kind === "raced") return lost();
+      await trim(host.bucket, store, owner, name, target.artifactId, replaced.trims);
     }
     const saved = await store.artifact(owner, name);
     if (saved === null) throw new Error(`artifact ${name} vanished right after it was published`);
-    if (target !== null) await collect(host.bucket, owner, name, target.rev);
-    const shares = await sharesHeld(account, host, saved, caller.userId, deps.now());
-    return json({ artifact: viewOf(host, saved, shares), ownedByAnother: owner !== caller.userId });
+    return saved;
   };
 
-  // The row first, then what the account store holds of the name, then the bytes. Nothing is
-  // hedged: the row going is what takes the artifact off every address, and a failure after it
-  // leaves shares and a claim on a name that resolves to nothing, which a second unpublish or a
-  // republish by the same account clears.
+  // Everything after the row is gone: the shares, the claim and the invites in one D1 batch, the
+  // listed keys with the bare revision 0 key first, then the record of the deletion itself.
+  const finishUnpublish = (
+    account: AccountDb,
+    store: ArtifactStore,
+    bucket: R2Bucket,
+    owner: string,
+    name: string,
+    deletion: PendingDeletion,
+  ): Promise<Response> => {
+    const [first, ...rest] = deletion.keys;
+    return releaseArtifactName(account, owner, name, deletion.artifactId)
+      .then(() => (first === undefined ? undefined : bucket.delete(first)))
+      .then(() => (rest.length === 0 ? undefined : bucket.delete(rest)))
+      .then(() => store.finishDeletion(owner, deletion.artifactId))
+      .then(
+        () => new Response(null, { status: 204 }),
+        (failure: unknown) => {
+          logFailure(failure, { unpublishing: `${owner}/${name}` });
+          return error(503, `recall failed to delete the files of ${name}; its owner runs unpublish again to finish`);
+        },
+      );
+  };
+
+  // The row goes first, in one tenant transaction conditioned on the incarnation and revision the
+  // caller was authorized against, and that transaction writes down the keys left to delete. After
+  // it no read finds the artifact, so a failure deleting bytes leaves nothing readable, and the
+  // owner's next unpublish of the name finishes the job.
   const unpublish = async (
     account: AccountDb,
     store: ArtifactStore,
@@ -2073,6 +2223,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const target = await writeTarget(account, store, caller.userId, name, true);
     if (target instanceof Response) return target;
     if (target === null) {
+      const pending = await store.pendingDeletion(caller.userId, name);
+      if (pending !== null) return finishUnpublish(account, store, bucket, caller.userId, name, pending);
       // An artifact published before a row carried its type has bytes and no row, and unpublishing
       // it is still deleting what the address serves.
       const legacy = await bucket.head(fileKey(caller.userId, name, 0, ""));
@@ -2080,10 +2232,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       await bucket.delete(legacy.key);
       return new Response(null, { status: 204 });
     }
-    await store.deleteArtifact(target.ownerUserId, name);
-    await releaseArtifactName(account, target.ownerUserId, name);
-    await deleteArtifactFiles(bucket, target.ownerUserId, name);
-    return new Response(null, { status: 204 });
+    const owner = target.ownerUserId;
+    const keys = await store.beginUnpublish(owner, name, target.artifactId, target.rev, deps.now());
+    if (keys === null) return error(409, `${name} changed while unpublishing; run unpublish again`);
+    return finishUnpublish(account, store, bucket, owner, name, { artifactId: target.artifactId, keys });
   };
 
   const artifactsListing = async (
@@ -2130,25 +2282,32 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
   // What a `DELETE` on the collection names, which is exactly one of three. Naming none or more
   // than one is refused by naming the three rather than picking one.
-  const revokeSelector = (url: URL): Parsed<RevokeScope> => {
-    const asked: RevokeScope[] = [];
+  const revokeSelector = (url: URL): Parsed<RevokeScope | { kind: "invite"; address: string }> => {
+    const asked: Array<RevokeScope | { kind: "invite"; address: string }> = [];
     if (url.searchParams.has("link")) asked.push({ kind: "link" });
     if (url.searchParams.has("email")) {
       const address = parseShareAddress(url.searchParams.get("email"));
       if (!address.ok) return address;
       asked.push({ kind: "email", address: address.value });
     }
+    if (url.searchParams.has("invite")) {
+      const address = parseShareAddress(url.searchParams.get("invite"));
+      if (!address.ok) return address;
+      asked.push({ kind: "invite", address: address.value });
+    }
     if (url.searchParams.get("all") === "true") asked.push({ kind: "all" });
     const [scope] = asked;
     if (asked.length !== 1 || scope === undefined) {
-      return fail("a revoke names exactly one of link, email=<address> and all=true");
+      return fail("a revoke names exactly one of link, email=<address>, invite=<address> and all=true");
     }
     return { ok: true, value: scope };
   };
 
   // The shares of one artifact, nested under the artifact that owns them: a share is meaningless
   // without it, and the ownership check that answers the 403 falls out of the lookup the path
-  // already requires.
+  // already requires. Invites ride the same route and stay out of every `shares` array, and they
+  // answer on a deployment that binds no share audience, because an invite opens the API and no
+  // browser page.
   const artifactShareRoutes = async (
     request: Request,
     url: URL,
@@ -2160,7 +2319,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     rawShareId: string | undefined,
     now: number,
   ): Promise<Response> => {
-    if (!host.sharing) {
+    const body = request.method === "POST" && rawShareId === undefined ? await readJson(request) : null;
+    const inviting =
+      rawShareId === undefined &&
+      ((isRecord(body) && body.mode === "invite") || (request.method === "DELETE" && url.searchParams.has("invite")));
+    if (!host.sharing && !inviting) {
       return error(404, "this recall shares no artifacts; its deployment binds no share audience");
     }
     const record = await resolveArtifact(db, store, userId, name);
@@ -2168,23 +2331,50 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (record.ownerUserId !== userId) return error(403, "only an artifact's owner shares it");
     const remaining = async (): Promise<ShareView[]> =>
       (await artifactShareList(db, userId, name, now)).map(shareViewOf);
+    const invites = async (): Promise<ArtifactInvite[]> =>
+      (await listInvites(db, userId, record.artifactId, now)).map(inviteViewOf);
     if (rawShareId !== undefined) {
       if (request.method !== "DELETE") return error(405, "method not allowed");
       const revoked = await revokeShares(db, userId, name, { kind: "one", shareId: rawShareId });
       if (revoked === 0) return error(404, `no share ${rawShareId} on ${name}`);
-      return json({ revoked, shares: await remaining() });
+      return json({ revoked, shares: await remaining(), invites: await invites() });
     }
-    if (request.method === "GET") return json({ shares: await remaining() });
+    if (request.method === "GET") return json({ shares: await remaining(), invites: await invites() });
     if (request.method === "DELETE") {
       const scope = revokeSelector(url);
       if (!scope.ok) return error(400, scope.error);
+      if (scope.value.kind === "invite") {
+        const invitee = await userForEmail(db, scope.value.address);
+        if (invitee === null) return error(400, `${scope.value.address} signs in to no account of this recall`);
+        const revoked = await revokeInvite(db, userId, name, invitee);
+        return json({ revoked, shares: await remaining(), invites: await invites() });
+      }
       const revoked = await revokeShares(db, userId, name, scope.value);
-      return json({ revoked, shares: await remaining() });
+      return json({ revoked, shares: await remaining(), invites: await invites() });
     }
     if (request.method !== "POST") return error(405, "method not allowed");
-    const body = await readJson(request);
-    if (!isRecord(body)) return error(400, "a share names a mode of link or email");
+    if (!isRecord(body)) return error(400, "a share names a mode of link, email or invite");
     const expiresAt = now + SHARE_WINDOW_MS;
+    if (body.mode === "invite") {
+      const address = parseShareAddress(body.address);
+      if (!address.ok) return error(400, address.error);
+      const invitee = await userForEmail(db, address.value);
+      if (invitee === null) return error(400, `${address.value} signs in to no account of this recall`);
+      const held = await listInvites(db, userId, record.artifactId, now);
+      if (!held.some((one) => one.inviteeUserId === invitee) && held.length >= MAX_INVITES) {
+        return error(409, `${name} holds ${MAX_INVITES} invites, the most one artifact takes`);
+      }
+      const made = await writeInvite(db, {
+        userId,
+        name,
+        artifactId: record.artifactId,
+        address: address.value,
+        inviteeUserId: invitee,
+        at: now,
+        expiresAt,
+      });
+      return json({ invite: inviteViewOf(made.invite), renewed: made.renewed, invites: await invites() });
+    }
     if (body.mode === "link") {
       const shares = await artifactShareList(db, userId, name, now);
       const token = newShareToken();
@@ -2200,9 +2390,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         share: shareViewOf(share),
         address: shareAddress(host, "link", token),
         replaced: shares.some((one) => one.mode === "link"),
+        invites: await invites(),
       });
     }
-    if (body.mode !== "email") return error(400, "a share names a mode of link or email");
+    if (body.mode !== "email") return error(400, "a share names a mode of link, email or invite");
     const address = parseShareAddress(body.address);
     if (!address.ok) return error(400, address.error);
     const shares = await artifactShareList(db, userId, name, now);
@@ -2223,7 +2414,232 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       share: shareViewOf(made.share),
       address: shareAddress(host, "email", made.share.shareId),
       renewed: made.renewed,
+      invites: await invites(),
     });
+  };
+
+  // The artifact a read, a comment or a revert means, or the answer that says why there is none.
+  const readTarget = async (
+    account: AccountDb,
+    store: ArtifactReads,
+    userId: string,
+    name: string,
+    now: number,
+  ): Promise<ArtifactRecord | Response> => {
+    const readable = await resolveReadable(account, store, userId, name, now);
+    if (readable.kind === "found") return readable.record;
+    if (readable.kind === "ambiguous") {
+      return error(409, `${name} is shared with you by 2 accounts; ask one owner to remove the invite`);
+    }
+    return error(404, `no artifact named ${name}`);
+  };
+
+  // One file of the current version, or of a kept one named by `artifactVersion`. `artifactId`
+  // pins the incarnation, so a cursor resumed after the name moved to another owner reads nothing.
+  const versionFile = async (
+    request: Request,
+    url: URL,
+    store: ArtifactStore,
+    bucket: R2Bucket,
+    record: ArtifactRecord,
+    path: string,
+    lost: () => Response,
+  ): Promise<Response> => {
+    const pinned = url.searchParams.get("artifactId");
+    if (pinned !== null && pinned !== record.artifactId) return lost();
+    const asked = url.searchParams.get("artifactVersion");
+    if (asked === null) return artifactFile(request, bucket, record, path, lost);
+    const rev = Number(asked);
+    if (asked === "" || !isInteger(rev, 0, MAX_INT32)) {
+      return error(400, "artifactVersion must be a whole number of 0 or more");
+    }
+    const version = await store.artifactVersion(record.ownerUserId, record.name, record.artifactId, rev);
+    if (version === null) return lost();
+    return artifactFile(request, bucket, { ...record, rev: version.rev, files: version.files }, path, lost);
+  };
+
+  const versionRoutes = async (
+    request: Request,
+    account: AccountDb,
+    store: ArtifactStore,
+    host: ArtifactSurface,
+    caller: Caller,
+    name: string,
+    tail: readonly string[],
+    now: number,
+  ): Promise<Response> => {
+    const [rawVersion, action, ...extra] = tail;
+    if (rawVersion === undefined) {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      const record = await readTarget(account, store, caller.userId, name, now);
+      if (record instanceof Response) return record;
+      const versions = await store.artifactVersions(record.ownerUserId, name, record.artifactId);
+      if (versions === null) return error(404, `no artifact named ${name}`);
+      return json({ versions: versions.map(versionViewOf) });
+    }
+    if (action !== "revert" || extra.length > 0) return error(404, "not found");
+    if (request.method !== "POST") return error(405, "method not allowed");
+    const rev = Number(rawVersion);
+    if (!/^\d+$/.test(rawVersion) || !isInteger(rev, 0, MAX_INT32)) return error(404, "not found");
+    return revert(account, store, host, caller, name, rev, now);
+  };
+
+  // A revert copies a kept version's files into a new revision and commits it the way a publish
+  // does, so history only grows. The record the resolver found goes to the commit as the one it
+  // must land on, which keeps a revert off another owner's artifact a write would otherwise find.
+  const revert = async (
+    account: AccountDb,
+    store: ArtifactStore,
+    host: ArtifactSurface,
+    caller: Caller,
+    name: string,
+    rev: number,
+    now: number,
+  ): Promise<Response> => {
+    const record = await readTarget(account, store, caller.userId, name, now);
+    if (record instanceof Response) return record;
+    if (record.ownerUserId !== caller.userId && !(record.read === "account" && record.write === "account")) {
+      if (record.read !== "account") return error(404, `no artifact named ${name}`);
+      return error(403, "this artifact's write permission is owner, and only its owner reverts it");
+    }
+    const version = await store.artifactVersion(record.ownerUserId, name, record.artifactId, rev);
+    if (version === null) return error(404, `${name} keeps no version ${rev}`);
+    const manifest: Manifest = {
+      type: version.type,
+      title: record.title,
+      description: record.description,
+      read: record.read,
+      write: record.write,
+      files: version.files.map((file) => ({ path: file.path, keep: true })),
+    };
+    const saved = await commitArtifact(
+      account,
+      store,
+      host,
+      caller,
+      name,
+      manifest,
+      "replace",
+      async () => null,
+      record,
+      version,
+    );
+    if (saved instanceof Response) return saved;
+    return json(
+      versionViewOf({
+        name: saved.name,
+        rev: saved.rev,
+        type: saved.type,
+        files: saved.files,
+        bytes: saved.bytes,
+        lastWriter: saved.lastWriter,
+        createdAt: saved.updatedAt,
+      }),
+    );
+  };
+
+  const reviewLimit = (url: URL): Parsed<{ limit: number; cursor: string }> => {
+    const rawLimit = url.searchParams.get("limit");
+    const limit = rawLimit === null ? DEFAULT_REVIEW_PAGE : Number(rawLimit);
+    if (rawLimit === "" || !isInteger(limit, 1, MAX_REVIEW_PAGE)) {
+      return fail(`limit must be a whole number from 1 to ${MAX_REVIEW_PAGE}`);
+    }
+    const cursor = url.searchParams.get("cursor") ?? "";
+    if (cursor.length > MAX_REVIEW_CURSOR) return fail(`cursor holds at most ${MAX_REVIEW_CURSOR} characters`);
+    return { ok: true, value: { limit, cursor } };
+  };
+
+  const firstIssue = (issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>): string => {
+    const [issue] = issues;
+    if (issue === undefined) return "the body does not match the contract";
+    const field = issue.path.map(String).join(".");
+    return field === "" ? issue.message : `${field}: ${issue.message}`;
+  };
+
+  // The comments of one artifact. Anyone the read resolver lets read the artifact comments on it and
+  // replies, and the rows live in the owner's tenant object beside the artifact.
+  const commentRoutes = async (
+    request: Request,
+    url: URL,
+    account: AccountDb,
+    store: ArtifactStore,
+    caller: Caller,
+    name: string,
+    tail: readonly string[],
+    now: number,
+  ): Promise<Response> => {
+    const [artifactCommentId, replies, ...extra] = tail;
+    if (extra.length > 0 || (replies !== undefined && replies !== "replies")) return error(404, "not found");
+    const allowed =
+      artifactCommentId === undefined ? ["GET", "POST"] : replies === undefined ? ["PATCH"] : ["GET", "POST"];
+    if (!allowed.includes(request.method)) return error(405, "method not allowed");
+    const record = await readTarget(account, store, caller.userId, name, now);
+    if (record instanceof Response) return record;
+    const target = { userId: record.ownerUserId, name, artifactId: record.artifactId };
+    const author = async () => ({
+      userId: caller.userId,
+      email: await emailForUser(account, caller.userId),
+      device: caller.name,
+    });
+    if (artifactCommentId === undefined && request.method === "GET") {
+      const page = reviewLimit(url);
+      if (!page.ok) return error(400, page.error);
+      const rawVersion = url.searchParams.get("artifactVersion");
+      const rev = rawVersion === null ? null : Number(rawVersion);
+      if (rev !== null && (rawVersion === "" || !isInteger(rev, 0, MAX_INT32))) {
+        return error(400, "artifactVersion must be a whole number of 0 or more");
+      }
+      const rawStatus = url.searchParams.get("status");
+      const status = rawStatus === null ? null : ArtifactCommentStatusSchema.safeParse(rawStatus);
+      if (status !== null && !status.success) return error(400, "status must be Open or Resolved");
+      return reviewAnswer(
+        await store.commentPage({
+          ...target,
+          artifactVersion: rev,
+          status: status === null ? null : status.data,
+          ...page.value,
+        }),
+      );
+    }
+    if (artifactCommentId === undefined) {
+      const parsed = ArtifactCommentCreateSchema.safeParse(await readJson(request));
+      if (!parsed.success) return error(400, firstIssue(parsed.error.issues));
+      return reviewAnswer(
+        await store.postComment({
+          ...target,
+          artifactVersion: parsed.data.artifactVersion ?? null,
+          body: parsed.data.body,
+          quote: parsed.data.quote ?? null,
+          author: await author(),
+          at: now,
+        }),
+        201,
+      );
+    }
+    if (replies === undefined) {
+      const parsed = ArtifactCommentStatusChangeSchema.safeParse(await readJson(request));
+      if (!parsed.success) return error(400, firstIssue(parsed.error.issues));
+      return reviewAnswer(
+        await store.setCommentStatus({
+          ...target,
+          artifactCommentId,
+          status: parsed.data.status,
+          callerUserId: caller.userId,
+          at: now,
+        }),
+      );
+    }
+    if (request.method === "GET") {
+      const page = reviewLimit(url);
+      if (!page.ok) return error(400, page.error);
+      return reviewAnswer(await store.replyPage({ ...target, artifactCommentId, ...page.value }));
+    }
+    const parsed = ArtifactReplyCreateSchema.safeParse(await readJson(request));
+    if (!parsed.success) return error(400, firstIssue(parsed.error.issues));
+    return reviewAnswer(
+      await store.postReply({ ...target, artifactCommentId, body: parsed.data.body, author: await author(), at: now }),
+      201,
+    );
   };
 
   const artifacts = async (
@@ -2266,18 +2682,20 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const subpath = tail.join("/");
       const lost = (): Response => error(404, `no file ${subpath} in artifact ${name.value}`);
       if (subpath === "") return lost();
-      const record = await resolveArtifact(account, store, userId, name.value);
-      if (record === null) return lost();
-      return artifactFile(request, bucket, record, subpath, lost);
+      const record = await readTarget(account, store, userId, name.value, now);
+      if (record instanceof Response) return record.status === 404 ? lost() : record;
+      return versionFile(request, url, store, bucket, record, subpath, lost);
     }
+    if (word === "versions") return versionRoutes(request, account, store, host, caller, name.value, tail, now);
+    if (word === "comments") return commentRoutes(request, url, account, store, caller, name.value, tail, now);
     if (word !== undefined) return error(404, "not found");
     if (request.method === "PUT") return publish(request, url, account, store, host, caller, name.value);
     if (request.method === "DELETE") return unpublish(account, store, bucket, caller, name.value);
     if (request.method !== "GET") return error(405, "method not allowed");
     // The same artifact a read of one of its files names, so a shared artifact never answers its
     // files over the API while refusing to say anything about itself.
-    const record = await resolveArtifact(account, store, userId, name.value);
-    if (record === null) return error(404, `no artifact named ${name.value}`);
+    const record = await readTarget(account, store, userId, name.value, now);
+    if (record instanceof Response) return record;
     return json({ artifact: viewOf(host, record, await sharesHeld(account, host, record, userId, now)) });
   };
 

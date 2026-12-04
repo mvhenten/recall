@@ -45,7 +45,7 @@ describe("publishing", () => {
     h.advance(1000);
     const mcp = await h.connector(email);
     const after = (await mcp.json("recall_publish", { name: "preserved", content: "<p>new</p>" })) as ArtifactView;
-    expect(after).toMatchObject({ ...before, bytes: 10, shareCount: 1, updatedAt: h.now() });
+    expect(after).toMatchObject({ ...before, bytes: 10, shareCount: 1, updatedAt: h.now(), artifactVersion: 2 });
     expect(await (await alice.request("GET", "/v2/artifacts/preserved/shares")).json()).toEqual(shares);
   });
 

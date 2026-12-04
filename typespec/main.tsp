@@ -922,3 +922,285 @@ namespace Usage {
     @body problem: Problem;
   };
 }
+
+const maxCommentBody = 8000;
+const maxQuoteExact = 2000;
+const maxQuoteContext = 200;
+const maxFilePath = 200;
+const maxArtifactFiles = 50;
+const maxReviewPage = 50;
+const maxReviewCursor = 2048;
+
+enum ArtifactCommentStatus {
+  Open,
+  Resolved,
+}
+
+enum ArtifactType {
+  Site: "site",
+  Document: "document",
+  Audio: "audio",
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactVersionFile {
+  path: string;
+  bytes: safeint;
+  contentType: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactVersion {
+  name: string;
+  artifactVersion: int32;
+  type: ArtifactType;
+
+  @doc("Entry file first.")
+  @maxItems(maxArtifactFiles)
+  files: ArtifactVersionFile[];
+
+  bytes: safeint;
+  lastWriter: string;
+
+  @doc("Epoch milliseconds, UTC.")
+  createdAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactVersionList {
+  @doc("Newest first, current version included.")
+  @maxItems(10)
+  versions: ArtifactVersion[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactComment {
+  artifactCommentId: string;
+  name: string;
+  artifactVersion: int32;
+
+  @maxLength(maxCommentBody)
+  body: string;
+
+  authorUserId: string;
+  authorEmail: string;
+  authorDevice: string;
+  status: ArtifactCommentStatus;
+  replyCount: int32;
+
+  @doc("Resumes the replies listing after the replies this page carries; empty when the page carries every reply.")
+  @maxLength(maxReviewCursor)
+  replyCursor: string;
+
+  createdAt: safeint;
+  updatedAt: safeint;
+}
+
+@doc("A W3C Web Annotation TextQuoteSelector on one file of the version the comment belongs to.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactCommentAnchor {
+  artifactCommentId: string;
+
+  @maxLength(maxFilePath)
+  path: string;
+
+  @maxLength(maxQuoteExact)
+  exact: string;
+
+  @doc("The text just before the quote; empty when the commenter gave none.")
+  @maxLength(maxQuoteContext)
+  prefix: string;
+
+  @doc("The text just after the quote; empty when the commenter gave none.")
+  @maxLength(maxQuoteContext)
+  suffix: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactCommentReply {
+  artifactCommentReplyId: string;
+  artifactCommentId: string;
+
+  @maxLength(maxCommentBody)
+  body: string;
+
+  authorUserId: string;
+  authorEmail: string;
+  authorDevice: string;
+  createdAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactCommentPage {
+  comments: ArtifactComment[];
+  anchors: ArtifactCommentAnchor[];
+
+  @doc("At most the first 10 replies of each comment on the page.")
+  replies: ArtifactCommentReply[];
+
+  nextCursor: string;
+  total: int32;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactCommentReplyPage {
+  replies: ArtifactCommentReply[];
+  nextCursor: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactQuote {
+  @minLength(1)
+  @maxLength(maxFilePath)
+  path: string;
+
+  @minLength(1)
+  @maxLength(maxQuoteExact)
+  exact: string;
+
+  @maxLength(maxQuoteContext)
+  prefix: string;
+
+  @maxLength(maxQuoteContext)
+  suffix: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactCommentCreate {
+  @doc("Left out, the comment belongs to the current version.")
+  artifactVersion?: int32;
+
+  @minLength(1)
+  @maxLength(maxCommentBody)
+  body: string;
+
+  quote?: ArtifactQuote;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactReplyCreate {
+  @minLength(1)
+  @maxLength(maxCommentBody)
+  body: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactCommentStatusChange {
+  status: ArtifactCommentStatus;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactCommentPosted {
+  comment: ArtifactComment;
+  anchors: ArtifactCommentAnchor[];
+}
+
+@doc("One invite, listed in the `invites` array of the hand-written shares route.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactInvite {
+  artifactInviteId: string;
+  name: string;
+  address: string;
+  createdAt: safeint;
+  expiresAt: safeint;
+}
+
+@useAuth(BearerAuth)
+@route("/v2/artifacts/{name}")
+namespace ArtifactReview {
+  @doc("The current version and the previous versions the artifact keeps, newest first.")
+  @TypeSpec.OpenAPI.operationId("listArtifactVersions")
+  @get
+  @route("/versions")
+  op listVersions(@path name: string): ArtifactVersionList | {
+    @statusCode statusCode: 404 | 409;
+    @body problem: Problem;
+  };
+
+  @doc("Copy a kept version's files into a new revision. The title, description and permissions stay as they are.")
+  @TypeSpec.OpenAPI.operationId("revertArtifact")
+  @post
+  @route("/versions/{artifactVersion}/revert")
+  op revert(@path name: string, @path artifactVersion: int32): ArtifactVersion | {
+    @statusCode statusCode: 403 | 404 | 409 | 503;
+    @body problem: Problem;
+  };
+
+  @doc("Comments on the kept versions, oldest first, with their anchors and at most 10 replies each.")
+  @TypeSpec.OpenAPI.operationId("listArtifactComments")
+  @get
+  @route("/comments")
+  op listComments(
+    @path name: string,
+    @query artifactVersion?: int32,
+    @query status?: ArtifactCommentStatus,
+    @query @minValue(1) @maxValue(maxReviewPage) limit?: int32 = 20,
+    @query @maxLength(maxReviewCursor) cursor?: string,
+  ): ArtifactCommentPage | {
+    @statusCode statusCode: 400 | 404 | 409;
+    @body problem: Problem;
+  };
+
+  @TypeSpec.OpenAPI.operationId("postArtifactComment")
+  @post
+  @route("/comments")
+  op comment(@path name: string, @body comment: ArtifactCommentCreate): {
+    @statusCode statusCode: 201;
+    @body posted: ArtifactCommentPosted;
+  } | {
+    @statusCode statusCode: 400 | 404 | 409;
+    @body problem: Problem;
+  };
+
+  @doc("Replies to one comment, oldest first.")
+  @TypeSpec.OpenAPI.operationId("listArtifactCommentReplies")
+  @get
+  @route("/comments/{artifactCommentId}/replies")
+  op listReplies(
+    @path name: string,
+    @path artifactCommentId: string,
+    @query @minValue(1) @maxValue(maxReviewPage) limit?: int32 = 20,
+    @query @maxLength(maxReviewCursor) cursor?: string,
+  ): ArtifactCommentReplyPage | {
+    @statusCode statusCode: 400 | 404 | 409;
+    @body problem: Problem;
+  };
+
+  @TypeSpec.OpenAPI.operationId("replyToArtifactComment")
+  @post
+  @route("/comments/{artifactCommentId}/replies")
+  op reply(@path name: string, @path artifactCommentId: string, @body reply: ArtifactReplyCreate): {
+    @statusCode statusCode: 201;
+    @body posted: ArtifactCommentReply;
+  } | {
+    @statusCode statusCode: 400 | 404 | 409;
+    @body problem: Problem;
+  };
+
+  @doc("Resolve or reopen a comment. Only the comment's author account or the artifact's owner can.")
+  @TypeSpec.OpenAPI.operationId("setArtifactCommentStatus")
+  @patch
+  @route("/comments/{artifactCommentId}")
+  op setCommentStatus(
+    @path name: string,
+    @path artifactCommentId: string,
+    @body change: ArtifactCommentStatusChange,
+  ): ArtifactComment | {
+    @statusCode statusCode: 400 | 403 | 404 | 409;
+    @body problem: Problem;
+  };
+}

@@ -1,0 +1,46 @@
+[
+  { "name": "ascii that fits", "prefix": 10, "hex": "", "window": 65536, "cut": 10, "startsWith": "" },
+  {
+    "name": "4-byte character across the line",
+    "prefix": 65534,
+    "hex": "f09f988061",
+    "window": 65536,
+    "cut": 65534,
+    "startsWith": ""
+  },
+  {
+    "name": "4-byte character ending on the line",
+    "prefix": 65532,
+    "hex": "f09f988061",
+    "window": 65536,
+    "cut": 65536,
+    "startsWith": ""
+  },
+  {
+    "name": "3-byte character across the line",
+    "prefix": 65535,
+    "hex": "e282ac61",
+    "window": 65536,
+    "cut": 65535,
+    "startsWith": ""
+  },
+  {
+    "name": "2-byte character across the line",
+    "prefix": 65535,
+    "hex": "c3a961",
+    "window": 65536,
+    "cut": 65535,
+    "startsWith": ""
+  },
+  { "name": "invalid lead byte", "prefix": 0, "hex": "ff61", "window": 65536, "cut": null, "startsWith": "" },
+  { "name": "lone continuation byte", "prefix": 3, "hex": "80", "window": 65536, "cut": null, "startsWith": "" },
+  {
+    "name": "character cut short by the end of the file",
+    "prefix": 2,
+    "hex": "e282",
+    "window": 65536,
+    "cut": null,
+    "startsWith": ""
+  },
+  { "name": "byte order mark kept", "prefix": 0, "hex": "efbbbf61", "window": 65536, "cut": 4, "startsWith": "﻿" }
+]

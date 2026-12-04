@@ -1,0 +1,901 @@
+import { env } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { z } from "zod";
+import type { ArtifactView } from "../src/artifacts";
+import { READ_BYTES, utf8Cut } from "../src/mcp";
+import openapi from "../typespec/generated/openapi.json";
+import {
+  type ArtifactCommentAnchorSchema,
+  ArtifactCommentPageSchema,
+  ArtifactCommentReplyPageSchema,
+  type ArtifactCommentSchema,
+  ArtifactVersionListSchema,
+  ArtifactVersionSchema,
+} from "../typespec/generated/schemas";
+import { ARTIFACT_AUDIENCE, type Client, type HarnessOptions, harness, tenantRows } from "./harness";
+import vectors from "./utf8-cut-vectors.json";
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+
+interface Account {
+  email: string;
+  userId: string;
+  client: Client;
+}
+
+// What the review routes answer, field by field. A test reads whichever of them its route sends.
+interface Reply {
+  error: string;
+  adopted: number;
+  artifact: ArtifactView;
+  ownedByAnother: boolean;
+  comment: z.infer<typeof ArtifactCommentSchema>;
+  comments: Array<z.infer<typeof ArtifactCommentSchema>>;
+  anchors: Array<z.infer<typeof ArtifactCommentAnchorSchema>>;
+  invites: unknown[];
+  shares: unknown[];
+  revoked: number;
+  status: string;
+  artifactVersion: number;
+  type: string;
+  total: number;
+  nextCursor: string;
+}
+
+interface Answer {
+  status: number;
+  body: Reply;
+}
+
+const unique = (base: string): string => `${base}-${crypto.randomUUID().slice(0, 8)}`;
+
+const world = async (options: HarnessOptions = {}) => {
+  const h = await harness(options);
+  const account = async (label: string): Promise<Account> => {
+    const email = await h.invite(`${label}-${crypto.randomUUID()}@example.com`);
+    const userId = await h.userIdFor(email);
+    return { email, userId, client: h.clientWithToken(await h.login(email), userId) };
+  };
+  return { h, account };
+};
+
+const call = async (who: Account, method: string, path: string, body?: unknown): Promise<Answer> => {
+  const response = await who.client.request(method, path, body);
+  const text = await response.text();
+  return { status: response.status, body: text === "" ? null : JSON.parse(text) };
+};
+
+const fileText = async (who: Account, path: string): Promise<{ status: number; text: string }> => {
+  const response = await who.client.request("GET", path);
+  return { status: response.status, text: await response.text() };
+};
+
+const publishDoc = async (
+  who: Account,
+  name: string,
+  body: string,
+  extra: Record<string, unknown> = {},
+): Promise<Answer> => {
+  const response = await who.client.publishArtifact(name, {
+    type: "document",
+    files: [{ path: "notes.md", body }],
+    replace: true,
+    ...extra,
+  });
+  return { status: response.status, body: await response.json() };
+};
+
+const versionsOf = async (who: Account, name: string): Promise<number[]> => {
+  const listed = await call(who, "GET", `/v2/artifacts/${name}/versions`);
+  expect(listed.status).toBe(200);
+  return ArtifactVersionListSchema.parse(listed.body).versions.map((version) => version.artifactVersion);
+};
+
+const keysUnder = async (userId: string, name: string): Promise<string[]> =>
+  (await env.ARTIFACTS.list({ prefix: `${userId}/${name}/` })).objects.map((object) => object.key).sort();
+
+const REVIEW_TABLES = [
+  "artifact_versions",
+  "artifact_comments",
+  "artifact_comment_anchors",
+  "artifact_comment_replies",
+] as const;
+
+const reviewRows = async (
+  userId: string,
+  artifactId: string,
+): Promise<Record<(typeof REVIEW_TABLES)[number], number>> => {
+  const counted = {
+    artifact_versions: 0,
+    artifact_comments: 0,
+    artifact_comment_anchors: 0,
+    artifact_comment_replies: 0,
+  };
+  for (const table of REVIEW_TABLES) {
+    const [row] = await tenantRows<{ n: number }>(
+      userId,
+      `SELECT COUNT(*) AS n FROM ${table} WHERE artifact_id = ?`,
+      artifactId,
+    );
+    counted[table] = row?.n ?? 0;
+  }
+  return counted;
+};
+
+const viewOf = async (who: Account, name: string): Promise<ArtifactView> =>
+  (await call(who, "GET", `/v2/artifacts/${name}`)).body.artifact;
+
+const invite = (owner: Account, name: string, address: string): Promise<Answer> =>
+  call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "invite", address });
+
+// Every R2 delete answers this failure until the spy is restored.
+const failDeletes = () => vi.spyOn(env.ARTIFACTS, "delete").mockRejectedValue(new Error("R2 answered 503"));
+
+// One store call of whichever tenant object answers it runs `before` first, once.
+const beforeStoreCall = (method: string, before: () => Promise<void>): void => {
+  const get = env.TENANT.get.bind(env.TENANT);
+  let done = false;
+  vi.spyOn(env.TENANT, "get").mockImplementation((id) => {
+    const stub = get(id);
+    return new Proxy(stub, {
+      get(target, property, receiver) {
+        const value = Reflect.get(target, property, receiver);
+        if (property !== method || done || typeof value !== "function") return value;
+        return async (...args: unknown[]) => {
+          done = true;
+          await before();
+          return Reflect.apply(value, target, args);
+        };
+      },
+    });
+  });
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("versions", () => {
+  it("reads the current version, a kept version, and nothing under a wrong artifactId", async () => {
+    const { account } = await world();
+    const alice = await account("alice");
+    const name = unique("notes");
+    await publishDoc(alice, name, "# one");
+    await publishDoc(alice, name, "# two");
+    const { artifactId, artifactVersion } = await viewOf(alice, name);
+    expect(artifactVersion).toBe(2);
+    expect(artifactId).toMatch(/^[0-9a-f]{32}$/);
+    expect((await fileText(alice, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# two");
+    expect((await fileText(alice, `/v2/artifacts/${name}/files/notes.md?artifactVersion=1`)).text).toBe("# one");
+    expect(
+      (await fileText(alice, `/v2/artifacts/${name}/files/notes.md?artifactVersion=1&artifactId=${artifactId}`)).text,
+    ).toBe("# one");
+    expect((await fileText(alice, `/v2/artifacts/${name}/files/notes.md?artifactId=nope`)).status).toBe(404);
+    expect((await fileText(alice, `/v2/artifacts/${name}/files/notes.md?artifactVersion=7`)).status).toBe(404);
+  });
+
+  it("trims the oldest version with its files, comments, anchors and replies on the 11th commit", async () => {
+    const { account } = await world();
+    const alice = await account("alice");
+    const name = unique("notes");
+    await publishDoc(alice, name, "# v1 text");
+    const { artifactId } = await viewOf(alice, name);
+    const posted = await call(alice, "POST", `/v2/artifacts/${name}/comments`, {
+      body: "on one",
+      quote: { path: "notes.md", exact: "v1", prefix: "# ", suffix: " text" },
+    });
+    expect(posted.status).toBe(201);
+    await call(alice, "POST", `/v2/artifacts/${name}/comments/${posted.body.comment.artifactCommentId}/replies`, {
+      body: "a reply",
+    });
+    for (let commit = 2; commit <= 10; commit += 1) await publishDoc(alice, name, `# v${commit}`);
+    expect(await versionsOf(alice, name)).toEqual([10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(await reviewRows(alice.userId, artifactId)).toMatchObject({
+      artifact_comments: 1,
+      artifact_comment_replies: 1,
+    });
+
+    await publishDoc(alice, name, "# v11");
+    expect(await versionsOf(alice, name)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+    expect(await reviewRows(alice.userId, artifactId)).toEqual({
+      artifact_versions: 9,
+      artifact_comments: 0,
+      artifact_comment_anchors: 0,
+      artifact_comment_replies: 0,
+    });
+    const revs = (await keysUnder(alice.userId, name)).map((key) => Number(key.split("/")[2]));
+    expect(revs.sort((left, right) => left - right)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  });
+
+  it("holds trims back while R2 fails, refuses the 4th, and clears every one once R2 recovers", async () => {
+    const { account } = await world();
+    const alice = await account("alice");
+    const name = unique("notes");
+    for (let commit = 1; commit <= 10; commit += 1) await publishDoc(alice, name, `# v${commit}`);
+    const { artifactId } = await viewOf(alice, name);
+    const failing = failDeletes();
+    for (let commit = 11; commit <= 13; commit += 1)
+      expect((await publishDoc(alice, name, `# v${commit}`)).status).toBe(200);
+    expect(await versionsOf(alice, name)).toEqual([13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
+    expect((await reviewRows(alice.userId, artifactId)).artifact_versions).toBe(12);
+    const refused = await publishDoc(alice, name, "# v14");
+    expect(refused.status).toBe(503);
+    expect(refused.body.error).toContain("failed to delete old versions");
+    failing.mockRestore();
+
+    expect((await publishDoc(alice, name, "# v15")).status).toBe(200);
+    expect(await versionsOf(alice, name)).toEqual([15, 13, 12, 11, 10, 9, 8, 7, 6, 5]);
+    expect((await reviewRows(alice.userId, artifactId)).artifact_versions).toBe(9);
+    const revs = new Set((await keysUnder(alice.userId, name)).map((key) => Number(key.split("/")[2])));
+    for (const trimmed of [1, 2, 3, 4]) expect(revs.has(trimmed)).toBe(false);
+  });
+
+  it("keeps the backlog at 3 when two replaces race with R2 failing", async () => {
+    const { account } = await world();
+    const alice = await account("alice");
+    const name = unique("notes");
+    for (let commit = 1; commit <= 10; commit += 1) await publishDoc(alice, name, `# v${commit}`);
+    const { artifactId } = await viewOf(alice, name);
+    failDeletes();
+    await publishDoc(alice, name, "# v11");
+    await publishDoc(alice, name, "# v12");
+    const raced = await Promise.all([publishDoc(alice, name, "# left"), publishDoc(alice, name, "# right")]);
+    const statuses = raced.map((one) => one.status).sort();
+    expect(statuses[0]).toBe(200);
+    expect([409, 503]).toContain(statuses[1] ?? 0);
+    expect((await reviewRows(alice.userId, artifactId)).artifact_versions - 9).toBeLessThanOrEqual(3);
+  });
+
+  it("makes a version for a permission change and for the connector's own-site replace", async () => {
+    const { h, account } = await world();
+    const alice = await account("alice");
+    const name = unique("page");
+    await alice.client.publish(name, "<p>one</p>");
+    const mcp = await h.connector(alice.email);
+    await mcp.json("recall_share", { name, mode: "account" });
+    expect(await versionsOf(alice, name)).toHaveLength(2);
+    await mcp.json("recall_publish", { name, content: "<p>two</p>" });
+    expect(await versionsOf(alice, name)).toHaveLength(3);
+  });
+
+  it("gives an adopted artifact an incarnation, an invite and versions, and trims revision 0 by its bare key", async () => {
+    const { h, account } = await world();
+    const alice = await account("alice");
+    const bob = await account("bob");
+    const name = unique("legacy");
+    await h.writeLegacyArtifact(alice.userId, name, "<p>legacy</p>");
+    expect((await call(alice, "POST", "/v2/artifacts/adopt")).body.adopted).toBe(1);
+    const adopted = await viewOf(alice, name);
+    expect(adopted.artifactId).toMatch(/^[0-9a-f]{32}$/);
+    expect((await invite(alice, name, bob.email)).status).toBe(200);
+    expect((await fileText(bob, `/v2/artifacts/${name}/files/${name}`)).text).toBe("<p>legacy</p>");
+    for (let commit = 1; commit <= 10; commit += 1) {
+      expect(
+        (
+          await alice.client.publishArtifact(name, {
+            files: [{ path: "index.html", body: `${commit}` }],
+            replace: true,
+          })
+        ).status,
+      ).toBe(200);
+      if (commit === 1) expect(await versionsOf(alice, name)).toEqual([adopted.artifactVersion + 1, 0]);
+    }
+    expect(await env.ARTIFACTS.head(`${alice.userId}/${name}`)).toBeNull();
+  });
+
+  it("reverts to a kept version's type and files, keeps the metadata, and refuses a trimmed one", async () => {
+    const { account } = await world();
+    const alice = await account("alice");
+    const name = unique("mixed");
+    await alice.client.publishArtifact(name, {
+      type: "document",
+      files: [
+        { path: "notes.md", body: "# doc" },
+        { path: "img.svg", body: "<svg/>" },
+      ],
+    });
+    await alice.client.publishArtifact(name, {
+      type: "site",
+      title: "Later title",
+      description: "later",
+      read: "account",
+      write: "account",
+      files: [{ path: "index.html", body: "<p>site</p>" }],
+      replace: true,
+    });
+    const reverted = await call(alice, "POST", `/v2/artifacts/${name}/versions/1/revert`);
+    expect(reverted.status).toBe(200);
+    expect(reverted.body).toMatchObject({ artifactVersion: 3, type: "document" });
+    expect(ArtifactVersionSchema.parse(reverted.body).files.map((file) => file.path)).toEqual(["notes.md", "img.svg"]);
+    expect(await viewOf(alice, name)).toMatchObject({
+      type: "document",
+      title: "Later title",
+      description: "later",
+      read: "account",
+      write: "account",
+      artifactVersion: 3,
+    });
+    expect((await fileText(alice, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# doc");
+    expect(await versionsOf(alice, name)).toEqual([3, 2, 1]);
+    for (let commit = 0; commit < 9; commit += 1) await publishDoc(alice, name, `# ${commit}`);
+    expect((await call(alice, "POST", `/v2/artifacts/${name}/versions/1/revert`)).status).toBe(404);
+  });
+});
+
+describe("read resolution", () => {
+  it("resolves own, then invite, then the account claim, and stops at expiry, revoke and unpublish", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const reader = await account("reader");
+    const third = await account("third");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# owner's");
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(404);
+    await invite(owner, name, reader.email);
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# owner's");
+    await publishDoc(third, name, "# third's", { read: "account" });
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# owner's");
+    await publishDoc(reader, name, "# reader's", { replace: false });
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# reader's");
+    expect((await call(reader, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# owner's");
+
+    await call(owner, "DELETE", `/v2/artifacts/${name}/shares?invite=${encodeURIComponent(reader.email)}`);
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# third's");
+    await call(third, "DELETE", `/v2/artifacts/${name}`);
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(404);
+
+    await invite(owner, name, reader.email);
+    h.advance(31 * 86_400_000);
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(404);
+    await invite(owner, name, reader.email);
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(200);
+    await call(owner, "DELETE", `/v2/artifacts/${name}`);
+    await publishDoc(owner, name, "# recreated");
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(404);
+
+    await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" });
+    await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "email", address: reader.email });
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(404);
+  });
+
+  it("answers 409 naming no account when two owners invite one reader, until one revokes", async () => {
+    const { account } = await world();
+    const first = await account("first");
+    const second = await account("second");
+    const reader = await account("reader");
+    const name = unique("plan");
+    await publishDoc(first, name, "# first");
+    await publishDoc(second, name, "# second");
+    expect((await invite(first, name, reader.email)).status).toBe(200);
+    expect((await invite(second, name, reader.email)).status).toBe(200);
+    const both = await call(reader, "GET", `/v2/artifacts/${name}`);
+    expect(both.status).toBe(409);
+    expect(both.body.error).toBe(`${name} is shared with you by 2 accounts; ask one owner to remove the invite`);
+    expect((await call(reader, "GET", `/v2/artifacts/${name}/files/notes.md`)).status).toBe(409);
+    await call(first, "DELETE", `/v2/artifacts/${name}/shares?invite=${encodeURIComponent(reader.email)}`);
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# second");
+  });
+
+  it("deletes exactly the stale invites one read looks at, and resolves the next one after", async () => {
+    const { h, account } = await world();
+    const reader = await account("reader");
+    const name = unique("plan");
+    const owners: Account[] = [];
+    for (const label of ["a", "b", "c", "d"]) {
+      const owner = await account(label);
+      await publishDoc(owner, name, `# ${label}`);
+      await invite(owner, name, reader.email);
+      owners.push(owner);
+      h.advance(1000);
+    }
+    const stale = owners.slice(1).map((owner) => owner.userId);
+    for (const userId of stale) {
+      await env.DB.prepare("UPDATE artifact_invites SET artifact_id = 'gone-' || user_id WHERE user_id = ?")
+        .bind(userId)
+        .run();
+    }
+    const held = async (): Promise<string[]> =>
+      (
+        await env.DB.prepare("SELECT user_id FROM artifact_invites WHERE invitee_user_id = ? ORDER BY created_at")
+          .bind(reader.userId)
+          .all<{ user_id: string }>()
+      ).results.map((row) => row.user_id);
+    expect(await held()).toHaveLength(4);
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(404);
+    expect(await held()).toEqual([owners[0]?.userId]);
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# a");
+  });
+
+  it("gives an invitee no write: a replace publishes their own, and unpublish and revert answer 404", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const invitee = await account("invitee");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# owner", { write: "account" });
+    await publishDoc(owner, name, "# owner two", { write: "account" });
+    await invite(owner, name, invitee.email);
+    expect((await call(invitee, "POST", `/v2/artifacts/${name}/versions/1/revert`)).status).toBe(404);
+    expect((await call(invitee, "DELETE", `/v2/artifacts/${name}`)).status).toBe(404);
+    const replaced = await publishDoc(invitee, name, "# invitee");
+    expect(replaced.status).toBe(200);
+    expect(replaced.body.ownedByAnother).toBe(false);
+    expect((await fileText(owner, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# owner two");
+  });
+
+  it("keeps an invitee's revert off another owner's account-writable artifact of the same name", async () => {
+    const { account } = await world();
+    const inviter = await account("inviter");
+    const other = await account("other");
+    const caller = await account("caller");
+    const name = unique("plan");
+    await publishDoc(inviter, name, "# inviter one");
+    await publishDoc(inviter, name, "# inviter two");
+    await invite(inviter, name, caller.email);
+    await publishDoc(other, name, "# other one", { read: "account", write: "account" });
+    await publishDoc(other, name, "# other two", { read: "account", write: "account" });
+    const before = await viewOf(other, name);
+    expect((await call(caller, "POST", `/v2/artifacts/${name}/versions/1/revert`)).status).toBe(404);
+    expect(await viewOf(other, name)).toEqual(before);
+  });
+});
+
+describe("invites", () => {
+  it("invites and uninvites through the API and the connector without a share audience", async () => {
+    const { h, account } = await world({ sharing: "off" });
+    const owner = await account("owner");
+    const reader = await account("reader");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# plan");
+    const made = await invite(owner, name, reader.email);
+    expect(made.status).toBe(200);
+    expect(made.body.invites).toHaveLength(1);
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# plan");
+    const revoked = await call(
+      owner,
+      "DELETE",
+      `/v2/artifacts/${name}/shares?invite=${encodeURIComponent(reader.email)}`,
+    );
+    expect(revoked.body).toMatchObject({ revoked: 1, invites: [] });
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(404);
+
+    const mcp = await h.connector(owner.email);
+    const shared = await mcp.json("recall_share", { name, mode: "invite", address: reader.email });
+    expect(shared.invites).toHaveLength(1);
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(200);
+    await mcp.json("recall_unshare", { name, mode: "invite", address: reader.email });
+    expect((await call(reader, "GET", `/v2/artifacts/${name}`)).status).toBe(404);
+    await expect(mcp.tool("recall_share", { name, mode: "invite" })).rejects.toThrow("mode invite needs an address");
+    await expect(mcp.tool("recall_share", { name, mode: "link", address: reader.email })).rejects.toThrow(
+      "mode link takes no address",
+    );
+    for (const body of [{ mode: "link" }, { mode: "email", address: reader.email }]) {
+      expect((await call(owner, "POST", `/v2/artifacts/${name}/shares`, body)).status).toBe(404);
+    }
+    expect((await invite(owner, name, "nobody@example.com")).status).toBe(400);
+  });
+
+  it("lists invites apart from shares and caps an artifact at 20", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# plan");
+    await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" });
+    for (let at = 0; at < 20; at += 1) {
+      const reader = await account(`reader${at}`);
+      expect((await invite(owner, name, reader.email)).status).toBe(200);
+    }
+    const listed = await call(owner, "GET", `/v2/artifacts/${name}/shares`);
+    expect(listed.body.shares).toHaveLength(1);
+    expect(listed.body.invites).toHaveLength(20);
+    expect((await viewOf(owner, name)).shareCount).toBe(1);
+    const late = await account("late");
+    const refused = await invite(owner, name, late.email);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain("20 invites");
+  });
+});
+
+describe("unpublish", () => {
+  it("answers 409 when a private recreate lands before the row is taken, and leaves the recreate intact", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const writer = await account("writer");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# shared", { read: "account", write: "account" });
+    beforeStoreCall("beginUnpublish", async () => {
+      expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+      await publishDoc(owner, name, "# private again");
+    });
+    const raced = await call(writer, "DELETE", `/v2/artifacts/${name}`);
+    expect(raced.status).toBe(409);
+    expect(raced.body.error).toBe(`${name} changed while unpublishing; run unpublish again`);
+    vi.restoreAllMocks();
+    expect((await fileText(owner, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# private again");
+  });
+
+  it("refuses a replace that commits after the row is taken, and deletes every listed key", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# one");
+    await publishDoc(owner, name, "# two");
+    const { artifactId } = await viewOf(owner, name);
+    beforeStoreCall("replaceArtifact", async () => {
+      expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    });
+    expect((await publishDoc(owner, name, "# three")).status).toBe(409);
+    vi.restoreAllMocks();
+    expect((await reviewRows(owner.userId, artifactId)).artifact_versions).toBe(0);
+    expect(await keysUnder(owner.userId, name)).toEqual([]);
+  });
+
+  it("answers 503 when R2 fails partway, hides the artifact everywhere, and finishes on the next unpublish", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("legacy");
+    await h.writeLegacyArtifact(owner.userId, name, "<p>legacy</p>");
+    await call(owner, "POST", "/v2/artifacts/adopt");
+    await owner.client.publishArtifact(name, { files: [{ path: "index.html", body: "<p>new</p>" }], replace: true });
+    const remove = env.ARTIFACTS.delete.bind(env.ARTIFACTS);
+    vi.spyOn(env.ARTIFACTS, "delete")
+      .mockImplementationOnce((keys) => remove(keys))
+      .mockRejectedValueOnce(new Error("R2 answered 503"));
+    const failed = await call(owner, "DELETE", `/v2/artifacts/${name}`);
+    expect(failed.status).toBe(503);
+    expect(failed.body.error).toBe(
+      `recall failed to delete the files of ${name}; its owner runs unpublish again to finish`,
+    );
+    expect((await call(owner, "GET", `/v2/artifacts/${name}`)).status).toBe(404);
+    const assertion = await h.assertionFor(owner.email, ARTIFACT_AUDIENCE);
+    expect((await h.sendToArtifactHost(`/a/${name}`, assertion)).status).toBe(404);
+    expect(await keysUnder(owner.userId, name)).not.toEqual([]);
+
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect(await keysUnder(owner.userId, name)).toEqual([]);
+    expect(await tenantRows(owner.userId, "SELECT * FROM artifact_deletions WHERE name = ?", name)).toEqual([]);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(404);
+  });
+
+  it("deletes versions, review rows, shares, the claim and invites, and a resume leaves a recreate alone", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const reader = await account("reader");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# one", { read: "account" });
+    await publishDoc(owner, name, "# two", { read: "account" });
+    const { artifactId } = await viewOf(owner, name);
+    const posted = await call(reader, "POST", `/v2/artifacts/${name}/comments`, {
+      body: "hm",
+      quote: { path: "notes.md", exact: "two", prefix: "", suffix: "" },
+    });
+    await call(owner, "POST", `/v2/artifacts/${name}/comments/${posted.body.comment.artifactCommentId}/replies`, {
+      body: "ok",
+    });
+    await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" });
+    await invite(owner, name, reader.email);
+
+    failDeletes();
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
+    vi.restoreAllMocks();
+    expect(await reviewRows(owner.userId, artifactId)).toEqual({
+      artifact_versions: 0,
+      artifact_comments: 0,
+      artifact_comment_anchors: 0,
+      artifact_comment_replies: 0,
+    });
+    for (const table of ["artifact_shares", "artifact_names"]) {
+      const rows = await env.DB.prepare(`SELECT * FROM ${table} WHERE name = ?`).bind(name).all();
+      expect(rows.results).toEqual([]);
+    }
+    expect(
+      (await env.DB.prepare("SELECT * FROM artifact_invites WHERE artifact_id = ?").bind(artifactId).all()).results,
+    ).toEqual([]);
+
+    await publishDoc(owner, name, "# recreated");
+    const [pending] = await tenantRows<{ keys: string }>(
+      owner.userId,
+      "SELECT keys FROM artifact_deletions WHERE name = ?",
+      name,
+    );
+    const recreated = await viewOf(owner, name);
+    const listed: string[] = JSON.parse(pending?.keys ?? "[]");
+    expect(listed.some((key) => key.split("/")[2] === String(recreated.artifactVersion))).toBe(false);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect(await keysUnder(owner.userId, name)).toEqual([]);
+  });
+});
+
+describe("comments", () => {
+  const commented = async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const reader = await account("reader");
+    const third = await account("third");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# the plan text");
+    await invite(owner, name, reader.email);
+    await invite(owner, name, third.email);
+    return { h, owner, reader, third, name, account };
+  };
+
+  it("refuses a comment whose artifact was unpublished and recreated, and a comment id of another artifact", async () => {
+    const { owner, reader, name } = await commented();
+    beforeStoreCall("postComment", async () => {
+      await call(owner, "DELETE", `/v2/artifacts/${name}`);
+      await publishDoc(owner, name, "# again");
+    });
+    expect((await call(owner, "POST", `/v2/artifacts/${name}/comments`, { body: "late" })).status).toBe(404);
+    vi.restoreAllMocks();
+    const other = unique("other");
+    await publishDoc(owner, other, "# other");
+    const elsewhere = await call(owner, "POST", `/v2/artifacts/${other}/comments`, { body: "there" });
+    const id = elsewhere.body.comment.artifactCommentId;
+    expect((await call(owner, "POST", `/v2/artifacts/${name}/comments/${id}/replies`, { body: "x" })).status).toBe(404);
+    expect((await call(owner, "PATCH", `/v2/artifacts/${name}/comments/${id}`, { status: "Resolved" })).status).toBe(
+      404,
+    );
+    expect((await call(reader, "GET", `/v2/artifacts/${name}/comments`)).status).toBe(404);
+  });
+
+  it("answers 400 one past each length and for a path outside the version, and 409 past each count", async () => {
+    const { owner, name } = await commented();
+    const post = (body: unknown) => call(owner, "POST", `/v2/artifacts/${name}/comments`, body);
+    const quote = { path: "notes.md", exact: "plan", prefix: "", suffix: "" };
+    expect(
+      (
+        await post({
+          body: "x".repeat(8000),
+          quote: { ...quote, exact: "y".repeat(2000), prefix: "p".repeat(200), suffix: "s".repeat(200) },
+        })
+      ).status,
+    ).toBe(201);
+    for (const refused of [
+      { body: "x".repeat(8001) },
+      { body: "x", quote: { ...quote, exact: "y".repeat(2001) } },
+      { body: "x", quote: { ...quote, prefix: "p".repeat(201) } },
+      { body: "x", quote: { ...quote, suffix: "s".repeat(201) } },
+      { body: "x", quote: { ...quote, path: "p".repeat(201) } },
+      { body: "x", quote: { ...quote, path: "other.md" } },
+      { body: "" },
+    ]) {
+      expect((await post(refused)).status).toBe(400);
+    }
+    const { artifactId, artifactVersion } = await viewOf(owner, name);
+    await tenantRows(
+      owner.userId,
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 998)
+       INSERT INTO artifact_comments (artifact_id, artifact_comment_id, rev, body, author_user_id, author_email, author_device, status, created_at, updated_at)
+       SELECT ?, 'bulk-' || i, ?, 'b', ?, '', '', 'Open', i, i FROM n`,
+      artifactId,
+      artifactVersion,
+      owner.userId,
+    );
+    const last = await post({ body: "the thousandth" });
+    expect(last.status).toBe(201);
+    const over = await post({ body: "one more" });
+    expect(over.status).toBe(409);
+    expect(over.body.error).toContain("1000 comments");
+
+    const id = last.body.comment.artifactCommentId;
+    await tenantRows(
+      owner.userId,
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 99)
+       INSERT INTO artifact_comment_replies (artifact_id, artifact_comment_reply_id, artifact_comment_id, body, author_user_id, author_email, author_device, created_at)
+       SELECT ?, 'reply-' || i, ?, 'r', ?, '', '', i FROM n`,
+      artifactId,
+      id,
+      owner.userId,
+    );
+    const reply = (body: string) => call(owner, "POST", `/v2/artifacts/${name}/comments/${id}/replies`, { body });
+    expect((await reply("the hundredth")).status).toBe(201);
+    expect((await reply("one more")).status).toBe(409);
+  });
+
+  it("lets the author's account and the owner resolve and reopen, and refuses anyone else", async () => {
+    const { owner, reader, third, name } = await commented();
+    const posted = await call(reader, "POST", `/v2/artifacts/${name}/comments`, { body: "fix this" });
+    const path = `/v2/artifacts/${name}/comments/${posted.body.comment.artifactCommentId}`;
+    expect((await call(third, "PATCH", path, { status: "Resolved" })).status).toBe(403);
+    expect((await call(reader, "PATCH", path, { status: "Resolved" })).body.status).toBe("Resolved");
+    expect((await call(owner, "PATCH", path, { status: "Open" })).body.status).toBe("Open");
+    expect((await call(owner, "PATCH", path, { status: "Closed" })).status).toBe(400);
+    await call(third, "POST", `${path}/replies`, { body: "a reply leaves it open" });
+    const listed = await call(owner, "GET", `/v2/artifacts/${name}/comments?status=Open`);
+    expect(listed.body.comments[0]).toMatchObject({ status: "Open", replyCount: 1 });
+  });
+
+  it("pages comments oldest first with anchors and the first 10 replies, and resumes the replies", async () => {
+    const { h, owner, reader, name } = await commented();
+    const ids: string[] = [];
+    for (let at = 0; at < 3; at += 1) {
+      h.advance(1000);
+      const posted = await call(reader, "POST", `/v2/artifacts/${name}/comments`, {
+        body: `comment ${at}`,
+        quote: { path: "notes.md", exact: "plan", prefix: "the ", suffix: " text" },
+      });
+      ids.push(String(posted.body.comment.artifactCommentId));
+    }
+    for (let at = 0; at < 11; at += 1) {
+      h.advance(1000);
+      await call(owner, "POST", `/v2/artifacts/${name}/comments/${ids[0]}/replies`, { body: `reply ${at}` });
+    }
+    const first = await call(reader, "GET", `/v2/artifacts/${name}/comments?limit=2`);
+    const page = ArtifactCommentPageSchema.parse(first.body);
+    expect(first.body.total).toBe(3);
+    expect(page.comments.map((one) => one.artifactCommentId)).toEqual(ids.slice(0, 2));
+    expect(first.body.anchors).toHaveLength(2);
+    expect(page.replies).toHaveLength(10);
+    expect(page.comments[0]).toMatchObject({ replyCount: 11 });
+    expect(page.comments[0]?.replyCursor).not.toBe("");
+    expect(page.comments[1]?.replyCursor).toBe("");
+    const second = await call(
+      reader,
+      "GET",
+      `/v2/artifacts/${name}/comments?limit=2&cursor=${encodeURIComponent(page.nextCursor)}`,
+    );
+    expect(ArtifactCommentPageSchema.parse(second.body).comments.map((one) => one.artifactCommentId)).toEqual([ids[2]]);
+    expect(second.body.nextCursor).toBe("");
+    const rest = await call(
+      reader,
+      "GET",
+      `/v2/artifacts/${name}/comments/${ids[0]}/replies?cursor=${encodeURIComponent(page.comments[0]?.replyCursor ?? "")}`,
+    );
+    expect(ArtifactCommentReplyPageSchema.parse(rest.body).replies.map((one) => one.body)).toEqual(["reply 10"]);
+    expect(rest.body.nextCursor).toBe("");
+  });
+
+  it("answers only the status codes the contract declares for each review route", async () => {
+    const { owner, reader, third, name } = await commented();
+    const paths = openapi.paths as Record<string, Record<string, { responses: Record<string, unknown> }>>;
+    const declared = (method: string, template: string): string[] =>
+      Object.keys(paths[template]?.[method.toLowerCase()]?.responses ?? {});
+    const checked = async (who: Account, method: string, template: string, path: string, body?: unknown) => {
+      const answered = await call(who, method, path, body);
+      expect(declared(method, template), `${method} ${path} answered ${answered.status}`).toContain(
+        String(answered.status),
+      );
+      return answered;
+    };
+    const base = `/v2/artifacts/${name}`;
+    const versions = "/v2/artifacts/{name}/versions";
+    const revert = "/v2/artifacts/{name}/versions/{artifactVersion}/revert";
+    const comments = "/v2/artifacts/{name}/comments";
+    const one = "/v2/artifacts/{name}/comments/{artifactCommentId}";
+    const replies = "/v2/artifacts/{name}/comments/{artifactCommentId}/replies";
+    await checked(reader, "GET", versions, `${base}/versions`);
+    await checked(reader, "GET", versions, "/v2/artifacts/nothing-here/versions");
+    await checked(owner, "POST", revert, `${base}/versions/1/revert`);
+    await checked(owner, "POST", revert, `${base}/versions/99/revert`);
+    await checked(reader, "POST", revert, `${base}/versions/1/revert`);
+    const posted = await checked(reader, "POST", comments, `${base}/comments`, { body: "hi" });
+    await checked(reader, "POST", comments, `${base}/comments`, { body: "" });
+    await checked(reader, "POST", comments, `${base}/comments`, { body: "hi", artifactVersion: 50 });
+    await checked(reader, "GET", comments, `${base}/comments?limit=0`);
+    await checked(reader, "GET", comments, `${base}/comments`);
+    const id = posted.body.comment.artifactCommentId;
+    await checked(owner, "POST", replies, `${base}/comments/${id}/replies`, { body: "re" });
+    await checked(owner, "POST", replies, `${base}/comments/nope/replies`, { body: "re" });
+    await checked(owner, "GET", replies, `${base}/comments/${id}/replies?cursor=%%%`);
+    await checked(owner, "GET", replies, `${base}/comments/${id}/replies`);
+    await checked(third, "PATCH", one, `${base}/comments/${id}`, { status: "Resolved" });
+    await checked(owner, "PATCH", one, `${base}/comments/${id}`, { status: "Resolved" });
+    await checked(owner, "PATCH", one, `${base}/comments/${id}`, { status: "nope" });
+  });
+});
+
+describe("review end to end", () => {
+  it("lets an invitee read and comment, and the owner reply, resolve, republish and revert", async () => {
+    const { account } = await world();
+    const a = await account("a");
+    const b = await account("b");
+    const name = unique("plan");
+    await publishDoc(a, name, "# First draft of the plan");
+    await invite(a, name, b.email);
+    expect((await fileText(b, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# First draft of the plan");
+    const posted = await call(b, "POST", `/v2/artifacts/${name}/comments`, {
+      body: "Say what draft means",
+      quote: { path: "notes.md", exact: "draft", prefix: "First ", suffix: " of" },
+    });
+    expect(posted.status).toBe(201);
+    const id = posted.body.comment.artifactCommentId;
+    expect((await call(a, "POST", `/v2/artifacts/${name}/comments/${id}/replies`, { body: "Done" })).status).toBe(201);
+    expect((await call(a, "PATCH", `/v2/artifacts/${name}/comments/${id}`, { status: "Resolved" })).status).toBe(200);
+    await publishDoc(a, name, "# Second plan");
+    expect((await call(a, "POST", `/v2/artifacts/${name}/versions/1/revert`)).status).toBe(200);
+    expect((await fileText(b, `/v2/artifacts/${name}/files/notes.md?artifactVersion=2`)).text).toBe("# Second plan");
+    expect((await fileText(b, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# First draft of the plan");
+    const listed = await call(b, "GET", `/v2/artifacts/${name}/comments`);
+    expect(listed.body.comments[0]).toMatchObject({ artifactVersion: 1, status: "Resolved", replyCount: 1 });
+    expect(listed.body.anchors[0]).toMatchObject({ exact: "draft", prefix: "First ", suffix: " of" });
+  });
+});
+
+describe("recall_read", () => {
+  const readAll = async (
+    mcp: Awaited<ReturnType<Harness["connector"]>>,
+    args: Record<string, unknown>,
+  ): Promise<string> => {
+    let text = "";
+    let next = await mcp.json("recall_read", args);
+    text += next.text;
+    while (next.nextCursor !== "") {
+      next = await mcp.json("recall_read", { name: args.name, cursor: next.nextCursor });
+      text += next.text;
+    }
+    return text;
+  };
+
+  it("pins the revision across a replace, restarts after a trim or a new incarnation, and reads an empty file", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("long");
+    const body = `${"é".repeat(40_000)}tail`;
+    await publishDoc(owner, name, body);
+    const mcp = await h.connector(owner.email);
+    expect(await readAll(mcp, { name })).toBe(body);
+
+    const first = await mcp.json("recall_read", { name });
+    expect(first.text.length).toBe(READ_BYTES / 2);
+    await publishDoc(owner, name, "# replaced");
+    const resumed = await mcp.json("recall_read", { name, cursor: first.nextCursor });
+    expect(first.text + resumed.text).toBe(body);
+
+    const again = await mcp.json("recall_read", { name, artifactVersion: 1 });
+    for (let commit = 0; commit < 9; commit += 1) await publishDoc(owner, name, `# ${commit}`);
+    await expect(mcp.tool("recall_read", { name, cursor: again.nextCursor })).rejects.toThrow(
+      "read it again from the start",
+    );
+
+    await publishDoc(owner, name, body);
+    const pinned = await mcp.json("recall_read", { name });
+    await call(owner, "DELETE", `/v2/artifacts/${name}`);
+    await publishDoc(owner, name, body);
+    await expect(mcp.tool("recall_read", { name, cursor: pinned.nextCursor })).rejects.toThrow(
+      "read it again from the start",
+    );
+
+    const empty = unique("empty");
+    await publishDoc(owner, empty, "");
+    expect(await mcp.json("recall_read", { name: empty })).toMatchObject({ text: "", nextCursor: "" });
+  });
+
+  it("never returns another owner's bytes when the name moves between calls", async () => {
+    const { h, account } = await world();
+    const first = await account("first");
+    const second = await account("second");
+    const reader = await account("reader");
+    const name = unique("moved");
+    await publishDoc(first, name, "a".repeat(100_000), { read: "account" });
+    const mcp = await h.connector(reader.email);
+    const opened = await mcp.json("recall_read", { name });
+    await call(first, "DELETE", `/v2/artifacts/${name}`);
+    await publishDoc(second, name, "b".repeat(100_000), { read: "account" });
+    await expect(mcp.tool("recall_read", { name, cursor: opened.nextCursor })).rejects.toThrow(
+      "read it again from the start",
+    );
+  });
+
+  it("names the CLI command for a file it does not read as text", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("tracks");
+    await owner.client.publishArtifact(name, { type: "audio", files: [{ path: "one.mp3", body: "ID3" }] });
+    const mcp = await h.connector(owner.email);
+    await expect(mcp.tool("recall_read", { name })).rejects.toThrow(`recall read ${name} one.mp3 --out FILE`);
+  });
+
+  it("cuts a window on the vectors the CLI shares", () => {
+    for (const vector of vectors) {
+      const tail = Uint8Array.from(vector.hex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
+      const whole = new Uint8Array(vector.prefix + tail.length);
+      whole.fill(0x61, 0, vector.prefix);
+      whole.set(tail, vector.prefix);
+      const window = whole.subarray(0, Math.min(whole.length, vector.window));
+      const cut = utf8Cut(window, whole.length <= vector.window);
+      expect(cut?.cut ?? null, vector.name).toBe(vector.cut);
+      if (cut !== null) expect(cut.text.startsWith(vector.startsWith), vector.name).toBe(true);
+    }
+  });
+});

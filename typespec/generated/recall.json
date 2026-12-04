@@ -2072,6 +2072,399 @@
       },
       "required": ["error"]
     },
+    "ArtifactVersionFile": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactVersionFile.json",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "contentType": {
+          "type": "string"
+        }
+      },
+      "required": ["path", "bytes", "contentType"],
+      "additionalProperties": false
+    },
+    "ArtifactVersion": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactVersion.json",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "artifactVersion": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "type": {
+          "$ref": "ArtifactType.json"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactVersionFile.json"
+          },
+          "maxItems": 50,
+          "description": "Entry file first."
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "lastWriter": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds, UTC."
+        }
+      },
+      "required": ["name", "artifactVersion", "type", "files", "bytes", "lastWriter", "createdAt"],
+      "additionalProperties": false
+    },
+    "ArtifactType": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactType.json",
+      "type": "string",
+      "enum": ["site", "document", "audio"]
+    },
+    "ArtifactVersionList": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactVersionList.json",
+      "type": "object",
+      "properties": {
+        "versions": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactVersion.json"
+          },
+          "maxItems": 10,
+          "description": "Newest first, current version included."
+        }
+      },
+      "required": ["versions"],
+      "additionalProperties": false
+    },
+    "ArtifactComment": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactComment.json",
+      "type": "object",
+      "properties": {
+        "artifactCommentId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "artifactVersion": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "authorUserId": {
+          "type": "string"
+        },
+        "authorEmail": {
+          "type": "string"
+        },
+        "authorDevice": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "ArtifactCommentStatus.json"
+        },
+        "replyCount": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "replyCursor": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "Resumes the replies listing after the replies this page carries; empty when the page carries every reply."
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifactCommentId",
+        "name",
+        "artifactVersion",
+        "body",
+        "authorUserId",
+        "authorEmail",
+        "authorDevice",
+        "status",
+        "replyCount",
+        "replyCursor",
+        "createdAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactCommentStatus": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommentStatus.json",
+      "type": "string",
+      "enum": ["Open", "Resolved"]
+    },
+    "ArtifactCommentAnchor": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommentAnchor.json",
+      "type": "object",
+      "properties": {
+        "artifactCommentId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "exact": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The text just before the quote; empty when the commenter gave none."
+        },
+        "suffix": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The text just after the quote; empty when the commenter gave none."
+        }
+      },
+      "required": ["artifactCommentId", "path", "exact", "prefix", "suffix"],
+      "description": "A W3C Web Annotation TextQuoteSelector on one file of the version the comment belongs to.",
+      "additionalProperties": false
+    },
+    "ArtifactCommentReply": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommentReply.json",
+      "type": "object",
+      "properties": {
+        "artifactCommentReplyId": {
+          "type": "string"
+        },
+        "artifactCommentId": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "authorUserId": {
+          "type": "string"
+        },
+        "authorEmail": {
+          "type": "string"
+        },
+        "authorDevice": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifactCommentReplyId",
+        "artifactCommentId",
+        "body",
+        "authorUserId",
+        "authorEmail",
+        "authorDevice",
+        "createdAt"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactCommentPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommentPage.json",
+      "type": "object",
+      "properties": {
+        "comments": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactComment.json"
+          }
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactCommentAnchor.json"
+          }
+        },
+        "replies": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactCommentReply.json"
+          },
+          "description": "At most the first 10 replies of each comment on the page."
+        },
+        "nextCursor": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        }
+      },
+      "required": ["comments", "anchors", "replies", "nextCursor", "total"],
+      "additionalProperties": false
+    },
+    "ArtifactCommentReplyPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommentReplyPage.json",
+      "type": "object",
+      "properties": {
+        "replies": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactCommentReply.json"
+          }
+        },
+        "nextCursor": {
+          "type": "string"
+        }
+      },
+      "required": ["replies", "nextCursor"],
+      "additionalProperties": false
+    },
+    "ArtifactQuote": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactQuote.json",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "exact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "suffix": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": ["path", "exact", "prefix", "suffix"],
+      "additionalProperties": false
+    },
+    "ArtifactCommentCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommentCreate.json",
+      "type": "object",
+      "properties": {
+        "artifactVersion": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "description": "Left out, the comment belongs to the current version."
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "quote": {
+          "$ref": "ArtifactQuote.json"
+        }
+      },
+      "required": ["body"],
+      "additionalProperties": false
+    },
+    "ArtifactReplyCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactReplyCreate.json",
+      "type": "object",
+      "properties": {
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        }
+      },
+      "required": ["body"],
+      "additionalProperties": false
+    },
+    "ArtifactCommentStatusChange": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommentStatusChange.json",
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "ArtifactCommentStatus.json"
+        }
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    },
+    "ArtifactCommentPosted": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommentPosted.json",
+      "type": "object",
+      "properties": {
+        "comment": {
+          "$ref": "ArtifactComment.json"
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactCommentAnchor.json"
+          }
+        }
+      },
+      "required": ["comment", "anchors"],
+      "additionalProperties": false
+    },
+    "ArtifactInvite": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactInvite.json",
+      "type": "object",
+      "properties": {
+        "artifactInviteId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "expiresAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["artifactInviteId", "name", "address", "createdAt", "expiresAt"],
+      "description": "One invite, listed in the `invites` array of the hand-written shares route.",
+      "additionalProperties": false
+    },
     "InboxPost": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "InboxPost.json",

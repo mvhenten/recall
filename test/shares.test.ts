@@ -402,7 +402,9 @@ describe("the share API", () => {
 
     const none = await o.alice.request("DELETE", "/v2/artifacts/quarterly-plan/shares");
     expect(none.status).toBe(400);
-    expect((await none.json<{ error: string }>()).error).toContain("exactly one of link, email=<address> and all=true");
+    expect((await none.json<{ error: string }>()).error).toContain(
+      "exactly one of link, email=<address>, invite=<address> and all=true",
+    );
     const both = await o.alice.request("DELETE", "/v2/artifacts/quarterly-plan/shares?link&all=true");
     expect(both.status).toBe(400);
 

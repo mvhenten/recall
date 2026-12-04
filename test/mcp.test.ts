@@ -47,8 +47,8 @@ const artifactToolSchemas = (tools: ToolDefinition[]): void => {
     },
   });
   for (const [name, modes] of [
-    ["recall_share", ["account", "link", "email"]],
-    ["recall_unshare", ["account", "link", "email", "all"]],
+    ["recall_share", ["account", "link", "email", "invite"]],
+    ["recall_unshare", ["account", "link", "email", "invite", "all"]],
   ] as const) {
     const tool = tools.find((one) => one.name === name);
     expect(tool).toMatchObject({
@@ -160,6 +160,11 @@ describe("the connector handshake", () => {
     artifactToolSchemas(tools);
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "recall_artifacts",
+      "recall_comment",
+      "recall_comment_replies",
+      "recall_comment_reply",
+      "recall_comment_status",
+      "recall_comments",
       "recall_delete",
       "recall_device_revoke",
       "recall_devices",
@@ -173,6 +178,8 @@ describe("the connector handshake", () => {
       "recall_list",
       "recall_peek",
       "recall_publish",
+      "recall_read",
+      "recall_revert",
       "recall_save",
       "recall_search",
       "recall_send",
@@ -184,6 +191,7 @@ describe("the connector handshake", () => {
       "recall_share",
       "recall_unshare",
       "recall_usage",
+      "recall_versions",
     ]);
     expect(tools.every((tool) => tool.inputSchema !== undefined)).toBe(true);
   });
@@ -978,6 +986,8 @@ describe("publishing from the connector", () => {
         "createdAt",
         "updatedAt",
         "lastWriter",
+        "artifactId",
+        "artifactVersion",
         "shareCount",
       ].sort(),
     );
@@ -1108,7 +1118,7 @@ describe("publishing from the connector", () => {
     expect((await other.json("recall_artifacts")).artifacts[0].bytes).toBe(3);
   });
 
-  it("reports concurrent replacement conflicts and collects only the losing revision", async () => {
+  it("reports concurrent replacement conflicts, collects the losing revision and keeps the replaced one", async () => {
     const { h, email, mcp } = await signedIn();
     await mcp.json("recall_publish", { name: "race", content: "original" });
     const userId = await h.userIdFor(email);
@@ -1141,7 +1151,8 @@ describe("publishing from the connector", () => {
     });
     const assertion = await h.assertionFor(email, ARTIFACT_AUDIENCE);
     expect(await (await h.sendToArtifactHost("/a/race", assertion)).text()).toBe("winner");
-    expect((await env.ARTIFACTS.list({ prefix: artifactPrefix(userId, "race") })).objects).toHaveLength(1);
+    const stored = (await env.ARTIFACTS.list({ prefix: artifactPrefix(userId, "race") })).objects;
+    expect(stored.map((object) => object.key.split("/")[2]).sort()).toEqual(["1", "3"]);
   });
 
   it("returns tool errors when artifacts are disabled", async () => {
@@ -1168,7 +1179,11 @@ describe("publishing from the connector", () => {
       const json = await h.rpc(message, headers);
       const sse = await h.rpc(message, { ...headers, accept: "text/event-stream" });
       expect(sse.headers.get("content-type")).toBe("text/event-stream");
-      expect(JSON.parse((await sse.text()).slice("event: message\ndata: ".length))).toEqual(await json.json());
+      // Each call publishes again, so the version the two answers name is one apart.
+      const unversioned = (text: string): string => text.replace(/\\"artifactVersion\\":\d+/, "");
+      expect(unversioned((await sse.text()).slice("event: message\ndata: ".length).trimEnd())).toEqual(
+        unversioned(await json.text()),
+      );
     }
   });
 });
@@ -1326,7 +1341,12 @@ describe("sharing from the connector", () => {
     expect(await opened.text()).toBe("<p>plan</p>");
 
     const revoked = await mcp.json("recall_unshare", { name, mode: "link" });
-    expect(revoked).toEqual({ artifact: expect.objectContaining({ shareCount: 0 }), revoked: 1, shares: [] });
+    expect(revoked).toEqual({
+      artifact: expect.objectContaining({ shareCount: 0 }),
+      revoked: 1,
+      shares: [],
+      invites: [],
+    });
     expect((await h.sendToSharePrefix(path, null)).status).toBe(404);
   });
 
@@ -1346,6 +1366,7 @@ describe("sharing from the connector", () => {
       artifact: expect.objectContaining({ read: "account", shareCount: 0 }),
       revoked: 2,
       shares: [],
+      invites: [],
     });
     expect(await sharesOn(name)).toBe(0);
   });

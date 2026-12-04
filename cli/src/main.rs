@@ -119,6 +119,56 @@ fn print_inbox_message(message: &api::InboxMessage) {
 }
 
 #[derive(Subcommand)]
+enum CommentCommand {
+    #[command(about = "Comment on one version of an artifact, optionally quoting a passage")]
+    Post {
+        name: String,
+        #[arg(
+            long,
+            value_name = "N",
+            help = "The version the comment is about; defaults to the current one"
+        )]
+        version: Option<i64>,
+        #[arg(
+            long,
+            value_name = "FILE",
+            requires = "exact",
+            help = "The file the quoted passage is in"
+        )]
+        path: Option<String>,
+        #[arg(long, value_name = "TEXT", requires = "path", help = "The quoted passage")]
+        exact: Option<String>,
+        #[arg(
+            long,
+            value_name = "TEXT",
+            requires = "exact",
+            help = "The text just before the passage"
+        )]
+        prefix: Option<String>,
+        #[arg(
+            long,
+            value_name = "TEXT",
+            requires = "exact",
+            help = "The text just after the passage"
+        )]
+        suffix: Option<String>,
+        #[arg(value_name = "BODY", help = "The comment; stdin when omitted or -")]
+        body: Vec<String>,
+    },
+    #[command(about = "Reply to one comment")]
+    Reply {
+        name: String,
+        id: String,
+        #[arg(value_name = "BODY", help = "The reply; stdin when omitted or -")]
+        body: Vec<String>,
+    },
+    #[command(about = "Resolve one comment")]
+    Resolve { name: String, id: String },
+    #[command(about = "Reopen one resolved comment")]
+    Reopen { name: String, id: String },
+}
+
+#[derive(Subcommand)]
 enum Command {
     #[command(about = "Post, read and acknowledge retained user inbox messages")]
     Inbox {
@@ -249,15 +299,56 @@ enum Command {
     },
     #[command(about = "Remove a published artifact and every one of its files")]
     Unpublish { name: String },
+    #[command(about = "Print one file of an artifact, or write it to a file")]
+    Read {
+        name: String,
+        #[arg(value_name = "PATH", help = "The file to read; defaults to the version's entry file")]
+        path: Option<String>,
+        #[arg(long, value_name = "N", help = "Read this kept version instead of the current one")]
+        version: Option<i64>,
+        #[arg(long, value_name = "FILE", help = "Write the file here instead of to stdout")]
+        out: Option<PathBuf>,
+    },
+    #[command(about = "List an artifact's current version and the previous ones it keeps")]
+    Versions { name: String },
+    #[command(about = "Copy a kept version's files into a new version of an artifact")]
+    Revert { name: String, version: i64 },
+    #[command(about = "List the comments on an artifact, or the replies to one comment")]
+    Comments {
+        name: String,
+        #[arg(long, value_name = "N", help = "Only comments on this version")]
+        version: Option<i64>,
+        #[arg(long, value_parser = ["open", "resolved"], help = "Only comments with this status")]
+        status: Option<String>,
+        #[arg(
+            long,
+            value_name = "ID",
+            conflicts_with_all = ["version", "status"],
+            help = "List every reply to this comment instead"
+        )]
+        replies: Option<String>,
+    },
+    #[command(about = "Comment on an artifact, reply to a comment, or resolve or reopen one")]
+    Comment {
+        #[command(subcommand)]
+        action: CommentCommand,
+    },
     #[command(about = "Share one artifact and print the address it answers on")]
     Share {
         name: String,
         #[arg(
             long,
             value_name = "ADDRESS",
+            conflicts_with = "invite",
             help = "Share with one address, proven by a one-time code; without it, a link anyone holding it opens"
         )]
         email: Option<String>,
+        #[arg(
+            long,
+            value_name = "ADDRESS",
+            help = "Invite the account that signs in with this address to read and comment through the API for 30 days"
+        )]
+        invite: Option<String>,
     },
     #[command(about = "List the shares on one artifact, or every share this account holds")]
     Shares {
@@ -267,7 +358,7 @@ enum Command {
         )]
         name: Option<String>,
     },
-    // Exactly one of the three, as a clap group, so naming none exits non-zero and names all three
+    // Exactly one of the four, as a clap group, so naming none exits non-zero and names all four
     // without a round trip to the service.
     #[command(
         about = "Revoke shares on one artifact",
@@ -282,6 +373,13 @@ enum Command {
             help = "Revoke the share with this address"
         )]
         email: Option<String>,
+        #[arg(
+            long,
+            value_name = "ADDRESS",
+            group = "which",
+            help = "Revoke the invite of the account that signs in with this address"
+        )]
+        invite: Option<String>,
         #[arg(long, group = "which", help = "Revoke the link share")]
         link: bool,
         #[arg(long, group = "which", help = "Revoke every share on the artifact")]
@@ -1054,6 +1152,14 @@ fn require_messaging(settings: &Settings) -> Result<()> {
     bail!("messaging is disabled; run recall config set messaging.enabled true to turn it on")
 }
 
+fn print_comment_status(json: bool, comment: &api::Comment) -> Result<()> {
+    if json {
+        return print_json(comment);
+    }
+    println!("{} is {}", comment.artifact_comment_id, comment.status.to_lowercase());
+    Ok(())
+}
+
 fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
@@ -1620,7 +1726,137 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 println!("unpublished {name}");
             }
         }
-        Command::Share { name, email } => {
+        Command::Read {
+            name,
+            path,
+            version,
+            out,
+        } => {
+            let client = client()?;
+            match out {
+                Some(out) => {
+                    let mut file =
+                        std::fs::File::create(&out).with_context(|| format!("creating {}", out.display()))?;
+                    let written = client.read_file(&name, path.as_deref(), version, &mut file)?;
+                    if cli.json {
+                        print_json(&serde_json::json!({ "name": name, "out": out, "bytes": written }))?;
+                    } else {
+                        eprintln!("wrote {written} bytes to {}", out.display());
+                    }
+                }
+                None => {
+                    client.read_file(&name, path.as_deref(), version, &mut std::io::stdout().lock())?;
+                }
+            }
+        }
+        Command::Versions { name } => {
+            let versions = client()?.versions(&name)?;
+            if cli.json {
+                print_json(&versions)?;
+            } else {
+                print!("{}", markdown::render_versions(&versions.versions));
+            }
+        }
+        Command::Revert { name, version } => {
+            let reverted = client()?.revert(&name, version)?;
+            if cli.json {
+                print_json(&reverted)?;
+            } else {
+                println!(
+                    "{name} is now version {}, a copy of version {version}",
+                    reverted.artifact_version
+                );
+            }
+        }
+        Command::Comments {
+            name,
+            version,
+            status,
+            replies,
+        } => {
+            let client = client()?;
+            if let Some(id) = replies {
+                let replies = client.every_reply(&name, &id)?;
+                if cli.json {
+                    print_json(&replies)?;
+                } else {
+                    print!("{}", markdown::render_replies(&replies));
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let status = status.map(|status| if status == "open" { "Open" } else { "Resolved" }.to_string());
+            let page = client.every_comment(&name, version, status)?;
+            if cli.json {
+                print_json(&page)?;
+            } else {
+                print!("{}", markdown::render_comments(&page));
+            }
+        }
+        Command::Comment { action } => {
+            let client = client()?;
+            match action {
+                CommentCommand::Post {
+                    name,
+                    version,
+                    path,
+                    exact,
+                    prefix,
+                    suffix,
+                    body,
+                } => {
+                    let quote = match (path, exact) {
+                        (Some(path), Some(exact)) => Some(api::Quote {
+                            path,
+                            exact,
+                            prefix: prefix.unwrap_or_default(),
+                            suffix: suffix.unwrap_or_default(),
+                        }),
+                        _ => None,
+                    };
+                    let posted = client.comment(&name, &message_body(&body)?, version, quote.as_ref())?;
+                    if cli.json {
+                        print_json(&posted)?;
+                    } else {
+                        println!("{}", posted.comment.artifact_comment_id);
+                    }
+                }
+                CommentCommand::Reply { name, id, body } => {
+                    let reply = client.reply(&name, &id, &message_body(&body)?)?;
+                    if cli.json {
+                        print_json(&reply)?;
+                    } else {
+                        println!("{}", reply.artifact_comment_reply_id);
+                    }
+                }
+                CommentCommand::Resolve { name, id } => {
+                    print_comment_status(cli.json, &client.comment_status(&name, &id, "Resolved")?)?;
+                }
+                CommentCommand::Reopen { name, id } => {
+                    print_comment_status(cli.json, &client.comment_status(&name, &id, "Open")?)?;
+                }
+            }
+        }
+        Command::Share {
+            name,
+            invite: Some(address),
+            ..
+        } => {
+            let invited = client()?.invite(&name, &address)?;
+            if cli.json {
+                print_json(&invited)?;
+            } else {
+                if invited.renewed {
+                    eprintln!("recall: {address} was already invited, so its expiry moved instead");
+                }
+                println!("invited {address} to read and comment on {name}");
+                println!("expires {}", markdown::iso(invited.invite.expires_at));
+            }
+        }
+        Command::Share {
+            name,
+            email,
+            invite: None,
+        } => {
             let shared = client()?.share(&name, email.as_deref())?;
             if cli.json {
                 print_json(&shared)?;
@@ -1661,10 +1897,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
             }
         }
-        Command::Unshare { name, email, link, all } => {
-            let scope = match (email, link, all) {
-                (Some(address), _, _) => api::Unshare::Email(address),
-                (None, true, _) => api::Unshare::Link,
+        Command::Unshare {
+            name,
+            email,
+            invite,
+            link,
+            all,
+        } => {
+            let scope = match (email, invite, link, all) {
+                (Some(address), _, _, _) => api::Unshare::Email(address),
+                (None, Some(address), _, _) => api::Unshare::Invite(address),
+                (None, None, true, _) => api::Unshare::Link,
                 _ => api::Unshare::All,
             };
             let revoked = client()?.unshare(&name, &scope)?;
@@ -1855,8 +2098,91 @@ mod tests {
             vec!["unshare", "release-notes", "--link"],
             vec!["unshare", "release-notes", "--all"],
             vec!["unshare", "release-notes", "--email", "jo@example.org"],
+            vec!["unshare", "release-notes", "--invite", "jo@example.org"],
         ] {
             assert!(parse(&named).is_ok(), "{named:?}");
         }
+        for other in [vec!["--link"], vec!["--all"], vec!["--email", "al@example.org"]] {
+            let mut args = vec!["unshare", "release-notes", "--invite", "jo@example.org"];
+            args.extend(other);
+            assert!(parse(&args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn the_review_commands_parse_their_flags() {
+        assert!(matches!(
+            parse(&["read", "plan", "notes.md", "--version", "3", "--out", "plan.md"]).unwrap().command,
+            Command::Read { ref name, path: Some(ref path), version: Some(3), out: Some(_) } if name == "plan" && path == "notes.md"
+        ));
+        assert!(matches!(
+            parse(&["read", "plan"]).unwrap().command,
+            Command::Read {
+                path: None,
+                version: None,
+                out: None,
+                ..
+            }
+        ));
+        assert!(matches!(
+            parse(&["versions", "plan"]).unwrap().command,
+            Command::Versions { .. }
+        ));
+        assert!(matches!(
+            parse(&["revert", "plan", "2"]).unwrap().command,
+            Command::Revert { version: 2, .. }
+        ));
+        assert!(parse(&["revert", "plan"]).is_err());
+        assert!(matches!(
+            parse(&["comments", "plan", "--version", "2", "--status", "open"]).unwrap().command,
+            Command::Comments { version: Some(2), status: Some(ref status), replies: None, .. } if status == "open"
+        ));
+        assert!(parse(&["comments", "plan", "--status", "closed"]).is_err());
+        assert!(parse(&["comments", "plan", "--replies", "c1", "--version", "2"]).is_err());
+        assert!(matches!(
+            parse(&["comment", "post", "plan", "--path", "notes.md", "--exact", "draft", "--prefix", "First ", "say", "more"])
+                .unwrap()
+                .command,
+            Command::Comment { action: CommentCommand::Post { ref body, exact: Some(_), suffix: None, .. } } if body == &["say", "more"]
+        ));
+        assert!(parse(&["comment", "post", "plan", "--exact", "draft", "x"]).is_err());
+        assert!(parse(&["comment", "post", "plan", "--prefix", "First ", "x"]).is_err());
+        assert!(matches!(
+            parse(&["comment", "reply", "plan", "c1", "done"]).unwrap().command,
+            Command::Comment {
+                action: CommentCommand::Reply { .. }
+            }
+        ));
+        assert!(matches!(
+            parse(&["comment", "resolve", "plan", "c1"]).unwrap().command,
+            Command::Comment {
+                action: CommentCommand::Resolve { .. }
+            }
+        ));
+        assert!(matches!(
+            parse(&["comment", "reopen", "plan", "c1"]).unwrap().command,
+            Command::Comment {
+                action: CommentCommand::Reopen { .. }
+            }
+        ));
+        assert!(matches!(
+            parse(&["share", "plan", "--invite", "jo@example.org"]).unwrap().command,
+            Command::Share {
+                invite: Some(_),
+                email: None,
+                ..
+            }
+        ));
+        assert!(
+            parse(&[
+                "share",
+                "plan",
+                "--invite",
+                "jo@example.org",
+                "--email",
+                "al@example.org"
+            ])
+            .is_err()
+        );
     }
 }
