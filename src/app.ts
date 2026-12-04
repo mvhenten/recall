@@ -2186,11 +2186,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return replaced.record;
   };
 
-  // Everything after the row is gone: the shares, the claim and the invites in one D1 batch, the
-  // listed keys with the bare revision 0 key first, then the record of the deletion itself. The
-  // name-wide release runs once: a retry that finds it done, or finds the owner's row back under
-  // the name, deletes only this incarnation's invites, so it never takes a recreated artifact's
-  // claim or shares.
+  // The name-wide release runs once. A retry that finds it done deletes only this incarnation's invites.
   const finishUnpublish = (
     account: AccountDb,
     store: ArtifactStore,
@@ -2201,9 +2197,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     const [first, ...rest] = deletion.keys;
     const release = async (): Promise<void> => {
-      if (deletion.released || (await store.artifact(owner, name)) !== null) {
-        return releaseInvites(account, owner, deletion.artifactId);
-      }
+      if (deletion.released) return releaseInvites(account, owner, deletion.artifactId);
       await releaseArtifactName(account, owner, name, deletion.artifactId);
       await store.markReleased(owner, deletion.artifactId);
     };

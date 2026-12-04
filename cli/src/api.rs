@@ -2437,11 +2437,9 @@ impl Client {
             Some(dir) if !dir.as_os_str().is_empty() => dir,
             _ => Path::new("."),
         };
-        let leaf = out
-            .file_name()
-            .ok_or_else(|| anyhow::anyhow!("{} names no file to write", out.display()))?
-            .to_string_lossy();
-        let (partial, mut file) = private_file(dir, &leaf)?;
+        out.file_name()
+            .ok_or_else(|| anyhow::anyhow!("{} names no file to write", out.display()))?;
+        let (partial, mut file) = private_file(dir)?;
         let written = self
             .read_file(name, path, version, &mut file)
             .and_then(|written| Ok(file.sync_all().map(|()| written)?))
@@ -2515,14 +2513,20 @@ impl Client {
 /// A file no other process holds, created beside the destination and readable by its owner alone.
 /// `create_new` refuses a name that exists, a symlink included, so nothing already there is ever
 /// opened or truncated; a taken name is passed over for the next one.
-fn private_file(dir: &Path, leaf: &str) -> Result<(PathBuf, std::fs::File)> {
-    let mut seed = u128::from(std::process::id())
+fn private_file(dir: &Path) -> Result<(PathBuf, std::fs::File)> {
+    let seed = u128::from(std::process::id())
         ^ SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|since| since.as_nanos())
             .unwrap_or_default();
+    private_file_seeded(dir, seed)
+}
+
+/// The name holds no part of the destination's, so a destination name at the filesystem's length
+/// limit still downloads.
+fn private_file_seeded(dir: &Path, mut seed: u128) -> Result<(PathBuf, std::fs::File)> {
     for _ in 0..16 {
-        let partial = dir.join(format!(".{leaf}.{seed:032x}.partial"));
+        let partial = dir.join(format!(".recall-{seed:032x}.partial"));
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -2846,6 +2850,25 @@ mod tests {
             serde_json::json!({ "scope": "session", "target": "9f8a1b2c" }),
             "the device a session runs on is read off the session rather than named twice"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_passes_over_a_link_already_at_its_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::scratch("private-file");
+        let victim = dir.join("victim");
+        std::fs::write(&victim, "theirs").unwrap();
+        let seed: u128 = 0x1234;
+        let taken = dir.join(format!(".recall-{seed:032x}.partial"));
+        std::os::unix::fs::symlink(&victim, &taken).unwrap();
+        let (partial, _file) = private_file_seeded(&dir, seed).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "theirs");
+        assert!(std::fs::symlink_metadata(&taken).unwrap().file_type().is_symlink());
+        assert_ne!(partial, taken);
+        let made = std::fs::symlink_metadata(&partial).unwrap();
+        assert!(made.file_type().is_file());
+        assert_eq!(made.permissions().mode() & 0o777, 0o600);
     }
 
     #[test]

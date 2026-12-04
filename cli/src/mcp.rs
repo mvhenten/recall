@@ -1622,21 +1622,14 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     }
 
-    #[cfg(unix)]
     #[test]
-    fn a_download_never_opens_a_file_or_a_link_already_beside_the_destination() {
-        let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let client = file_service(vec![("doc", b"new".to_vec())], gone);
-        let dir = crate::scratch("read-beside");
-        let out = dir.join("notes.md");
-        let victim = dir.join("victim");
-        std::fs::write(&victim, "theirs").unwrap();
-        let beside = dir.join(format!(".notes.md.partial-{}", std::process::id()));
-        std::os::unix::fs::symlink(&victim, &beside).unwrap();
-        assert!(client.read_file_to("doc", Some("notes.md"), None, &out).is_err());
-        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "theirs");
-        assert!(std::fs::symlink_metadata(&beside).unwrap().file_type().is_symlink());
-        assert!(!out.exists());
+    fn a_destination_with_a_250_byte_name_downloads() {
+        let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let client = file_service(vec![("doc", b"served".to_vec())], gone);
+        let dir = crate::scratch("read-long-name");
+        let out = dir.join("n".repeat(250));
+        client.read_file_to("doc", Some("notes.md"), None, &out).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), b"served");
     }
 
     fn tool_over(endpoint: String) -> Recall {

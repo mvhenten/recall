@@ -631,6 +631,22 @@ describe("invites", () => {
 });
 
 describe("unpublish", () => {
+  it("revokes the old link when a private recreation lands before the release", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# old");
+    const minted = await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" });
+    const address = minted.body.address;
+    storeCall("beginUnpublish", "after", async () => {
+      await publishDoc(owner, name, "# private recreation");
+    });
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    vi.restoreAllMocks();
+    expect((await h.sendToSharePrefix(new URL(address).pathname, null)).status).toBe(404);
+    expect((await fileText(owner, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# private recreation");
+  });
+
   it("unpublishes the row it found first, never one another account's write lets it reach after that", async () => {
     const { account } = await world();
     const owner = await account("owner");
