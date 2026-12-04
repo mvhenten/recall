@@ -1945,13 +1945,23 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       file: { path: string; bytes: number },
       into: WritableStream<Uint8Array>,
     ) => Promise<{ ok: boolean; bytes: number } | null>,
+    expected?: ArtifactRecord,
   ): Promise<Response> => {
     const tooLarge = (): Response =>
       error(413, `a file holds at most ${MAX_FILE_BYTES} bytes and an artifact at most ${MAX_ARTIFACT_BYTES}`);
+    const raced = (): Response =>
+      error(
+        409,
+        `${name} was written by another request while this one was publishing; read the artifact and try again`,
+      );
     const declaredFiles = manifest.files;
     const ownSite = mode === "own-site";
     const target = await writeTarget(account, store, caller.userId, name, mode !== "create");
     if (target instanceof Response) return target;
+    // A caller that authorized one record writes over that record or nothing.
+    if (expected !== undefined && (target?.ownerUserId !== expected.ownerUserId || target.rev !== expected.rev)) {
+      return raced();
+    }
     if (target !== null && mode === "create") return conflict(target);
     if (ownSite && target !== null) {
       if (target.ownerUserId !== caller.userId)
@@ -2039,12 +2049,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!committed) {
       await collect(host.bucket, owner, name, rev);
       const held = await store.artifact(owner, name);
-      return held === null || ownSite
-        ? error(
-            409,
-            `${name} was written by another request while this one was publishing; read the artifact and try again`,
-          )
-        : conflict(held);
+      return held === null || ownSite ? raced() : conflict(held);
     }
     const saved = await store.artifact(owner, name);
     if (saved === null) throw new Error(`artifact ${name} vanished right after it was published`);
@@ -3266,7 +3271,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         write: record.write,
         files: record.files.map((file) => ({ path: file.path, keep: true })),
       };
-      return publishArtifact(account, store, host, caller, name, manifest, "replace", async () => null);
+      return publishArtifact(account, store, host, caller, name, manifest, "replace", async () => null, record);
     },
     tool(made: ToolCall, env: TenantEnv, caller: Caller): Promise<ToolResult> {
       return runTool(env, caller)(made);
