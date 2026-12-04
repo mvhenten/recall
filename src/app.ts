@@ -76,6 +76,7 @@ import {
   type Tab,
   TRANSCRIPT_SCRIPT_PATH,
   TRANSCRIPT_SEGMENT,
+  TRANSCRIPT_STEP_BYTES,
   type TranscriptPlan,
   tabForPath,
   transcriptScript,
@@ -292,7 +293,6 @@ import {
   listSessions,
   listWebhooks,
   liveSessionDevice,
-  liveSessions,
   liveTally,
   markInboxRead,
   memoryCounts,
@@ -368,7 +368,7 @@ import {
   type UsageReport,
   usageReport,
 } from "./tools";
-import type { RecordReach } from "./transcript-plan";
+import { followedRecords, type RecordReach } from "./transcript-plan";
 import { agentName, readTurns } from "./turns";
 import {
   deviceView,
@@ -2507,7 +2507,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const addressed = async (env: TenantEnv, userId: string, to: string, now: number): Promise<Parsed<SendTarget>> => {
     const [devices, sessions, labels] = await Promise.all([
       listDevices(env.ACCOUNT, userId),
-      liveSessions(env.DB, userId, now),
+      listSessions(env.DB, userId, now),
       readLabels(env.DB, userId),
     ]);
     return resolveTarget(devices, labels, sessions, to);
@@ -2702,11 +2702,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       // These four ask the /v2 route `recall sessions` and `recall devices` call, so its owner
       // checks, its name resolution and the document it answers hold here unchanged.
-      // The session as `GET /v2/sessions/{target}` answers it, and each file it holds as the
-      // transcript route answers it. A target that is no single path segment would address the
-      // collection instead, so it is refused before any URL is built.
       if (call.name === "recall_session_find") {
-        const { session } = args.value;
+        const { session, file, since } = args.value;
         if (
           typeof session !== "string" ||
           session === "" ||
@@ -2716,17 +2713,43 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         ) {
           return refused("session must be a session id, a name or a handle, and cannot be empty, . or .. or hold /");
         }
+        if (file !== undefined && typeof file !== "string") return refused("file must be a string");
+        const cursor = parseRecordCursor(since === undefined ? "0" : typeof since === "number" ? String(since) : null);
+        if (!cursor.ok) return refused(cursor.error);
         const found = await route("GET", `/v2/sessions/${encodeURIComponent(session)}`);
         if (!found.ok) return failed(found);
-        const stored: { session: { sessionId: string }; files: Array<{ file: string }> } = await found.json();
-        const transcripts: Record<string, string> = {};
-        for (const { file } of stored.files) {
-          const params = new URLSearchParams({ file });
-          const read = await route("GET", `/v2/sessions/${stored.session.sessionId}/transcript?${params}`);
-          if (!read.ok) return failed(read);
-          transcripts[file] = await read.text();
+        const stored: { session: { sessionId: string }; files: RecordedFile[] } = await found.json();
+        // One window of one file, read forward as the dashboard follows a file, and where to read
+        // on from: the rest of this file, then the next file the session holds.
+        const at = file === undefined ? 0 : stored.files.findIndex((held) => held.file === file);
+        const held = stored.files[at];
+        if (held === undefined) {
+          if (file === undefined) return document({ ...stored, transcript: null });
+          return refused(`session ${stored.session.sessionId} has no ${file} on record`);
         }
-        return document({ ...stored, transcripts });
+        const { sessionId } = stored.session;
+        const bucket = env.TRANSCRIPTS;
+        const spans = await recordSpansSince(bucket, userId, sessionId, held.file, cursor.value);
+        const window = followedRecords(spans, cursor.value, TRANSCRIPT_STEP_BYTES);
+        let records = "";
+        if (window.through > window.from) {
+          const read = await readRecordWindow(bucket, userId, sessionId, held.file, window.from, window.through);
+          if (read === null) {
+            return refused(
+              `the archive holds no unbroken run of ${held.file} from ${window.from} to ${window.through}`,
+            );
+          }
+          records = await new Response(read).text();
+        }
+        const following = stored.files[at + 1];
+        const next =
+          window.through < held.records
+            ? { file: held.file, since: window.through }
+            : following === undefined
+              ? null
+              : { file: following.file, since: 0 };
+        const { from, through } = window;
+        return document({ ...stored, transcript: { file: held.file, from, through, records, next } });
       }
       if (call.name === "recall_session_search") {
         const { query, limit } = args.value;
@@ -3145,7 +3168,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (rawSessionId === undefined) {
       return request.method === "GET" ? v2SessionsList(db, caller) : error(405, "method not allowed");
     }
-    const target = decodeSegment(rawSessionId) ?? "";
+    const target = decodeSegment(rawSessionId);
+    if (target === null) return error(400, `${rawSessionId} is not a percent-encoded path segment`);
     // One session is read by any name a listing shows for it, and a handle carries the device
     // name, spaces and dots and all. Every other address here takes the session id alone.
     if (subresource === undefined && request.method === "GET") return v2Session(bucket, db, caller, target);

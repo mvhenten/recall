@@ -373,10 +373,17 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "recall_session_find",
     description:
-      "Read one session this user has on record, live or long over, on any host. Returns {session, matches, files, peeks, transcripts}: the session, how many sessions the name answered for (the most recently active is taken), the transcript files held with their sizes, its peeks, and each held file's stored transcript as JSONL keyed by file name. Read-only.",
+      "Read one session this user has on record, live or long over, on any host, and one window of its stored transcript. Returns {session, matches, files, peeks, transcript}: the session, how many sessions the name answered for (the most recently active is taken), the transcript files held with their sizes and record counts, its peeks, and transcript {file, from, through, records, next} holding the records of one file from ordinal from up to through, as JSONL. Pass next's file and since to read the following window; next is null once every file has been read. transcript is null where the session holds no files. Read-only.",
     inputSchema: schema(
       {
         session: text("The session, by its session id, the name it was given, or the handle a listing shows."),
+        file: text("The transcript file to read, as files names it. Defaults to the first one."),
+        since: {
+          type: "integer",
+          minimum: 0,
+          default: 0,
+          description: "How many records of the file to skip, as next gives it.",
+        },
       },
       ["session"],
     ),
