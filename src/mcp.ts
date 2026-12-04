@@ -1,5 +1,5 @@
 import manifest from "../.claude-plugin/plugin.json";
-import { MAX_CONNECTOR_HTML_BYTES } from "./artifacts";
+import { MAX_CONNECTOR_HTML_BYTES, type ReadPermission } from "./artifacts";
 import { type InboxPage, type InboxQuery, type InboxResult, parseInboxWait } from "./inbox";
 import { parseName } from "./model";
 import { TOOLS, toolArguments } from "./tools";
@@ -45,21 +45,89 @@ export type RunTool = (call: ToolCall) => Promise<ToolResult>;
 
 export type Authorize = () => Promise<RunTool | Response>;
 
-// Artifact bytes stay in the Worker; only the remaining tools cross to the tenant object.
+const ARTIFACT_TOOLS = ["recall_publish", "recall_artifacts", "recall_share", "recall_unshare"];
+
+const SHARE_MODES = {
+  recall_share: ["account", "link", "email"],
+  recall_unshare: ["account", "link", "email", "all"],
+} as const;
+
+type ArtifactRoute = (request: Request, name: string, rest: readonly string[]) => Promise<Response>;
+
+const refused = (reason: string): ToolResult => ({ ok: false, error: `recall: ${reason}` });
+
+const answerOf = async (response: Response): Promise<{ ok: true; value: Record<string, unknown> } | ToolResult> => {
+  const body: unknown = await response.json();
+  const result = isRecord(body) ? body : {};
+  if (response.ok) return { ok: true, value: result };
+  return refused(typeof result.error === "string" ? result.error : `artifact operation failed (${response.status})`);
+};
+
+// Link, email and all go through the shares route the dashboard and the CLI call, so its owner
+// check, caps and error strings hold here unchanged. Mode account goes through setRead.
+const shareTool = async (
+  tool: keyof typeof SHARE_MODES,
+  args: Record<string, unknown>,
+  route: ArtifactRoute,
+  setRead: (name: string, read: ReadPermission) => Promise<Response>,
+): Promise<ToolResult> => {
+  if (typeof args.name !== "string") return refused("name must be a kebab-case slug");
+  const name = parseName(args.name);
+  if (!name.ok) return refused(name.error);
+  const modes: readonly string[] = SHARE_MODES[tool];
+  const mode = modes.find((one) => one === args.mode);
+  if (mode === undefined) return refused(`mode must be one of ${modes.join(", ")}`);
+  if (mode === "email" && typeof args.address !== "string") return refused("mode email needs an address");
+  if (mode !== "email" && args.address !== undefined) return refused(`mode ${mode} takes no address`);
+  const sharing = tool === "recall_share";
+  if (mode === "account") {
+    const changed = await answerOf(await setRead(name.value, sharing ? "account" : "private"));
+    if (!("value" in changed)) return changed;
+    const { artifact } = changed.value;
+    if (!sharing) return { ok: true, text: JSON.stringify({ artifact }) };
+    return { ok: true, text: JSON.stringify({ artifact, address: isRecord(artifact) ? artifact.url : undefined }) };
+  }
+  const collection = new URL(`https://recall/v2/artifacts/${name.value}/shares`);
+  let request: Request;
+  if (sharing) {
+    const body = mode === "email" ? { mode, address: args.address } : { mode };
+    request = new Request(collection, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } else {
+    if (mode === "link") collection.search = "link";
+    if (mode === "email" && typeof args.address === "string") collection.searchParams.set("email", args.address);
+    if (mode === "all") collection.searchParams.set("all", "true");
+    request = new Request(collection, { method: "DELETE" });
+  }
+  const changed = await answerOf(await route(request, name.value, ["shares"]));
+  if (!("value" in changed)) return changed;
+  const read = await answerOf(await route(new Request(`https://recall/v2/artifacts/${name.value}`), name.value, []));
+  if (!("value" in read)) return read;
+  return { ok: true, text: JSON.stringify({ artifact: read.value.artifact, ...changed.value }) };
+};
+
+// Artifact bytes and shares stay in the Worker; only the remaining tools cross to the tenant object.
 export const authenticatedTools =
   (
     publish: (name: string, bytes: Uint8Array) => Promise<Response>,
     artifacts: (params: URLSearchParams) => Promise<Response>,
+    route: ArtifactRoute,
+    setRead: (name: string, read: ReadPermission) => Promise<Response>,
     tenant: RunTool,
   ): RunTool =>
   async (call) => {
-    if (call.name !== "recall_publish" && call.name !== "recall_artifacts") return tenant(call);
-    const refused = (reason: string): ToolResult => ({ ok: false, error: `recall: ${reason}` });
+    if (!ARTIFACT_TOOLS.includes(call.name)) return tenant(call);
     const definition = toolNamed(call.name);
     if (definition === undefined) return refused(`no tool named ${call.name}`);
     const parsed = toolArguments(definition, call.arguments);
     if (!parsed.ok) return refused(parsed.error);
     const args = parsed.value;
+    if (call.name === "recall_share" || call.name === "recall_unshare") {
+      return shareTool(call.name, args, route, setRead);
+    }
     let response: Response;
     if (call.name === "recall_publish") {
       if (typeof args.name !== "string") return refused("name must be a kebab-case slug");
@@ -103,6 +171,10 @@ export const authenticatedTools =
         if (typeof args.limit !== "number" || !Number.isInteger(args.limit) || args.limit < 1 || args.limit > 100)
           return refused("limit must be a whole number from 1 to 100");
         params.set("limit", String(args.limit));
+      }
+      if (args.shares !== undefined) {
+        if (typeof args.shares !== "boolean") return refused("shares must be true or false");
+        if (args.shares) params.set("shares", "true");
       }
       response = await artifacts(params);
     }
@@ -184,7 +256,7 @@ const callResult = async (id: Id, params: unknown, run: RunTool): Promise<Respon
   const args = params.arguments;
   if (args !== undefined && !isRecord(args)) {
     const text = `${tool.name} takes its arguments as a JSON object`;
-    if (tool.name === "recall_publish" || tool.name === "recall_artifacts") {
+    if (ARTIFACT_TOOLS.includes(tool.name)) {
       return reply(id, { content: [{ type: "text", text: `recall: ${text}` }], isError: true });
     }
     return refuse(id, INVALID_PARAMS, text, 200);

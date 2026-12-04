@@ -113,42 +113,42 @@ Tag a memory `standard` to make it a standing instruction. The MCP initialize re
 
 One row per operation, so a command or a tool added to one side shows up here as a gap on the other. "stdio" is `recall mcp`; "connector" is [the custom connector](#custom-connector); a tool with neither note is on both. "Host-local" is a command that reads or writes this host's own disk or processes, which a remote MCP client has none of, so it has no tool on purpose.
 
-| Operation                              | CLI                                                        | MCP                                        |
-| -------------------------------------- | ---------------------------------------------------------- | ------------------------------------------ |
-| Search memories                        | `recall search`                                            | `recall_search`                            |
-| Read one memory                        | `recall get`                                               | `recall_get`                               |
-| List memories                          | `recall list`                                              | `recall_list`                              |
-| Save a memory                          | `recall save`                                              | `recall_save`                              |
-| Change a memory                        | `recall edit`                                              | `recall_edit`                              |
-| Delete a memory                        | `recall delete`                                            | `recall_delete`                            |
-| Memories for a prompt                  | `recall inject`                                            | none: the prompt hook's own read           |
-| Post to the inbox                      | `recall inbox post`                                        | `recall_inbox_post`                        |
-| Read unread inbox messages             | `recall inbox unread`                                      | `recall_inbox_unread`                      |
-| Wait for inbox messages                | none                                                       | `recall_inbox_wait` (connector)            |
-| Read one inbox thread                  | `recall inbox thread`                                      | `recall_inbox_thread`                      |
-| Acknowledge inbox messages             | `recall inbox read`                                        | `recall_inbox_mark_read`                   |
-| Publish an artifact                    | `recall publish`                                           | `recall_publish`                           |
-| List artifacts                         | `recall artifacts`                                         | `recall_artifacts`                         |
-| Adopt untyped artifacts                | `recall artifacts --adopt`                                 | none: run once per deployment              |
-| Remove an artifact                     | `recall unpublish`                                         | `recall_unpublish` (stdio)                 |
-| Share, list shares, revoke shares      | `recall share`, `shares`, `unshare`                        | none, see [sharing](#sharing-one-artifact) |
-| List devices                           | `recall devices`                                           | `recall_devices` (connector)               |
-| Revoke a device                        | `recall devices --revoke`                                  | not yet                                    |
-| List live sessions                     | `recall sessions`                                          | `recall_sessions` (connector)              |
-| Print one stored session               | `recall sessions --find`                                   | not yet                                    |
-| Search stored sessions                 | `recall sessions --search`                                 | not yet                                    |
-| Name a session                         | `recall sessions --label --as`                             | not yet                                    |
-| Peek at a session                      | `recall sessions --peek`                                   | `recall_peek`                              |
-| Restore a transcript onto this host    | `recall sessions --restore`                                | none: host-local                           |
-| Sync, end, adopt and backfill sessions | `recall sessions --sync`, `--end`, `--adopt`, `--backfill` | none: host-local                           |
-| Send news                              | `recall send`                                              | `recall_send`                              |
-| Send an order                          | `recall order`                                             | `recall_order` (stdio)                     |
-| Post to, read and take from the board  | `recall post`, `board`, `pickup`                           | none                                       |
-| Usage by bucket, repository and model  | `recall usage`                                             | `recall_usage` (connector)                 |
-| Usage per session                      | `recall session-usage`                                     | `recall_session_usage` (connector)         |
-| Sign in, sign out                      | `recall login`, `logout`                                   | none: host-local                           |
-| Listen, summarise a peek               | `recall listen`, `peek-run`                                | none: host-local                           |
-| Repo tag, settings, update, serve MCP  | `recall repo`, `config`, `update`, `mcp`                   | none: host-local                           |
+| Operation                              | CLI                                                        | MCP                                          |
+| -------------------------------------- | ---------------------------------------------------------- | -------------------------------------------- |
+| Search memories                        | `recall search`                                            | `recall_search`                              |
+| Read one memory                        | `recall get`                                               | `recall_get`                                 |
+| List memories                          | `recall list`                                              | `recall_list`                                |
+| Save a memory                          | `recall save`                                              | `recall_save`                                |
+| Change a memory                        | `recall edit`                                              | `recall_edit`                                |
+| Delete a memory                        | `recall delete`                                            | `recall_delete`                              |
+| Memories for a prompt                  | `recall inject`                                            | none: the prompt hook's own read             |
+| Post to the inbox                      | `recall inbox post`                                        | `recall_inbox_post`                          |
+| Read unread inbox messages             | `recall inbox unread`                                      | `recall_inbox_unread`                        |
+| Wait for inbox messages                | none                                                       | `recall_inbox_wait` (connector)              |
+| Read one inbox thread                  | `recall inbox thread`                                      | `recall_inbox_thread`                        |
+| Acknowledge inbox messages             | `recall inbox read`                                        | `recall_inbox_mark_read`                     |
+| Publish an artifact                    | `recall publish`                                           | `recall_publish`                             |
+| List artifacts                         | `recall artifacts`                                         | `recall_artifacts`                           |
+| Adopt untyped artifacts                | `recall artifacts --adopt`                                 | none: run once per deployment                |
+| Remove an artifact                     | `recall unpublish`                                         | `recall_unpublish` (stdio)                   |
+| Share, list shares, revoke shares      | `recall share`, `shares`, `unshare`                        | `recall_share`, `recall_unshare` (connector) |
+| List devices                           | `recall devices`                                           | `recall_devices` (connector)                 |
+| Revoke a device                        | `recall devices --revoke`                                  | not yet                                      |
+| List live sessions                     | `recall sessions`                                          | `recall_sessions` (connector)                |
+| Print one stored session               | `recall sessions --find`                                   | not yet                                      |
+| Search stored sessions                 | `recall sessions --search`                                 | not yet                                      |
+| Name a session                         | `recall sessions --label --as`                             | not yet                                      |
+| Peek at a session                      | `recall sessions --peek`                                   | `recall_peek`                                |
+| Restore a transcript onto this host    | `recall sessions --restore`                                | none: host-local                             |
+| Sync, end, adopt and backfill sessions | `recall sessions --sync`, `--end`, `--adopt`, `--backfill` | none: host-local                             |
+| Send news                              | `recall send`                                              | `recall_send`                                |
+| Send an order                          | `recall order`                                             | `recall_order` (stdio)                       |
+| Post to, read and take from the board  | `recall post`, `board`, `pickup`                           | none                                         |
+| Usage by bucket, repository and model  | `recall usage`                                             | `recall_usage` (connector)                   |
+| Usage per session                      | `recall session-usage`                                     | `recall_session_usage` (connector)           |
+| Sign in, sign out                      | `recall login`, `logout`                                   | none: host-local                             |
+| Listen, summarise a peek               | `recall listen`, `peek-run`                                | none: host-local                             |
+| Repo tag, settings, update, serve MCP  | `recall repo`, `config`, `update`, `mcp`                   | none: host-local                             |
 
 ## Settings
 
@@ -487,7 +487,7 @@ recall unshare q3-report --email reader@example.com
 recall unshare q3-report --all
 ```
 
-The owner creates, extends and revokes from `/dashboard/artifacts/<name>/shares` as well, reached from each row of the Artifacts tab and from the bar an owner sees on their own document and player pages. **No MCP tool shares or unshares**: a tool minting a bypassed public address for any artifact would give a prompt-injected session a way out, so `recall_artifacts` carries each artifact's live share count and an agent can read what is shared and change none of it.
+The owner creates, extends and revokes from `/dashboard/artifacts/<name>/shares` as well, reached from each row of the Artifacts tab and from the bar an owner sees on their own document and player pages. The connector shares and unshares through `recall_share` and `recall_unshare`, for the caller's own artifacts only, and its link, email and revoke calls go through the same shares route the dashboard and the CLI use. Cost: a prompt-injected session in a connected client can publish text and mint a link that anyone holding it opens with no sign-in. `recall mcp` on stdio has neither tool.
 
 A share address reaches one artifact's page, the files that artifact's own manifest names and the player's script under that share's base, and nothing else on the host: it cannot reach a second artifact, any listing, any API route, any page of the dashboard or any method but GET, and it mints no Access session on the dashboard hostname. Liveness is a predicate on every read and never a state a row is moved into, so nothing sweeps: an expired row is invisible everywhere, and a read of its own address past its expiry deletes it by its primary key and answers the same 404 an unknown token gets. An unknown token costs one read and no write. An unpublish takes every share on the name with it, and a republish leaves them alone.
 
@@ -509,11 +509,13 @@ A client with no shell reaches recall as a custom connector, without the CLI: th
 https://recall.example.com/mcp
 ```
 
-Paste that URL into the client's add-a-connector form. It serves nineteen tools. Fourteen carry the names `recall mcp` serves on stdio: `recall_search`, `recall_get`, `recall_list`, `recall_save`, `recall_edit`, `recall_delete`, `recall_send`, `recall_peek`, `recall_publish`, `recall_artifacts`, `recall_inbox_post`, `recall_inbox_unread`, `recall_inbox_thread` and `recall_inbox_mark_read`. Five are its own: `recall_sessions` and `recall_devices` answer what the commands of those names print, so a client with no shell reads the handles and hosts `recall_send` and `recall_peek` take, and `recall_usage` and `recall_session_usage` answer what [the Stats tab](#dashboard) draws. The fifth, `recall_inbox_wait`, waits for retained unread [inbox messages](#user-inbox).
+Paste that URL into the client's add-a-connector form. It serves twenty-one tools. Fourteen carry the names `recall mcp` serves on stdio: `recall_search`, `recall_get`, `recall_list`, `recall_save`, `recall_edit`, `recall_delete`, `recall_send`, `recall_peek`, `recall_publish`, `recall_artifacts`, `recall_inbox_post`, `recall_inbox_unread`, `recall_inbox_thread` and `recall_inbox_mark_read`. Seven are its own: `recall_sessions` and `recall_devices` answer what the commands of those names print, so a client with no shell reads the handles and hosts `recall_send` and `recall_peek` take, and `recall_usage` and `recall_session_usage` answer what [the Stats tab](#dashboard) draws. `recall_inbox_wait` waits for retained unread [inbox messages](#user-inbox), and `recall_share` and `recall_unshare` change who reads an artifact.
 
 The connector’s `recall_publish` takes `{name, content}` with self-contained HTML, preserved verbatim up to 16,777,216 UTF-8 bytes. It creates a private site containing `index.html`, with title equal to its kebab-case name. Publishing your own site again replaces its HTML at the same URL and preserves metadata, permissions, shares and creation time; another user’s artifact or a non-site is refused. It returns artifact metadata, never the HTML.
 
-`recall_artifacts` lists your artifacts with optional `query` (up to 2,000 characters), `type` (`site`, `document`, `audio`), `sort` (`newest`, `name`, `largest`), `limit` (1–100, default 20) and `cursor` (up to 2,048 characters). It returns `{artifacts, nextCursor, total, cut}`; pass `nextCursor` to continue until it is empty. Local publishing still reads files from disk, and unpublishing stays on the CLI and stdio. This is the lane for a client with no shell; a host that has one uses the CLI.
+`recall_artifacts` lists your artifacts with optional `query` (up to 2,000 characters), `type` (`site`, `document`, `audio`), `sort` (`newest`, `name`, `largest`), `limit` (1–100, default 20), `cursor` (up to 2,048 characters) and `shares`, which adds each artifact's live shares. It returns `{artifacts, nextCursor, total, cut}`; pass `nextCursor` to continue until it is empty. Local publishing still reads files from disk, and unpublishing stays on the CLI and stdio. This is the lane for a client with no shell; a host that has one uses the CLI.
+
+`recall_share` and `recall_unshare` take `{name, mode, address}`, and neither has a default mode. Mode `account` sets read to `account` or back to `private` by republishing the artifact with every file kept, so each change copies its files into a new revision, and a name another account already reads is refused with a 409. Modes `link` and `email` make or revoke one share, and `recall_unshare` mode `all` revokes every share and leaves read as it is. `address` is required for `email` and refused for any other mode. Another account's artifact is refused with a 403, or with a 404 when the caller cannot read it. A link or email share expires thirty days after it is made.
 
 `recall_peek` takes one session and never a host, since one summariser answers for one session. It asks and reads back the way [a peek from a host does](#taking-a-peek), and a call still pending when the read back runs out answers `Pending`, which a later call asks afresh.
 

@@ -33,6 +33,7 @@ import {
   parseFilePath,
   parseManifest,
   RAW_INLINE_BYTES,
+  type ReadPermission,
   readArtifactFile,
 } from "./artifacts";
 import { type BoardAddress, type BoardPost, type BoardTaker, parseV2Post } from "./board";
@@ -516,6 +517,13 @@ export interface AccountApi {
     bytes: Uint8Array,
   ): Promise<Response>;
   listArtifacts(account: AccountDb, store: ArtifactStore, caller: Caller, params: URLSearchParams): Promise<Response>;
+  setArtifactRead(
+    account: AccountDb,
+    store: ArtifactStore,
+    caller: Caller,
+    name: string,
+    read: ReadPermission,
+  ): Promise<Response>;
 
   artifacts(
     request: Request,
@@ -3237,6 +3245,29 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       url.search = params.toString();
       return artifactsListing(url, account, store, host, caller.userId, deps.now());
     },
+    // Read changes only through a publish, so the name-claim rules of a publish apply unchanged.
+    async setArtifactRead(account, store, caller, name, read) {
+      const host = deps.artifacts;
+      if (host === null)
+        return error(404, "this recall publishes no artifacts; its deployment names no artifact hostname");
+      const record = await resolveArtifact(account, store, caller.userId, name);
+      if (record === null) return error(404, `no artifact named ${name}`);
+      if (record.ownerUserId !== caller.userId) return error(403, "only an artifact's owner shares it");
+      if (record.read === read) {
+        return json({
+          artifact: viewOf(host, record, await sharesHeld(account, host, record, caller.userId, deps.now())),
+        });
+      }
+      const manifest: Manifest = {
+        type: record.type,
+        title: record.title,
+        description: record.description,
+        read,
+        write: record.write,
+        files: record.files.map((file) => ({ path: file.path, keep: true })),
+      };
+      return publishArtifact(account, store, host, caller, name, manifest, "replace", async () => null);
+    },
     tool(made: ToolCall, env: TenantEnv, caller: Caller): Promise<ToolResult> {
       return runTool(env, caller)(made);
     },
@@ -3887,6 +3918,8 @@ export const createApp = (deps: Deps): App => {
       return authenticatedTools(
         (name, bytes) => account.publishContent(env.DB, store, caller, name, bytes),
         (params) => account.listArtifacts(env.DB, store, caller, params),
+        (made, name, rest) => account.artifacts(made, new URL(made.url), env.DB, store, caller, name, rest),
+        (name, read) => account.setArtifactRead(env.DB, store, caller, name, read),
         (made) =>
           made.name === "recall_inbox_wait"
             ? waitInbox(

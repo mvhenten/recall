@@ -208,6 +208,11 @@ const INBOX_TOOLS: ToolDefinition[] = [
   },
 ];
 
+const ARTIFACT_NAME = { type: "string", minLength: 1, maxLength: 100, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" };
+
+const SHARE_RULES =
+  "A share is for the owner's own artifact, and another user's artifact is refused. A page someone called confidential stays private unless its owner says otherwise. A link share opens with no sign-in for anyone holding the URL.";
+
 export const TOOLS: ToolDefinition[] = [
   ...INBOX_TOOLS,
   {
@@ -216,7 +221,7 @@ export const TOOLS: ToolDefinition[] = [
       "Publish self-contained HTML as a private site with index.html. A new site uses its name as title. Republishing your own site replaces its HTML at the same URL, preserving title, description, permissions, shares and creation time. Refuses non-sites and other users' artifacts. Returns ArtifactView metadata, never the HTML.",
     inputSchema: schema(
       {
-        name: { type: "string", minLength: 1, maxLength: 100, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" },
+        name: ARTIFACT_NAME,
         content: {
           type: "string",
           minLength: 1,
@@ -231,14 +236,39 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "recall_artifacts",
     description:
-      "List your published artifacts. Returns {artifacts: ArtifactView[], nextCursor, total, cut}. Pass nextCursor for the next page; an empty cursor ends pagination.",
+      "List your published artifacts. Returns {artifacts: ArtifactView[], nextCursor, total, cut}. Pass nextCursor for the next page; an empty cursor ends pagination. Pass shares true to list the live shares on each of your own artifacts.",
     inputSchema: schema({
       query: { type: "string", maxLength: 2_000, default: "" },
       type: { type: "string", enum: ["site", "document", "audio"] },
       sort: { type: "string", enum: ["newest", "name", "largest"], default: "newest" },
       limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
       cursor: { type: "string", maxLength: 2_048, default: "" },
+      shares: { type: "boolean", default: false, description: "List each artifact's live shares." },
     }),
+  },
+  {
+    name: "recall_share",
+    description: `Share one of your own artifacts. ${SHARE_RULES} Mode account lets every invited email read it at its own address. Mode link returns an address that anyone holding it opens with no sign-in, and a second link replaces the first. Mode email lets one address open it after a one-time PIN sign-in. A link or email share expires 30 days after it is made.`,
+    inputSchema: schema(
+      {
+        name: ARTIFACT_NAME,
+        mode: { type: "string", enum: ["account", "link", "email"] },
+        address: text("The email address to share with. Required for mode email and refused for any other mode."),
+      },
+      ["name", "mode"],
+    ),
+  },
+  {
+    name: "recall_unshare",
+    description: `Unshare one of your own artifacts. ${SHARE_RULES} Mode account returns it to owner-only reading and keeps its shares. Mode link revokes the link, mode email revokes one address, and mode all revokes every share and keeps its read setting.`,
+    inputSchema: schema(
+      {
+        name: ARTIFACT_NAME,
+        mode: { type: "string", enum: ["account", "link", "email", "all"] },
+        address: text("The email address to revoke. Required for mode email and refused for any other mode."),
+      },
+      ["name", "mode"],
+    ),
   },
   {
     name: "recall_search",
