@@ -76,6 +76,7 @@ import {
   type Tab,
   TRANSCRIPT_SCRIPT_PATH,
   TRANSCRIPT_SEGMENT,
+  TRANSCRIPT_STEP_BYTES,
   type TranscriptPlan,
   tabForPath,
   transcriptScript,
@@ -367,7 +368,7 @@ import {
   type UsageReport,
   usageReport,
 } from "./tools";
-import type { RecordReach } from "./transcript-plan";
+import { followedRecords, type RecordReach } from "./transcript-plan";
 import { agentName, readTurns } from "./turns";
 import {
   deviceView,
@@ -2566,6 +2567,23 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return document({ name: written.memory.name, created: written.created, tags: written.memory.tags });
     };
     const reported = (read: Parsed<unknown>): ToolResult => (read.ok ? document(read.value) : refused(read.error));
+    const route = (method: string, path: string, body?: unknown): Promise<Response> => {
+      const init: RequestInit =
+        body === undefined
+          ? { method }
+          : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+      return api(new Request(`https://recall${path}`, init), env, caller);
+    };
+    const failed = async (response: Response): Promise<ToolResult> => {
+      const answer: { error: string } = await response.json();
+      return refused(answer.error);
+    };
+    // A route that answers 204 has no document of its own, so the tool answers `done` for it.
+    const routed = async (method: string, path: string, body?: unknown, done?: unknown): Promise<ToolResult> => {
+      const response = await route(method, path, body);
+      if (!response.ok) return failed(response);
+      return document(response.status === 204 ? done : await response.json());
+    };
     return async (call: ToolCall): Promise<ToolResult> => {
       const definition = TOOLS.find((tool) => tool.name === call.name);
       if (definition === undefined) return refused(`no tool named ${call.name}`);
@@ -2681,6 +2699,90 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
           delay,
         );
         return document({ sessionId: toSessionId, peek });
+      }
+      // These four ask the /v2 route `recall sessions` and `recall devices` call, so its owner
+      // checks, its name resolution and the document it answers hold here unchanged.
+      if (call.name === "recall_session_find") {
+        const { session, file, since } = args.value;
+        if (
+          typeof session !== "string" ||
+          session === "" ||
+          session === "." ||
+          session === ".." ||
+          session.includes("/")
+        ) {
+          return refused("session must be a session id, a name or a handle, and cannot be empty, . or .. or hold /");
+        }
+        if (file !== undefined && typeof file !== "string") return refused("file must be a string");
+        const cursor = parseRecordCursor(since === undefined ? "0" : typeof since === "number" ? String(since) : null);
+        if (!cursor.ok) return refused(cursor.error);
+        const found = await route("GET", `/v2/sessions/${encodeURIComponent(session)}`);
+        if (!found.ok) return failed(found);
+        const stored: { session: { sessionId: string }; files: RecordedFile[] } = await found.json();
+        // One window of one file, read forward as the dashboard follows a file, and where to read
+        // on from: the rest of this file, then the next file the session holds.
+        const at = file === undefined ? 0 : stored.files.findIndex((held) => held.file === file);
+        const held = stored.files[at];
+        if (held === undefined) {
+          if (file === undefined) return document({ ...stored, transcript: null });
+          return refused(`session ${stored.session.sessionId} has no ${file} on record`);
+        }
+        const { sessionId } = stored.session;
+        const bucket = env.TRANSCRIPTS;
+        const spans = await recordSpansSince(bucket, userId, sessionId, held.file, cursor.value);
+        if (cursor.value > 0 && spans[0]?.from !== cursor.value) {
+          return refused(`since must be 0 or a since next gave; no append of ${held.file} starts at ${cursor.value}`);
+        }
+        const window = followedRecords(spans, cursor.value, TRANSCRIPT_STEP_BYTES);
+        let records = "";
+        if (window.through > window.from) {
+          const read = await readRecordWindow(bucket, userId, sessionId, held.file, window.from, window.through);
+          if (read === null) {
+            return refused(
+              `the archive holds no unbroken run of ${held.file} from ${window.from} to ${window.through}`,
+            );
+          }
+          records = await new Response(read).text();
+        }
+        const following = stored.files[at + 1];
+        const next =
+          window.through < held.records
+            ? { session: sessionId, file: held.file, since: window.through }
+            : following === undefined
+              ? null
+              : { session: sessionId, file: following.file, since: 0 };
+        const { from, through } = window;
+        return document({ ...stored, transcript: { file: held.file, from, through, records, next } });
+      }
+      if (call.name === "recall_session_search") {
+        const { query, limit } = args.value;
+        if (typeof query !== "string") return refused("query must be a string");
+        if (limit !== undefined && typeof limit !== "number") return refused("limit must be a number");
+        const params = new URLSearchParams({ q: query });
+        if (limit !== undefined) params.set("limit", String(limit));
+        return routed("GET", `/v2/history?${params}`);
+      }
+      // A label names a session as a send or a peek names one, which is how `recall sessions
+      // --label` resolves it before it calls the route.
+      if (call.name === "recall_session_label") {
+        const { session, label } = args.value;
+        if (typeof session !== "string" || typeof label !== "string") {
+          return refused("session and label must be strings");
+        }
+        const target = await addressed(env, userId, session, deps.now());
+        if (!target.ok) return refused(target.error);
+        const { toSessionId } = target.value;
+        if (toSessionId === "") {
+          return refused(
+            `${session} names a host, and a label names one session; name a session as recall_sessions shows it`,
+          );
+        }
+        return routed("PUT", `/v2/sessions/${toSessionId}/label`, { label }, { sessionId: toSessionId, label });
+      }
+      if (call.name === "recall_device_revoke") {
+        const { device } = args.value;
+        if (typeof device !== "string") return refused("device must be a string");
+        return routed("DELETE", `/v2/devices/${encodeURIComponent(device)}`, undefined, { revoked: device });
       }
       if (call.name === "recall_usage") return reported(await usage(db, userId, args.value));
       if (call.name === "recall_session_usage") return reported(await sessionUsage(db, userId, args.value));
@@ -3069,7 +3171,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (rawSessionId === undefined) {
       return request.method === "GET" ? v2SessionsList(db, caller) : error(405, "method not allowed");
     }
-    const sessionId = parseSessionId(decodeSegment(rawSessionId) ?? "");
+    const target = decodeSegment(rawSessionId);
+    if (target === null) return error(400, `${rawSessionId} is not a percent-encoded path segment`);
+    // One session is read by any name a listing shows for it, and a handle carries the device
+    // name, spaces and dots and all. Every other address here takes the session id alone.
+    if (subresource === undefined && request.method === "GET") return v2Session(bucket, db, caller, target);
+    const sessionId = parseSessionId(target);
     if (!sessionId.ok) return error(400, sessionId.error);
     if (subresource === "usage") return v2Usage(request, db, caller, sessionId.value);
     if (subresource === "records") return v2Records(request, bucket, db, caller, sessionId.value);
@@ -3080,7 +3187,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return v2Transcript(request, url, bucket, db, caller, sessionId.value);
     }
     if (subresource !== undefined) return error(404, "not found");
-    if (request.method === "GET") return v2Session(bucket, db, caller, sessionId.value);
     if (request.method === "PUT") {
       const input = parseSessionSync(await readJson(request));
       if (!input.ok) return error(400, input.error);
@@ -3214,12 +3320,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return request.method === "POST" ? v2SendMessage(request, env, caller) : error(405, "method not allowed");
   };
 
+  const api = (request: Request, env: TenantEnv, caller: Caller): Promise<Response> => {
+    const url = new URL(request.url);
+    const [, collection, rawName, ...rest] = url.pathname.split("/").filter((part) => part !== "");
+    return routeV2(request, url, env, caller, collection, rawName, rest);
+  };
+
   return {
-    api(request: Request, env: TenantEnv, caller: Caller): Promise<Response> {
-      const url = new URL(request.url);
-      const [, collection, rawName, ...rest] = url.pathname.split("/").filter((part) => part !== "");
-      return routeV2(request, url, env, caller, collection, rawName, rest);
-    },
+    api,
     dashboard,
     artifacts,
     async publishContent(account, store, caller, name, bytes) {
