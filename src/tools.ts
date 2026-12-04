@@ -363,6 +363,49 @@ export const TOOLS: ToolDefinition[] = [
     inputSchema: schema({}),
   },
   {
+    name: "recall_device_revoke",
+    description:
+      "Sign one host out, by the device id recall_devices shows. Its token stops working and its live sessions stop taking messages. This connector is not a host and is not revoked here. Returns {revoked: deviceId}.",
+    inputSchema: schema({ device: text("The device id of the host to sign out, as recall_devices shows it.") }, [
+      "device",
+    ]),
+  },
+  {
+    name: "recall_session_find",
+    description:
+      "Read one session this user has on record, live or long over, on any host. Returns {session, matches, files, peeks}: the session, how many sessions the name answered for (the most recently active is taken), the transcript files held with their sizes, and its peeks. Read-only.",
+    inputSchema: schema(
+      {
+        session: text("The session, by its session id, the name it was given, or the handle a listing shows."),
+      },
+      ["session"],
+    ),
+  },
+  {
+    name: "recall_session_search",
+    description:
+      "Search the transcripts of every session this user has on record, by meaning and by words. Returns {hits}: each session that answered, with the stretch of its transcript that matched. Read-only.",
+    inputSchema: schema(
+      {
+        query: { type: "string", minLength: 1, maxLength: 2_000 },
+        limit: { type: "integer", minimum: 1, maximum: 50, default: 10 },
+      },
+      ["query"],
+    ),
+  },
+  {
+    name: "recall_session_label",
+    description:
+      "Name one live session. Every listing then shows the label over the name it was given, and recall_send and recall_peek take it as an address. An empty label clears the one on record. Returns {sessionId, label}.",
+    inputSchema: schema(
+      {
+        session: text("The session to name, by the handle or the name recall_sessions shows, or by its session id."),
+        label: text("The name to give it; empty clears the label."),
+      },
+      ["session", "label"],
+    ),
+  },
+  {
     name: "recall_send",
     description:
       "Message one Claude Code session running on a host signed in as this user, named by the handle recall_sessions shows, or every session on a host named by its label or as recall_devices shows it. The message arrives as a user turn there. recall_peek says what one session is doing without interrupting it.",

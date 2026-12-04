@@ -15,7 +15,7 @@ import {
   type ToolDefinition,
 } from "../src/tools";
 import type { V2Peek } from "../src/v2";
-import { ARTIFACT_AUDIENCE, type Client, harness, MCP_PROTOCOL_VERSION } from "./harness";
+import { ARTIFACT_AUDIENCE, type Client, harness, MCP_PROTOCOL_VERSION, tenantRows } from "./harness";
 
 const MODERN = "2026-07-28";
 const MODERN_META = { "io.modelcontextprotocol/protocolVersion": MODERN };
@@ -161,6 +161,7 @@ describe("the connector handshake", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "recall_artifacts",
       "recall_delete",
+      "recall_device_revoke",
       "recall_devices",
       "recall_edit",
       "recall_get",
@@ -175,6 +176,9 @@ describe("the connector handshake", () => {
       "recall_save",
       "recall_search",
       "recall_send",
+      "recall_session_find",
+      "recall_session_label",
+      "recall_session_search",
       "recall_session_usage",
       "recall_sessions",
       "recall_share",
@@ -523,6 +527,105 @@ describe("the connector's tools", () => {
     const one = listed.sessions[0];
     const answered = await mcp.json("recall_send", { to: (one?.name ?? "").toUpperCase(), message: "ship it" });
     expect(answered).toMatchObject({ toSessionId: one?.sessionId, sessions: 1, handles: [one?.name] });
+  });
+});
+
+describe("stored sessions and hosts from the connector", () => {
+  // Two accounts, each with a connector, and a host of the first holding one session it ended.
+  const hosted = async () => {
+    const h = await harness();
+    const userId = `user-${crypto.randomUUID()}`;
+    const email = await h.invite(`owner-${crypto.randomUUID()}@example.com`, userId);
+    const mcp = await h.connector(email);
+    const laptop = h.clientWithToken(await h.login(email, "laptop"), userId);
+    const said = JSON.stringify({
+      type: "user",
+      timestamp: new Date(h.now()).toISOString(),
+      origin: { kind: "human" },
+      message: { content: "the quarterly reconciliation runs against the ledger snapshot" },
+    });
+    expect((await laptop.sync("s-ship", { host: "laptop", lastActivityAt: h.now() })).status).toBe(204);
+    expect((await laptop.v2.records("s-ship", "main", 0, [said])).status).toBe(200);
+    const other = await h.connector(await h.invite(`other-${crypto.randomUUID()}@example.com`));
+    return { h, userId, mcp, laptop, other };
+  };
+
+  // Every row of the account's own store, so a read is seen to leave all of them as they were.
+  const everyRow = async (userId: string): Promise<string> => {
+    const tables = await tenantRows<{ name: string }>(
+      userId,
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT LIKE '_cf%' ORDER BY name",
+    );
+    const rows = await Promise.all(tables.map(({ name }) => tenantRows(userId, `SELECT * FROM "${name}"`)));
+    return JSON.stringify(rows);
+  };
+
+  it("finds and searches a session as the routes answer, and writes nothing", async () => {
+    const { userId, mcp, laptop } = await hosted();
+    expect((await laptop.v2.end("s-ship")).status).toBe(204);
+    const before = await everyRow(userId);
+    expect(before).toContain("reconciliation");
+
+    const found = await mcp.json("recall_session_find", { session: "s-ship" });
+    const hits = await mcp.json("recall_session_search", { query: "reconciliation ledger snapshot", limit: 5 });
+
+    expect(await everyRow(userId)).toBe(before);
+    expect(found).toEqual(await (await laptop.v2.session("s-ship")).json());
+    expect(hits).toEqual(await (await laptop.v2.searchHistory("reconciliation ledger snapshot", 5)).json());
+    expect(
+      (hits as { hits: Array<{ session: { sessionId: string } }> }).hits.map((hit) => hit.session.sessionId),
+    ).toEqual(["s-ship"]);
+    expect(await mcp.tool("recall_session_find", { session: "s-gone" }).catch((error: Error) => error.message)).toBe(
+      "recall: no session named s-gone",
+    );
+    expect(await mcp.tool("recall_session_search", { query: "x", limit: 51 }).catch((e: Error) => e.message)).toBe(
+      "recall: limit must be a whole number from 1 to 50",
+    );
+  });
+
+  it("labels a session of its own account and no other", async () => {
+    const { mcp, laptop, other } = await hosted();
+    const refused = await other
+      .tool("recall_session_label", { session: "s-ship", label: "deal sync" })
+      .catch((error: Error) => error.message);
+    expect(refused).toContain("no host or session named s-ship");
+
+    const [session] = (await mcp.json("recall_sessions")) as Array<{ handle: string }>;
+    expect(await mcp.json("recall_session_label", { session: session?.handle ?? "", label: "deal sync" })).toEqual({
+      sessionId: "s-ship",
+      label: "deal sync",
+    });
+    const read = (await (await laptop.v2.session("s-ship")).json()) as { session: { label: string } };
+    expect(read.session.label).toBe("deal sync");
+  });
+
+  it("revokes a host of its own account, never another's and never itself", async () => {
+    const { userId, mcp, laptop, other } = await hosted();
+    const listed = (await (await laptop.request("GET", "/v2/devices")).json()) as {
+      devices: Array<{ deviceId: string }>;
+    };
+    const deviceId = listed.devices[0]?.deviceId ?? "";
+    // The connector acts as a row of its own, made on its first call, which no listing shows.
+    expect(await mcp.json("recall_devices")).toHaveLength(1);
+    const [connector] = (
+      await env.DB.prepare("SELECT device_id FROM devices WHERE user_id = ? AND kind = 'connector'")
+        .bind(userId)
+        .all<{ device_id: string }>()
+    ).results;
+    const self = connector?.device_id ?? "";
+
+    expect(await other.tool("recall_device_revoke", { device: deviceId }).catch((e: Error) => e.message)).toBe(
+      `recall: no device ${deviceId}`,
+    );
+    expect((await laptop.request("DELETE", `/v2/devices/${self}`)).status).toBe(404);
+    expect(await mcp.tool("recall_device_revoke", { device: self }).catch((e: Error) => e.message)).toBe(
+      `recall: no device ${self}`,
+    );
+    expect((await laptop.request("GET", "/v2/devices")).status).toBe(200);
+
+    expect(await mcp.json("recall_device_revoke", { device: deviceId })).toEqual({ revoked: deviceId });
+    expect((await laptop.request("GET", "/v2/devices")).status).toBe(401);
+    expect(await mcp.json("recall_devices")).toEqual([]);
   });
 });
 
