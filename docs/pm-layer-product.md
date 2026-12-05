@@ -61,9 +61,9 @@ Recall has no tenants, members or roles. An account is one person, with the host
 | Chat agent  | A connector OAuth token on a call that names no session it can tie to that credential                        | Only with a Driver grant           |
 | Driver seat | Not a caller. A question can target it, and its holder answers                                               | -                                  |
 
-A1: A call acts as a session only when the session id it names is tied to the calling credential: the session record was synced with that device token, or, for a connector token, the session was bound through that connector sign-in. Any other session id is context only: it is recorded with the write and gives no session's rights, and the call acts as you (device token) or as the chat agent (connector token). Naming a session never adds the Driver.
+A1: A call acts as a session only when the session id it names is tied to the calling credential: the credential that first synced the session record, which recall keeps from that first sync on. Any other session id is context only: it is recorded with the write and gives no session's rights, and the call acts as you (device token) or as the chat agent (connector token). Naming a session never adds the Driver.
 
-A2: The Driver boundary is a credential recall verifies, not a label. A Driver action is accepted only from the dashboard sign-in, or from a connector token issued under a sign-in that carries a Driver grant and naming no session. You give that grant on the connector's consent page, behind Access, for that one sign-in; the tokens it issues carry the grant through every refresh, and the tokens of any other sign-in of the same client never do. A provider's connector sign-in is one you never grant, so a token in a harness never drives, whatever client it names. A device token never acts as the Driver.
+A2: The Driver boundary is a credential recall verifies, not a label. A Driver action is accepted only from the dashboard sign-in, or from a connector token issued under a sign-in that carries a Driver grant and naming no session. You give that grant on the connector's consent page, behind Access, for that one sign-in; the tokens it issues carry the grant through every refresh, and the tokens of any other sign-in of the same client never do. A sign-in loses eligibility for good, and any grant it holds, the first time recall sees it carry a harness: it syncs a session record or names a session on a write. A Driver call names no session. A device token never acts as the Driver.
 
 ## Spine items
 
@@ -215,7 +215,7 @@ Q2: Every message carries an envelope: sender, target, kind (question, answer or
 
 Q3: Recall sets every sender from the caller as [Parties](#parties) reads it. A chat agent's message names its client, and readers see it as that client acting for you. The answering party is the sender of the answer.
 
-Q4: Delivery rule: a question asked by a session names that session, and only such a question is delivered. For it, recall delivers `answer.posted` once for its answer and once for each later reply not posted by the asking session, to the webhooks the account registered for `answer.posted`, signed per [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) as today. Each delivery carries the question's session and the new message, so the provider that started that session wakes it with no change to its receiver. A question from you or a chat agent has no session to wake, and its thread is read in the inbox. Recall wakes no session itself.
+Q4: Delivery rule: a question that carries a session id, its wake address, is delivered, as today, whoever posted it; the wake address is a label that routes the delivery and grants nothing. For it, recall delivers `answer.posted` once for its answer and once for each later reply not posted with that same session id, to the webhooks the account registered for `answer.posted`, signed per [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) as today. Each delivery carries the question's session and the new message, so the provider that started that session wakes it with no change to its receiver. A question without a session id has nothing to wake, and its thread is read in the inbox. Recall wakes no session itself.
 
 Q5: You, a session or a chat agent asks. Ask the owner on an item targets its owner or foreman at the moment of asking.
 
@@ -289,7 +289,7 @@ R1: A reference is a typed link from an item to a URI: a GitHub issue, a GitHub 
 
 R2: An unfinished target is an open issue, an open or draft pull request, or an item not Done.
 
-R3: Each target shows its live state: an issue as open, completed or not planned; a pull request as draft, open, merged or closed; an item as its state; an artifact as its current version and open comments; a doc or file as File. A target recall cannot read shows Unknown with its last known state and when it was read. Unknown counts as unfinished. Recall reads GitHub without credentials, so a target in a private repository, or one GitHub will not answer for, reads Unknown.
+R3: Each target shows its live state: an issue as open, completed or not planned; a pull request as draft, open, merged or closed; an item as its state; an artifact as its current version and open comments; a doc or file as File. A target recall cannot read shows Unknown with its last known state and when it was read. Unknown counts as unfinished. Recall reads GitHub without credentials, so a target in a private repository, or one GitHub will not answer for, reads Unknown. A GitHub state always shows when it was read, and a page with many stale targets may show an older read than the item page does.
 
 R4: References never change a state. "Ready to close" and "waiting on" are hints, and the owner or foreman still transitions.
 
