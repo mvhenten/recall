@@ -996,7 +996,13 @@ describe("publishing from the connector", () => {
     expect(await served.text()).toBe(content);
     expect(served.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(served.headers.get("content-security-policy")).toContain("sandbox allow-scripts allow-downloads");
-    expect(await mcp.json("recall_artifacts")).toEqual({ artifacts: [first], nextCursor: "", total: 1, cut: false });
+    expect(await mcp.json("recall_artifacts")).toEqual({
+      artifacts: [first],
+      nextCursor: "",
+      total: 1,
+      cut: false,
+      counts: { total: 1, byType: [{ type: "site", count: 1 }] },
+    });
     h.advance(1000);
     const second = (await mcp.json("recall_publish", { name: "my-page", content: "<p>updated</p>" })) as ArtifactView;
     expect(second).toMatchObject({ url: first.url, createdAt: first.createdAt, updatedAt: h.now(), bytes: 14 });

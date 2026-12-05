@@ -255,7 +255,10 @@ describe("the /v2 memories", () => {
       minScore: 0.1,
     });
     const v1 = (scope: string[]) => parseSearch({ ...search(scope), mode: "hybrid" });
-    const v2 = (scope: string[]) => parseSearchMemories({ ...search(scope), mode: "Hybrid" });
+    const v2 = (scope: string[]) => {
+      const read = parseSearchMemories({ ...search(scope), mode: "Hybrid" });
+      return read.ok ? { ok: true, value: read.value.search } : read;
+    };
 
     for (const scope of [[], ["search"], ["storage", "search"], ["search", "storage"], ["search", "search"]]) {
       expect(v2(scope)).toEqual(v1(scope));
