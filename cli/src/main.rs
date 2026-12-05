@@ -706,7 +706,7 @@ fn update() -> Result<ExitCode> {
     if !status.success() {
         return Ok(ExitCode::from(1));
     }
-    if !listen::restart() {
+    if !listen::restart(None) {
         eprintln!(
             "recall updated, but the listener did not start again; this host archives nothing until you run recall listen --ensure (see {})",
             listen::state_dir().join("hooks.log").display()
@@ -1244,7 +1244,10 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                     }
                 }
             } else if restart {
-                listen::restart();
+                let digest = listen::token_digest(&config::load()?.token);
+                if !listen::restart(Some(&digest)) {
+                    bail!("the listener was not handed over to this token; see the hooks log");
+                }
             } else {
                 listen::run(&settings, ensure)?;
             }

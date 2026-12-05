@@ -64,18 +64,15 @@ pub fn lock_path() -> PathBuf {
 }
 
 /// The daemon holding the lock names itself here, so an update can end the one it replaced. The
-/// lock is still what says a daemon is running; this only says which process to signal.
+/// lock is still what says a daemon is running; this only says which process to signal. The same
+/// line, written in one rename, carries the SHA-256 of the token the daemon signed in with, so
+/// `--ensure` can tell a caller holding another token, such as a rotated connector token, from
+/// one the daemon already serves.
 pub fn pid_path() -> PathBuf {
     runtime_dir().join("listen.pid")
 }
 
-/// The SHA-256 of the token the running daemon signed in with, so `--ensure` can tell a caller
-/// holding another token, such as a rotated connector token, from one the daemon already serves.
-pub fn token_path() -> PathBuf {
-    runtime_dir().join("listen.token")
-}
-
-fn token_digest(token: &str) -> String {
+pub fn token_digest(token: &str) -> String {
     transcripts::hex(&Sha256::digest(token.as_bytes()))
 }
 
@@ -734,10 +731,7 @@ fn adopt_running(client: &Arc<Client>, scope: &Arc<adopt::Scope>, running: &Arc<
 /// The daemon runs on every host, because it is what carries this host's sessions to the service:
 /// their records, their usage and their transcripts. Messaging is the inbox alone, so a host that
 /// opted out of it keeps the carrier and holds no socket open.
-async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
-    let config = config::load()?;
-    std::fs::write(token_path(), token_digest(&config.token))
-        .with_context(|| format!("writing {}", token_path().display()))?;
+async fn serve(config: config::Config, archive_every: Duration, messaging: bool) -> Result<()> {
     let url = messaging.then(|| ws::listen_url(&config.endpoint)).transpose()?;
     let sessions_dir = sessions_dir();
     let client = Arc::new(Client::new(config.clone()));
@@ -886,7 +880,9 @@ pub fn run(settings: &Settings, ensure_only: bool) -> Result<()> {
     if ensure_only {
         if ensure(&path, spawn_daemon)? {
             eprintln!("recall: started the listener");
-        } else if std::fs::read_to_string(token_path()).ok() != Some(token_digest(&config::load()?.token)) {
+        } else if let Some((_, Some(digest))) = daemon(&path, &pid_path(), Path::new(PROCFS))
+            && digest != token_digest(&config::load()?.token)
+        {
             // Detached, so the handover outlives a hook that gives this call a few seconds.
             spawn_listen(&["listen", "--restart"])?;
             eprintln!("recall: handing the listener over to this token");
@@ -897,9 +893,21 @@ pub fn run(settings: &Settings, ensure_only: bool) -> Result<()> {
         eprintln!("recall: a listener is already running on this host");
         return Ok(());
     };
-    let _ = std::fs::write(pid_path(), format!("{}\n", std::process::id()));
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let outcome = runtime.block_on(serve(settings.archive_interval(), settings.messaging_enabled()));
+    let outcome = match config::load() {
+        Ok(config) => {
+            config::write_private(
+                &pid_path(),
+                &format!("{} {}\n", std::process::id(), token_digest(&config.token)),
+            )?;
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+            let outcome = runtime.block_on(serve(config, settings.archive_interval(), settings.messaging_enabled()));
+            // Dropping the runtime waits for the archive pass already running on the blocking pool,
+            // so its uploads and their checkpoints are written before the lock lets a successor in.
+            drop(runtime);
+            outcome
+        }
+        Err(error) => Err(error),
+    };
     log(
         &match &outcome {
             Ok(()) => "listen:stopped".to_string(),
@@ -912,46 +920,40 @@ pub fn run(settings: &Settings, ensure_only: bool) -> Result<()> {
     outcome
 }
 
-pub const HANDOVER: Duration = Duration::from_secs(5);
 const PROCFS: &str = "/proc";
 
 /// Whether the pid file names this host's own daemon, and not whatever process now owns a pid a
 /// daemon that was killed left behind: the runtime directory can outlive a reboot, so a stale pid
 /// file is ordinary. A pid is only signalled when a daemon really does hold the lock and that pid
 /// really is a recall process.
-fn daemon(lock: &Path, pid_file: &Path, procfs: &Path) -> Option<i32> {
-    let pid = std::fs::read_to_string(pid_file)
-        .ok()?
-        .trim()
-        .parse::<i32>()
-        .ok()
-        .filter(|pid| *pid > 1)?;
+///
+/// It answers the pid with the token digest the same read found beside it, so a caller decides
+/// on and signals one daemon. A pid file an earlier release wrote carries no digest. `/proc` is
+/// Linux's, so elsewhere no daemon is ever named and nothing is handed over.
+fn daemon(lock: &Path, pid_file: &Path, procfs: &Path) -> Option<(i32, Option<String>)> {
+    let text = std::fs::read_to_string(pid_file).ok()?;
+    let mut fields = text.split_whitespace();
+    let pid = fields.next()?.parse::<i32>().ok().filter(|pid| *pid > 1)?;
+    let digest = fields.next().map(str::to_string);
     if !matches!(Lock::acquire(lock), Ok(None)) {
         return None;
     }
     let argv = std::fs::read(procfs.join(pid.to_string()).join("cmdline")).ok()?;
     let first = argv.split(|byte| *byte == 0).next()?;
     let command = Path::new(OsStr::from_bytes(first)).file_name()?.to_str()?.to_string();
-    (command == "recall").then_some(pid)
+    (command == "recall").then_some((pid, digest))
 }
 
-/// Ends this host's daemon and waits for it to let the lock go. A pid file that names no daemon
-/// leaves everything alone, and the caller's own `ensure` is then what brings a listener up.
-fn stop(lock: &Path, pid_file: &Path, procfs: &Path, limit: Duration) -> bool {
-    let Some(pid) = daemon(lock, pid_file, procfs) else {
-        return false;
-    };
+/// Ends the daemon `daemon` named and waits for it to let the lock go, which it does once its
+/// last archive pass is written, however long that takes.
+fn stop(lock: &Path, pid: i32) -> bool {
     if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
         return false;
     }
-    let deadline = Instant::now() + limit;
-    while Instant::now() < deadline {
-        if matches!(Lock::acquire(lock), Ok(Some(_))) {
-            return true;
-        }
+    while !matches!(Lock::acquire(lock), Ok(Some(_))) {
         std::thread::sleep(Duration::from_millis(100));
     }
-    false
+    true
 }
 
 /// Hands the listener over to the binary now installed, answering whether this host has one. An
@@ -962,12 +964,17 @@ fn stop(lock: &Path, pid_file: &Path, procfs: &Path, limit: Duration) -> bool {
 /// Nothing here may fail the update, so the hooks log is where it reports — and a host left with
 /// no listener archives nothing at all until something runs `recall listen --ensure`, so the
 /// caller is told as well.
-pub fn restart() -> bool {
+///
+/// `keep` is the token digest a handover is for: a daemon already holding it is the one a
+/// concurrent handover just started, and is left running.
+pub fn restart(keep: Option<&str>) -> bool {
     let started = Instant::now();
-    let stopped = stop(&lock_path(), &pid_path(), Path::new(PROCFS), HANDOVER);
+    let running = daemon(&lock_path(), &pid_path(), Path::new(PROCFS));
+    let current = keep.is_some() && running.as_ref().is_some_and(|(_, digest)| digest.as_deref() == keep);
+    let stopped = !current && running.is_some_and(|(pid, _)| stop(&lock_path(), pid));
     let (outcome, listening) = match ensure(&lock_path(), spawn_daemon) {
         Ok(true) => ("listen:restarted".to_string(), true),
-        Ok(false) if stopped => ("listen:still-running".to_string(), true),
+        Ok(false) if stopped || current => ("listen:still-running".to_string(), true),
         // Nothing was stopped and the lock is held, so what holds it is the daemon this call meant
         // to replace, still running the binary the update wrote over.
         Ok(false) => ("listen:handover-failed".to_string(), false),
@@ -1229,33 +1236,40 @@ mod tests {
             std::fs::write(entry.join("cmdline"), argv.replace(' ', "\0")).unwrap();
             std::fs::write(&pid_file, format!("{pid}\n")).unwrap();
         };
-        let limit = Duration::from_millis(100);
 
         named(std::process::id(), "node --test");
-        assert!(
-            !stop(&lock, &pid_file, &procfs, limit),
+        assert_eq!(
+            daemon(&lock, &pid_file, &procfs),
+            None,
             "a pid now owned by something else is left alone"
         );
 
         named(std::process::id(), "/home/you/.cargo/bin/recall listen");
-        assert!(
-            !stop(&lock, &pid_file, &procfs, limit),
+        assert_eq!(
+            daemon(&lock, &pid_file, &procfs),
+            None,
             "a pid file no daemon stands behind is a stale one, whatever it names"
         );
 
         let mut standing_in = Command::new("sleep").arg("60").spawn().unwrap();
         named(standing_in.id(), "recall listen");
         let held = Lock::acquire(&lock).unwrap().unwrap();
+        let (pid, digest) = daemon(&lock, &pid_file, &procfs).unwrap();
+        assert_eq!(digest, None, "a pid file an earlier release wrote carries no digest");
+        let releasing = std::thread::spawn(move || {
+            let killed = !standing_in.wait().unwrap().success();
+            held.release().unwrap();
+            killed
+        });
         assert!(
-            !stop(&lock, &pid_file, &procfs, limit),
-            "the lock stays held here, so the handover never completes"
+            stop(&lock, pid),
+            "the handover completes once the daemon lets the lock go"
         );
         assert!(
-            !standing_in.wait().unwrap().success(),
+            releasing.join().unwrap(),
             "the daemon holding the lock is the one that gets the signal"
         );
 
-        held.release().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
