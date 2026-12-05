@@ -10,6 +10,7 @@ use crate::ws::{self, Ended, Peeked, Reply};
 use anyhow::{Context, Result, bail};
 use jiff::Timestamp;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -66,6 +67,16 @@ pub fn lock_path() -> PathBuf {
 /// lock is still what says a daemon is running; this only says which process to signal.
 pub fn pid_path() -> PathBuf {
     runtime_dir().join("listen.pid")
+}
+
+/// The SHA-256 of the token the running daemon signed in with, so `--ensure` can tell a caller
+/// holding another token, such as a rotated connector token, from one the daemon already serves.
+pub fn token_path() -> PathBuf {
+    runtime_dir().join("listen.token")
+}
+
+fn token_digest(token: &str) -> String {
+    transcripts::hex(&Sha256::digest(token.as_bytes()))
 }
 
 pub fn sessions_dir() -> PathBuf {
@@ -186,15 +197,19 @@ fn installed() -> Result<PathBuf> {
     })
 }
 
-fn spawn_daemon() -> Result<()> {
+fn spawn_listen(args: &[&str]) -> Result<()> {
     let exe = installed()?;
     let mut command = Command::new(&exe);
-    command.arg("listen");
+    command.args(args);
     detached(&mut command);
     command
         .spawn()
-        .with_context(|| format!("starting {} listen", exe.display()))?;
+        .with_context(|| format!("starting {} {}", exe.display(), args.join(" ")))?;
     Ok(())
+}
+
+fn spawn_daemon() -> Result<()> {
+    spawn_listen(&["listen"])
 }
 
 pub fn state_dir() -> PathBuf {
@@ -721,6 +736,8 @@ fn adopt_running(client: &Arc<Client>, scope: &Arc<adopt::Scope>, running: &Arc<
 /// opted out of it keeps the carrier and holds no socket open.
 async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
     let config = config::load()?;
+    std::fs::write(token_path(), token_digest(&config.token))
+        .with_context(|| format!("writing {}", token_path().display()))?;
     let url = messaging.then(|| ws::listen_url(&config.endpoint)).transpose()?;
     let sessions_dir = sessions_dir();
     let client = Arc::new(Client::new(config.clone()));
@@ -869,6 +886,10 @@ pub fn run(settings: &Settings, ensure_only: bool) -> Result<()> {
     if ensure_only {
         if ensure(&path, spawn_daemon)? {
             eprintln!("recall: started the listener");
+        } else if std::fs::read_to_string(token_path()).ok() != Some(token_digest(&config::load()?.token)) {
+            // Detached, so the handover outlives a hook that gives this call a few seconds.
+            spawn_listen(&["listen", "--restart"])?;
+            eprintln!("recall: handing the listener over to this token");
         }
         return Ok(());
     }

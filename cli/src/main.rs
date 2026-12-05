@@ -561,9 +561,15 @@ enum Command {
         #[arg(
             long,
             conflicts_with = "status",
-            help = "Start the listener in the background unless one already holds the lock, then exit"
+            help = "Start the listener in the background unless one already holds the lock, then exit; a listener holding another token is handed over"
         )]
         ensure: bool,
+        #[arg(
+            long,
+            conflicts_with_all = ["ensure", "status"],
+            help = "End the running listener and start one with this process's token, then exit"
+        )]
+        restart: bool,
         #[arg(
             long,
             help = "Print which sessions are registered for messages and why the hook passed the rest over, then exit"
@@ -1222,7 +1228,11 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
         Command::Update => return update(),
         Command::Config { action } => run_config(&cli.settings, cli.json, action)?,
         Command::Mcp => mcp::serve(settings::load(&cli.settings)?.messaging_enabled())?,
-        Command::Listen { ensure, status } => {
+        Command::Listen {
+            ensure,
+            status,
+            restart,
+        } => {
             let settings = settings::load(&cli.settings)?;
             if status {
                 let report = listen::status(&settings)?;
@@ -1233,6 +1243,8 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                         println!("{line}");
                     }
                 }
+            } else if restart {
+                listen::restart();
             } else {
                 listen::run(&settings, ensure)?;
             }
