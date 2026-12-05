@@ -12,29 +12,18 @@ The Work board is the main view of the dashboard's project-management layer. It 
 
 The views are pages of recall's existing dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The dashboard already has a Board tab, for [the session message board](../README.md#the-board), which this layer leaves alone. So the project board is called Work everywhere: in the tab, the URL and the operation names.
 
-## Phone first
+## Wide first
 
-The Driver runs the project from a phone. Every view and every Driver action is designed at phone width first, then widened for a desktop. The two reference screens are 390 x 844 and 360 x 800 CSS pixels. Each phone mockup draws every screen at both sizes, at full height. A keyboard takes 336 px at 390 x 844 and 300 px at 360 x 800.
+The tracker is designed for a wide screen first. It fills the page width, gives every element plenty of space and air, and shows information only when it is relevant: a card stays calm, and the rest appears on hover, on focus or when the item is opened. A phone still works, but it does not drive the layout.
 
-A reviewer checks these rules on a screenshot at both sizes:
+A reviewer checks these rules on the screenshots a dashboard pull request attaches:
 
-- P1. The page never scrolls sideways. No element is wider than the screen.
-- P2. Every tap target draws a cell of 44 x 44 px or more, with its label inside. Back, each tab bar cell, each list row and each form's x are such cells. A chip that opens details and also removes draws its remove cell (x) apart from its label cell.
-- P3. With the keyboard open, the focused field and the primary action both sit in view above the keyboard, without scrolling. This holds for New project, Add work, Add to project, Add reference, the note composer, Ask, the Blocked and Drop reasons, Answer, Reply, and the Driver's Decide and Reply. Withdraw stays beside Reply while the sender writes.
-- P4. Every Driver action on a desktop also works on a phone. Transfer on the owner or foreman row transfers a task, a story or an epic. Open again reopens a Blocked item. Transfer seat and Take away work from the seat sheet.
-- P5. Every dashboard pull request for this layer attaches screenshots at 360 x 800 and 390 x 844 for the screens and states the change affects.
-
-Each screen adds its own checks:
-
-| Screen                             | Phone checks at 360 and 390 wide                                                                                                                                                                         |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Work board                         | The level control, both filters, New project and the lane menu are 44 px cells. Each lane counter is its own 44 px cell, also on a collapsed lane. Each card's menu cell opens the card menu with Remove from this project. |
-| Drill-down at task, story and epic | Transitions, Ask, the tabs, Transfer, + Add, the child rows and the bound session rows are 44 px cells. Each project chip and +1 is a separate cell. The task composer and its kind picker sit above the tab bar. |
-| Project membership and edit forms  | Each form passes P3. Add, Remove, Open item and each chip's x are 44 px cells.                                                                                                                           |
-| Inbox list                         | The three list tabs and each 80 px thread row are cells.                                                                                                                                                 |
-| Inbox thread                       | Answer, Reply, Withdraw and Open item are 44 px cells and pass P3.                                                                                                                                       |
-| Decision queue and Decide          | The Driver chip, Decide, Reply, Assign, History and each linked reference row are 44 px cells. The chip opens the seat sheet, also on an empty queue. Its candidate rows, Transfer seat and each Take away are 44 px cells. |
-| Empty, error and stalled          | Try again, New project, the filters, Ask the owner and Add a supervisor note are 44 px cells. The empty timeline shows the kind picker and Add. |
+- V1. At 1440 x 900 and 1920 x 1080 the board fills the page width. No fixed-width column leaves empty margins beside it.
+- V2. Lanes and their state columns (Open, Blocked, Done) run sideways, Kanban style. When they are wider than the screen, the board scrolls horizontally inside its own area, and the header, level control and filters stay in place.
+- V3. A card shows only its title, owner and state; a stall shows as part of the state. Nothing else sits on the card face.
+- V4. Everything else about a card (kind, stall reason and age, parent, the other projects that hold it, the reference rollup, open questions and rollup) appears on hover, on keyboard focus, or when the item is opened. Every card can be reached with Tab and shows the same detail on focus as on hover, and Enter opens it. Nothing can be reached by hover alone.
+- V5. On a phone (390 x 844) every view stays usable and no Driver action is lost: Transfer, Open again, Decide, Reply, Assign, Transfer seat and Take away all work there. The detail of V4 opens on tap.
+- V6. Every dashboard pull request for this layer attaches screenshots at 1440 x 900 and 1920 x 1080 of the screens and states it affects, one with a card's detail shown on focus, and one phone sanity screenshot at 390 x 844.
 
 ## Scope
 
@@ -53,15 +42,15 @@ Sign-in, the page frame and the error page follow the dashboard refactor's singl
 
 ## Layout
 
-A screen under 640 px gets the phone layout. On a wide screen the dashboard's tab row gains Work, Inbox and Decisions after Sessions. On a phone, inside these views, Work, Inbox and Decisions sit in a bottom tab bar, and the full tab row stays one tap away in the header menu. Inbox counts the To me list. Decisions counts the open queue entries. A chip in the header names the seat holder.
+The views are laid out for a wide screen and fill its width (V1). There, the dashboard's tab row gains Work, Inbox and Decisions after Sessions. Under 640 px the views stay usable (V5): inside these views Work, Inbox and Decisions sit in a bottom tab bar, and the full tab row stays one tap away in the header menu. Inbox counts the To me list. Decisions counts the open queue entries. A chip in the header names the seat holder.
 
 ## Work board
 
 ![Work board, wide screen](pm-layer/pm-board-desktop.svg)
 
-A level control picks the card kind: epics, stories or tasks. Stalled only and Open questions filter every lane. A lane shows the project's name, dates, rollup and counters, and each counter sets the same filter. Each card shows kind, stall badge, title, parent, the other projects that hold it, the reference rollup, owner, open questions and rollup. On a phone the lanes stack, each lane header sticks while its cards scroll, and Blocked and Done fold into one row. New project sits in the header at both widths.
+A level control picks the card kind: epics, stories or tasks. Stalled only and Open questions filter every lane. A lane shows the project's name, dates, rollup and counters, and each counter sets the same filter. Lanes and their Open, Blocked and Done columns run sideways and fill the width, and the board scrolls horizontally when they do not fit (V2). Each card shows only its title, owner and state; its kind, stall reason, parent, other projects, reference rollup, open questions and rollup appear on hover, on focus or when it is opened (V3, V4). On a phone the lanes stack, each lane header sticks while its cards scroll, and Blocked and Done fold into one row. New project sits in the header at both widths.
 
-Changed on the phone: the Tumpel mockup opened the card menu with a long press. Here each card draws a 44 px menu cell at its top right, which opens the same menu. The phone mockup is redrawn with that cell in the first dashboard pull request.
+Changed on the phone: the Tumpel mockup opened the card menu with a long press. Here each card has a menu cell at its top right, which opens the same menu; on a wide screen it appears on hover or focus, and on a phone it is always shown. The phone mockup is redrawn with that cell in the first dashboard pull request.
 
 ## Project membership
 
@@ -157,7 +146,7 @@ Every view is a route of the single-page app under `/dashboard`, and the account
 
 | View                         | Wide screen                    | Phone                                                    |
 | ---------------------------- | ------------------------------ | -------------------------------------------------------- |
-| Work board                   | Holds                          | Changed: card menu cell replaces the long press; not copied |
+| Work board                   | Changed: its cards carry more than title, owner and state (V3) and its lanes do not run sideways (V2); the first board pull request redraws it | Changed: card menu cell replaces the long press; not copied |
 | Project membership and edit  | Holds; reference picker redrawn for item and artifact search plus a URL field | Holds; picker redrawn the same way |
 | Drill-down, task story epic  | Holds; bound session row not drawn | Holds; bound session row not drawn                   |
 | Forms with the keyboard open | -                              | Changed: Assign and Ask pickers; not copied              |
@@ -166,7 +155,7 @@ Every view is a route of the single-page app under `/dashboard`, and the account
 | Driver routes                | -                              | Changed: no Finish deciding, no Owner; not copied        |
 | States                       | Changed: the refactor's states; not copied | Changed; not copied                          |
 
-The copied mockups carry the Tumpel sample data unchanged apart from the product name; names such as `agent-7` and `foreman-1` read as session names here.
+The phone mockups no longer drive the layout. They stay only as the phone sanity reference for V5, and none of them draws a board card, so none contradicts V1 to V4. The copied mockups carry the Tumpel sample data unchanged apart from the product name; names such as `agent-7` and `foreman-1` read as session names here.
 
 ## FAQ
 

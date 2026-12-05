@@ -12,7 +12,7 @@ The tracker is one set of operations in `typespec/main.tsp`, served under `/v2/w
 
 Questions, answers and replies are inbox messages, so Decide writes the answer, the Decision note and the decision row in one SQLite transaction. The machinery the Tumpel spec needed to span two services is gone: no receiver, no questions credential, no binding before the write, no wake cursor, no open-question mirror, no party closures. A provider passes one optional item reference when it starts a session, and recall binds the session record it already keeps.
 
-Product rules keep their ids (S, B, T, W, D, Q, I, N, R, G, A, M). This spec numbers its own decisions K1 onward. The views doc's phone rules are cited as phone rules P1 to P5.
+Product rules keep their ids (S, B, T, W, D, Q, I, N, R, G, A, M). This spec numbers its own decisions K1 onward. The views doc's layout rules are cited as V1 to V6.
 
 ## Sources
 
@@ -467,7 +467,7 @@ K30: Events. Recall has no event log, and the tracker adds none. What leaves rec
 
 ## Dashboard rendering
 
-[Project-management views](pm-layer-ux.md) is the source for every view, and its phone rules P1 to P5 bind every dashboard PR.
+[Project-management views](pm-layer-ux.md) is the source for every view, and its layout rules V1 to V6 bind every dashboard PR.
 
 K31: The views are pages of the React single-page app the dashboard refactor builds. They use its setup and add nothing to it: the shadcn/ui component set, Tailwind config, build and TypeSpec-generated client that it takes from tumpel/dashboard, with TanStack Query for reads and TanStack Router for the routes under `/dashboard`. Every read and write is a call to a `/v2` operation of this spec through the generated client, the same API that the CLI and the MCP tools call. There is no browser-only route, no form post and no dashboard handler of its own (MCP and UI parity, story 24). A refusal shows the `Problem` text above the form, with the field contents kept. The views follow the refactor's loading and error states.
 
@@ -475,7 +475,7 @@ For its sender and its target, opening a thread calls `markThreadRead` and then 
 
 The views stay current by K30's events. A write re-reads what it changed, and nothing polls.
 
-K32: Phone first. The unprefixed Tailwind classes are the phone layout at 360 and 390 wide; one `sm` (640 px) breakpoint widens it: lanes side by side, the drill-down's side column, the tab bar into the top bar. A control exists once in the component tree and renders at both widths, so no Driver action exists only on a desktop. The viewport meta adds `interactive-widget=resizes-content`, pages size with `dvh`, and each form puts its primary action directly under its focused field, so both stay above the keyboard. Tap targets are 44 px boxes by their classes, not by their content.
+K32: Wide first. The views fill the page width, and the board's lanes and state columns run sideways in their own horizontally scrolling area (V1, V2). A card renders only title, owner and state, and its detail is one component shown on hover, on focus and on open, so the keyboard reaches all of it (V3, V4). Under 640 px the views stay usable, and a control exists once in the component tree and renders at every width, so no Driver action is lost on a phone (V5).
 
 K33: Each view reads only these operations:
 
@@ -494,7 +494,7 @@ K33a: The Assign and Ask forms read the account's live sessions through `listSes
 | Form                          | Choices                                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Assign or transfer an owner   | You, and each live session (task or epic, S2)                                                          |
-| Assign or transfer a foreman  | Each live session (story, S2), so a foreman is assigned from the phone (P4)                             |
+| Assign or transfer a foreman  | Each live session (story, S2), so a foreman is assigned from the phone too (V5)                             |
 | Ask                           | You, the item's owner or foreman (`ItemOwner`), the Driver seat when the question is about an item (D8), and each live session |
 
 A chat agent is not offered as an Ask target: recall keeps no listing of connector sign-ins outside the seat sheet, so a question to a chat agent is asked through the API, where `target` names it.
@@ -509,11 +509,11 @@ K34: The dashboard on `/v2`. The dashboard refactor's API track (crew session c6
 
 Every dashboard PR for this layer meets these, checked by the reviewer on the screenshots the PR attaches:
 
-1. Screenshots at 390 x 844 and 360 x 800 of each screen and state the PR touches (P5).
-2. No horizontal scroll at either size (P1).
-3. Every tap target at least 44 x 44 px, label inside (P2).
-4. Every form and composer usable with the keyboard open: field and primary action in view without scrolling (P3).
-5. No Driver action only on a desktop (P4).
+1. Screenshots at 1440 x 900 and 1920 x 1080 of each screen and state the PR touches, one with a card's detail shown on focus, and one phone sanity screenshot at 390 x 844 (V6).
+2. The board fills the width at both desktop sizes (V1).
+3. Horizontal scroll is allowed for lanes and columns, inside the board's area only (V2).
+4. Cards show only title, owner and state; all other detail appears on hover, focus or open, and is reachable by keyboard (V3, V4).
+5. The phone stays usable, with no Driver action lost (V5).
 6. Each view calls only the operations of K33 and K33a through the generated client, posts to no browser-only route, and stays current from K30's events with no polling.
 
 ## Checks
