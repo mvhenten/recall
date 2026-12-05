@@ -193,7 +193,8 @@ const upsertApp = async (domain, body) => {
   const uris = (existing.destinations ?? []).map((destination) => destination.uri);
   const sameDestinations =
     wantedUris === null || (wantedUris.length === uris.length && wantedUris.every((uri) => uris.includes(uri)));
-  if (samePolicies && sameDestinations && existing.name === body.name) return existing;
+  const sameDuration = existing.session_duration === body.session_duration;
+  if (samePolicies && sameDestinations && sameDuration && existing.name === body.name) return existing;
   if (dryRun) {
     say(`would update the Access application for ${domain}`);
     return existing;
@@ -214,7 +215,7 @@ const deviceDomain = `${hostname}/device`;
 const browserApp = await upsertApp(deviceDomain, {
   name: `${name} browser pages`,
   type: "self_hosted",
-  session_duration: "24h",
+  session_duration: "720h",
   app_launcher_visible: false,
   allowed_idps: otp ? [otp.id] : [],
   auto_redirect_to_identity: true,
@@ -232,7 +233,7 @@ const artifactApp =
         name: `${name} artifacts`,
         domain: artifactHostname,
         type: "self_hosted",
-        session_duration: "24h",
+        session_duration: "720h",
         app_launcher_visible: false,
         allowed_idps: otp ? [otp.id] : [],
         auto_redirect_to_identity: true,
@@ -246,7 +247,7 @@ const consentDomain = `${hostname}/oauth/consent`;
 const mcpApp = await upsertApp(consentDomain, {
   name: `${name} connector`,
   type: "self_hosted",
-  session_duration: "24h",
+  session_duration: "720h",
   app_launcher_visible: false,
   allowed_idps: otp ? [otp.id] : [],
   auto_redirect_to_identity: true,

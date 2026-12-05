@@ -58,7 +58,7 @@ import {
   usageDay,
   usageMonth,
 } from "./model";
-import { CSRF_COOKIE, escapeHtml, htmlPage, SCRIPT_CSP, SENT_COOKIE, sizeText, TOKENS } from "./page";
+import { CSRF_COOKIE, CSRF_MAX_AGE_S, escapeHtml, htmlPage, SCRIPT_CSP, SENT_COOKIE, sizeText, TOKENS } from "./page";
 import { MAX_EMAIL_SHARES, SHARE_DAYS, type ShareView, shareTimeLeft } from "./shares";
 import { type Follow, gapsInSpans, listedSpans, type Plan, type RecordSpan, type SpanListing } from "./transcript-plan";
 import { TRANSCRIPT_SCRIPT } from "./transcript-view.generated";
@@ -1575,7 +1575,9 @@ export const sessionPage = (
   status = 200,
 ): Response => {
   const { session } = view;
-  const cookies = [`${CSRF_COOKIE}=${view.send.csrf}; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict`];
+  const cookies = [
+    `${CSRF_COOKIE}=${view.send.csrf}; Path=/; Max-Age=${CSRF_MAX_AGE_S}; Secure; HttpOnly; SameSite=Strict`,
+  ];
   if (view.send.flash?.tone === "sent") {
     cookies.push(`${SENT_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict`);
   }
@@ -2063,7 +2065,9 @@ const sharesShell = (
     main,
     csrf === ""
       ? {}
-      : { "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict` },
+      : {
+          "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=/; Max-Age=${CSRF_MAX_AGE_S}; Secure; HttpOnly; SameSite=Strict`,
+        },
     status,
   );
 
@@ -2099,7 +2103,7 @@ ${labelCard("Hosts", "host", targets.hosts, labels.hosts)}
 ${labelCard("Accounts", "account", targets.accounts, labels.accounts)}
 <p class="lsave"><button type="submit">Save labels</button></p></form>`;
   return shell(email, LABELS_TAB, live, LABELS_TAB.label, "display only", main, {
-    "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict`,
+    "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=/; Max-Age=${CSRF_MAX_AGE_S}; Secure; HttpOnly; SameSite=Strict`,
   });
 };
 
@@ -2194,7 +2198,9 @@ export const boardPage = (
     nextCursor: view.nextCursor,
     cut: false,
   };
-  const cookies = [`${CSRF_COOKIE}=${view.post.csrf}; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict`];
+  const cookies = [
+    `${CSRF_COOKIE}=${view.post.csrf}; Path=/; Max-Age=${CSRF_MAX_AGE_S}; Secure; HttpOnly; SameSite=Strict`,
+  ];
   if (view.post.flash?.tone === "posted") {
     cookies.push(`${SENT_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict`);
   }
