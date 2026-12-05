@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+<title>Add to project and an inherited membership: wide screen</title>
+<rect x="0" y="0" width="1280" height="640" fill="#ffffff"/>
+<text x="20" y="32" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#222222" text-anchor="start">Add to project and an inherited membership: wide screen</text>
+<rect x="20" y="52" width="440" height="440" rx="8" fill="#ffffff" stroke="#555555" stroke-width="2"/>
+<text x="40" y="88" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#222222" text-anchor="start">Add to a project: Add CSV endpoint</text>
+<rect x="40" y="104" width="400" height="36" rx="4" fill="#ffffff" stroke="#555555" stroke-width="2.5"/>
+<text x="52" y="127" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#888888" text-anchor="start">Search open projects</text>
+<rect x="40" y="150" width="400" height="52" rx="0" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
+<text x="52" y="172" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">My week</text>
+<text x="52" y="190" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Holds it through Billing export</text>
+<rect x="380" y="166" width="28.8" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="394.4" y="180" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">In</text>
+<rect x="40" y="202" width="400" height="52" rx="0" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
+<text x="52" y="224" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Release 2.4 push</text>
+<text x="52" y="242" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Holds it through Tenant downloads invoices</text>
+<rect x="380" y="218" width="28.8" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="394.4" y="232" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">In</text>
+<rect x="40" y="254" width="400" height="52" rx="0" fill="#d9d9d9" stroke="#dddddd" stroke-width="1"/>
+<text x="52" y="276" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Ops cleanup</text>
+<text x="52" y="294" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Dec 1 to Dec 19</text>
+<circle cx="420" cy="280" r="8" fill="#222222" stroke="#555555" stroke-width="1.5"/>
+<rect x="40" y="306" width="400" height="52" rx="0" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
+<text x="52" y="328" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Hiring sprint</text>
+<text x="52" y="346" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Dec 8 to Dec 14</text>
+<circle cx="420" cy="332" r="8" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+<rect x="280" y="440" width="76" height="32" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+<text x="318.0" y="461.0" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="middle">Cancel</text>
+<rect x="364" y="440" width="76" height="32" rx="4" fill="#222222" stroke="#555555" stroke-width="1.5"/>
+<text x="402.0" y="461.0" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle">Add</text>
+<rect x="500" y="52" width="420" height="300" rx="8" fill="#ffffff" stroke="#555555" stroke-width="2"/>
+<text x="520" y="88" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#222222" text-anchor="start">Add CSV endpoint</text>
+<text x="520" y="120" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#555555" text-anchor="start">In</text>
+<rect x="544" y="107" width="201.60000000000002" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="644.8" y="121" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">My week via Billing export  x</text>
+<rect x="544" y="133" width="329.6" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="708.8" y="147" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Release 2.4 push via Tenant downloads invoices  x</text>
+<rect x="520" y="166" width="380" height="150" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+<text x="532" y="190" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Billing export keeps this task in My week</text>
+<text x="532" y="212" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">The task is in My week because its epic is.</text>
+<text x="532" y="230" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">Remove Billing export from My week instead.</text>
+<rect x="532" y="250" width="160" height="32" rx="4" fill="#222222" stroke="#555555" stroke-width="1.5"/>
+<text x="612.0" y="271.0" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle">Open Billing export</text>
+<rect x="700" y="250" width="72" height="32" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+<text x="736.0" y="271.0" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="middle">Close</text>
+<circle cx="470" cy="90" r="10" fill="#222222"/>
+<text x="470" y="94" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+<circle cx="470" cy="180" r="10" fill="#222222"/>
+<text x="470" y="184" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+<circle cx="470" cy="286" r="10" fill="#222222"/>
+<text x="470" y="290" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+<circle cx="910" cy="118" r="10" fill="#222222"/>
+<text x="910" y="122" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+<circle cx="910" cy="190" r="10" fill="#222222"/>
+<text x="910" y="194" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+<text x="950" y="68" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#222222" text-anchor="start">Notes</text>
+<circle cx="950" cy="96" r="10" fill="#222222"/>
+<text x="950" y="100" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+<text x="970" y="100" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Add to project from the drill-down: the</text>
+<text x="970" y="118" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">item is fixed, the reader picks the</text>
+<text x="970" y="136" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">destination. Archived projects are absent.</text>
+<circle cx="950" cy="172" r="10" fill="#222222"/>
+<text x="950" y="176" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+<text x="970" y="176" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">A project that already holds the item</text>
+<text x="970" y="194" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">reads In and names the ancestor.</text>
+<circle cx="950" cy="230" r="10" fill="#222222"/>
+<text x="950" y="234" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+<text x="970" y="234" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">One pick, then Add.</text>
+<circle cx="950" cy="270" r="10" fill="#222222"/>
+<text x="950" y="274" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+<text x="970" y="274" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">The membership chip names the ancestor</text>
+<text x="970" y="292" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">that brings the item in.</text>
+<circle cx="950" cy="328" r="10" fill="#222222"/>
+<text x="950" y="332" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+<text x="970" y="332" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">x on an inherited membership: the refusal</text>
+<text x="970" y="350" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">names the ancestor. The chip stays, and</text>
+<text x="970" y="368" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">the action opens that ancestor.</text>
+</svg>
