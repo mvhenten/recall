@@ -167,7 +167,7 @@ export const confirmPage = (email: string, userCode: string, deviceName: string,
 <button type="submit" name="action" value="approve">Approve</button><button type="submit" name="action" value="deny">Deny</button>
 </form>`,
     {
-      "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=/; Max-Age=${CSRF_MAX_AGE_S}; Secure; HttpOnly; SameSite=Strict`,
+      "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Strict`,
     },
   );
 

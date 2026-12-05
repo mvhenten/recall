@@ -71,7 +71,7 @@ resource "cloudflare_zero_trust_access_application" "recall" {
   name                      = "recall"
   type                      = "self_hosted"
   domain                    = var.hostname
-  session_duration          = "720h"
+  session_duration          = "24h"
   app_launcher_visible      = false
   service_auth_401_redirect = true
   policies = [
@@ -187,7 +187,7 @@ resource "cloudflare_zero_trust_access_application" "share_links" {
   account_id                = var.account_id
   name                      = "recall artifact link shares"
   type                      = "self_hosted"
-  session_duration          = "720h"
+  session_duration          = "24h"
   app_launcher_visible      = false
   service_auth_401_redirect = true
   destinations = [

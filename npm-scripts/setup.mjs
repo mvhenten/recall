@@ -193,7 +193,8 @@ const upsertApp = async (domain, body) => {
   const uris = (existing.destinations ?? []).map((destination) => destination.uri);
   const sameDestinations =
     wantedUris === null || (wantedUris.length === uris.length && wantedUris.every((uri) => uris.includes(uri)));
-  if (samePolicies && sameDestinations && existing.name === body.name) return existing;
+  const sameDuration = existing.session_duration === body.session_duration;
+  if (samePolicies && sameDestinations && sameDuration && existing.name === body.name) return existing;
   if (dryRun) {
     say(`would update the Access application for ${domain}`);
     return existing;
@@ -206,7 +207,7 @@ await upsertApp(hostname, {
   name,
   domain: hostname,
   type: "self_hosted",
-  session_duration: "720h",
+  session_duration: "24h",
   app_launcher_visible: false,
   policies: bypass ? [{ id: bypass.id, precedence: 1 }] : [],
 });
