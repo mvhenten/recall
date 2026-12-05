@@ -206,7 +206,7 @@ await upsertApp(hostname, {
   name,
   domain: hostname,
   type: "self_hosted",
-  session_duration: "24h",
+  session_duration: "720h",
   app_launcher_visible: false,
   policies: bypass ? [{ id: bypass.id, precedence: 1 }] : [],
 });
@@ -214,7 +214,7 @@ const deviceDomain = `${hostname}/device`;
 const browserApp = await upsertApp(deviceDomain, {
   name: `${name} browser pages`,
   type: "self_hosted",
-  session_duration: "24h",
+  session_duration: "720h",
   app_launcher_visible: false,
   allowed_idps: otp ? [otp.id] : [],
   auto_redirect_to_identity: true,
@@ -232,7 +232,7 @@ const artifactApp =
         name: `${name} artifacts`,
         domain: artifactHostname,
         type: "self_hosted",
-        session_duration: "24h",
+        session_duration: "720h",
         app_launcher_visible: false,
         allowed_idps: otp ? [otp.id] : [],
         auto_redirect_to_identity: true,
@@ -246,7 +246,7 @@ const consentDomain = `${hostname}/oauth/consent`;
 const mcpApp = await upsertApp(consentDomain, {
   name: `${name} connector`,
   type: "self_hosted",
-  session_duration: "24h",
+  session_duration: "720h",
   app_launcher_visible: false,
   allowed_idps: otp ? [otp.id] : [],
   auto_redirect_to_identity: true,

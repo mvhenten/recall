@@ -2,6 +2,9 @@ import { ARTIFACT_CONTENT_TYPE } from "./artifacts";
 import { REQUEST_TTL_MS } from "./oauth";
 
 export const CSRF_COOKIE = "__Host-recall_csrf";
+// A form in a tab left open still posts for thirty days, as long as the Access session behind
+// it. Every page view renews the cookie.
+export const CSRF_MAX_AGE_S = 30 * 86_400;
 
 // The connector's consent form carries its own token under its own name. The `__Host-` prefix
 // demands `Path=/`, so neither cookie can be scoped to the page that set it: one name for both
@@ -164,7 +167,7 @@ export const confirmPage = (email: string, userCode: string, deviceName: string,
 <button type="submit" name="action" value="approve">Approve</button><button type="submit" name="action" value="deny">Deny</button>
 </form>`,
     {
-      "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Strict`,
+      "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=/; Max-Age=${CSRF_MAX_AGE_S}; Secure; HttpOnly; SameSite=Strict`,
     },
   );
 
