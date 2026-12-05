@@ -128,6 +128,19 @@ const control = (signedOut: boolean, retry: () => void): HTMLElement => {
   return again;
 };
 
+// A follow refused for a lapsed sign-in reloads the page once, since only a fresh navigation goes
+// back through Access, and Access renews it silently while its own session lasts. The tab holds the
+// flag until a read succeeds again, so a reload that is refused again shows the reload link and
+// does not loop.
+const RENEWED_KEY = "recall-follow-renewed";
+
+const renewOnce = (): boolean => {
+  if (sessionStorage.getItem(RENEWED_KEY) !== null) return false;
+  sessionStorage.setItem(RENEWED_KEY, "1");
+  location.reload();
+  return true;
+};
+
 // The two lines the box talks through, and the state that keeps a failure on screen. The walk and
 // the follow fail apart from each other: they read different objects, so a tail nobody can read
 // says nothing about how far back the reader can walk, and a walk that has given up must not take
@@ -314,9 +327,11 @@ const boxOf = ({ box, list, note, tail, more }: Parts, walker: Walker): void => 
     const step = await walker.forward();
     if (!step.ok) {
       chasing = false;
+      if (step.signedOut && renewOnce()) return;
       missed(step.why, step.signedOut);
       return;
     }
+    sessionStorage.removeItem(RENEWED_KEY);
     const batch = step.value;
     misses = 0;
     reaches += batch.bytes;
