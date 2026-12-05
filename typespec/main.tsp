@@ -517,6 +517,9 @@ model SearchMemories {
   minScore: float64;
 
   mode: SearchMode;
+
+  @doc("Narrows the search to memories of these types. Left out or empty, every type is searched.")
+  type?: MemoryType[];
 }
 
 model MemoryHit {
@@ -837,7 +840,7 @@ model Problem {
   error: string;
 }
 
-@useAuth(BearerAuth)
+@useAuth(BearerAuth | DashboardSignIn)
 @route("/v2/webhooks")
 namespace Webhooks {
   @doc("Register a webhook. The secret is returned this once.")
@@ -884,7 +887,7 @@ namespace Webhooks {
   };
 }
 
-@useAuth(BearerAuth)
+@useAuth(BearerAuth | DashboardSignIn)
 @route("/v2/usage")
 namespace Usage {
   @doc("What the account's sessions spent, as the recall_usage tool reports it.")
@@ -1119,7 +1122,7 @@ model ArtifactInvite {
   expiresAt: safeint;
 }
 
-@useAuth(BearerAuth)
+@useAuth(BearerAuth | DashboardSignIn)
 @route("/v2/artifacts/{name}")
 namespace ArtifactReview {
   @doc("The current version and the previous versions the artifact keeps, newest first.")
@@ -1203,4 +1206,740 @@ namespace ArtifactReview {
     @statusCode statusCode: 400 | 401 | 403 | 404 | 409;
     @body problem: Problem;
   };
+}
+
+@doc("""
+  The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`
+  cookie. A request that sends no `Authorization` header is read as one, and it must also carry the
+  `x-recall-csrf` header holding the token the dashboard page was served with; a request that
+  changes something must come from this origin as well.
+  """)
+model DashboardSignIn is ApiKeyAuth<ApiKeyLocation.cookie, "CF_Authorization">;
+
+@doc("The session's whole life to the session page, a window of it to the usage tools.")
+model SessionPath {
+  @path sessionId: string;
+}
+
+model SessionList {
+  sessions: Session[];
+}
+
+model DeviceList {
+  devices: Device[];
+}
+
+@doc("One file of a session's transcript the archive holds. `held` names the path that wrote it.")
+model RecordedFile {
+  held: "records";
+  file: string;
+  bytes: safeint;
+  records: safeint;
+}
+
+model SessionRecord {
+  session: PastSession;
+
+  @doc("How many sessions the name asked for matched; the newest of them is the one read.")
+  matches: int32;
+
+  files: RecordedFile[];
+  peeks: Peek[];
+}
+
+@doc("""
+  One object of a transcript file: the ordinal its first record carries, how many records it holds
+  and what they weigh. A window of the file opens and ends on these boundaries.
+  """)
+model RecordSpan {
+  from: safeint;
+  held: safeint;
+  bytes: safeint;
+}
+
+@doc("""
+  What a reader plans its walk of one file against. `files` names every file the session archived;
+  it is empty where the session archived none, and then `records` is 0 and `spans` empty.
+  """)
+model TranscriptManifest {
+  files: string[];
+  file: string;
+  records: safeint;
+  spans: RecordSpan[];
+}
+
+@doc("What a follow beat answers: whether a host still runs the session, and the objects past the reader's ordinal.")
+model RecordReach {
+  running: boolean;
+  spans: RecordSpan[];
+}
+
+model BusMessage {
+  messageId: string;
+  kind: "news" | "order";
+  toDeviceId: string;
+  toSessionId: string;
+  fromDeviceId: string;
+  fromHost: string;
+  fromName: string;
+  body: string;
+  createdAt: safeint;
+}
+
+model FanoutOutcome {
+  state: "fanout";
+}
+
+model TakenOutcome {
+  state: "taken";
+  sessionId: string;
+}
+
+model UntakenOutcome {
+  state: "untaken";
+  reason: string;
+}
+
+union SendOutcome {
+  FanoutOutcome,
+  TakenOutcome,
+  UntakenOutcome,
+}
+
+model SentMessage {
+  message: BusMessage;
+  outcome: SendOutcome;
+}
+
+union BoardScope {
+  "fleet",
+  "host",
+  "session",
+}
+
+@doc("Where a post goes. The fleet is the account, so that scope takes no target.")
+model BoardAddress {
+  scope: BoardScope;
+  target?: string;
+}
+
+model BoardPost {
+  address: BoardAddress;
+
+  @doc("The session the post runs inside; leave it out where none does, as the dashboard does.")
+  fromSessionId?: string;
+
+  @minLength(1)
+  @maxLength(maxMessageBody)
+  body: string;
+}
+
+model BoardMessage {
+  messageId: string;
+  scope: BoardScope;
+  target: string;
+  fromDeviceId: string;
+  fromHost: string;
+  fromName: string;
+  body: string;
+  createdAt: safeint;
+  expiresAt: safeint;
+}
+
+model BoardTaker {
+  sessionId: string;
+  deviceId: string;
+  host: string;
+  pickedUpAt: safeint;
+}
+
+model WaitingBoardEntry {
+  state: "waiting";
+  message: BoardMessage;
+}
+
+model TakenBoardEntry {
+  state: "taken";
+  message: BoardMessage;
+  takenBy: BoardTaker;
+}
+
+union BoardEntry {
+  WaitingBoardEntry,
+  TakenBoardEntry,
+}
+
+model BoardPage {
+  entries: BoardEntry[];
+  nextCursor: string;
+}
+
+model HistoryPage {
+  sessions: PastSession[];
+  nextCursor: string;
+
+  @doc("A search answers one page ranked by relevance; `cut` says it held more matches than it shows.")
+  cut: boolean;
+}
+
+model HistoryFilters {
+  hosts: string[];
+  repos: string[];
+}
+
+model MemoryPage {
+  memories: Memory[];
+  nextCursor: string;
+}
+
+model MemoryRecord {
+  memory: Memory;
+}
+
+model MemoryTypeCount {
+  type: MemoryType;
+  count: safeint;
+}
+
+model MemoryCounts {
+  total: safeint;
+
+  @doc("Memories recalled at least once.")
+  recalled: safeint;
+
+  @doc("Memories saved in the last 30 days.")
+  fresh: safeint;
+
+  byType: MemoryTypeCount[];
+}
+
+@doc("One model's tokens, and what they cost; `cost` is null where the price table names no such model.")
+model PricedTotals {
+  provider: string;
+  `model`: string;
+  prompts: safeint;
+  inputTokens: safeint;
+  outputTokens: safeint;
+  cacheWriteTokens: safeint;
+  cacheReadTokens: safeint;
+  cost: float64 | null;
+}
+
+@doc("One model's reading over one bucket: a UTC day, or a month as YYYY-MM.")
+model PricedBucket {
+  ...PricedTotals;
+  bucket: string;
+}
+
+model PricedSplit {
+  ...PricedTotals;
+  field: "account" | "host" | "repo";
+  value: string;
+}
+
+@doc("A run of UTC days, `since` and `until` its bounds in epoch milliseconds.")
+model DayWindow {
+  from: plainDate;
+  to: plainDate;
+  since: safeint;
+  until: safeint;
+  days: plainDate[];
+}
+
+model StatsWindows {
+  month: DayWindow;
+  fortnight: DayWindow;
+  week: DayWindow;
+  prior: DayWindow;
+}
+
+model DaySessions {
+  day: plainDate;
+  sessions: safeint;
+}
+
+@doc("""
+  What the Stats tab draws: the month's usage per day and model, its split by account, host and
+  repository, and the sessions started each day. The windows are read at the moment of the request.
+  """)
+model StatsReport {
+  windows: StatsWindows;
+  usage: PricedBucket[];
+  splits: PricedSplit[];
+  sessions: DaySessions[];
+}
+
+model RecalledMemory {
+  name: string;
+  recalls: safeint;
+}
+
+model WorkingSet {
+  entries: RecalledMemory[];
+  recalls: safeint;
+}
+
+model StaleMemory {
+  name: string;
+  recalled: boolean;
+  lastRecalledAt: safeint;
+  createdAt: safeint;
+}
+
+model GoingStale {
+  entries: StaleMemory[];
+  atRisk: safeint;
+  total: safeint;
+}
+
+model RepoHours {
+  repo: string;
+  ms: safeint;
+  sessions: safeint;
+}
+
+model RhythmCell {
+  @doc("0 is Sunday.")
+  weekday: int32;
+
+  hour: int32;
+  sessions: safeint;
+}
+
+@doc("What the Insights tab draws: the fortnight by day, every month on record, and the memory and repository readings.")
+model InsightsReport {
+  fortnight: DayWindow;
+  usage: PricedBucket[];
+  monthly: PricedBucket[];
+  working: WorkingSet;
+  stale: GoingStale;
+  repos: RepoHours[];
+  allTime: RepoHours[];
+  rhythm: RhythmCell[];
+}
+
+model LiveTally {
+  sessions: safeint;
+  busy: safeint;
+  sessionsToday: safeint;
+  today: TokenReport;
+}
+
+@doc("Who is signed in, what this deployment serves, and the line on now every dashboard page carries.")
+model Me {
+  @doc("The signed-in email, or the account's first address for a token.")
+  email: string;
+
+  @doc("Whether this deployment publishes artifacts.")
+  artifacts: boolean;
+
+  @doc("Whether it shares them by link and email.")
+  sharing: boolean;
+
+  live: LiveTally;
+}
+
+@doc("A raw host or account and the name it is shown under. An empty label clears the one on record.")
+model LabelEntry {
+  @minLength(1)
+  value: SessionText;
+
+  label: SessionText;
+}
+
+model LabelBook {
+  hosts: LabelEntry[];
+  accounts: LabelEntry[];
+}
+
+model ArtifactView {
+  name: string;
+  url: string;
+  type: ArtifactType;
+  title: string;
+  description: string;
+  read: "private" | "account";
+  write: "owner" | "account";
+  fileCount: int32;
+  bytes: safeint;
+  createdAt: safeint;
+  updatedAt: safeint;
+  lastWriter: string;
+  artifactId: string;
+  artifactVersion: int32;
+  shareCount: int32;
+}
+
+model LinkShare {
+  mode: "link";
+  shareId: string;
+  name: string;
+  createdAt: safeint;
+  expiresAt: safeint;
+  lastUsedAt: safeint;
+  uses: safeint;
+}
+
+model EmailShare {
+  mode: "email";
+  shareId: string;
+  name: string;
+  address: string;
+  createdAt: safeint;
+  expiresAt: safeint;
+  lastUsedAt: safeint;
+  uses: safeint;
+}
+
+union ArtifactShare {
+  LinkShare,
+  EmailShare,
+}
+
+model ListedArtifact {
+  ...ArtifactView;
+
+  @doc("Present where the listing asked for `shares=true`.")
+  shares?: ArtifactShare[];
+}
+
+model ArtifactTypeCount {
+  type: ArtifactType;
+  count: safeint;
+}
+
+model ArtifactCounts {
+  total: safeint;
+  byType: ArtifactTypeCount[];
+}
+
+model ArtifactListing {
+  artifacts: ListedArtifact[];
+  nextCursor: string;
+  total: safeint;
+  cut: boolean;
+  counts: ArtifactCounts;
+}
+
+model ArtifactRecord {
+  artifact: ArtifactView;
+}
+
+model ArtifactShares {
+  shares: ArtifactShare[];
+  invites: ArtifactInvite[];
+}
+
+model ArtifactSharesRevoked {
+  revoked: int32;
+  shares: ArtifactShare[];
+  invites: ArtifactInvite[];
+}
+
+model LinkShareCreate {
+  mode: "link";
+}
+
+model EmailShareCreate {
+  mode: "email";
+  address: string;
+}
+
+model InviteCreate {
+  mode: "invite";
+  address: string;
+}
+
+union ArtifactShareCreate {
+  LinkShareCreate,
+  EmailShareCreate,
+  InviteCreate,
+}
+
+@doc("A new link share, which replaces the one held. `address` is the link, which no later read returns.")
+model LinkShareMinted {
+  share: LinkShare;
+  address: string;
+  replaced: boolean;
+  invites: ArtifactInvite[];
+}
+
+@doc("An email share. `renewed` says the address already held one and its expiry moved instead.")
+model EmailShareMinted {
+  share: EmailShare;
+  address: string;
+  renewed: boolean;
+  invites: ArtifactInvite[];
+}
+
+model InviteMinted {
+  invite: ArtifactInvite;
+  renewed: boolean;
+  invites: ArtifactInvite[];
+}
+
+union ArtifactShareMinted {
+  LinkShareMinted,
+  EmailShareMinted,
+  InviteMinted,
+}
+
+model ArtifactShareExtended {
+  share: ArtifactShare;
+  shares: ArtifactShare[];
+  invites: ArtifactInvite[];
+}
+
+alias Refusal = {
+  @statusCode statusCode: 400 | 401 | 403 | 404 | 405 | 409;
+  @body problem: Problem;
+};
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/me")
+namespace Whoami {
+  @TypeSpec.OpenAPI.operationId("readMe")
+  @get
+  op read(): Me | Refusal;
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/devices")
+namespace Devices {
+  @TypeSpec.OpenAPI.operationId("listDevices")
+  @get
+  op list(): DeviceList | Refusal;
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/sessions")
+namespace Sessions {
+  @doc("The live sessions of every host, newest activity first.")
+  @TypeSpec.OpenAPI.operationId("listSessions")
+  @get
+  op list(): SessionList | Refusal;
+
+  @doc("One session, live or long over, by its id, its name or its handle. It reads no recall count.")
+  @TypeSpec.OpenAPI.operationId("readSession")
+  @get
+  @route("/{session}")
+  op read(@path session: string): SessionRecord | Refusal;
+
+  @doc("What the session spent over its whole life, priced.")
+  @TypeSpec.OpenAPI.operationId("readSessionSpend")
+  @get
+  @route("/{sessionId}/usage")
+  op spend(...SessionPath): SessionUsage | Refusal;
+
+  @doc("Where every object of one transcript file sits.")
+  @TypeSpec.OpenAPI.operationId("readTranscriptManifest")
+  @get
+  @route("/{sessionId}/manifest")
+  op manifest(
+    ...SessionPath,
+
+    @doc("The file to plan; the session's own transcript when left out.")
+    @query
+    file?: string,
+  ): TranscriptManifest | Refusal;
+
+  @doc("""
+    One transcript file as JSON lines: the whole file, or the window `records` names as
+    `<from>-<through>`, which opens and ends on the span boundaries the manifest lists.
+    """)
+  @TypeSpec.OpenAPI.operationId("readTranscript")
+  @get
+  @route("/{sessionId}/transcript")
+  op transcript(...SessionPath, @query file: string, @query records?: string): {
+    @header contentType: "application/x-ndjson";
+    @body records: bytes;
+  } | Refusal;
+
+  @doc("The follow beat: whether a host still runs the session, and the objects past `since`.")
+  @TypeSpec.OpenAPI.operationId("readTranscriptReach")
+  @get
+  @route("/{sessionId}/reach")
+  op reach(...SessionPath, @query file: string, @query since: safeint): RecordReach | Refusal;
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/messages")
+namespace Messages {
+  @doc("Publish a message to a host or a session on the bus. A dashboard sign-in sends it as the dashboard and the signed-in email.")
+  @TypeSpec.OpenAPI.operationId("sendMessage")
+  @post
+  op send(@body message: SendMessage): {
+    @statusCode statusCode: 201;
+    @body sent: SentMessage;
+  } | Refusal | {
+    @statusCode statusCode: 413;
+    @body problem: Problem;
+  };
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/board")
+namespace Board {
+  @doc("The board, newest first.")
+  @TypeSpec.OpenAPI.operationId("listBoard")
+  @get
+  op list(@query cursor?: string): BoardPage | Refusal;
+
+  @doc("Post a message to the board, to wait for the first session at its address that reads it.")
+  @TypeSpec.OpenAPI.operationId("postToBoard")
+  @post
+  op post(@body post: BoardPost): {
+    @statusCode statusCode: 201;
+    @body message: BoardMessage;
+  } | Refusal | {
+    @statusCode statusCode: 413;
+    @body problem: Problem;
+  };
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/history")
+namespace History {
+  @doc("""
+    Every session ever synced. Without `q` it pages newest first or by agent name on the cursor; with
+    `q` it is one page of matches on the focus lines, the commit subject and the agent name.
+    """)
+  @TypeSpec.OpenAPI.operationId("listSessionHistory")
+  @get
+  @route("/sessions")
+  op list(
+    @query host?: string,
+    @query repo?: string,
+    @query q?: string,
+    @query sort?: "newest" | "agent",
+    @query cursor?: string,
+    @query @minValue(1) @maxValue(maxListRows) limit?: int32,
+  ): HistoryPage | Refusal;
+
+  @doc("The hosts and repositories the history holds, to filter it by.")
+  @TypeSpec.OpenAPI.operationId("readHistoryFilters")
+  @get
+  @route("/filters")
+  op filters(): HistoryFilters | Refusal;
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/memories")
+namespace Memories {
+  @doc("Memories, newest created first unless `sort` says otherwise.")
+  @TypeSpec.OpenAPI.operationId("listMemories")
+  @get
+  op list(
+    @query(#{ explode: true }) tags?: MemoryTag[],
+    @query(#{ explode: true }) type?: MemoryType[],
+    @query since?: offsetDateTime,
+    @query sort?: "newest" | "name" | "recalled",
+    @query cursor?: string,
+    @query @minValue(1) @maxValue(maxListRows) limit?: int32,
+  ): MemoryPage | Refusal;
+
+  @doc("The hybrid search the CLI runs.")
+  @TypeSpec.OpenAPI.operationId("searchMemories")
+  @post
+  @route("/search")
+  op search(@body search: SearchMemories): SearchResults | Refusal;
+
+  @doc("One memory. Reading it does not count as recalling it.")
+  @TypeSpec.OpenAPI.operationId("readMemory")
+  @get
+  @route("/{memoryName}")
+  op read(...MemoryPath): MemoryRecord | Refusal;
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/stats")
+namespace Stats {
+  @TypeSpec.OpenAPI.operationId("readStats")
+  @get
+  op read(): StatsReport | Refusal;
+
+  @doc("How many memories the account holds, has recalled and saved in the last 30 days, and per type.")
+  @TypeSpec.OpenAPI.operationId("readMemoryCounts")
+  @get
+  @route("/memories")
+  op memories(): MemoryCounts | Refusal;
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/insights")
+namespace Insights {
+  @TypeSpec.OpenAPI.operationId("readInsights")
+  @get
+  op read(): InsightsReport | Refusal;
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/labels")
+namespace Labels {
+  @doc("Every host and account on record, live or past, with the name each is shown under.")
+  @TypeSpec.OpenAPI.operationId("readLabels")
+  @get
+  op read(): LabelBook | Refusal;
+
+  @doc("Name hosts and accounts. An entry the book leaves out keeps its label; an empty label clears one.")
+  @TypeSpec.OpenAPI.operationId("writeLabels")
+  @put
+  op write(@body book: LabelBook): {
+    @statusCode statusCode: 204;
+  } | Refusal;
+}
+
+@useAuth(BearerAuth | DashboardSignIn)
+@route("/v2/artifacts")
+namespace Artifacts {
+  @doc("The artifacts this account publishes. `q` searches name, title and description in one page.")
+  @TypeSpec.OpenAPI.operationId("listArtifacts")
+  @get
+  op list(
+    @query type?: ArtifactType,
+    @query q?: string,
+    @query sort?: "newest" | "name" | "largest",
+    @query cursor?: string,
+    @query shares?: boolean,
+  ): ArtifactListing | Refusal;
+
+  @TypeSpec.OpenAPI.operationId("readArtifact")
+  @get
+  @route("/{name}")
+  op read(@path name: string): ArtifactRecord | Refusal;
+
+  @doc("The artifact's live shares and invites. Only its owner reads them.")
+  @TypeSpec.OpenAPI.operationId("listArtifactShares")
+  @get
+  @route("/{name}/shares")
+  op shares(@path name: string): ArtifactShares | Refusal;
+
+  @doc("Share by link, which replaces the link held, by email, or invite an account of this recall.")
+  @TypeSpec.OpenAPI.operationId("createArtifactShare")
+  @post
+  @route("/{name}/shares")
+  op share(@path name: string, @body share: ArtifactShareCreate): ArtifactShareMinted | Refusal;
+
+  @doc("Revoke the shares one selector names: `link`, `email=<address>`, `invite=<address>` or `all=true`.")
+  @TypeSpec.OpenAPI.operationId("revokeArtifactShares")
+  @delete
+  @route("/{name}/shares")
+  op revokeAll(
+    @path name: string,
+    @query link?: string,
+    @query email?: string,
+    @query invite?: string,
+    @query all?: boolean,
+  ): ArtifactSharesRevoked | Refusal;
+
+  @doc("Move a share's expiry 30 days out from now.")
+  @TypeSpec.OpenAPI.operationId("extendArtifactShare")
+  @patch
+  @route("/{name}/shares/{shareId}")
+  op extend(@path name: string, @path shareId: string): ArtifactShareExtended | Refusal;
+
+  @TypeSpec.OpenAPI.operationId("revokeArtifactShare")
+  @delete
+  @route("/{name}/shares/{shareId}")
+  op revoke(@path name: string, @path shareId: string): ArtifactSharesRevoked | Refusal;
 }

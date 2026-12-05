@@ -140,6 +140,7 @@ import {
   type Embedder,
   FRESH_WINDOW_MS,
   fail,
+  type HistoryInput,
   type InjectInput,
   isInteger,
   isRecord,
@@ -148,6 +149,7 @@ import {
   type MemoryHit,
   type MemoryType,
   type Parsed,
+  type PastSession,
   parseHistory,
   parseLabels,
   parseList,
@@ -392,6 +394,10 @@ import { agentName, readTurns } from "./turns";
 import {
   deviceView,
   injectedMemoryView,
+  insightsView,
+  labelBookView,
+  liveView,
+  memoryCountsView,
   memoryView,
   parseAppendRecords,
   parseInjectMemories,
@@ -403,6 +409,7 @@ import {
   parseUsageDelta,
   parseV2Send,
   parseWriteLabel,
+  parseWriteLabels,
   parseWritePeek,
   pastSessionView,
   peekView,
@@ -410,6 +417,7 @@ import {
   sendInputOf,
   sessionHitView,
   sessionView,
+  statsView,
   type V2Device,
   type V2Peek,
   type V2RecordsAccepted,
@@ -460,6 +468,9 @@ export interface McpHost {
 
 export interface Deps {
   verify: Verify;
+  // The single-page dashboard's built files. A deployment binds them, as `ASSETS`, the way it binds
+  // every other piece of the Worker; null is a Worker built without them, which serves no app.
+  dashboardAssets: Fetcher | null;
   artifactHost: ArtifactHost | null;
   mcpHost: McpHost;
   deviceCodeLimits: DeviceCodeLimits;
@@ -589,6 +600,15 @@ const GRANT_ERRORS = {
 // the name it carries is the Access email that signed in. Device ids are UUIDs, so no device of
 // the account can be mistaken for the sender of something it did not send.
 export const DASHBOARD_DEVICE = "dashboard";
+
+// Where the dashboard app answers while the server-rendered pages still hold /dashboard, and where
+// its built files are served from. Both sit under /dashboard, behind the Access application.
+export const SPA_PATH = "/dashboard/app";
+const DASHBOARD_ASSETS_PATH = "/dashboard/assets";
+
+// The cookie Access sets on sign-in, and the meta tag the app reads its request token from.
+const ACCESS_COOKIE = "CF_Authorization";
+const CSRF_META = "recall-csrf";
 
 // How many board messages one page of the listing holds, for the dashboard and `recall board`
 // alike. The window is a week, so a board a fleet actually works from fits in one or two.
@@ -1009,7 +1029,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return {
       deviceId: caller.deviceId,
       host: labels.hosts.get(caller.host) ?? caller.host,
-      name: named ? sessionHandle(caller.name, fromSessionId) : "",
+      // The dashboard is no device and runs no session, so the signed-in email is the name it posts under.
+      name: named ? sessionHandle(caller.name, fromSessionId) : caller.deviceId === DASHBOARD_DEVICE ? caller.name : "",
     };
   };
 
@@ -1724,14 +1745,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     });
   };
 
+  const statsWindows = (now: number): StatsWindows => ({
+    month: dayWindow(now, USAGE_MONTH_DAYS),
+    fortnight: dayWindow(now, USAGE_CHART_DAYS),
+    week: dayWindow(now, USAGE_WEEK_DAYS),
+    prior: dayWindow(now - USAGE_WEEK_DAYS * DAY_MS, USAGE_WEEK_DAYS),
+  });
+
   const statsTab = async (db: TenantDb, userId: string, email: string, live: Live, now: number): Promise<Response> => {
-    const windows: StatsWindows = {
-      month: dayWindow(now, USAGE_MONTH_DAYS),
-      fortnight: dayWindow(now, USAGE_CHART_DAYS),
-      week: dayWindow(now, USAGE_WEEK_DAYS),
-      prior: dayWindow(now - USAGE_WEEK_DAYS * DAY_MS, USAGE_WEEK_DAYS),
-    };
-    const [stats, labels] = await Promise.all([readStats(db, userId, windows), readLabels(db, userId)]);
+    const [stats, labels] = await Promise.all([readStats(db, userId, statsWindows(now)), readLabels(db, userId)]);
     return statsPage(email, live, stats, labels, now);
   };
 
@@ -1755,28 +1777,36 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const input = parseHistory(url.searchParams, chosen.sort);
     if (!input.ok) return lost(400, "Filter refused", `${input.error}.`);
     const filter = input.value;
-    const now = deps.now();
-    const match = filter.query === "" ? null : ftsQuery(filter.query);
-    const page =
-      filter.query === ""
-        ? {
-            ...(await listSessionHistory(
-              db,
-              userId,
-              filter,
-              pageCursor(filter.cursor, historyCursorDirection(filter.sort)),
-              now,
-            )),
-            cut: false,
-          }
-        : {
-            nextCursor: "",
-            ...(match === null
-              ? { sessions: [], cut: false }
-              : await searchSessionHistory(db, userId, filter, match, MAX_SEARCH_MATCHES, now)),
-          };
+    const page = await historyRows(db, userId, filter);
     const [known, labels] = await Promise.all([sessionHistoryFilters(db, userId), readLabels(db, userId)]);
     return historyPage(email, live, url, filter, known, page.sessions, page.nextCursor, page.cut, labels);
+  };
+
+  // One page of the history: on the cursor in the order asked for, or one ranked page of matches.
+  const historyRows = async (
+    db: TenantDb,
+    userId: string,
+    filter: HistoryInput,
+  ): Promise<{ sessions: PastSession[]; nextCursor: string; cut: boolean }> => {
+    const now = deps.now();
+    const match = filter.query === "" ? null : ftsQuery(filter.query);
+    return filter.query === ""
+      ? {
+          ...(await listSessionHistory(
+            db,
+            userId,
+            filter,
+            pageCursor(filter.cursor, historyCursorDirection(filter.sort)),
+            now,
+          )),
+          cut: false,
+        }
+      : {
+          nextCursor: "",
+          ...(match === null
+            ? { sessions: [], cut: false }
+            : await searchSessionHistory(db, userId, filter, match, MAX_SEARCH_MATCHES, now)),
+        };
   };
 
   const memoryBody = async (
@@ -2280,7 +2310,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const view = viewOf(host, record, wanted ? shares.length : (counted.get(record.name) ?? 0));
       return wanted ? { ...view, shares: shares.map(shareViewOf) } : view;
     });
-    return json({ artifacts, nextCursor: page.nextCursor, total: page.counts.total, cut: page.cut });
+    return json({
+      artifacts,
+      nextCursor: page.nextCursor,
+      total: page.counts.total,
+      cut: page.cut,
+      counts: page.counts,
+    });
   };
 
   // How many live shares one artifact holds, read for its owner alone: an account reading somebody
@@ -2351,6 +2387,27 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       (await artifactShareList(db, userId, name, now)).map(shareViewOf);
     const invites = async (): Promise<ArtifactInvite[]> =>
       (await listInvites(db, userId, record.artifactId, now)).map(inviteViewOf);
+    if (rawShareId !== undefined && request.method === "PATCH") {
+      const held = await artifactShareList(db, userId, name, now);
+      const share = held.find((one) => one.shareId === rawShareId);
+      if (share === undefined) return error(404, `no share ${rawShareId} on ${name}`);
+      // An email share moves by sharing with the address again, which is the one write that renews it.
+      const extended =
+        share.mode === "link"
+          ? await extendLinkShare(db, userId, name, now, now + SHARE_WINDOW_MS)
+          : (
+              await createEmailShare(db, {
+                shareId: newShareId(),
+                userId,
+                name,
+                subject: share.subject,
+                at: now,
+                expiresAt: now + SHARE_WINDOW_MS,
+              })
+            ).share;
+      if (extended === null) return error(404, `no share ${rawShareId} on ${name}`);
+      return json({ share: shareViewOf(extended), shares: await remaining(), invites: await invites() });
+    }
     if (rawShareId !== undefined) {
       if (request.method !== "DELETE") return error(405, "method not allowed");
       const revoked = await revokeShares(db, userId, name, { kind: "one", shareId: rawShareId });
@@ -2847,7 +2904,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const v2MemorySearch = async (request: Request, db: TenantDb, caller: Caller): Promise<Response> => {
     const input = parseSearchMemories(await readJson(request));
     if (!input.ok) return error(400, input.error);
-    return json(searchResultsView(await searched(db, caller.userId, input.value, [])));
+    return json(searchResultsView(await searched(db, caller.userId, input.value.search, input.value.types)));
   };
 
   // What the prompt hook calls on every prompt, kept apart from the search beside it because the
@@ -3353,6 +3410,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     if (request.method !== "GET") return error(405, "method not allowed");
     if (!(await sessionOnRecord(db, caller.userId, sessionId))) return error(404, `no session ${sessionId}`);
+    if (url.searchParams.has("records")) return transcriptRecords(url, bucket, caller.userId, sessionId);
     const file = parseTranscriptFile(url.searchParams.get("file"));
     if (!file.ok) return error(400, file.error);
     const recorded = await readRecords(bucket, caller.userId, sessionId, file.value);
@@ -3624,7 +3682,21 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (subresource === undefined && request.method === "GET") return v2Session(bucket, db, caller, target);
     const sessionId = parseSessionId(target);
     if (!sessionId.ok) return error(400, sessionId.error);
-    if (subresource === "usage") return v2Usage(request, db, caller, sessionId.value);
+    if (subresource === "usage") {
+      return request.method === "GET"
+        ? v2Spend(db, caller, sessionId.value)
+        : v2Usage(request, db, caller, sessionId.value);
+    }
+    if (subresource === "manifest") {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      return v2Manifest(url, bucket, db, caller, sessionId.value);
+    }
+    if (subresource === "reach") {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      if (!(await sessionOnRecord(db, caller.userId, sessionId.value)))
+        return error(404, `no session ${sessionId.value}`);
+      return transcriptTail(url, env, caller.userId, sessionId.value);
+    }
     if (subresource === "records") return v2Records(request, bucket, db, caller, sessionId.value);
     if (subresource === "files") return v2Files(request, bucket, db, caller, sessionId.value);
     if (subresource === "peek") return v2Peek(request, env, caller, sessionId.value, rawPeekId);
@@ -3658,6 +3730,98 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!hits.ok) return error(400, hits.error);
     const labels = await readLabels(db, userId);
     return json({ hits: hits.value.map((hit) => sessionHitView(hit, labels)) });
+  };
+
+  // The history the dashboard pages through, and the hosts and repositories it filters on.
+  const v2HistoryPages = async (
+    request: Request,
+    url: URL,
+    db: TenantDb,
+    caller: Caller,
+    rawName: string,
+  ): Promise<Response> => {
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const { userId } = caller;
+    if (rawName === "filters") return json(await sessionHistoryFilters(db, userId));
+    if (rawName !== "sessions") return error(404, "not found");
+    const input = parseHistory(url.searchParams, sortInForce(url, HISTORY_SORTS).sort);
+    if (!input.ok) return error(400, input.error);
+    if (decodeCursor(input.value.cursor, historyCursorDirection(input.value.sort)) === null) {
+      return error(400, "cursor is malformed; pass the nextCursor of a previous page");
+    }
+    const [page, labels] = await Promise.all([historyRows(db, userId, input.value), readLabels(db, userId)]);
+    return json({ ...page, sessions: page.sessions.map((session) => pastSessionView(session, labels)) });
+  };
+
+  // Who is reading and the line on now, which every dashboard page carries.
+  const v2Me = async (request: Request, env: TenantEnv, caller: Caller): Promise<Response> => {
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const { userId } = caller;
+    const [email, live] = await Promise.all([
+      caller.deviceId === DASHBOARD_DEVICE ? caller.name : emailForUser(env.ACCOUNT, userId),
+      liveTally(env.DB, userId, deps.now()),
+    ]);
+    const host = deps.artifacts;
+    return json({ email, artifacts: host !== null, sharing: host?.sharing ?? false, live: liveView(live) });
+  };
+
+  const v2Stats = async (request: Request, db: TenantDb, caller: Caller, rawName: string | undefined) => {
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const now = deps.now();
+    if (rawName === "memories")
+      return json(memoryCountsView(await memoryCounts(db, caller.userId, now - FRESH_WINDOW_MS)));
+    if (rawName !== undefined) return error(404, "not found");
+    return json(statsView(await readStats(db, caller.userId, statsWindows(now))));
+  };
+
+  const v2Insights = async (request: Request, db: TenantDb, caller: Caller): Promise<Response> => {
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const now = deps.now();
+    return json(insightsView(await readInsights(db, caller.userId, dayWindow(now, USAGE_CHART_DAYS), now)));
+  };
+
+  // The Labels tab's book: every host and account on record with the name it carries, read and
+  // written whole, as the tab's one form posts it.
+  const v2Labels = async (request: Request, db: TenantDb, caller: Caller): Promise<Response> => {
+    const { userId } = caller;
+    if (request.method === "GET") {
+      const [targets, labels] = await Promise.all([labelTargets(db, userId), readLabels(db, userId)]);
+      return json(labelBookView(targets, labels));
+    }
+    if (request.method !== "PUT") return error(405, "method not allowed");
+    const written = parseWriteLabels(await readJson(request));
+    if (!written.ok) return error(400, written.error);
+    await writeLabels(db, userId, written.value);
+    return new Response(null, { status: 204 });
+  };
+
+  // What a session spent over its whole life, which is what the session page prints.
+  const v2Spend = async (db: TenantDb, caller: Caller, sessionId: string): Promise<Response> => {
+    const found = await findSession(db, caller.userId, sessionId, deps.now());
+    if (found === null || found.session.sessionId !== sessionId) return error(404, `no session ${sessionId}`);
+    const spent = await sessionSpend(db, caller.userId, [sessionId], null);
+    return json(sessionUsageReport({ session: found.session, spend: spent.get(sessionId) ?? [] }));
+  };
+
+  // Where every object of one transcript file sits, off the one listing that also names the files.
+  const v2Manifest = async (
+    url: URL,
+    bucket: R2Bucket,
+    db: TenantDb,
+    caller: Caller,
+    sessionId: string,
+  ): Promise<Response> => {
+    const wanted = url.searchParams.get("file");
+    const file = wanted === null ? { ok: true as const, value: MAIN_FILE } : parseTranscriptFile(wanted);
+    if (!file.ok) return error(400, file.error);
+    if (!(await sessionOnRecord(db, caller.userId, sessionId))) return error(404, `no session ${sessionId}`);
+    const recorded = await recordedTranscript(bucket, caller.userId, sessionId, file.value);
+    const files = recorded.files.map((one) => one.file).sort((left, right) => left.localeCompare(right));
+    const recording = recorded.files.find((one) => one.file === file.value);
+    if (recording === undefined && files.length > 0) {
+      return error(404, `session ${sessionId} has no ${file.value} on record`);
+    }
+    return json({ files, file: file.value, records: recording?.records ?? 0, spans: recorded.spans });
   };
 
   // The usage readings over HTTP, for the CLI. A query string carries text, so the one whole-number
@@ -3756,9 +3920,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
     if (collection === "history") {
-      if (rawName !== undefined) return error(404, "not found");
+      if (rawName !== undefined) return v2HistoryPages(request, url, db, caller, rawName);
       return v2History(request, url, db, caller);
     }
+    if (collection === "me" && rawName === undefined) return v2Me(request, env, caller);
+    if (collection === "stats") return v2Stats(request, db, caller, rawName);
+    if (collection === "insights" && rawName === undefined) return v2Insights(request, db, caller);
+    if (collection === "labels" && rawName === undefined) return v2Labels(request, db, caller);
     if (collection === "usage") return v2Readings(request, url, db, caller, rawName);
     if (collection === "memories") return v2Memories(request, url, env, caller, rawName, rest[0]);
     if (collection !== "messages") return error(404, "not found");
@@ -3907,12 +4075,12 @@ export const createApp = (deps: Deps): App => {
     return mailboxFor(env, caller.userId).fetch(upgrade);
   };
 
-  const approver = async (
-    request: Request,
-    verify: Verify,
-    refuse: Refusal = messagePage,
-  ): Promise<string | Response> => {
-    const assertion = request.headers.get("cf-access-jwt-assertion");
+  const approver = (request: Request, verify: Verify, refuse: Refusal = messagePage): Promise<string | Response> =>
+    signedIn(request.headers.get("cf-access-jwt-assertion"), verify, refuse);
+
+  // An Access sign-in, wherever the request carried it: the header Access adds on the paths it
+  // fronts, or the cookie it set, which is what reaches a path it does not.
+  const signedIn = async (assertion: string | null, verify: Verify, refuse: Refusal): Promise<string | Response> => {
     if (!assertion) return refuse(401, "Sign in first", "This page needs a Cloudflare Access sign-in.");
     const verified = await verify(assertion);
     if (!verified.ok) return refuse(401, "Sign in again", `Cloudflare Access sign-in rejected: ${verified.reason}.`);
@@ -4589,7 +4757,9 @@ export const createApp = (deps: Deps): App => {
       if (rawName === "token") return pollDevice(request, env.DB);
       return error(404, "not found");
     }
-    const caller = await authenticate(request, env.DB);
+    const caller = request.headers.has("authorization")
+      ? await authenticate(request, env.DB)
+      : await dashboardCaller(request, url, env.DB);
     if (caller instanceof Response) return caller;
     // The bus is the Worker's: a listener holds a socket open against its own object for as long
     // as the host runs, and nothing it does reads a row of this account.
@@ -4604,6 +4774,65 @@ export const createApp = (deps: Deps): App => {
       return account.artifacts(request, url, env.DB, artifactStoreFor(env), caller, rawName, rest);
     }
     return tenantOf(env, caller.userId).api(request, caller, handed());
+  };
+
+  // The dashboard app calling the API with the sign-in it was served behind. `/v2` sits outside the
+  // Access application, so nothing in front of it proves the cookie: it is verified here against the
+  // dashboard's own audience, and a request without a bearer token that carries none is refused.
+  //
+  // A cookie rides every request the browser makes to this host, including one a page on another
+  // site starts, so a cookie alone proves nothing about who asked. Every call must also carry the
+  // token the app's page was served with in a header, matching the cookie the page set. A page on
+  // another origin can neither read that token nor set a custom header without a preflight this
+  // Worker never grants, and a request that changes something must also name this origin.
+  const dashboardCaller = async (request: Request, url: URL, db: AccountDb): Promise<Caller | Response> => {
+    const refuse = (status: number, _title: string, text: string): Response => error(status, text);
+    const assertion = readCookie(request.headers.get("cookie"), ACCESS_COOKIE);
+    if (assertion === null) {
+      return error(401, "missing Authorization: Bearer <token> or a dashboard sign-in; run recall login");
+    }
+    const email = await signedIn(assertion, deps.verify, refuse);
+    if (email instanceof Response) return email;
+    const userId = await invited(db, email, refuse);
+    if (userId instanceof Response) return userId;
+    const cookie = readCookie(request.headers.get("cookie"), CSRF_COOKIE);
+    const token = request.headers.get(CSRF_HEADER) ?? "";
+    const reading = request.method === "GET" || request.method === "HEAD";
+    if (cookie === null || !sameSecret(cookie, token) || (!reading && request.headers.get("origin") !== url.origin)) {
+      return error(403, `the request carries no ${CSRF_HEADER} matching the dashboard's; reload the dashboard`);
+    }
+    return { userId, deviceId: DASHBOARD_DEVICE, name: email, host: DASHBOARD_DEVICE };
+  };
+
+  // The dashboard app's page. Its scripts and styles are files it names under /dashboard/assets;
+  // the page itself is answered here so it carries the token every API call sends back, and the
+  // cookie that token is checked against.
+  const dashboardApp = async (request: Request, url: URL, env: WorkerEnv, assets: Fetcher): Promise<Response> => {
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const signIn = (status: number, title: string, text: string): Response =>
+      dashboardNotice(status, title, text, "Sign in again");
+    const email = await approver(request, deps.verify, signIn);
+    if (email instanceof Response) return email;
+    const userId = await invited(env.DB, email, signIn);
+    if (userId instanceof Response) return userId;
+    const page = await assets.fetch(new Request(`${url.origin}/index.html`));
+    if (!page.ok) throw new Error(`the dashboard app's index.html answered ${page.status}; build the app`);
+    // An open tab of the old pages holds the same cookie, so the token it arrived with is the one kept.
+    const csrf = readCookie(request.headers.get("cookie"), CSRF_COOKIE) ?? randomToken();
+    const served = new HTMLRewriter()
+      .on("head", {
+        element(head) {
+          head.append(`<meta name="${CSRF_META}" content="${csrf}">`, { html: true });
+        },
+      })
+      .transform(page);
+    return new Response(served.body, {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=/; Secure; HttpOnly; SameSite=Strict`,
+      },
+    });
   };
 
   // The publish an edit page sends. It is the API's own PUT, answered on the artifact hostname so
@@ -4647,6 +4876,14 @@ export const createApp = (deps: Deps): App => {
     if (connecting !== null) return connecting;
     if (url.pathname === "/device") return devicePage(request, url, env.DB);
     if (url.pathname === TRANSCRIPT_SCRIPT_PATH) return transcriptScript();
+    const assets = deps.dashboardAssets;
+    if (assets !== null && url.pathname.startsWith(`${DASHBOARD_ASSETS_PATH}/`)) {
+      if (request.method !== "GET" && request.method !== "HEAD") return error(405, "method not allowed");
+      return assets.fetch(new Request(`${url.origin}${url.pathname.slice("/dashboard".length)}`, request));
+    }
+    if (assets !== null && (url.pathname === SPA_PATH || url.pathname.startsWith(`${SPA_PATH}/`))) {
+      return dashboardApp(request, url, env, assets);
+    }
     if (url.pathname === "/dashboard" || url.pathname.startsWith("/dashboard/")) {
       return dashboard(request, url, env);
     }

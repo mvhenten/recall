@@ -284,6 +284,7 @@ export const harness = async ({
   const source = keys === "up" ? localKeys([{ kid: "test", kty: "RSA", n, e }]) : unavailable;
   const app = createApp({
     verify: accessVerifier(source, ISSUER, DASHBOARD_AUDIENCE),
+    dashboardAssets: null,
     artifactHost:
       artifacts === "off"
         ? null
