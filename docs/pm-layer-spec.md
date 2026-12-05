@@ -8,7 +8,7 @@
 
 ## Summary
 
-The tracker is one set of operations in `typespec/main.tsp`, served under `/v2/work` and `/v2/inbox` by the Worker. Its rows live in the account's own Durable Object, beside the sessions, the inbox and the artifacts, in tables of their own. The remote connector, `recall mcp` and the dashboard call those routes and decide nothing themselves. Every product rule is checked in the Durable Object, in the transaction that commits the write, so a refusal reads the same on every surface.
+The tracker is one set of operations in `typespec/main.tsp`, served under `/v2/work` and `/v2/inbox` by the Worker. Its rows live in the account's own Durable Object, beside the sessions, the inbox and the artifacts, in tables of their own. The remote connector, `recall mcp` and the dashboard call those routes and decide nothing themselves. The dashboard is the React single-page app of the dashboard refactor, which calls `/v2` through the TypeSpec-generated client (K31). Every product rule is checked in the Durable Object, in the transaction that commits the write, so a refusal reads the same on every surface.
 
 Questions, answers and replies are inbox messages, so Decide writes the answer, the Decision note and the decision row in one SQLite transaction. The machinery the Tumpel spec needed to span two services is gone: no receiver, no questions credential, no binding before the write, no wake cursor, no open-question mirror, no party closures. A provider passes one optional item reference when it starts a session, and recall binds the session record it already keeps.
 
@@ -27,14 +27,14 @@ This spec re-targets [tumpel/.github `docs/pm-layer-spec.md`](https://github.com
 | `party_closures`, `seat_withdrawals`, `close-party`                   | No members leave an account. Withdraw is a local update ordered against Decide by the object (ruling items 3, 4, 5, 13) |
 | `agent_thread_cursors`, wake turns, a new reply event                 | The provider wakes its session from the existing `answer.posted` webhook, which now also carries later replies (K24; ruling items 7, 8) |
 | R2 bodies for note text, ADR-010 exception                            | Text is bounded per row and stays in SQLite, as inbox bodies and comments do (ruling item 19 does not arise)    |
-| Tenant event log, event stream, Web Push                              | No event log. The Work board re-reads on a timer derived from `nextStall` (K31)                                  |
+| Tenant event log, event stream, Web Push                              | No event log and no Web Push. The open dashboard hears each change on one WebSocket from the account's `Mailbox` (K30)  |
 | GitHub App webhooks into the control plane                            | Recall reads public GitHub state on demand, with no credential (K27)                                              |
 | `Items_startAgent`                                                    | Dropped. A provider starts the session with a spine reference (K13)                                              |
 | 30 operations needing API-rule approval                               | Recall has no such rule. The operations are listed here for review                                               |
 
 ## Boundary with memory
 
-K1: The tracker is a module of its own: `src/work.ts` for its rules and queries, `src/schema/work.ts` for its tables, `src/work-page.ts` for its dashboard views and `migrations/tenant/0009_work.sql` for its schema. `drizzle.tenant.config.ts` names both schema files. The inbox changes sit in the inbox's own files: `src/inbox.ts`, the inbox functions of `src/store.ts`, `src/webhooks.ts` and `migrations/tenant/0010_inbox_threads.sql`.
+K1: The tracker is a module of its own: `src/work.ts` for its rules and queries, `src/schema/work.ts` for its tables, the PM pages in the single-page app's source tree that the dashboard refactor sets up, and `migrations/tenant/0009_work.sql` for its schema. `drizzle.tenant.config.ts` names both schema files. The inbox changes sit in the inbox's own files: `src/inbox.ts`, the inbox functions of `src/store.ts`, `src/webhooks.ts` and `migrations/tenant/0010_inbox_threads.sql`.
 
 K2: The boundary is by function, not by file. The tracker reuses the existing session functions (`putSession`, `listSessions`) and inbox functions (`postInbox`, the thread read, `markInboxRead`, the purge and eviction) and extends them where K13 and K21 to K25 say. It never calls, changes or reads the memory functions, tables, routes, tools or instructions: the `memories`, `memory_tags` and `memories_fts` tables, every memory function in `src/store.ts`, `src/rank.ts`, the embedding calls, the `/v2/memories` routes, the `recall_save`, `recall_search`, `recall_get`, `recall_list`, `recall_edit` and `recall_delete` tools, the MCP and hook memory instructions, the `recall save|search|get|list|edit|delete|inject` commands, and the memory hooks (`recall-memories.mjs`, `save-memory.mjs`, `redirect-memory.mjs`, `memory-files.mjs`). In `hooks/session-start.mjs` the memory context it emits stays as it is; K13 adds the spine lines beside it. No tracker row holds an embedding, and `work_items_fts` is a separate FTS5 table with its own triggers (M1 to M4).
 
@@ -68,7 +68,7 @@ K4: `Caller` in `src/device.ts` gains `via`, set where the Worker resolves the c
 type Via = { kind: "dashboard" } | { kind: "device" } | { kind: "connector"; clientId: string; signInId: string };
 ```
 
-The dashboard's Access sign-in sets `dashboard`, a `/v2` device token sets `device`, and a connector access token sets `connector` with the `client_id` and the `sign_in_id` of its `oauth_tokens` row. `sign_in_id` is new: the consent that issues a code mints it, `oauth_codes` and `oauth_tokens` carry it, and the refresh exchange copies it from the redeemed refresh token to the new pair, so it names one connector sign-in for as long as its tokens rotate (D1 migration `migrations/0028_connector_sign_ins.sql`, K28). The single connector device row stays as it is.
+The dashboard's Access sign-in on `/v2` (K34) sets `dashboard`, a `/v2` device token sets `device`, and a connector access token sets `connector` with the `client_id` and the `sign_in_id` of its `oauth_tokens` row. `sign_in_id` is new: the consent that issues a code mints it, `oauth_codes` and `oauth_tokens` carry it, and the refresh exchange copies it from the redeemed refresh token to the new pair, so it names one connector sign-in for as long as its tokens rotate (D1 migration `migrations/0028_connector_sign_ins.sql`, K28). The single connector device row stays as it is.
 
 K5: A tracker write takes an optional `sessionId` in its body, and the MCP tools take `session_id`, as the inbox post does. Recall looks the id up only against the calling credential, never across the account:
 
@@ -82,7 +82,7 @@ K5: A tracker write takes an optional `sessionId` in its body, and the MCP tools
 
 ## Grants
 
-K6: Every rule runs in `src/work.ts` inside the Durable Object call that commits the write. The Worker passes the `Caller` with its `via` and decides nothing. MCP tools reach the same handlers through the connector's existing `route(method, path, body)`, and the dashboard's form posts call the same handlers in-process with the dashboard caller, so story 24 holds by construction.
+K6: Every rule runs in `src/work.ts` inside the Durable Object call that commits the write. The Worker passes the `Caller` with its `via` and decides nothing. MCP tools reach the same handlers through the connector's existing `route(method, path, body)`, and the dashboard calls the same `/v2` routes through the generated client with the dashboard caller (K34), so story 24 holds by construction.
 
 K7: A Driver action (G2) is a write that only the seat allows. The handler first applies the caller's own rights: owner, foreman, parent owner or foreman, N3 author row, Q6 party. When those allow it, it is an ordinary action. When only the seat does, the same transaction reads the seat and refuses with 403 unless all hold:
 
@@ -382,7 +382,7 @@ Every surface reads live state through one function, `resolveTargets`, in the sa
 
 ## Operations
 
-All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in. Each is one `op` in a `@route("/v2/work")` namespace of `main.tsp` (or the inbox's), with an `operationId`, a `Problem` on every refusal, and an MCP tool that calls the route.
+All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in (K34). Each is one `op` in a `@route("/v2/work")` namespace of `main.tsp` (or the inbox's), with an `operationId`, a `Problem` on every refusal, and an MCP tool that calls the route.
 
 | Intent                                   | `operationId`              | Route                                                    | MCP tool                       | CLI                      |
 | ---------------------------------------- | -------------------------- | -------------------------------------------------------- | ------------------------------ | ------------------------ |
@@ -413,6 +413,7 @@ All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in. 
 | Mark a thread read                       | `markThreadRead`           | `POST /v2/inbox/{id}/read`                               | `recall_inbox_thread_read`     |                          |
 | Decide                                   | `decide`                   | `PUT /v2/inbox/{id}/decision`                            | `recall_work_decide`           |                          |
 | Transfer the Driver seat                 | `transferDriverSeat`       | `POST /v2/work/seat/transfer`                            | `recall_work_seat_transfer`    |                          |
+| Hear changes (K30)                       | `workEvents`               | `GET /v2/work/events`, WebSocket upgrade, dashboard only | none                           |                          |
 | Give or take the Driver grant            | the consent form (K16), `revokeDriverGrant` | `DELETE /v2/work/seat/grants/{signInId}` | none: dashboard only (G4) |                          |
 
 The CLI carries what a session in hook mode needs, because a session in that mode reaches recall through the shell and has no MCP tools: reading, creating, transitioning, noting, linking and the question thread. Nothing a Driver does is on the CLI, since a device token is never the Driver.
@@ -439,6 +440,7 @@ K28: `0009_work.sql` adds these tables to the account's Durable Object. Each car
 | `work_driver_grants`      | `sign_in_id`, `client_id`, `created_at`                                                  | PK sign-in (K16)                                                                  |
 | `work_decisions`          | `question_id`, `answer_id`, `item_id`, `note_seq`, `text`, `author_kind`, `author_id`, `decided_at` | PK question (D10)                                                  |
 | `work_items_fts`          | FTS5 over `work_items.title` and `statement`                                             | Kept by triggers on `work_items`                                                  |
+| `work_change_seq`         | `seq`                                                                                    | PK `user_id`: one row an account, bumped by every write K30 names                 |
 
 `0009_work.sql` also adds `work_session_credentials (user_id, session_id, via_kind, credential_id)`, PK session (K5), and `work_harness_sign_ins (user_id, sign_in_id)`, PK sign-in (K16). `0010_inbox_threads.sql` adds the columns of K21 with their backfill, and `inbox_thread_reads (user_id, question_id, reader_kind, reader_id, read_through)`. `0009_work` and `0010_inbox_threads` are registered in `TENANT_MIGRATIONS` in `src/tenant-migrations.ts`, after `0008_artifact_review`, which `npm run migrations:tenant` checks against the journal. The account tables live in D1, which the tenant runner never touches, so `migrations/0028_connector_sign_ins.sql`, adding `sign_in_id` to `oauth_codes` and `oauth_tokens` (K4), is the next file of the D1 sequence after `0027_artifact_invites.sql`, applied by the deploy's D1 migration step like the others.
 
@@ -451,24 +453,29 @@ K29: Derived on read (S13). The tracker stores no rollup, stall, badge or count.
 | Needs an owner or a director  | `work_owners`, `work_foremen`, and K15's live-session predicate for the foreman, the same one the drill-down and the queue use                          |
 | Open questions, waiting       | `inbox_messages` with `about_item_id` in the set, a question, unanswered and not withdrawn                 |
 | Reference rollup, waiting on  | `work_references` joined to `work_reference_targets` and `work_items`                                      |
-| `nextStall`                   | The oldest open owner question plus 60 minutes, the review date, and last movement plus 60 minutes         |
+| `nextStall`                   | The oldest open owner question plus 60 minutes, the review date, last movement plus 60 minutes, and the moment an Active foreman's session leaves the live sessions (K15) |
 | Lane counters (W7)            | Aggregated over all of the project's content before the page is cut: stalled cards at the board's level, and distinct open questions over every item of the content, so paging and filtering never change them |
 
 Every write that is movement sets `last_movement_at` on the item it touches in its own transaction. An account's tracker is one person's work, so a recursive walk over a few thousand rows inside the object is the shape the session search already has; nothing is cached, so nothing goes stale.
 
-K30: Events. Recall has no event log, and the tracker adds none. What leaves recall is the inbox's webhooks (K24). Tumpel's `ItemCreated` through `DecisionChanged` catalogue, the event stream and Web Push are not built.
+K30: Events. Recall has no event log, and the tracker adds none. What leaves recall for agents is the inbox's webhooks (K24). Tumpel's `ItemCreated` through `DecisionChanged` catalogue, the event stream and Web Push are not built. The open dashboard is kept current by events and never by polling, over the transport recall already has: the account's `Mailbox` Durable Object, which holds hibernating WebSockets and publishes news to whoever is attached, storing nothing. `Tenant` keeps holding no socket, for the reason its comment gives.
+
+- `GET /v2/work/events` answers only a WebSocket upgrade. It takes the dashboard caller and the Origin check of K34, since a browser sends no custom header on an upgrade. The Worker hands it to the caller's `Mailbox`, which accepts it with the tag `work`. Host sockets carry no tag, so news and orders never reach a dashboard socket, and a `work` frame never reaches a host.
+- Every write that changes what a K33 view reads bumps `work_change_seq` (K28) in its own transaction. That covers each tracker write, each inbox write of K21 to K23, `settleBinding` and `decide`. The write answers the new value to the Worker, which then publishes `{ "event": "WorkChanged", "seq": n, "items": [...], "threads": [...] }` to the `work` sockets.
+- The SPA opens the socket first and re-reads every PM query once it opens, so a change committed before the open is in that read and one committed after it arrives as a frame. A frame whose `seq` follows the last one invalidates the queries of the items and threads it names. A gap in `seq`, or any reconnect, re-reads every PM query. A closed socket reconnects with exponential backoff, at most 10 attempts, then shows Reconnect.
+- A stall begins without a write, so the board sets one timer to the earliest `nextStall.at` of its cards and re-reads at that moment. That is a scheduled read at a known instant, not polling, and it keeps T3's one-minute rule exactly.
 
 ## Dashboard rendering
 
 [Project-management views](pm-layer-ux.md) is the source for every view, and its phone rules P1 to P5 bind every dashboard PR.
 
-K31: The views are server-rendered pages in `src/work-page.ts`, framed by `src/page.ts` like every tab, and they run no script. Each page reads through the same handlers the routes serve. Every control is a link or a form post with the dashboard's CSRF token, posting to a `/dashboard/work/...` path whose handler calls the same operation the `/v2` route calls and redirects back (post, redirect, get). Menus are `<details>` elements. A refusal re-renders the page with the `Problem` text above the form, the field contents kept. A page is served whole once its reads return, so no view has a loading state or a skeleton.
+K31: The views are pages of the React single-page app the dashboard refactor builds. They use its setup and add nothing to it: the shadcn/ui component set, Tailwind config, build and TypeSpec-generated client that it takes from tumpel/dashboard, with TanStack Query for reads and TanStack Router for the routes under `/dashboard`. Every read and write is a call to a `/v2` operation of this spec through the generated client, the same API that the CLI and the MCP tools call. There is no browser-only route, no form post and no dashboard handler of its own (MCP and UI parity, story 24). A refusal shows the `Problem` text above the form, with the field contents kept. The views follow the refactor's loading and error states.
 
-Opening a thread is a write for its sender and its target, so for them each inbox row is a button in a form that posts, with the dashboard's existing CSRF token and its origin check, to `/dashboard/inbox/<id>/open`; the handler runs `markThreadRead` and answers 303 to `GET /dashboard/inbox/<id>`. For any other reader the row is a plain link to that GET, which writes nothing.
+For its sender and its target, opening a thread calls `markThreadRead` and then `getThread`. For any other reader it calls only `getThread`.
 
-The one-minute badge rule (T3) holds on the Work board page alone: it carries `<meta http-equiv="refresh">` with the seconds to the earliest `nextStall.at` among its cards, never more than 60. The board has no text field, since every form is its own page, so a refresh never eats typing. The drill-down, inbox and queue re-read on load and on every post.
+The views stay current by K30's events. A write re-reads what it changed, and nothing polls.
 
-K32: Phone first. The base stylesheet is the phone layout at 360 and 390 wide; one `min-width: 640px` query widens it: lanes side by side, the drill-down's side column, the tab bar into the top bar. A control exists once in the markup and renders at both widths, so no Driver action exists only on a desktop. The viewport meta adds `interactive-widget=resizes-content`, pages size with `dvh`, and each form puts its primary action directly under its focused field, so both stay above the keyboard. Tap targets are 44 px boxes by the stylesheet, not by content.
+K32: Phone first. The unprefixed Tailwind classes are the phone layout at 360 and 390 wide; one `sm` (640 px) breakpoint widens it: lanes side by side, the drill-down's side column, the tab bar into the top bar. A control exists once in the component tree and renders at both widths, so no Driver action exists only on a desktop. The viewport meta adds `interactive-widget=resizes-content`, pages size with `dvh`, and each form puts its primary action directly under its focused field, so both stay above the keyboard. Tap targets are 44 px boxes by their classes, not by their content.
 
 K33: Each view reads only these operations:
 
@@ -480,6 +487,7 @@ K33: Each view reads only these operations:
 | Inbox           | `listThreads?box`, `getThread`                                           | `markThreadRead` for the sender or target, answer, reply, `withdrawQuestion`, and `decide` for the holder           |
 | Decision queue  | `getDecisionQueue`                                                       | `decide`, reply, `assignItem`                                                                                       |
 | Seat sheet      | `listDriverGrants`                                                       | `transferDriverSeat`, `revokeDriverGrant`                                                                 |
+| Every view      | `GET /v2/work/events` (K30)                                              | None                                                                                                                |
 
 K33a: The Assign and Ask forms read the account's live sessions through `listSessions`, the read `GET /v2/sessions` and the Sessions tab already make, and the item through `getItem`. They offer only the choices the rule allows:
 
@@ -491,6 +499,12 @@ K33a: The Assign and Ask forms read the account's live sessions through `listSes
 
 A chat agent is not offered as an Ask target: recall keeps no listing of connector sign-ins outside the seat sheet, so a question to a chat agent is asked through the API, where `target` names it.
 
+K34: The dashboard on `/v2`. The dashboard refactor's API track (crew session c69313fe, PR not yet open) makes `/v2` accept the dashboard's Cloudflare Access sign-in alongside device and OAuth tokens, and serves the SPA at `/dashboard`. The PM layer depends on that PR and adds no auth of its own. It relies on that PR meeting these rules, which its review checks:
+
+1. A request that carries `Authorization: Bearer` takes the device or connector path exactly as today and never reads a cookie. A cookie never adds to, or stands in for, a bearer token, so no token path gets weaker.
+2. A request with no bearer is the dashboard when its Access JWT verifies: the `Cf-Access-Jwt-Assertion` header where Access injects it, otherwise the `CF_Authorization` cookie. It is checked by the `src/access.ts` verifier the dashboard uses today, with the team's signing keys, the dashboard application's audience and its expiry. Its email maps to the account through `userForEmail`, as `invited` does, and the caller gets `via: dashboard`. Anything else is 401.
+3. CSRF: a cookie-authenticated request must carry `Sec-Fetch-Site: same-origin`, or an `Origin` equal to the deployment's origin, and every method must also carry the header `x-recall-client: dashboard`. That header makes a cross-site request preflight, and recall answers no CORS for it. A WebSocket upgrade cannot carry the header, so it takes the Origin check alone. Recall does not rely on the cookie's `SameSite`, since Access sets it.
+
 ### Acceptance criteria
 
 Every dashboard PR for this layer meets these, checked by the reviewer on the screenshots the PR attaches:
@@ -500,15 +514,15 @@ Every dashboard PR for this layer meets these, checked by the reviewer on the sc
 3. Every tap target at least 44 x 44 px, label inside (P2).
 4. Every form and composer usable with the keyboard open: field and primary action in view without scrolling (P3).
 5. No Driver action only on a desktop (P4).
-6. Each view reads only the operations of K33 and K33a, runs no script, has no loading state, and the Work board is the only page that refreshes itself.
+6. Each view calls only the operations of K33 and K33a through the generated client, posts to no browser-only route, and stays current from K30's events with no polling.
 
 ## Checks
 
-No new test suite comes with this layer, and nothing here asks for container tests. The PR runs what recall runs on every change: `npm test` (the Workers vitest pool and the hook tests), `npm run lint`, `npm run typecheck`, `npm run migrations:tenant`, and the `cargo` checks for the CLI. A test is added where Matthijs asks for one. Story 24's parity holds by construction (K6), and the dashboard criteria are checked on screenshots.
+No new test suite comes with this layer, and nothing here asks for container tests. The PR runs what recall runs on every change: `npm test` (the Workers vitest pool and the hook tests), `npm run lint`, `npm run typecheck`, `npm run migrations:tenant`, and the `cargo` checks for the CLI. A test is added where Matthijs asks for one. Story 24's parity holds by construction (K6, K31), and the dashboard criteria are checked on screenshots.
 
 ## Delivery
 
-One holistic PR in recall carries the inbox changes, the tracker module, its routes, tools and CLI commands, the hook and listener field, and the dashboard views, with the screenshots the acceptance criteria ask for. One small PR each in Tumpel and CDE adds the optional `spineItem` of K14. Recall ships first; a provider that sets `RECALL_SPINE_ITEM` against an older recall is ignored, since an older hook never reads it.
+The PM layer builds on the dashboard refactor's two PRs in recall, neither open yet: the API track (K34) and the frontend crew's SPA (session 3d276ef6), whose setup K31 uses. One holistic PR in recall carries the inbox changes, the tracker module, its routes, tools and CLI commands, K30's event socket, the hook and listener field, and the PM pages of the SPA, with the screenshots the acceptance criteria ask for. The PM pages are the first pages to ship on the SPA, and they need only the refactor's setup and K34. The order in which the remaining pages move is the refactor PR's to state. One small PR each in Tumpel and CDE adds the optional `spineItem` of K14. Recall ships first; a provider that sets `RECALL_SPINE_ITEM` against an older recall is ignored, since an older hook never reads it.
 
 ## Open decisions
 
@@ -531,7 +545,7 @@ In its row of `work_timeline`, in the account's Durable Object, beside the inbox
 
 ### How does a stall badge appear when nothing happens?
 
-Each read says when the next stall starts, and the Work board refreshes itself at that moment, at most a minute out (K29, K31).
+Each read says when the next stall starts, and the board sets one timer to that moment and re-reads then. Every change that comes from a write arrives as a K30 event (K29, K30).
 
 ### Can a session decide?
 

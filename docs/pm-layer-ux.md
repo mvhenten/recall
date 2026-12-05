@@ -49,7 +49,7 @@ This doc owns layout, navigation, breadcrumbs, URLs and the mapping of each cont
 7. [Notes](pm-layer-product.md#notes) and [references](pm-layer-product.md#references).
 8. [Operations by intent](pm-layer-product.md#operations-by-intent).
 
-Sign-in, the page frame and the error page follow the existing [dashboard](../README.md#dashboard). The dashboard is server-rendered, so every control in these views is a link or a form post and none needs script: a gesture such as a long press has a visible control instead. How the board keeps a badge within one minute (T3) without an event stream is the spec's to settle.
+Sign-in, the page frame and the error page follow the dashboard refactor's single-page app, which uses tumpel/dashboard's shadcn/ui component set. Every control calls a `/v2` operation through the generated client, the same operation the CLI and the MCP tools call. A gesture such as a long press still has a visible control instead. The views stay current from the spec's events (K30), with no polling.
 
 ## Layout
 
@@ -109,7 +109,7 @@ The forms with the keyboard open hold as the Tumpel mockup drew them, with two c
 
 ![Sender and outside reader, phone](pm-layer/pm-inbox-waiting-phone.svg)
 
-To me, From me and Answered hold the threads as Q8 assigns them. For the sender or the target, each thread row is a button in a form that posts, with the dashboard's CSRF token, to mark the thread read, then redirects to the thread page; for anyone else the row is a plain link (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. Driver seat marks a question to the seat. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the three lists. The composer follows Q6 and G2:
+To me, From me and Answered hold the threads as Q8 assigns them. For the sender or the target, opening a thread row marks the thread read and then shows the thread; for anyone else it only shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. Driver seat marks a question to the seat. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the three lists. The composer follows Q6 and G2:
 
 | Reader                                 | Composer                       |
 | -------------------------------------- | ------------------------------ |
@@ -137,7 +137,7 @@ A chat agent and a session reach the queue through the MCP tools only, so the da
 
 ## States
 
-Every page is served whole once its reads return, with no script, so no view has a loading state and no skeleton. Every view follows the dashboard's error page, and Report an issue links to the deployment's issue tracker. The Tumpel state mockups drew loading skeletons, so they are not copied; the first dashboard pull request draws the empty, error and stalled states at both widths.
+Every view follows the dashboard refactor's loading and error states, and Report an issue links to the deployment's issue tracker. The Tumpel state mockups are not copied; the first dashboard pull request draws the loading, empty, error and stalled states at both widths.
 
 | View         | Empty                                 | Try again reads                  |
 | ------------ | ------------------------------------- | -------------------------------- |
@@ -151,7 +151,7 @@ Stalled only keeps the level and the lanes, oldest stall first. Every card names
 
 ## URL
 
-Every view sits under `/dashboard`, and the account is the one signed in, so no URL names it. The board sits at `/dashboard/work`, with `?level=` and `?filter=`. An item sits at `/dashboard/work/items/<itemId>`, with `?project=` when opened from a lane; that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/dashboard/inbox?box=to-me`, `from-me` or `answered`, and a thread at `/dashboard/inbox/<questionId>`. The queue sits at `/dashboard/decisions`.
+Every view is a route of the single-page app under `/dashboard`, and the account is the one signed in, so no URL names it. The board sits at `/dashboard/work`, with `?level=` and `?filter=`. An item sits at `/dashboard/work/items/<itemId>`, with `?project=` when opened from a lane; that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/dashboard/inbox?box=to-me`, `from-me` or `answered`, and a thread at `/dashboard/inbox/<questionId>`. The queue sits at `/dashboard/decisions`.
 
 ## Mockups
 
@@ -164,7 +164,7 @@ Every view sits under `/dashboard`, and the account is the one signed in, so no 
 | Question inbox               | Holds                          | Holds                                                    |
 | Decision queue               | Changed: no Deciding, new seat sheet; not copied | Changed; not copied                    |
 | Driver routes                | -                              | Changed: no Finish deciding, no Owner; not copied        |
-| States                       | Changed: no loading states; not copied | Changed; not copied                              |
+| States                       | Changed: the refactor's states; not copied | Changed; not copied                          |
 
 The copied mockups carry the Tumpel sample data unchanged apart from the product name; names such as `agent-7` and `foreman-1` read as session names here.
 
@@ -199,7 +199,7 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 | Remove on a reference                                                             | Remove a reference                                              |
 | Ask a question, Ask the owner                                                     | Ask a question                                                  |
 | Inbox lists, Inbox tab count, Questions tab                                       | List threads, by inbox list, subject or target                  |
-| Opening a thread                                                                  | For its sender or target, Mark a thread read (form post), then Get a thread; for anyone else, Get a thread |
+| Opening a thread                                                                  | For its sender or target, Mark a thread read, then Get a thread; for anyone else, Get a thread |
 | Answer                                                                            | Answer a question                                               |
 | Reply                                                                             | Reply in a thread                                               |
 | Withdraw                                                                          | Withdraw a question                                             |
