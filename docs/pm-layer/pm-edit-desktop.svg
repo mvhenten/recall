@@ -49,22 +49,22 @@
 <rect x="520" y="188" width="380" height="36" rx="4" fill="#ffffff" stroke="#555555" stroke-width="2.5"/>
 <text x="532" y="211" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">csv export</text>
 <rect x="520" y="232" width="380" height="40" rx="0" fill="#d9d9d9" stroke="#dddddd" stroke-width="1"/>
-<text x="532" y="257" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Issue: Export invoices as CSV</text>
+<text x="532" y="257" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Task: Write export test</text>
 <rect x="840" y="242" width="41.6" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
 <text x="860.8" y="256" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Open</text>
 <rect x="520" y="272" width="380" height="40" rx="0" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
-<text x="532" y="297" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">PR: Add the CSV export</text>
+<text x="532" y="297" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Story: Reader downloads invoices</text>
 <rect x="840" y="282" width="54.400000000000006" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
-<text x="867.2" y="296" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Merged</text>
+<text x="867.2" y="296" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Open</text>
 <rect x="520" y="312" width="380" height="40" rx="0" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
 <text x="532" y="337" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Task: Add CSV endpoint</text>
 <rect x="840" y="322" width="41.6" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
 <text x="860.8" y="336" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Open</text>
 <rect x="520" y="352" width="380" height="40" rx="0" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
-<text x="532" y="377" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">File: docs/billing.md</text>
+<text x="532" y="377" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">URL: paste an issue or pull request link</text>
 <rect x="840" y="362" width="41.6" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
-<text x="860.8" y="376" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">File</text>
-<text x="520" y="416" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="start">Paste a GitHub URL or a path to add it directly.</text>
+<text x="860.8" y="376" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">URL</text>
+<text x="520" y="416" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="start">Search finds items and artifacts. Paste any other link.</text>
 <rect x="740" y="520" width="76" height="32" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
 <text x="778.0" y="541.0" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="middle">Cancel</text>
 <rect x="824" y="520" width="76" height="32" rx="4" fill="#222222" stroke="#555555" stroke-width="1.5"/>
@@ -117,8 +117,8 @@
 <text x="970" y="234" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Type first, one of four.</text>
 <circle cx="950" cy="270" r="10" fill="#222222"/>
 <text x="950" y="274" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
-<text x="970" y="274" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Target: search across issues, PRs,</text>
-<text x="970" y="292" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">docs, files and spine items, or paste.</text>
+<text x="970" y="274" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Target: search items and artifacts,</text>
+<text x="970" y="292" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">or paste a URL into the URL field.</text>
 <text x="970" y="310" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Each result shows its live state.</text>
 <circle cx="950" cy="346" r="10" fill="#222222"/>
 <text x="950" y="350" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>

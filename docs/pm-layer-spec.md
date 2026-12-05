@@ -25,10 +25,10 @@ This spec re-targets [tumpel/.github `docs/pm-layer-spec.md`](https://github.com
 | `decision_bindings`, `decision_answers`, Finish, bound text           | One transaction writes all three halves (K20; ruling items 11, 12)                                               |
 | `open_questions`, `source_version`, `ThreadChanged`                   | Open questions are read from `inbox_messages` in the same query (ruling items 6, 9, 10)                          |
 | `party_closures`, `seat_withdrawals`, `close-party`                   | No members leave an account. Withdraw is a local update ordered against Decide by the object (ruling items 3, 4, 5, 13) |
-| `agent_thread_cursors`, wake turns                                    | The provider wakes its session from the existing webhook (ruling items 7, 8)                                     |
+| `agent_thread_cursors`, wake turns, a new reply event                 | The provider wakes its session from the existing `answer.posted` webhook, which now also carries later replies (K24; ruling items 7, 8) |
 | R2 bodies for note text, ADR-010 exception                            | Text is bounded per row and stays in SQLite, as inbox bodies and comments do (ruling item 19 does not arise)    |
 | Tenant event log, event stream, Web Push                              | No event log. The Work board re-reads on a timer derived from `nextStall` (K31)                                  |
-| GitHub App webhooks into the control plane                            | Recall reads GitHub on demand with an optional deployment token (K27)                                             |
+| GitHub App webhooks into the control plane                            | Recall reads public GitHub state on demand, with no credential (K27)                                              |
 | `Items_startAgent`                                                    | Dropped. A provider starts the session with a spine reference (K13)                                              |
 | 30 operations needing API-rule approval                               | Recall has no such rule. The operations are listed here for review                                               |
 
@@ -36,7 +36,7 @@ This spec re-targets [tumpel/.github `docs/pm-layer-spec.md`](https://github.com
 
 K1: The tracker is a module of its own: `src/work.ts` for its rules and queries, `src/schema/work.ts` for its tables, `src/work-page.ts` for its dashboard views and `migrations/tenant/0009_work.sql` for its schema. `drizzle.tenant.config.ts` names both schema files. The inbox changes sit in the inbox's own files: `src/inbox.ts`, the inbox functions of `src/store.ts`, `src/webhooks.ts` and `migrations/tenant/0010_inbox_threads.sql`.
 
-K2: No memory code path changes. These stay byte for byte as they are: the `memories` and `memory_tags` tables, `memories_fts`, every memory function in `src/store.ts`, `src/rank.ts`, the embedding calls, the `/v2/memories` routes, the `recall_save`, `recall_search`, `recall_get`, `recall_list`, `recall_edit` and `recall_delete` tools, `recall save|search|get|list|edit|delete|inject`, and the memory hooks (`recall-memories.mjs`, `save-memory.mjs`, `redirect-memory.mjs`, `memory-files.mjs`). The tracker's tables join no memory table, no tracker query reads one, no tracker row holds an embedding, and `work_items_fts` is a separate FTS5 table with its own triggers. A tracker PR that touches any of those files is out of scope (M1 to M4).
+K2: The boundary is by function, not by file. The tracker reuses the existing session functions (`putSession`, `listSessions`) and inbox functions (`postInbox`, the thread read, `markInboxRead`, the purge and eviction) and extends them where K13 and K21 to K25 say. It never calls, changes or reads the memory functions, tables, routes, tools or instructions: the `memories`, `memory_tags` and `memories_fts` tables, every memory function in `src/store.ts`, `src/rank.ts`, the embedding calls, the `/v2/memories` routes, the `recall_save`, `recall_search`, `recall_get`, `recall_list`, `recall_edit` and `recall_delete` tools, the MCP and hook memory instructions, the `recall save|search|get|list|edit|delete|inject` commands, and the memory hooks (`recall-memories.mjs`, `save-memory.mjs`, `redirect-memory.mjs`, `memory-files.mjs`). In `hooks/session-start.mjs` the memory context it emits stays as it is; K13 adds the spine lines beside it. No tracker row holds an embedding, and `work_items_fts` is a separate FTS5 table with its own triggers (M1 to M4).
 
 ## Parties and callers
 
@@ -65,21 +65,20 @@ union QuestionTarget {
 K4: `Caller` in `src/device.ts` gains `via`, set where the Worker resolves the credential, and nothing else changes for the routes that ignore it:
 
 ```ts
-type Via = { kind: "dashboard" } | { kind: "device" } | { kind: "connector"; clientId: string };
+type Via = { kind: "dashboard" } | { kind: "device" } | { kind: "connector"; clientId: string; signInId: string };
 ```
 
-The dashboard's Access sign-in sets `dashboard`, a `/v2` device token sets `device`, and a connector access token sets `connector` with the `client_id` of its `oauth_tokens` row. The single connector device row stays as it is.
+The dashboard's Access sign-in sets `dashboard`, a `/v2` device token sets `device`, and a connector access token sets `connector` with the `client_id` and the `sign_in_id` of its `oauth_tokens` row. `sign_in_id` is new: the consent that issues a code mints it, `oauth_codes` and `oauth_tokens` carry it, and the refresh exchange copies it from the redeemed refresh token to the new pair, so it names one connector sign-in for as long as its tokens rotate (D1 migration `0028_connector_sign_ins.sql`). The single connector device row stays as it is.
 
-K5: A tracker write takes an optional `sessionId` in its body, and the MCP tools take `session_id`, as the inbox post does. The acting party is:
+K5: A tracker write takes an optional `sessionId` in its body, and the MCP tools take `session_id`, as the inbox post does. Recall looks the id up only against the calling credential, never across the account:
 
-| `via`       | `sessionId` given | Party                            |
-| ----------- | ----------------- | -------------------------------- |
-| any         | yes               | Session (A1)                     |
-| `dashboard` | no                | You                              |
-| `device`    | no                | You, never the Driver (A2)       |
-| `connector` | no                | ChatAgent with that client id    |
+| `via`       | The id is tied to the caller when                                                              | Tied              | Not tied, or no id          |
+| ----------- | ---------------------------------------------------------------------------------------------- | ----------------- | --------------------------- |
+| `device`    | the account's `sessions` row for that id carries the caller's `device_id`, the association `putSession` already writes | Session | You, never the Driver |
+| `connector` | `work_session_bindings` holds that id with the caller's `sign_in_id`, written when that sign-in's sync bound it (K13) | Session | ChatAgent with that client |
+| `dashboard` | never                                                                                          | -                 | You                         |
 
-A `sessionId` must name a session the account holds in `sessions` or `session_history`, or the write answers 400. The label is never checked against the token: it only narrows rights.
+An id that is not tied is context only: it is stored on the timeline entry or message as the label it is and grants nothing (A1). A session synced through a connector sign-in that never bound it acts as that chat agent.
 
 ## Grants
 
@@ -88,7 +87,7 @@ K6: Every rule runs in `src/work.ts` inside the Durable Object call that commits
 K7: A Driver action (G2) is a write that only the seat allows. The handler first applies the caller's own rights: owner, foreman, parent owner or foreman, N3 author row, Q6 party. When those allow it, it is an ordinary action. When only the seat does, the same transaction reads the seat and refuses with 403 unless all hold:
 
 1. The party is not a Session (G3).
-2. `via` is `dashboard` with the seat held by You, or `connector` with the seat held by that client (A2). A `device` call is never the Driver.
+2. `via` is `dashboard` with the seat held by You, or `connector` whose `signInId` names the grant the seat holds, in this same transaction (A2, K16). A `device` call is never the Driver.
 3. Otherwise the error names the holder: `Driver action: the Driver seat is held by <holder>`.
 
 | Operation             | Driver action when                                                                                      |
@@ -100,9 +99,9 @@ K7: A Driver action (G2) is a write that only the seat allows. The handler first
 | `transitionItem`, `patchItem` | The caller neither owns nor directs the item                                                    |
 | `transferDriverSeat`  | The caller is not You on the dashboard                                                                  |
 
-K8: `grantDriver` and `revokeDriver` answer 403 to every `via` but `dashboard` (G4). Every other failed actor rule answers 403 with the rule in words in `Problem.error`, for example `only the task's owner, its parent's owner or foreman, or the Driver assigns its owner (S5)`. Recall's `Problem` stays `{ error }`; the dashboard tells a seat refusal by its 403 on a Driver route and re-reads the seat.
+K8: A Driver grant is given only by the consent form (K16) and taken only by `revokeDriverGrant`, which answers 403 to every `via` but `dashboard` (G4). Every other failed actor rule answers 403 with the rule in words in `Problem.error`, for example `only the task's owner, its parent's owner or foreman, or the Driver assigns its owner (S5)`. Recall's `Problem` stays `{ error }`; the dashboard tells a seat refusal by its 403 on a Driver route and re-reads the seat.
 
-K9: Each tool description says who may call it. The connector's MCP instructions gain two lines: an agent passes its own `session_id` on every tracker write, and the Driver seat is never a session's. The Driver tools (`recall_work_decide`, `recall_work_assign` as Driver, `recall_work_seat_transfer`) are registered on the remote connector only, as `recall_share` is; `recall mcp` on stdio carries a device token and could only be refused.
+K9: Each tool description says who may call it. The connector's MCP instructions gain two lines: an agent passes its own `session_id` on every tracker write, and the Driver seat is never a session's. Every tracker tool, `recall_work_assign` included, is registered on both the remote connector and `recall mcp`, since K7 refuses what a caller may not do. Only `recall_work_decide` and `recall_work_seat_transfer` are connector-only, as `recall_share` is: on stdio they could only be refused.
 
 ## Spine models
 
@@ -214,10 +213,10 @@ K12: `listProjects` takes `state` (default `Open`) and `level`, which W7's stall
 K13: The binding rides on the session document the host already sends:
 
 1. A provider that starts a session for an item sets `RECALL_SPINE_ITEM` in the harness's environment to the item's URI, `https://<hostname>/dashboard/work/items/<itemId>`.
-2. `hooks/session-start.mjs` reads it and writes `spineItem` into the session's registry file beside `cwd` and `repo`. When the variable is set, the hook also runs `recall work brief <item>` and leads the session's injected context with the brief, ahead of the board pickup, inside the pickup's 32 kB budget.
-3. The listener carries the field on `PUT /v2/sessions/:sessionId`. `SessionSync` gains `spineItem?: ItemUri`. A host that sends none is unchanged, and an older listener never sends it.
-4. The route calls `putSession` unchanged, then `bindSession(userId, sessionId, spineItem)` in `src/work.ts`. `work_session_bindings` is keyed by the session, so a later PUT of the same session binds nothing again, and a different `spineItem` on a later PUT is ignored: a session binds once.
-5. The bind applies B2 and B3 in one transaction: an unknown or Done item binds nothing and answers nothing different to the PUT; an Open task or epic with no owner takes the session as owner, and an Open story with no foreman takes it as foreman; otherwise the session is listed as bound. Each bind appends a timeline entry with the session as actor.
+2. `hooks/session-start.mjs` writes `spineItem` into the session's registry record beside `cwd` and `repo`. `SessionStart` fires again on resume and on compact and rewrites that record; the rewrite keeps the `spineItem` the record already holds and takes the variable only when the record has none, so the start reference survives every rewrite. When the record carries one, the hook also runs `recall work brief <item>` and leads the injected context with the brief, ahead of the board pickup, inside the pickup's 32 kB budget.
+3. The listener carries the field on every `PUT /v2/sessions/:sessionId`. `SessionSync` gains `spineItem?: ItemUri`. A host that sends none is unchanged, and an older listener never sends it.
+4. `putSession` settles the binding inside its own existing transaction, by calling `settleBinding(tx, caller, sessionId, spineItem)` from `src/work.ts` after its upsert. The first sync that carries a reference settles it and records exactly one outcome in `work_session_bindings`, keyed by the session: `Owner`, `Foreman`, `Bound`, `Unknown` (no such item) or `Done`. The row also records the syncing credential: the device id, or the connector `sign_in_id` (K5). A later sync finds the row and changes nothing, whatever reference it carries, so a session that settled `Unknown` or `Done` stays unbound (B2). The upsert and the outcome commit together or not at all.
+5. `Owner` is recorded when the item is an Open task or epic with no owner, and the session becomes its owner; `Foreman` when it is an Open story with no foreman; otherwise `Bound`. Each of the three appends a timeline entry with the session as actor.
 
 K14: The provider side is that one optional field, and nothing else:
 
@@ -226,15 +225,15 @@ K14: The provider side is that one optional field, and nothing else:
 
 Neither provider reads the tracker, and neither carries tracker state. A session started without the field is untouched.
 
-K15: A bound session's last activity counts as movement (B4, T1): the movement query takes the newest of the item's own `last_movement_at` and the `last_activity_at` of the sessions bound to it and its descendants, read from `sessions` and `session_history`. A foreman is Active while its session has a row in `sessions`, which `expireSessions` already drops 24 hours after the last prompt and the session end hook drops at once (S4). Both are reads of the session tables, which the tracker never writes.
+K15: A bound session's last activity counts as movement (B4, T1): the movement query takes the newest of the item's own `last_movement_at` and the `last_activity_at` of the sessions bound to it and its descendants, read from `sessions` and `session_history`. A foreman is Active while its session is live by the cutoff `listSessions` applies, a `sessions` row whose `last_activity_at` is within `SESSION_TTL_MS` of now, evaluated at read time, so a quiet account shows needs a director on time with no expiry job and no PUT (S4). Both are reads of the session tables, which the tracker writes only through K13's settle.
 
 ## The Driver seat and the decision queue
 
 ```typespec
 union SeatHolder { You: YouParty, ChatAgent: ChatAgentParty }
 model DriverSeat { holder: SeatHolder; since: safeint; }
-model DriverGrant { clientId: string; clientName: string; createdAt: safeint; }
-model DriverGrantList { seat: DriverSeat; grants: DriverGrant[]; clients: ConnectorClient[]; } // clients: dashboard only
+model DriverGrant { signInId: string; clientId: string; clientName: string; createdAt: safeint; }
+model DriverGrantList { seat: DriverSeat; grants: DriverGrant[]; }
 model SeatTransfer { to: SeatHolder; }
 
 union QueueEntry {
@@ -244,68 +243,67 @@ union QueueEntry {
 }
 model Decision { questionId: InboxId; answerId: InboxId; noteSeq: safeint; text: NoteText; decidedBy: Party; decidedAt: safeint; }
 model DecisionQueue { seat: DriverSeat; entries: QueueEntry[]; history: Decision[]; }
-model DecideInput { text: NoteText; }
+model DecideInput { text: InboxBody; } // the inbox's 4,096-byte bound, so the answer and the note hold the same text
 ```
 
-K16: The seat is one row, `work_driver_seat`, absent meaning You (D1). A transfer writes it; `revokeDriver` on the holding client writes it back to You in the same transaction (D4). A holder client whose refresh tokens have all lapsed loses the seat on read: the Worker reads `oauth_tokens` in D1 for a live refresh token of that client before the call and passes `holderLive` into the object, which then treats the seat as yours and writes the row back on its next write. That is one indexed D1 read on a seat read or a Driver action and nothing else.
+K16: The Durable Object is the one authority for the seat and for every grant, and Driver writes are ordered against it by the object's one-call-at-a-time execution. A grant is a row of `work_driver_grants`, keyed by a connector `sign_in_id`. The consent form behind Access gains one checkbox, off by default: "This connection may take the Driver seat". When it is ticked, the consent handler writes the grant row in the account's object, then the `oauth_codes` row carrying that `sign_in_id`, which the existing exchange and refresh flows copy to every token they issue. The seat is one row, `work_driver_seat`, naming You or one grant; absent means You (D1). A Driver write checks, in its own transaction, that the caller's `signInId` is the grant the seat names and that the grant row exists. `revokeDriverGrant` deletes the grant row and, when the seat names it, writes the seat back to You in the same transaction (D4). Token rotation changes nothing the check reads, since every rotated token carries the same `sign_in_id`; a lapsed sign-in simply has no token left to call with. The Worker passes only what the token row says and never a judgement about the seat.
 
-K17: `listDriverGrants` serves the candidate list and the seat sheet: the seat, the granted clients, and for a dashboard caller every connector client the account has signed in with, from `oauth_clients` joined to its `oauth_tokens`. A chat agent holding the seat reads the same list without `clients`. Everyone else gets 403.
+K17: `listDriverGrants` serves the candidate list and the seat sheet: the seat and every grant, each named by its client's `client_name`, read from `oauth_clients` by the Worker. The holder and a dashboard caller read it; everyone else gets 403.
 
 K18: `getDecisionQueue` answers the open entries in D7 order: open questions to the seat about an item, from `inbox_messages`; tasks and epics Open with no owner; stories that need a director. History lists `work_decisions` of the last 7 days, newest first (D13). Every party reads it, and the read carries the seat (D14).
 
 K19: `answerQuestion` on a thread to the Driver seat answers 403 with `answer it with Decide`. `transferDriverSeat` to a client without a grant answers 404.
 
-K20: `decide` is one `PUT /v2/inbox/{id}/decision`, one role-gated, idempotent operation. One Durable Object transaction does all of it:
+K20: `decide` is one `PUT /v2/inbox/{id}/decision`, one role-gated, idempotent operation. The Worker parses `DecideInput` first, so a text over the inbox body bound of 4,096 UTF-8 bytes is a 400 before anything runs. One Durable Object transaction then does the rest, in this order:
 
-1. Read `work_decisions` for the question. A row with the same text answers it, 200, and writes nothing. A row with other text answers 409 with the decided text and its author (D10).
-2. Check the seat (K7).
+1. Check the seat (K7). A session, a device call or anyone not holding the seat is refused here, before any stored decision is read.
+2. Read `work_decisions` for the question. A row with the same text answers it, 200, and writes and delivers nothing. A row with other text answers 409 with the decided text and its author (D10).
 3. Read the question: it must be a question, target the seat, be about an item, and be open (no answer, not withdrawn), or 409 naming its state.
-4. Insert the answer as an inbox message, `kind: "answer"`, `reply_to` the question, sender party the seat and author the holder; append the Decision note to the item; insert the `work_decisions` row with the answer id and the note's seq.
-5. Commit, then deliver `answer.posted` as every answer does (K24).
+4. Post the answer through the inbox's own post function, as K22 answers any question, with the seat as sender party and the holder as author, so it spends the question's reserved slot (K23); append the Decision note to the item; insert the `work_decisions` row with the answer id and the note's seq.
+5. Commit, then deliver `answer.posted` by K24's rule.
 
-The object runs one call at a time, so a concurrent Decide, a withdrawal and a transfer each see the other's commit or none of it. The first to commit wins: a later withdrawal finds an answer and answers 409, and a Decide after a withdrawal fails step 3 (Q7). There is no binding, no Deciding state and nothing to finish (D11).
+The object runs one call at a time, so a concurrent Decide, a withdrawal, a transfer and a grant removal each see the other's commit or none of it. The first to commit wins: a later withdrawal finds an answer and answers 409, and a Decide after a withdrawal fails step 3 (Q7). There is no binding, no Deciding state and nothing to finish (D11).
 
 ## Questions in the inbox
 
-K21: The inbox stays one table, `inbox_messages`. `0010_inbox_threads.sql` adds columns, each `NOT NULL` with a default that leaves every existing row meaning what it meant:
+K21: The inbox stays one table, `inbox_messages`, and its wire contract stays as the released CLI reads it: `kind` is still `message` or `question` in every request and response, and an answer is still a message in the thread's `replies`. `0010_inbox_threads.sql` adds columns, each `NOT NULL` with a default:
 
 | Column                       | Default     | Meaning                                                                                   |
 | ---------------------------- | ----------- | ----------------------------------------------------------------------------------------- |
-| `kind`                       | (existing)  | Its enum gains `answer` and `reply`                                                        |
-| `party_kind`, `party_id`     | `''`        | The verified sender party (K5). `sender` stays the free label it is                       |
+| `answer_id`                  | `0`         | On a question: the id of its answer, or 0 (I4)                                             |
+| `party_kind`, `party_id`     | `''`        | The sender party (K5). `sender` stays the free label it is                                |
 | `author_kind`, `author_id`   | `''`        | Who wrote a post made as the seat: the holder (D10)                                       |
 | `target_kind`, `target_id`   | `you`, `''` | A question's target (I1). An existing question targets you                                |
 | `about_item_id`              | `''`        | A question's subject item, or none                                                         |
 | `withdrawn_at`               | `0`         | When the sender withdrew it (I3)                                                          |
 
-`session_id` stops being required on a question (I2): a question from a session still names it, and one from You or a chat agent names none. `InboxQuestionPost.session_id` becomes optional, and the post gains `target?: QuestionTarget` and `about?: ItemId`.
+The same migration backfills what the old rows already say. Each question's `answer_id` becomes the id of its first retained message whose `reply_to` names it, which is what the old inbox treated as its answer, so an answered question never reopens and never takes a second answer. Each question's `party_kind` and `party_id` become `session` and its `session_id` where it has one, keeping the asking session as its sender.
 
-K22: The thread operations:
+`session_id` stops being required on a question (I2). `InboxQuestionPost` gains `target?: QuestionTarget` and `about?: ItemId`, and a post with `reply_to` gains `as?: "answer" | "reply"`. Responses gain `answerId`, `withdrawnAt`, `target` and `about` on a question; the released CLI ignores fields it does not know, and its `InboxPost` never sends the new ones.
 
-| Operation           | Route                                 | Rule                                                                                                                                                    |
-| ------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `askQuestion`       | `POST /v2/inbox` with `kind: "question"` | Every party (Q5). `ItemOwner` resolves to the owner or foreman in the same transaction. A seat target needs `about` (D8)                              |
-| `answerQuestion`    | `POST /v2/inbox` with `kind: "answer"`, `reply_to` | The target party only; a question targeting You is also answered by a chat agent acting for you. A second answer, or one to a withdrawn question, is 409 (I3, I4) |
-| `replyToQuestion`   | `POST /v2/inbox` with `kind: "reply"`, `reply_to` | The sender and the target (Q6). Before or after the answer (D12). Withdrawn is 409                                                     |
-| `withdrawQuestion`  | `POST /v2/inbox/{id}/withdraw`        | The sender only. Answered is 409, a repeat succeeds (Q7)                                                                                                |
-| `markThreadRead`    | `POST /v2/inbox/{id}/read`            | The sender and the target; writes that reader's row (I7)                                                                                                 |
-| `listThreads`       | `GET /v2/inbox/threads?box=&about=&target=` | Every party; `box` is `to-me`, `from-me` or `answered`, as Q8 assigns them for the calling party                                                |
-| `getThread`         | `GET /v2/inbox/{id}` (existing)       | Every party; answers `{message, answer, replies}` with `answer` null until there is one                                                                  |
+K22: The thread operations reuse the inbox's routes:
 
-A post with `reply_to`, no `kind`, to an open unanswered question, from its target, is its answer, exactly as today, so `recall inbox post --reply-to` keeps working. Any other post with `reply_to` and no `kind` is a reply.
+| Operation           | Route                                         | Rule                                                                                                                                         |
+| ------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `askQuestion`       | `POST /v2/inbox`, `kind: "question"`          | Every party (Q5). `ItemOwner` resolves to the owner or foreman in the same transaction. A seat target needs `about` (D8)                    |
+| `answerQuestion`    | `POST /v2/inbox`, `reply_to`, `as: "answer"`  | The target party; a question targeting You is answered by you or by a chat agent, as today. A second answer, or one to a withdrawn question, is 409 (I3, I4) |
+| `replyToQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "reply"`   | The sender and the target (Q6). Before or after the answer (D12). Withdrawn is 409                                                           |
+| `withdrawQuestion`  | `POST /v2/inbox/{id}/withdraw`                | The sender only. Answered is 409, a repeat succeeds (Q7)                                                                                     |
+| `markThreadRead`    | `POST /v2/inbox/{id}/read`                    | The sender and the target; writes that reader's receipt (I7)                                                                                 |
+| `listThreads`       | `GET /v2/inbox/threads?box=&about=&target=`   | Every party; `box` is `to-me`, `from-me` or `answered`, as Q8 assigns them for the calling party                                             |
+| `getThread`         | `GET /v2/inbox/{id}` (existing)               | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                            |
 
-K23: Retention (I6). The purge that expires messages after 30 days and the eviction past 1,000 skip an open question and every message of its thread. Answering or withdrawing sets the thread's `expires_at` to 30 days from then, so a closed thread ages out as messages do today. Open questions count toward the 1,000, and a full inbox of unread messages and open questions refuses a post with 429, as it does now.
+A post with `reply_to` and no `as` keeps today's meaning: to an open question with no answer, from a party that may answer it, it is the answer; otherwise it is a reply. So `recall inbox post --reply-to` from a released CLI, and a chat agent answering a question to you, work as they do now.
 
-K24: Webhooks. `answer.posted` keeps its payload and fires for every answer to a question that names a session, as today; a question with no session has nobody to wake, so it fires nothing. A new event, `reply.posted`, fires for each reply posted after the answer to such a question by a party other than the asking session (I5):
+K23: Capacity and retention, in the inbox's existing post transaction (I4, I6). A thread is its root question and the messages whose `reply_to` names it.
 
-```typespec
-model ReplyPostedData { sessionId: InboxSessionId; questionId: InboxId; replyId: InboxId; }
-model ReplyPosted { type: "reply.posted"; timestamp: utcDateTime; data: ReplyPostedData; }
-```
+- Admission budgets one answer per question: a post that is not an answer is admitted only while the retained messages plus the open questions without an answer stay under 1,000, so every admitted question keeps a slot for its answer. An answer, Decide's included, takes that slot and is always admitted while the question is open. A full inbox refuses other posts with 429, as now.
+- Expiry stays as it is for a closed thread: a thread expires with its root, 30 days after the root was created, and goes as a unit, root, answer, replies and read receipts together, so a late reply never outlives its thread. An open question's thread does not expire until it is answered or withdrawn; past its root's expiry, it then goes at the next purge.
+- Eviction past 1,000 evicts whole read threads, oldest root first, with their receipts, and never an open question's thread. A message outside any thread evicts as it does now.
 
-`WebhookCreate.events` accepts it, `webhook_deliveries.event` gains it, and `npm-scripts/webhooks-map.mjs` adds it to the OpenAPI `webhooks` map. Delivery is unchanged: one attempt with a 10-second timeout, logged, redelivered by hand with the same `webhook-id`. The tracker reads no delivery, so a lost one costs only the wake, which the provider's redelivery covers.
+K24: Webhooks, by the delivery rule of Q4. `answer.posted` keeps its registration, its event name and its payload. It is delivered for a question's answer, as today, and also for each later reply not posted by the asking session, with `data.answerId` naming the new message; `data.questionId` and `data.sessionId` say which session to wake and which thread to read. A question with no asking session is never delivered. A receiver that already handles `answer.posted` wakes the session on a reply with no change, so neither provider registers anything new. Delivery is unchanged: one attempt with a 10-second timeout, logged, redelivered by hand with the same `webhook-id`. The tracker reads no delivery.
 
-K25: Per-reader read state (I7) is a table, `inbox_thread_reads`, keyed by question and reader party, holding the id read through. The account-wide `read_at` that `recall inbox unread` and `read` use is untouched.
+K25: Per-reader read state (I7) is a table, `inbox_thread_reads`, keyed by question and reader party, holding the id read through. The purge and the eviction of K23 delete a thread's receipts in the same transaction as its root. The account-wide `read_at` that `recall inbox unread` and `read` use is untouched.
 
 ## Notes and briefs
 
@@ -326,7 +324,7 @@ union TimelineEntry {
 model Brief { itemId: ItemId; text: string; omittedChoiceNotes: int32; }
 ```
 
-K26: One append-only primitive with a kind. `appendNote` has no update or delete route, and no operation names a note for writing (N1). The N3 table runs as K7. Every timeline entry is one row of `work_timeline`, numbered by the item's next `seq` in the transaction that writes it; a note's text sits in its row, as an inbox body or an artifact comment does. An item holds at most 1,000 timeline entries; the next write answers 409 naming the cap, as an artifact's 1,000 comments do. `listTimeline` reads by `seq` descending, 50 a page, filtered by `entry` and note `kind`.
+K26: One append-only primitive with a kind. `appendNote` has no update or delete route, and no operation names a note for writing (N1). The N3 table runs as K7. Every timeline entry is one row of `work_timeline`, numbered by the item's next `seq` in the transaction that writes it; a note's text sits in its row, as an inbox body or an artifact comment does. The timeline has no lifetime cap, so an append-only trail can never lock an item: each entry's text is bounded (a note at 20,000 characters, a reason at 1,000), and `listTimeline` reads by `seq` descending, 50 a page, filtered by `entry` and note `kind`.
 
 A brief is Markdown built on read in N4 order by one function, `buildBrief`, which `getBrief`, the MCP tool and `recall work brief` all call, so every caller gets the same text for the same item at the same moment (N6). Its limit is 32,768 bytes, the budget the session start context already gives the board pickup, because the hook injects it. Over it, the brief drops the item's Choice notes oldest first and says how many; still over, it answers 413 naming its size and the limit (N5). It reads at most three items (S1) and never a memory (M3).
 
@@ -351,20 +349,33 @@ union TargetState {
   Unknown: UnknownState,         // { lastKnown?: TargetState; readAt: safeint }
 }
 model Reference { referenceId: string; itemId: ItemId; type: ReferenceType; target: ReferenceTarget; createdBy: Party; createdAt: safeint; }
-model ReferenceAdd { type: ReferenceType; uri: InboxLink; sessionId?: string; }
+union ReferencePick {
+  Item: ItemPick,         // { kind: "Item"; itemId: ItemId }, from the picker's search row
+  Artifact: ArtifactPick, // { kind: "Artifact"; name: string }, from the picker's search row
+  Issue: UrlPick,         // { kind: "Issue"; url: InboxLink }, from the URL field
+  PullRequest: UrlPick,   // { kind: "PullRequest"; url }
+  Doc: UrlPick,           // { kind: "Doc"; url }
+  File: UrlPick,          // { kind: "File"; url }
+}
+model ReferenceAdd { type: ReferenceType; target: ReferencePick; sessionId?: string; }
 model ReferenceView { reference: Reference; state: TargetState; }
 model ReferenceRollup { implements?: { implemented: int32; total: int32; readyToClose: boolean }; blocks: int32; review?: string; }
 ```
 
-K27: `addReference` classifies the URI once by shape: `github.com/<owner>/<repo>/issues/<n>` an issue, `/pull/<n>` a pull request, `/blob/` or `/tree/` a file, the artifact hostname's `/a/<name>` an artifact, a work item URL an item, any other `https` URI a doc. A type that does not take the target kind answers 400 (R1). The id is the SHA-256 of item, type and URI, so adding a link twice answers the existing one. An item holds at most 100 references.
+K27: The caller names the target's kind and id; recall never guesses a kind from a URL. The picker posts the kind and id of the row picked from its item and artifact search, or the kind chosen beside its URL field and the URL. `addReference` validates the pair once, in the shared operation every surface calls:
 
-Resolution has three sources and no poller:
+- An `Item` must name an item of the account, and an `Artifact` an artifact the caller can read.
+- An `Issue` must be `https://github.com/<owner>/<repo>/issues/<n>`, a `PullRequest` `.../pull/<n>`. A `Doc` or `File` is any `https` URL except one on the deployment's own hostname or its artifact hostname: what recall serves is referenced by its typed kind, so no URL can point a reference at a memory, a dashboard page or a route (M3).
+- The type must take the kind (R1), or 400.
 
-- An item resolves from `work_items` in the same query.
-- An artifact resolves from the account's `artifacts` and `artifact_comments` rows in the same query, through the artifact module's own read function: the current version and its open comments.
-- A GitHub target resolves through the REST API with `RECALL_GITHUB_TOKEN`, an optional Worker secret holding a read-only fine-grained token; without it the Worker calls unauthenticated, and a private repository reads Unknown (R3). `addReference` reads the target once and stores its state and `read_at` in `work_reference_targets`. `getItem` refreshes the item's GitHub targets read more than 5 minutes ago, at most 20 a read, in parallel, before it answers; a failed read keeps the stored state and marks it Unknown with its `read_at`. Lists and the board show the stored state. No GitHub webhook is involved.
+The id is the SHA-256 of item, type, kind and id, so adding a link twice answers the existing one. An item holds at most 100 references.
 
-`searchReferenceTargets` searches items by title through `work_items_fts` and artifacts by name through the artifact search the Artifacts tab already runs. A GitHub target is added by pasting its URL.
+Every surface reads live state through one function, `resolveTargets`, in the same Durable Object call that reads the items: the board's cards, `listItems`, `getItem`, the queue and the brief all call it, so no two surfaces can show one target differently at one moment. It takes the distinct targets of the whole read and resolves each once:
+
+- An item from `work_items`, and an artifact from the account's artifact rows through the artifact module's own read, in the same query.
+- A GitHub issue or pull request from GitHub's public REST API, with no credential: a target whose stored state was read in the last 5 minutes uses it; the others are fetched in parallel, at most 20 a read, oldest `read_at` first, and stored with their `read_at`. A target GitHub does not answer for, a private repository included, reads Unknown with its last known state (R3). A target beyond the 20 shows its stored state and `read_at`, the same on every surface. Recall holds no GitHub credential and receives no GitHub webhook.
+
+`searchReferenceTargets` searches items by title through `work_items_fts` and artifacts by name through the artifact search the Artifacts tab already runs; it searches nothing else. Issues, pull requests, docs and files are entered in the URL field.
 
 ## Operations
 
@@ -399,7 +410,7 @@ All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in. 
 | Mark a thread read                       | `markThreadRead`           | `POST /v2/inbox/{id}/read`                               | `recall_inbox_thread_read`     |                          |
 | Decide                                   | `decide`                   | `PUT /v2/inbox/{id}/decision`                            | `recall_work_decide`           |                          |
 | Transfer the Driver seat                 | `transferDriverSeat`       | `POST /v2/work/seat/transfer`                            | `recall_work_seat_transfer`    |                          |
-| Give or take the Driver grant            | `grantDriver`, `revokeDriver` | `PUT`, `DELETE /v2/work/seat/grants/{clientId}`       | none: dashboard only (G4)      |                          |
+| Give or take the Driver grant            | the consent form (K16), `revokeDriverGrant` | `DELETE /v2/work/seat/grants/{signInId}` | none: dashboard only (G4) |                          |
 
 The CLI carries what a session in hook mode needs, because a session in that mode reaches recall through the shell and has no MCP tools: reading, creating, transitioning, noting, linking and the question thread. Nothing a Driver does is on the CLI, since a device token is never the Driver.
 
@@ -415,18 +426,18 @@ K28: `0009_work.sql` adds these tables to the account's Durable Object. Each car
 | `work_epic_reviews`       | `item_id`, `review_at`                                                                   | PK epic                                                                           |
 | `work_owners`             | `item_id`, `party_kind`, `party_id`                                                      | PK item. `CHECK (party_kind IN ('you','session'))`                                |
 | `work_foremen`            | `item_id`, `session_id`                                                                  | PK story                                                                          |
-| `work_session_bindings`   | `session_id`, `item_id`, `became`, `bound_at`                                            | PK session (K13). Index on item                                                   |
+| `work_session_bindings`   | `session_id`, `item_id`, `outcome`, `via_kind`, `credential_id`, `bound_at`            | PK session (K13). `outcome` is `Owner`, `Foreman`, `Bound`, `Unknown` or `Done`; `credential_id` is the device id or `sign_in_id`. Index on item |
 | `work_projects`           | `project_id`, `name`, `starts_at`, `ends_at`, `state`, `created_at`                      | PK project. `CHECK (ends_at >= starts_at)`                                        |
 | `work_project_items`      | `project_id`, `item_id`                                                                  | PK both. Direct members only, at most 200 a project                               |
 | `work_timeline`           | `item_id`, `seq`, `entry`, `kind`, `text`, `actor_kind`, `actor_id`, `as_driver`, `detail`, `at` | PK item and seq. `detail` is the entry's small JSON (from, to, field, reference id) |
 | `work_references`         | `reference_id`, `item_id`, `type`, `target_id`, `created_by_kind`, `created_by_id`, `created_at` | PK reference. `UNIQUE (item_id, type, target_id)`                         |
 | `work_reference_targets`  | `target_id`, `uri`, `target`, `state`, `read_at`, `readable`                             | PK target, the SHA-256 of the URI                                                |
-| `work_driver_seat`        | `holder_kind`, `client_id`, `since`                                                      | PK `user_id`: one row an account. No row: You (D1)                                |
-| `work_driver_grants`      | `client_id`, `created_at`                                                                | PK client                                                                         |
+| `work_driver_seat`        | `holder_kind`, `sign_in_id`, `since`                                                     | PK `user_id`: one row an account. No row: You (D1)                                |
+| `work_driver_grants`      | `sign_in_id`, `client_id`, `created_at`                                                  | PK sign-in (K16)                                                                  |
 | `work_decisions`          | `question_id`, `answer_id`, `item_id`, `note_seq`, `text`, `author_kind`, `author_id`, `decided_at` | PK question (D10)                                                  |
 | `work_items_fts`          | FTS5 over `work_items.title` and `statement`                                             | Kept by triggers on `work_items`                                                  |
 
-`0010_inbox_threads.sql` adds the columns of K21 and `inbox_thread_reads (user_id, question_id, reader_kind, reader_id, read_through)`. Both files join `TENANT_MIGRATIONS` in `src/tenant-migrations.ts`, which `npm run migrations:tenant` already checks against the journal.
+`0010_inbox_threads.sql` adds the columns of K21 with their backfill, and `inbox_thread_reads (user_id, question_id, reader_kind, reader_id, read_through)`. The D1 migration `0028_connector_sign_ins.sql` adds `sign_in_id` to `oauth_codes` and `oauth_tokens` (K4). Both files join `TENANT_MIGRATIONS` in `src/tenant-migrations.ts`, which `npm run migrations:tenant` already checks against the journal.
 
 K29: Derived on read (S13). The tracker stores no rollup, stall, badge or count. One query per page walks descendants with a recursive CTE over `work_task_parents` and `work_story_epics`, and project content from `work_project_items` the same way, then aggregates:
 
@@ -438,7 +449,7 @@ K29: Derived on read (S13). The tracker stores no rollup, stall, badge or count.
 | Open questions, waiting       | `inbox_messages` with `about_item_id` in the set, a question, unanswered and not withdrawn                 |
 | Reference rollup, waiting on  | `work_references` joined to `work_reference_targets` and `work_items`                                      |
 | `nextStall`                   | The oldest open owner question plus 60 minutes, the review date, and last movement plus 60 minutes         |
-| Lane counters (W7)            | The cards of the page at the board's level                                                                  |
+| Lane counters (W7)            | Aggregated over all of the project's content before the page is cut: stalled cards at the board's level, and distinct open questions over every item of the content, so paging and filtering never change them |
 
 Every write that is movement sets `last_movement_at` on the item it touches in its own transaction. An account's tracker is one person's work, so a recursive walk over a few thousand rows inside the object is the shape the session search already has; nothing is cached, so nothing goes stale.
 
@@ -448,7 +459,9 @@ K30: Events. Recall has no event log, and the tracker adds none. What leaves rec
 
 [Project-management views](pm-layer-ux.md) is the source for every view, and its phone rules P1 to P5 bind every dashboard PR.
 
-K31: The views are server-rendered pages in `src/work-page.ts`, framed by `src/page.ts` like every tab, and they run no script. Each page reads through the same handlers the routes serve. Every control is a link or a form post with the dashboard's CSRF token, posting to a `/dashboard/work/...` path whose handler calls the same operation the `/v2` route calls and redirects back (post, redirect, get). Menus are `<details>` elements. A refusal re-renders the page with the `Problem` text above the form, the field contents kept.
+K31: The views are server-rendered pages in `src/work-page.ts`, framed by `src/page.ts` like every tab, and they run no script. Each page reads through the same handlers the routes serve. Every control is a link or a form post with the dashboard's CSRF token, posting to a `/dashboard/work/...` path whose handler calls the same operation the `/v2` route calls and redirects back (post, redirect, get). Menus are `<details>` elements. A refusal re-renders the page with the `Problem` text above the form, the field contents kept. A page is served whole once its reads return, so no view has a loading state or a skeleton.
+
+Opening a thread is a write for its sender and its target, so for them each inbox row is a button in a form that posts, with the dashboard's existing CSRF token and its origin check, to `/dashboard/inbox/<id>/open`; the handler runs `markThreadRead` and answers 303 to `GET /dashboard/inbox/<id>`. For any other reader the row is a plain link to that GET, which writes nothing.
 
 The one-minute badge rule (T3) holds on the Work board page alone: it carries `<meta http-equiv="refresh">` with the seconds to the earliest `nextStall.at` among its cards, never more than 60. The board has no text field, since every form is its own page, so a refresh never eats typing. The drill-down, inbox and queue re-read on load and on every post.
 
@@ -460,10 +473,20 @@ K33: Each view reads only these operations:
 | --------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | Work board      | `listProjects?level`, `listItems?project&level` per lane, `getDriverSeat` | `createProject`, `archiveProject`, `addProjectItems`, `removeProjectItem`                                          |
 | Drill-down      | `getItem`, `listItems?parent`, `listTimeline`                            | `transitionItem`, `assignItem`, `patchItem`, `appendNote`, `addReference`, `removeReference`, `addProjectItems`, ask |
-| Pickers         | `listItems?q`, `searchReferenceTargets`, `listProjects`                  | As the form they serve                                                                                              |
+| Pickers         | `listItems?q`, `searchReferenceTargets`, `listProjects`, `listSessions` (K33a), `getItem` | As the form they serve                                                                                              |
 | Inbox           | `listThreads?box`, `getThread`                                           | `markThreadRead` for the sender or target, answer, reply, `withdrawQuestion`, and `decide` for the holder           |
 | Decision queue  | `getDecisionQueue`                                                       | `decide`, reply, `assignItem`                                                                                       |
-| Seat sheet      | `listDriverGrants`                                                       | `transferDriverSeat`, `grantDriver`, `revokeDriver`                                                                 |
+| Seat sheet      | `listDriverGrants`                                                       | `transferDriverSeat`, `revokeDriverGrant`                                                                 |
+
+K33a: The Assign and Ask forms read the account's live sessions through `listSessions`, the read `GET /v2/sessions` and the Sessions tab already make, and the item through `getItem`. They offer only the choices the rule allows:
+
+| Form                          | Choices                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Assign or transfer an owner   | You, and each live session (task or epic, S2)                                                          |
+| Assign or transfer a foreman  | Each live session (story, S2), so a foreman is assigned from the phone (P4)                             |
+| Ask                           | You, the item's owner or foreman (`ItemOwner`), the Driver seat when the question is about an item (D8), and each live session |
+
+A chat agent is not offered as an Ask target: recall keeps no listing of connector sign-ins outside the seat sheet, so a question to a chat agent is asked through the API, where `target` names it.
 
 ### Acceptance criteria
 
@@ -474,7 +497,7 @@ Every dashboard PR for this layer meets these, checked by the reviewer on the sc
 3. Every tap target at least 44 x 44 px, label inside (P2).
 4. Every form and composer usable with the keyboard open: field and primary action in view without scrolling (P3).
 5. No Driver action only on a desktop (P4).
-6. Each view reads only the operations of K33, runs no script, and the Work board is the only page that refreshes itself.
+6. Each view reads only the operations of K33 and K33a, runs no script, has no loading state, and the Work board is the only page that refreshes itself.
 
 ## Checks
 

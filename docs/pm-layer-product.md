@@ -44,7 +44,7 @@ Memory is recall's core path, and the tracker does not touch it:
 | Foreman      | The session that directs a story                                                                                                                           |
 | Portfolio    | Every story and epic in the account                                                                                                                        |
 | Driver seat  | The one seat per account that owns the portfolio and answers the decision queue                                                                            |
-| Driver grant | Your permission for one chat agent to take the Driver seat                                                                                                 |
+| Driver grant | Your permission, given at one connector sign-in, for the tokens of that sign-in to take the Driver seat                                                    |
 | Movement     | A transition, an edit, a note, a reference change, a thread post, or a prompt in a bound session, on an item or its descendants                          |
 | Rollup       | Values recall derives on read from an item's descendants or a project's content                                                                            |
 | Brief        | An item's compiled prompt (N4)                                                                                                                              |
@@ -57,13 +57,13 @@ Recall has no tenants, members or roles. An account is one person, with the host
 | Party       | How recall knows the caller                                                                                  | Holds the Driver seat              |
 | ----------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
 | You         | The dashboard's Access sign-in, or a device token on a call that names no session                           | Yes, from the dashboard            |
-| Session     | Any call that names a session id, on a device token or a connector token                                    | Never                              |
-| Chat agent  | A connector OAuth token on a call that names no session                                                      | Only with the Driver grant         |
+| Session     | A call that names a session id recall can tie to the calling credential (A1)                                 | Never                              |
+| Chat agent  | A connector OAuth token on a call that names no session it can tie to that credential                        | Only with a Driver grant           |
 | Driver seat | Not a caller. A question can target it, and its holder answers                                               | -                                  |
 
-A1: A call that names a session acts as that session, whatever token carries it. A session id is a label the caller supplies, as it is on the inbox today, so it never adds a right: it only takes the Driver away.
+A1: A call acts as a session only when the session id it names is tied to the calling credential: the session record was synced with that device token, or, for a connector token, the session was bound through that connector sign-in. Any other session id is context only: it is recorded with the write and gives no session's rights, and the call acts as you (device token) or as the chat agent (connector token). Naming a session never adds the Driver.
 
-A2: The Driver boundary is the credential, not the label. A Driver action is accepted only from the dashboard sign-in, or from the token of a chat agent that holds the Driver grant and names no session. A device token never acts as the Driver, so no shell or harness on a host decides for you. Give the Driver grant only to a client whose token never reaches a box: a CDE session carries the connector token its client was issued, so that client must not hold the grant.
+A2: The Driver boundary is a credential recall verifies, not a label. A Driver action is accepted only from the dashboard sign-in, or from a connector token issued under a sign-in that carries a Driver grant and naming no session. You give that grant on the connector's consent page, behind Access, for that one sign-in; the tokens it issues carry the grant through every refresh, and the tokens of any other sign-in of the same client never do. A provider's connector sign-in is one you never grant, so a token in a harness never drives, whatever client it names. A device token never acts as the Driver.
 
 ## Spine items
 
@@ -173,11 +173,11 @@ W7: A lane's stalled counter counts the cards at the board's current level that 
 
 D1: Each account has one Driver seat. You hold it when the account starts, and it is always held: by you, or by one chat agent that holds the Driver grant.
 
-D2: You give the Driver grant to a chat agent and take it away, from the dashboard. A session never holds the grant or the seat (A1).
+D2: You give a Driver grant on a connector sign-in's consent page and take it away from the seat sheet. A session never holds a grant or the seat (A1).
 
 D3: The holder, or you without the seat, transfers the seat to another holder of the Driver grant or back to you. The transfer takes effect when it commits. From then on recall refuses every Driver action of the previous holder that has not committed, and the refusal names the new holder.
 
-D4: When the holding chat agent loses the Driver grant, or its client can no longer sign in (its last refresh token lapsed or was revoked), the seat returns to you at once. The previous holder loses Driver writes at that moment.
+D4: When you take away the holding grant, the seat returns to you in the same write, and the previous holder's next Driver write is refused. A grant whose tokens have lapsed keeps the seat but cannot act with it; you transfer the seat back or take the grant away.
 
 D5: The Driver owns the portfolio: the Driver assigns owners and foremen, may transition and transfer any item, and answers the decision queue. The Driver assigns a foreman and never directs a story.
 
@@ -215,7 +215,7 @@ Q2: Every message carries an envelope: sender, target, kind (question, answer or
 
 Q3: Recall sets every sender from the caller as [Parties](#parties) reads it. A chat agent's message names its client, and readers see it as that client acting for you. The answering party is the sender of the answer.
 
-Q4: Recall delivers `answer.posted` once per answer, and a new reply event once per later reply, to the webhooks the account registered, signed per [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) as today. Each delivery carries the question's session, so the provider that started that session wakes it. Recall wakes no session itself.
+Q4: Delivery rule: a question asked by a session names that session, and only such a question is delivered. For it, recall delivers `answer.posted` once for its answer and once for each later reply not posted by the asking session, to the webhooks the account registered for `answer.posted`, signed per [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) as today. Each delivery carries the question's session and the new message, so the provider that started that session wakes it with no change to its receiver. A question from you or a chat agent has no session to wake, and its thread is read in the inbox. Recall wakes no session itself.
 
 Q5: You, a session or a chat agent asks. Ask the owner on an item targets its owner or foreman at the moment of asking.
 
@@ -238,8 +238,8 @@ The inbox as the [README](../README.md#questions-and-answer-webhooks) describes 
 1. I1: A question carries a target: you, a session, a chat agent or the Driver seat (Q2, Q5, Q6, Q8, D6).
 2. I2: A question can come from a sender with no session: you or a chat agent (Q2, Q5).
 3. I3: The sender withdraws an open question. The thread reads withdrawn and final, and an answer to it is refused (Q7).
-4. I4: An answer is a kind of its own, separate from a reply. A question takes one answer and refuses a second. A reply never answers a question (Q6, D9, D12).
-5. I5: Each reply posted after the answer sends its own signed delivery with its own `webhook-id` (Q4).
+4. I4: A post states whether it answers or replies, and recall marks a question's answer apart from its replies. A question takes one answer and refuses a second. A reply never answers a question (Q6, D9, D12). Recall keeps room for that one answer from the moment it admits the question.
+5. I5: Each reply that Q4's delivery rule covers sends its own signed `answer.posted` delivery with its own `webhook-id`.
 6. I6: An open question and its thread are neither expired nor evicted until answered or withdrawn (Q7, D6).
 7. I7: Read state is kept per reader, since To me and From me depend on who reads (Q8). The account-wide unread state the inbox commands read today keeps working.
 
@@ -289,7 +289,7 @@ R1: A reference is a typed link from an item to a URI: a GitHub issue, a GitHub 
 
 R2: An unfinished target is an open issue, an open or draft pull request, or an item not Done.
 
-R3: Each target shows its live state: an issue as open, completed or not planned; a pull request as draft, open, merged or closed; an item as its state; an artifact as its current version and open comments; a doc or file as File. A target recall cannot read shows Unknown with its last known state and when it was read. Unknown counts as unfinished. Recall reads GitHub with a credential the deployment configures; without one, a private repository's targets read Unknown.
+R3: Each target shows its live state: an issue as open, completed or not planned; a pull request as draft, open, merged or closed; an item as its state; an artifact as its current version and open comments; a doc or file as File. A target recall cannot read shows Unknown with its last known state and when it was read. Unknown counts as unfinished. Recall reads GitHub without credentials, so a target in a private repository, or one GitHub will not answer for, reads Unknown.
 
 R4: References never change a state. "Ready to close" and "waiting on" are hints, and the owner or foreman still transitions.
 
@@ -305,7 +305,7 @@ G2: Driver actions need the caller to hold the seat when the action commits: Dec
 
 G3: A session follows the same actor rule as any caller for each operation: the create, assign and transition rules, N3 for notes, R6 for references and Q5 and Q6 for threads. Owning an item gives no rights over a descendant's transitions. Recall refuses a Driver action from a call that names a session, and from any device token (A1, A2).
 
-G4: You give and take the Driver grant, from the dashboard only.
+G4: You give a Driver grant on the connector consent page and take it from the seat sheet, both behind the dashboard's Access sign-in.
 
 ## Operations by intent
 
@@ -343,7 +343,7 @@ Each intent is one operation in `typespec/main.tsp`, with one MCP tool and, wher
 | Mark a thread read                                        | Write | The sender and the target           |
 | Decide                                                    | Write | The Driver                          |
 | Transfer the Driver seat                                  | Write | The Driver, you                     |
-| Give or take the Driver grant                             | Write | You, from the dashboard             |
+| Give or take the Driver grant                             | Write | You, on the consent page and the seat sheet |
 
 Binding a session (B1) is no operation: it rides on the session record the host already sends.
 
@@ -376,7 +376,7 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 ### Driver seat and decisions
 
 13. As the Driver, I transfer the seat to a chat agent with the Driver grant. Accept: a Decide from my dashboard tab, opened before the transfer, is refused and names the new holder. The chat agent's Decide succeeds.
-14. As you, I take the Driver grant from the holding chat agent. Accept: the seat returns to me, and that agent's next Decision note is refused.
+14. As you, I take the Driver grant from the holding chat agent. Accept: the seat returns to me, and that agent's next Decision note is refused, also after its tokens refresh.
 15. As the Driver, I decide. Accept: the asker's question reads answered, the item gets one Decision note, the entry leaves the queue, and the answer webhook fires once. Repeating the call adds nothing.
 16. As a session, I call Decide. Accept: recall refuses it under G3, also when the call carries a granted chat agent's token.
 
@@ -418,11 +418,11 @@ This doc re-scopes `docs/pm-layer-product.md` in tumpel/.github, as merged with 
 | Tenants, members, Owners                                          | One account, one person: you. No roles (Parties)                                                         |
 | Agent named by its turn token; Driver refused on a turn token     | Session named by its session id, a label; Driver refused on any session call and any device token (A1, A2) |
 | Chat agent named by a member's OAuth grant                        | Chat agent named by its connector client id                                                              |
-| Driver grant given by an Owner; seat falls to earliest Owner      | You give the grant; the seat returns to you (D2, D4)                                                     |
+| Driver grant given by an Owner; seat falls to earliest Owner      | You give the grant on one connector sign-in; the seat returns to you when you take it (A2, D2, D4)       |
 | Foreman: session with an Active subscription                      | Foreman: a session; inactive once it leaves the live sessions (S4)                                       |
 | Start an agent on an item                                         | The provider starts it with one optional item reference; recall binds it (B1 to B4)                      |
 | Six "Recall dependencies" across a service boundary               | Inbox changes I1 to I7 inside recall                                                                     |
 | Decide as two writes across services, bound first (D9 to D11)     | One transaction; no Deciding state (D9 to D11)                                                           |
 | Withdrawal on session archive and on a member leaving             | Only the sender withdraws (Q7)                                                                           |
-| Tumpel wakes the asking session with a turn                       | Recall delivers the webhook; the provider wakes the session (Q4)                                         |
+| Tumpel wakes the asking session with a turn                       | Recall delivers `answer.posted` for the answer and later replies; the provider wakes the session (Q4)    |
 | References: issue, pull request, doc, file, item                  | Adds the recall artifact; memories are never a target (R1, M3)                                           |

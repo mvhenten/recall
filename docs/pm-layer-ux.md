@@ -21,7 +21,7 @@ A reviewer checks these rules on a screenshot at both sizes:
 - P1. The page never scrolls sideways. No element is wider than the screen.
 - P2. Every tap target draws a cell of 44 x 44 px or more, with its label inside. Back, each tab bar cell, each list row and each form's x are such cells. A chip that opens details and also removes draws its remove cell (x) apart from its label cell.
 - P3. With the keyboard open, the focused field and the primary action both sit in view above the keyboard, without scrolling. This holds for New project, Add work, Add to project, Add reference, the note composer, Ask, the Blocked and Drop reasons, Answer, Reply, and the Driver's Decide and Reply. Withdraw stays beside Reply while the sender writes.
-- P4. Every Driver action on a desktop also works on a phone. Transfer on the owner or foreman row transfers a task, a story or an epic. Open again reopens a Blocked item. Transfer seat and the Driver grant switches work from the seat sheet.
+- P4. Every Driver action on a desktop also works on a phone. Transfer on the owner or foreman row transfers a task, a story or an epic. Open again reopens a Blocked item. Transfer seat and Take away work from the seat sheet.
 - P5. Every dashboard pull request for this layer attaches screenshots at 360 x 800 and 390 x 844 for the screens and states the change affects.
 
 Each screen adds its own checks:
@@ -33,8 +33,8 @@ Each screen adds its own checks:
 | Project membership and edit forms  | Each form passes P3. Add, Remove, Open item and each chip's x are 44 px cells.                                                                                                                           |
 | Inbox list                         | The three list tabs and each 80 px thread row are cells.                                                                                                                                                 |
 | Inbox thread                       | Answer, Reply, Withdraw and Open item are 44 px cells and pass P3.                                                                                                                                       |
-| Decision queue and Decide          | The Driver chip, Decide, Reply, Assign, History and each linked reference row are 44 px cells. The chip opens the seat sheet, also on an empty queue. Its candidate rows, Transfer seat and each grant switch are 44 px cells. |
-| Empty, loading, error and stalled  | Try again, New project, the filters, Ask the owner and Add a supervisor note are 44 px cells. The empty timeline shows the kind picker and Add. Each placeholder keeps the bounds of the element it stands for. |
+| Decision queue and Decide          | The Driver chip, Decide, Reply, Assign, History and each linked reference row are 44 px cells. The chip opens the seat sheet, also on an empty queue. Its candidate rows, Transfer seat and each Take away are 44 px cells. |
+| Empty, error and stalled          | Try again, New project, the filters, Ask the owner and Add a supervisor note are 44 px cells. The empty timeline shows the kind picker and Add. |
 
 ## Scope
 
@@ -95,9 +95,9 @@ Added since the Tumpel mockups: under the owner or foreman row, one row per boun
 
 From a lane, the first breadcrumb is that project, kept in `?project=`, and it lists the others. Opened from Inbox or a link, the trail starts at the top ancestor. Back on a phone climbs one level, then returns to the lane or to Inbox.
 
-The timeline lists notes and transitions, newest first, with kind chips. Each composer opens on the author's default kind and shows it beside Add (N3). Under References, each link sits below its type, with its live state and Remove. Add reference asks for the type, then the target; a recall artifact is picked by name.
+The timeline lists notes and transitions, newest first, with kind chips. Each composer opens on the author's default kind and shows it beside Add (N3). Under References, each link sits below its type, with its live state and Remove. Add reference asks for the type, then the target: a search field that finds items and artifacts, and a URL field for an issue, a pull request, a doc or a file. The picked row or the URL field sets the target kind and id that the form posts (K27).
 
-The forms with the keyboard open hold as the Tumpel mockup drew them, with two changes, so that mockup is not copied: the Assign and Transfer picker lists you and the account's live sessions instead of members and agents, and the Ask target picker reads "You, a session, a chat agent or the Driver seat".
+The forms with the keyboard open hold as the Tumpel mockup drew them, with two changes, so that mockup is not copied. The Assign and Transfer picker offers the choices the spec's K33a names: for a task or an epic, you and the live sessions; for a story, the live sessions, so a foreman is assigned from the phone. The Ask target picker offers you, the item's owner or foreman, the Driver seat when the question is about an item, and the live sessions. Live sessions are the ones the Sessions tab lists.
 
 ## Question inbox
 
@@ -109,7 +109,7 @@ The forms with the keyboard open hold as the Tumpel mockup drew them, with two c
 
 ![Sender and outside reader, phone](pm-layer/pm-inbox-waiting-phone.svg)
 
-To me, From me and Answered hold the threads as Q8 assigns them. A dot marks an unread thread, and New reply marks an answered thread with an unread reply. Driver seat marks a question to the seat. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the three lists. The composer follows Q6 and G2:
+To me, From me and Answered hold the threads as Q8 assigns them. For the sender or the target, each thread row is a button in a form that posts, with the dashboard's CSRF token, to mark the thread read, then redirects to the thread page; for anyone else the row is a plain link (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. Driver seat marks a question to the seat. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the three lists. The composer follows Q6 and G2:
 
 | Reader                                 | Composer                       |
 | -------------------------------------- | ------------------------------ |
@@ -125,35 +125,27 @@ Changed: the Tumpel queue and Driver mockups are not copied. Decide is one trans
 
 The queue lists its entries in the order of D7, with the oldest open entry expanded. A question entry shows the asker, the item and the linked references with live state, at both widths, with Decide and Reply. Assign entries carry Assign. A Decide that is refused for different text shows the decided text and its author in place. History, last 7 days lists the recent decisions.
 
-The Driver chip opens the seat sheet. It names the holder, lists the candidates (you, and each chat agent holding the Driver grant) with Transfer seat, and, for you only, lists the account's connector clients by name, each with a switch that gives or takes the Driver grant (G4). Seat controls follow D3 and G2:
+The Driver chip opens the seat sheet. It names the holder and lists the candidates (you, and each Driver grant) with Transfer seat. For you only, each grant carries Take away. A grant is given on the connector's consent page, never from the sheet (G4). Seat controls follow D3 and G2:
 
-| Reader                                   | Driver chip | Transfer seat | Grant switches | Decide, Reply as the Driver, Assign |
+| Reader                                   | Driver chip | Transfer seat | Take away      | Decide, Reply as the Driver, Assign |
 | ---------------------------------------- | ----------- | ------------- | -------------- | ----------------------------------- |
 | Seat holder, you                         | Driver: you | Shown         | Shown          | Shown                               |
 | Seat holder, a chat agent (through MCP)  | -           | Its tool      | -              | Its tools                           |
 | You, while a chat agent holds the seat   | Holder      | Shown         | Shown          | Read-only                           |
 
-A chat agent and a session reach the queue through the MCP tools only, so the dashboard has no row for them. Until the seat read returns, the chip and Transfer seat show as skeletons.
+A chat agent and a session reach the queue through the MCP tools only, so the dashboard has no row for them.
 
 ## States
 
-![Board states, wide screen](pm-layer/pm-states-desktop.svg)
+Every page is served whole once its reads return, with no script, so no view has a loading state and no skeleton. Every view follows the dashboard's error page, and Report an issue links to the deployment's issue tracker. The Tumpel state mockups drew loading skeletons, so they are not copied; the first dashboard pull request draws the empty, error and stalled states at both widths.
 
-![Board states, phone](pm-layer/pm-states-phone.svg)
-
-![Other views, wide screen](pm-layer/pm-view-states-desktop.svg)
-
-![Other views, phone](pm-layer/pm-view-states-phone.svg)
-
-Every view follows the dashboard's error page. The state mockups hold, except that a queue skeleton no longer has a Deciding card height, and Report an issue links to the deployment's issue tracker.
-
-| View         | Empty                                 | Works while loading                      | Try again reads                  |
-| ------------ | ------------------------------------- | ---------------------------------------- | -------------------------------- |
-| Work board   | What a project is, and New project    | Level control, both filters, New project | The board, same level and filter |
-| Drill-down   | No notes yet; the composer works      | Breadcrumb, Back, tab bar                | The same item                    |
-| Inbox list   | No open questions for you             | The list control, tab bar                | The same list                    |
-| Inbox thread | Not reachable                         | Back, tab bar                            | The same thread                  |
-| Decisions    | No decisions waiting, and the history | Tab bar                                  | The queue                        |
+| View         | Empty                                 | Try again reads                  |
+| ------------ | ------------------------------------- | -------------------------------- |
+| Work board   | What a project is, and New project    | The board, same level and filter |
+| Drill-down   | No notes yet; the composer works      | The same item                    |
+| Inbox list   | No open questions for you             | The same list                    |
+| Inbox thread | Not reachable                         | The same thread                  |
+| Decisions    | No decisions waiting, and the history | The queue                        |
 
 Stalled only keeps the level and the lanes, oldest stall first. Every card names its last movement and carries Ask the owner and Add a supervisor note, which open the composers with the item and the target or kind set.
 
@@ -166,13 +158,13 @@ Every view sits under `/dashboard`, and the account is the one signed in, so no 
 | View                         | Wide screen                    | Phone                                                    |
 | ---------------------------- | ------------------------------ | -------------------------------------------------------- |
 | Work board                   | Holds                          | Changed: card menu cell replaces the long press; not copied |
-| Project membership and edit  | Holds                          | Holds                                                    |
+| Project membership and edit  | Holds; reference picker redrawn for item and artifact search plus a URL field | Holds; picker redrawn the same way |
 | Drill-down, task story epic  | Holds; bound session row not drawn | Holds; bound session row not drawn                   |
 | Forms with the keyboard open | -                              | Changed: Assign and Ask pickers; not copied              |
 | Question inbox               | Holds                          | Holds                                                    |
 | Decision queue               | Changed: no Deciding, new seat sheet; not copied | Changed; not copied                    |
 | Driver routes                | -                              | Changed: no Finish deciding, no Owner; not copied        |
-| States                       | Holds                          | Holds                                                    |
+| States                       | Changed: no loading states; not copied | Changed; not copied                              |
 
 The copied mockups carry the Tumpel sample data unchanged apart from the product name; names such as `agent-7` and `foreman-1` read as session names here.
 
@@ -207,7 +199,7 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 | Remove on a reference                                                             | Remove a reference                                              |
 | Ask a question, Ask the owner                                                     | Ask a question                                                  |
 | Inbox lists, Inbox tab count, Questions tab                                       | List threads, by inbox list, subject or target                  |
-| Opening a thread                                                                  | Get a thread; for its sender or target, then Mark a thread read |
+| Opening a thread                                                                  | For its sender or target, Mark a thread read (form post), then Get a thread; for anyone else, Get a thread |
 | Answer                                                                            | Answer a question                                               |
 | Reply                                                                             | Reply in a thread                                               |
 | Withdraw                                                                          | Withdraw a question                                             |
@@ -217,7 +209,7 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 | Driver chip                                                                       | Get the Driver seat                                             |
 | Transfer seat candidate list                                                      | List Driver seat candidates                                     |
 | Transfer seat                                                                     | Transfer the Driver seat                                        |
-| Grant switch                                                                      | Give or take the Driver grant                                   |
+| Consent page Driver checkbox, Take away                                           | Give or take the Driver grant                                   |
 | Try again                                                                         | The read that failed, per the States table                      |
 
 ## Appendix of terms
