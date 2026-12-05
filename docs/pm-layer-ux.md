@@ -8,7 +8,7 @@
 
 ## Summary
 
-The Work board is the main view of the dashboard's project-management layer. It shows one swim lane per project. Each lane holds cards for the epics, stories or tasks in that project, sorted by state. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on the Driver. Each control's intent is listed in the appendix.
+The Work board is the main view of the dashboard's project-management layer. It is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards for epics, stories or tasks by project or by epic. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on the Driver. Each control's intent is listed in the appendix.
 
 The views are pages of recall's existing dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The dashboard already has a Board tab, for [the session message board](../README.md#the-board), which this layer leaves alone. So the project board is called Work everywhere: in the tab, the URL and the operation names.
 
@@ -19,7 +19,7 @@ The tracker is designed for a wide screen first. It fills the page width, gives 
 A reviewer checks these rules on the screenshots a dashboard pull request attaches:
 
 - V1. At 1440 x 900 and 1920 x 1080 the board fills the page width. No fixed-width column leaves empty margins beside it.
-- V2. Lanes and their state columns (Open, Blocked, Done) run sideways, Kanban style. When they are wider than the screen, the board scrolls horizontally inside its own area, and the header, level control and filters stay in place.
+- V2. The board's columns (the product doc's F1 to F7) run left to right, Kanban style, and its project or epic rows run across them. When the columns are wider than the screen, the board scrolls horizontally inside its own area, and the header, level control and filters stay in place.
 - V3. A card shows only its title, owner and state; a stall shows as part of the state. Nothing else sits on the card face.
 - V4. Everything else about a card (kind, stall reason and age, parent, the other projects that hold it, the reference rollup, open questions and rollup) appears on hover, on keyboard focus, or when the item is opened. Every card can be reached with Tab and shows the same detail on focus as on hover, and Enter opens it. Nothing can be reached by hover alone.
 - V5. On a phone (390 x 844) every view stays usable and no Driver action is lost: Transfer, Open again, Decide, Reply, Assign, Transfer seat and Take away all work there. The detail of V4 opens on tap.
@@ -48,9 +48,48 @@ The views are laid out for a wide screen and fill its width (V1). There, the das
 
 ![Work board, wide screen](pm-layer/pm-board-desktop.svg)
 
-A level control picks the card kind: epics, stories or tasks. Stalled only and Open questions filter every lane. A lane shows the project's name, dates, rollup and counters, and each counter sets the same filter. Lanes and their Open, Blocked and Done columns run sideways and fill the width, and the board scrolls horizontally when they do not fit (V2). Each card shows only its title, owner and state; its kind, stall reason, parent, other projects, reference rollup, open questions and rollup appear on hover, on focus or when it is opened (V3, V4). On a phone the lanes stack, each lane header sticks while its cards scroll, and Blocked and Done fold into one row. New project sits in the header at both widths.
+The board is a left-to-right Kanban overview of where things stand. Its columns carry the flow: To do, Planned, In progress, Review and Done by default, or the set the Driver has configured (F2). Its rows group the cards, by project or by epic, chosen by a Group by control (F1). A level control picks the card kind: epics, stories or tasks. Stalled only and Open questions filter every row. A project row shows the project's name, dates, rollup and counters, and an epic row shows its title, owner and rollup; each counter sets the same filter, and a hidden count opens the cards in hidden columns (F6). The columns fill the width, and the board scrolls horizontally when they do not fit (V2). A card moves by drag, or by Move to in its menu, which the keyboard reaches (F5). Each card shows only its title, owner and state; its kind, stall reason, parent, other projects, reference rollup, open questions and rollup appear on hover, on focus or when it is opened (V3, V4). On a phone the lanes stack, each lane header sticks while its cards scroll, and Blocked and Done fold into one row. New project sits in the header at both widths.
 
 Changed on the phone: the Tumpel mockup opened the card menu with a long press. Here each card has a menu cell at its top right, which opens the same menu; on a wide screen it appears on hover or focus, and on a phone it is always shown. The phone mockup is redrawn with that cell in the first dashboard pull request.
+
+### Column editor
+
+Edit columns, in the board header, opens the column editor for the Driver; any other reader sees the columns read-only. It lists the columns in board order with their class (Open or Done). Each row has Rename, Hide or Show, and Move left and Move right besides drag. Add column asks for the name, the class and the position. A refused edit, such as hiding the last visible Done column, shows the rule in words (F4).
+
+## Color
+
+Color tells things apart: per state, per row (lane) and per item kind. It is never the only signal. Every role is a token on the shared shadcn/Tailwind theme, the `@theme inline` block of tumpel/dashboard's `styles.css` that the refactor brings. Each role is defined for light and dark from the theme's existing variables, and no component holds a hex value. Each `--pm-*` role is exposed as `--color-pm-*`, so Tailwind makes `bg-pm-lane-1` and `text-pm-state-blocked`.
+
+| Role                       | Token                                   | Defined as                                            | Always paired with                       |
+| -------------------------- | --------------------------------------- | ----------------------------------------------------- | ---------------------------------------- |
+| State Open                 | `--pm-state-open`                       | `var(--primary)`                                      | The word Open                            |
+| State Blocked              | `--pm-state-blocked`                    | `var(--warning)`                                      | The word Blocked                         |
+| State Done, Met            | `--pm-state-met`                        | `var(--success)`                                      | The word Met                             |
+| State Done, Dropped        | `--pm-state-dropped`                    | `var(--muted-foreground)`                             | The word Dropped                         |
+| Stalled                    | `--pm-state-stalled`                    | `var(--destructive)`                                  | The word stalled, and its reason on hover |
+| Row (lane) 1 to 8, cycling | `--pm-lane-1` to `--pm-lane-8`          | `var(--chart-1)` to `var(--chart-8)`                  | The project or epic name                 |
+| Kind Epic, Story, Task     | `--pm-kind-epic`, `--pm-kind-story`, `--pm-kind-task` | `var(--chart-7)`, `var(--chart-3)`, `var(--chart-neutral)` | The kind's name, where the kind is shown |
+
+A role color marks a dot, a stripe, a border, or a tint of at most 12% behind foreground text. It is never the color of body text. Text stays `--foreground` or `--muted-foreground` on `--background` or `--card`, at a contrast of at least 4.5:1, and a color mark keeps at least 3:1 against its surface. The card face carries a state dot beside the state's word and no kind color, since a card does not name its kind (V3).
+
+## Typography
+
+These pages drop recall's current dashboard fonts (system-ui and the icon font) and its heavy bold. They use the shared theme's modern sans, lighter weights, and more line and letter spacing. The tokens sit on the same theme:
+
+| Token                    | Value                                         | Use                                |
+| ------------------------ | --------------------------------------------- | ---------------------------------- |
+| `--font-sans`            | `"Inter Variable"`, shared with tumpel/dashboard | All text                        |
+| `--font-mono`            | `"JetBrains Mono Variable"`, shared            | Ids and URLs                       |
+| `--font-weight-pm-body`  | 400                                           | Body text and cards                |
+| `--font-weight-pm-label` | 450                                           | Column names and chips             |
+| `--font-weight-pm-title` | 500                                           | Item, row and page titles          |
+| `--leading-pm-body`      | 1.65                                          | Body text                          |
+| `--leading-pm-title`     | 1.35                                          | Titles                             |
+| `--tracking-pm-body`     | 0.01em                                        | Body text                          |
+| `--tracking-pm-title`    | 0.005em                                       | Titles                             |
+| `--tracking-pm-label`    | 0.04em                                        | Small labels                       |
+
+The base size stays the shared 15 px. No text on these pages is heavier than 500: emphasis comes from size, spacing and a color role, never from bold. Tailwind's `--font-weight-*`, `--leading-*` and `--tracking-*` namespaces make the utilities `font-pm-title`, `leading-pm-body` and `tracking-pm-label`.
 
 ## Project membership
 
@@ -146,7 +185,7 @@ Every view is a route of the single-page app under `/dashboard`, and the account
 
 | View                         | Wide screen                    | Phone                                                    |
 | ---------------------------- | ------------------------------ | -------------------------------------------------------- |
-| Work board                   | Changed: its cards carry more than title, owner and state (V3) and its lanes do not run sideways (V2); the first board pull request redraws it | Changed: card menu cell replaces the long press; not copied |
+| Work board                   | Changed: its cards carry more than title, owner and state (V3), and it draws Open, Blocked and Done columns instead of the configurable columns grouped by project or epic rows (F1, F2); the first board pull request redraws it with the Color and Typography tokens | Changed: card menu cell replaces the long press; not copied |
 | Project membership and edit  | Holds; reference picker redrawn for item and artifact search plus a URL field | Holds; picker redrawn the same way |
 | Drill-down, task story epic  | Holds; bound session row not drawn | Holds; bound session row not drawn                   |
 | Forms with the keyboard open | -                              | Changed: Assign and Ask pickers; not copied              |
@@ -172,6 +211,9 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 | Controls                                                                          | Intent                                                          |
 | --------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | Lanes, lane rollups, lane counters                                                | List projects with rollups and counters                         |
+| Board columns, column editor list                                                 | List the board's columns                                        |
+| Add column, Rename, Move left, Move right, Hide, Show                             | Add, rename, reorder, hide or show a column                     |
+| Drag a card, Move to                                                              | Move a card to a column                                         |
 | Cards at a level, Stalled only, Open questions, Add work search, child rows, tree | List items, by kind, text, parent, state, badge, project        |
 | Drill-down header, reference rollup, References column, bound sessions, Open item | Get an item with rollup, live references and bound sessions     |
 | Membership chips, Projects crumb                                                  | List the projects that hold an item                             |

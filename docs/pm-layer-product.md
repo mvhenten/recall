@@ -169,6 +169,22 @@ W6: An item can sit in many projects. These follow the item and read the same in
 
 W7: A lane's stalled counter counts the cards at the board's current level that carry a stall badge, so every stalled card counts in its lane. The open question counter counts distinct open questions on any item in the content.
 
+## Board columns
+
+F1: The board is a left-to-right Kanban overview of where things stand. Its rows are grouped by project or by epic, the reader's choice, and its columns carry the flow. A card sits in exactly one column, the same one in every row that shows it (W6).
+
+F2: The account has one column set, shared by every row of the board, so the columns line up across projects and epics. The default set is To do, Planned, In progress, Review and Done. Until the Driver first edits the set, the board shows the defaults.
+
+F3: Each column holds one class of state. An Open column holds Open and Blocked items, and a Done column holds Done, Met and Done, Dropped items. Among the defaults, To do, Planned, In progress and Review hold Open, and Done holds Done. A column's class never changes; the Driver adds a new column instead.
+
+F4: The Driver adds, renames, reorders and hides columns, and shows a hidden one again. Each column edit is a Driver action (G2). Names are unique and 1 to 40 characters long, and a set holds at most 12 columns. Recall refuses to hide the last visible Open column or the last visible Done column, so every state always has a visible column.
+
+F5: An item that was never moved sits in the first visible column of its class: a new item in the first Open column, and a Done item in the first Done column. Moving a card to another column of the same class places it there, and the move is movement (T1). The owner or foreman and the Driver move a card, as for transitions (S6). Moving an Open card into a Done column marks it Done, Met. Done is final, so no card leaves a Done column (S7). Blocking or unblocking leaves a card in its column, and the card shows Blocked as its state. A Meet or Drop made any other way places the item in the first visible Done column.
+
+F6: Hiding a column keeps its items placed in it. Each row then shows how many of its cards sit in hidden columns, and that count opens their list. Showing the column again puts them back on the board. A hidden column takes no new card.
+
+F7: Columns change nothing else. States, stalls, rollups and the decision queue read as before.
+
 ## The Driver seat
 
 D1: Each account has one Driver seat. You hold it when the account starts, and it is always held: by you, or by one chat agent that holds the Driver grant.
@@ -301,7 +317,7 @@ R6: You, a chat agent and the item's owner or foreman add and remove references.
 
 G1: Recall checks every rule in the Worker, inside the transaction that commits the write, and the dashboard and the MCP tools call the same operations of one TypeSpec API, so both clients get the same answer. Every refusal names the rule the caller fails.
 
-G2: Driver actions need the caller to hold the seat when the action commits: Decide, a Decision note, a reply as the Driver, an assignment the assign table gives only to the Driver, and a transition or transfer of an item the caller neither owns nor directs. You transfer the seat without holding it (D3).
+G2: Driver actions need the caller to hold the seat when the action commits: Decide, a Decision note, a reply as the Driver, a column edit (F4), an assignment the assign table gives only to the Driver, and a transition or transfer of an item the caller neither owns nor directs. You transfer the seat without holding it (D3).
 
 G3: A session follows the same actor rule as any caller for each operation: the create, assign and transition rules, N3 for notes, R6 for references and Q5 and Q6 for threads. Owning an item gives no rights over a descendant's transitions. Recall refuses a Driver action from a call that names a session, and from any device token (A1, A2).
 
@@ -329,6 +345,9 @@ Each intent is one operation in `typespec/main.tsp`, with one MCP tool and, wher
 | Archive a project                                         | Write | You, a chat agent                   |
 | Add items to a project                                    | Write | You, a chat agent                   |
 | Remove an item from a project                             | Write | You, a chat agent                   |
+| List the board's columns                                  | Read  | Every party                         |
+| Add, rename, reorder, hide or show a column               | Write | The Driver (F4)                     |
+| Move a card to a column                                   | Write | F5                                  |
 | Create an item                                            | Write | The create table                    |
 | Edit an item                                              | Write | S5                                  |
 | Transition an item                                        | Write | S6                                  |

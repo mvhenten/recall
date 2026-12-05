@@ -97,6 +97,8 @@ K7: A Driver action (G2) is a write that only the seat allows. The handler first
 | `replyToQuestion`     | The thread targets the Driver seat and the caller is not its sender                                     |
 | `assignItem`          | The assign table gives the change only to the Driver                                                    |
 | `transitionItem`, `patchItem` | The caller neither owns nor directs the item                                                    |
+| `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn` | Always (F4)                                       |
+| `placeItem`           | The caller neither owns nor directs the item                                                            |
 | `transferDriverSeat`  | The caller is not You on the dashboard                                                                  |
 
 K8: A Driver grant is given only by the consent form (K16) and taken only by `revokeDriverGrant`, which answers 403 to every `via` but `dashboard` (G4). Every other failed actor rule answers 403 with the rule in words in `Problem.error`, for example `only the task's owner, its parent's owner or foreman, or the Driver assigns its owner (S5)`. Recall's `Problem` stays `{ error }`; the dashboard tells a seat refusal by its 403 on a Driver route and re-reads the seat.
@@ -161,6 +163,7 @@ model ItemCard {
   stalledDescendants: int32;
   lastMovementAt: offsetDateTime;
   references: ReferenceRollup;
+  column: ColumnId;           // K35
   memberships: ProjectMembership[];
 }
 
@@ -202,11 +205,34 @@ K11: `transitionItem` takes one `ItemTransition`. A transition the state table d
 enum ProjectState { Open, Archived }
 model Project { projectId: ProjectId; name: SessionText; startsAt: offsetDateTime; endsAt: offsetDateTime; state: ProjectState; createdAt: safeint; }
 model ProjectCreate { name: SessionText; startsAt: offsetDateTime; endsAt: offsetDateTime; }
-model ProjectLane { project: Project; rollup: Rollup; stalledCards: int32; openQuestions: int32; }
+model ProjectLane { project: Project; rollup: Rollup; stalledCards: int32; openQuestions: int32; hiddenCards: int32; }
 enum ItemLevel { Epic, Story, Task }
 ```
 
 K12: `listProjects` takes `state` (default `Open`) and `level`, which W7's stalled counter counts at. The projects that hold an item come with `getItem`'s `memberships`, so no second read serves them. `addProjectItems` takes up to 100 ids and answers the lane; an item already in the content changes nothing (W3). `removeProjectItem` on an item held through an ancestor answers 409 naming the ancestor's title. Both answer 409 on an archived project. `archiveProject` on an archived project answers it unchanged.
+
+## Board columns
+
+```typespec
+@pattern("^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$") scalar ColumnId extends string;
+@minLength(1) @maxLength(40) scalar ColumnName extends string;
+enum ColumnHolds { Open, Done }
+model BoardColumn { columnId: ColumnId; name: ColumnName; holds: ColumnHolds; hidden: boolean; }
+model BoardColumns { columns: BoardColumn[]; } // board order, hidden columns included
+model ColumnCreate { name: ColumnName; holds: ColumnHolds; after?: ColumnId; } // no after: first
+model ColumnRename { name: ColumnName; }
+model ColumnOrder { columnIds: ColumnId[]; } // every column exactly once
+model ColumnVisibility { hidden: boolean; }
+model ItemPlacement { columnId: ColumnId; itemVersion: safeint; sessionId?: string; }
+```
+
+K35: Columns are stored configuration, mapped onto item states (F1 to F7), and served by `/v2` like every tracker operation, so the dashboard and MCP edit them through the same calls.
+
+- **Defaults.** With no row in `work_board_columns`, `listBoardColumns` answers the five defaults with the fixed ids `todo`, `planned`, `in-progress`, `review` and `done`, the first four holding Open and the last Done. The first column edit writes those five rows and then applies the edit, in one transaction. A new column gets a `col_` id.
+- **Who edits.** `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns` and `hideBoardColumn` are Driver actions (K7, F4), and every party reads. A duplicate name, a 13th column, or hiding the last visible column of its class answers 409 naming the rule. A reorder that does not list every column exactly once answers 400, and an unknown id answers 404.
+- **Mapping.** An item's column is derived on read (K29) in one place, `columnOf`. It is the item's `work_item_columns` row when that names a column of the item's class; otherwise it is the first visible column of that class. A row whose column is hidden keeps the card off the board and counts it in its row's `hiddenCards` (F6). Since F4 keeps a visible column for each class, every item whose placement is not hidden has a visible column.
+- **Moves.** `placeItem` follows S6's actor rule, and a move that only the seat allows is a Driver action (K7). Into a column of the item's class, it writes the placement, an Edit timeline entry with field `column`, and `last_movement_at`. From an Open column into a Done column, it runs the Meet transition of K11 and the placement in one transaction. Out of a Done column, it answers 409 (S7). Into a hidden column, it answers 409. A Meet or Drop through `transitionItem` deletes the item's placement row, so the item reads in the first visible Done column. Block and Unblock leave the row alone.
+- **Storage.** `work_board_columns` and `work_item_columns` (K28) sit in `0009_work.sql` with the other tracker tables, outside recall's memory code (K2). Every column write bumps `work_change_seq` (K30).
 
 ## Binding a session
 
@@ -413,6 +439,12 @@ All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in (
 | Mark a thread read                       | `markThreadRead`           | `POST /v2/inbox/{id}/read`                               | `recall_inbox_thread_read`     |                          |
 | Decide                                   | `decide`                   | `PUT /v2/inbox/{id}/decision`                            | `recall_work_decide`           |                          |
 | Transfer the Driver seat                 | `transferDriverSeat`       | `POST /v2/work/seat/transfer`                            | `recall_work_seat_transfer`    |                          |
+| List the board's columns                 | `listBoardColumns`         | `GET /v2/work/columns`                                   | `recall_work_columns`          |                          |
+| Add a column                             | `createBoardColumn`        | `POST /v2/work/columns`                                  | `recall_work_column_create`    |                          |
+| Rename a column                          | `renameBoardColumn`        | `PUT /v2/work/columns/{columnId}/name`                   | `recall_work_column_rename`    |                          |
+| Reorder the columns                      | `reorderBoardColumns`      | `PUT /v2/work/columns/order`                             | `recall_work_columns_reorder`  |                          |
+| Hide or show a column                    | `hideBoardColumn`          | `PUT /v2/work/columns/{columnId}/hidden`                 | `recall_work_column_hide`      |                          |
+| Move a card to a column                  | `placeItem`                | `PUT /v2/work/items/{itemId}/column`                     | `recall_work_place`            |                          |
 | Hear changes (K30)                       | `workEvents`               | `GET /v2/work/events`, WebSocket upgrade, dashboard only | none                           |                          |
 | Give or take the Driver grant            | the consent form (K16), `revokeDriverGrant` | `DELETE /v2/work/seat/grants/{signInId}` | none: dashboard only (G4) |                          |
 
@@ -441,6 +473,8 @@ K28: `0009_work.sql` adds these tables to the account's Durable Object. Each car
 | `work_decisions`          | `question_id`, `answer_id`, `item_id`, `note_seq`, `text`, `author_kind`, `author_id`, `decided_at` | PK question (D10)                                                  |
 | `work_items_fts`          | FTS5 over `work_items.title` and `statement`                                             | Kept by triggers on `work_items`                                                  |
 | `work_change_seq`         | `seq`                                                                                    | PK `user_id`: one row an account, bumped by every write K30 names                 |
+| `work_board_columns`      | `column_id`, `name`, `holds`, `position`, `hidden`, `created_at`                         | PK column. `UNIQUE (user_id, name)`, `CHECK (holds IN ('Open','Done'))`. No rows: the defaults (K35) |
+| `work_item_columns`       | `item_id`, `column_id`                                                                   | PK item. No row: the first visible column of the item's class (K35)               |
 
 `0009_work.sql` also adds `work_session_credentials (user_id, session_id, via_kind, credential_id)`, PK session (K5), and `work_harness_sign_ins (user_id, sign_in_id)`, PK sign-in (K16). `0010_inbox_threads.sql` adds the columns of K21 with their backfill, and `inbox_thread_reads (user_id, question_id, reader_kind, reader_id, read_through)`. `0009_work` and `0010_inbox_threads` are registered in `TENANT_MIGRATIONS` in `src/tenant-migrations.ts`, after `0008_artifact_review`, which `npm run migrations:tenant` checks against the journal. The account tables live in D1, which the tenant runner never touches, so `migrations/0028_connector_sign_ins.sql`, adding `sign_in_id` to `oauth_codes` and `oauth_tokens` (K4), is the next file of the D1 sequence after `0027_artifact_invites.sql`, applied by the deploy's D1 migration step like the others.
 
@@ -475,13 +509,14 @@ For its sender and its target, opening a thread calls `markThreadRead` and then 
 
 The views stay current by K30's events. A write re-reads what it changed, and nothing polls.
 
-K32: Wide first. The views fill the page width, and the board's lanes and state columns run sideways in their own horizontally scrolling area (V1, V2). A card renders only title, owner and state, and its detail is one component shown on hover, on focus and on open, so the keyboard reaches all of it (V3, V4). Under 640 px the views stay usable, and a control exists once in the component tree and renders at every width, so no Driver action is lost on a phone (V5).
+K32: Wide first. The views fill the page width, and the board's configured columns run left to right, with project or epic rows across them, in their own horizontally scrolling area (V1, V2, K35). A card renders only title, owner and state, and its detail is one component shown on hover, on focus and on open, so the keyboard reaches all of it (V3, V4). Under 640 px the views stay usable, and a control exists once in the component tree and renders at every width, so no Driver action is lost on a phone (V5). Every color and type value comes from the theme tokens of the views doc's Color and Typography sections, defined once in the shared theme.
 
 K33: Each view reads only these operations:
 
 | View            | Reads                                                                    | Writes                                                                                                              |
 | --------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Work board      | `listProjects?level`, `listItems?project&level` per lane, `getDriverSeat` | `createProject`, `archiveProject`, `addProjectItems`, `removeProjectItem`                                          |
+| Work board      | `listBoardColumns`, `listProjects?level`, `listItems?project&level` per project row or `listItems?kind=Epic` and `listItems?parent&level` per epic row, `getDriverSeat` | `createProject`, `archiveProject`, `addProjectItems`, `removeProjectItem`, `placeItem`                  |
+| Column editor   | `listBoardColumns`                                                       | `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn`                                   |
 | Drill-down      | `getItem`, `listItems?parent`, `listTimeline`                            | `transitionItem`, `assignItem`, `patchItem`, `appendNote`, `addReference`, `removeReference`, `addProjectItems`, ask |
 | Pickers         | `listItems?q`, `searchReferenceTargets`, `listProjects`, `listSessions` (K33a), `getItem` | As the form they serve                                                                                              |
 | Inbox           | `listThreads?box`, `getThread`                                           | `markThreadRead` for the sender or target, answer, reply, `withdrawQuestion`, and `decide` for the holder           |
@@ -515,6 +550,7 @@ Every dashboard PR for this layer meets these, checked by the reviewer on the sc
 4. Cards show only title, owner and state; all other detail appears on hover, focus or open, and is reachable by keyboard (V3, V4).
 5. The phone stays usable, with no Driver action lost (V5).
 6. Each view calls only the operations of K33 and K33a through the generated client, posts to no browser-only route, and stays current from K30's events with no polling.
+7. Color and type come only from the theme tokens of the views doc's Color and Typography sections: no hex value and no weight above 500 in a PM component, text contrast at least 4.5:1, and every color paired with a word or name.
 
 ## Checks
 
