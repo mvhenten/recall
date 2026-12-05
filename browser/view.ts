@@ -128,6 +128,22 @@ const control = (signedOut: boolean, retry: () => void): HTMLElement => {
   return again;
 };
 
+// A follow refused for a lapsed sign-in reloads the page once, since only a fresh navigation goes
+// back through Access, and Access renews it silently while its own session lasts. It does not
+// reload over unsent text in the session's Send a message box, because a reload throws the draft
+// away. The tab holds the marker until a read succeeds again, so a reload that is refused again
+// shows the reload link and does not loop.
+const RENEWED_KEY = "recall-follow-renewed";
+
+const renewOnce = (): boolean => {
+  if (sessionStorage.getItem(RENEWED_KEY) !== null) return false;
+  const draft = document.querySelector<HTMLTextAreaElement>("form.send textarea[name=body]");
+  if (draft !== null && draft.value.trim() !== "") return false;
+  sessionStorage.setItem(RENEWED_KEY, "1");
+  location.reload();
+  return true;
+};
+
 // The two lines the box talks through, and the state that keeps a failure on screen. The walk and
 // the follow fail apart from each other: they read different objects, so a tail nobody can read
 // says nothing about how far back the reader can walk, and a walk that has given up must not take
@@ -294,9 +310,13 @@ const boxOf = ({ box, list, note, tail, more }: Parts, walker: Walker): void => 
     if (blank) return load();
   };
 
-  const missed = (why: string, signedOut: boolean): void => {
+  const missed = (why: string): void => {
     misses += 1;
     if (misses < FOLLOW_TRIES) return;
+    lose(why, false);
+  };
+
+  const lose = (why: string, signedOut: boolean): void => {
     stopFollowing();
     notes.lost(why, signedOut, () => {
       misses = 0;
@@ -314,9 +334,11 @@ const boxOf = ({ box, list, note, tail, more }: Parts, walker: Walker): void => 
     const step = await walker.forward();
     if (!step.ok) {
       chasing = false;
-      missed(step.why, step.signedOut);
+      if (!step.signedOut) return missed(step.why);
+      if (!renewOnce()) lose(step.why, true);
       return;
     }
+    if (sessionStorage.getItem(RENEWED_KEY) !== null) sessionStorage.removeItem(RENEWED_KEY);
     const batch = step.value;
     misses = 0;
     reaches += batch.bytes;
@@ -347,7 +369,7 @@ const boxOf = ({ box, list, note, tail, more }: Parts, walker: Walker): void => 
     void following()
       .catch((error: unknown) => {
         chasing = false;
-        missed(`Following ${file} failed: ${error instanceof Error ? error.message : String(error)}.`, false);
+        missed(`Following ${file} failed: ${error instanceof Error ? error.message : String(error)}.`);
       })
       .then(rest);
   };
