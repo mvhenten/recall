@@ -219,7 +219,7 @@ Q4: Recall delivers `answer.posted` once per answer, and a new reply event once 
 
 Q5: You, a session or a chat agent asks. Ask the owner on an item targets its owner or foreman at the moment of asking.
 
-Q6: The target answers, and a question takes one answer. For the Driver seat, the holder answers through Decide. The sender and the target reply. Every other party in the account reads.
+Q6: The target answers, and a question takes one answer. A chat agent, acting for you, also answers a question to you. For the Driver seat, the holder answers through Decide. The sender and the target reply. Every other party in the account reads.
 
 Q7: A question stays open until answered or withdrawn. Its sender withdraws it. A withdrawn thread is final and never enters the decision queue. Withdraw and Decide commit in the same store, so whichever commits first wins: a decided question can no longer be withdrawn, and Decide on a withdrawn one is refused.
 
