@@ -183,8 +183,9 @@ const apps = await list(`${account}/access/apps`);
 // destination moves; matching on the address alone would post a second application beside the one
 // already covering the old path, and both would answer while the audience the Worker binds named
 // only the new one.
-const upsertApp = async (domain, body) => {
-  const existing = apps.find((app) => app.name === body.name) ?? apps.find((app) => app.domain === domain);
+const upsertApp = async (domain, body, { matchDomain = true } = {}) => {
+  const existing =
+    apps.find((app) => app.name === body.name) ?? (matchDomain ? apps.find((app) => app.domain === domain) : undefined);
   if (!existing) return create(`Access application for ${domain}`, () => cf("POST", `${account}/access/apps`, body));
   const policyIds = (existing.policies ?? []).map((p) => p.id);
   const wanted = body.policies.map((p) => p.id);
@@ -215,16 +216,20 @@ await upsertApp(hostname, {
   })),
   policies: bypass ? [{ id: bypass.id, precedence: 1 }] : [],
 });
-const browserApp = await upsertApp(hostname, {
-  name: `${name} browser pages`,
-  type: "self_hosted",
-  session_duration: "720h",
-  app_launcher_visible: false,
-  allowed_idps: otp ? [otp.id] : [],
-  auto_redirect_to_identity: true,
-  destinations: [{ type: "public", uri: hostname }],
-  policies: approvers ? [{ id: approvers.id, precedence: 1 }] : [],
-});
+const browserApp = await upsertApp(
+  hostname,
+  {
+    name: `${name} browser pages`,
+    type: "self_hosted",
+    session_duration: "720h",
+    app_launcher_visible: false,
+    allowed_idps: otp ? [otp.id] : [],
+    auto_redirect_to_identity: true,
+    destinations: [{ type: "public", uri: hostname }],
+    policies: approvers ? [{ id: approvers.id, precedence: 1 }] : [],
+  },
+  { matchDomain: false },
+);
 
 const artifactApp =
   artifactHostname === ""
