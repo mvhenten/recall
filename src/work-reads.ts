@@ -32,12 +32,15 @@ type SessionRow = Pick<BoundSession, "sessionId" | "host" | "boundAt"> & {
   liveActivityAt: number | null;
 };
 
-type DetailRow = CardRow & { ancestors: string; waitingOn: string; boundSessions: string };
+type StallReason = Exclude<ItemCard["stall"]["reason"], "None">;
+type ReadCard = CardRow & { aggregateMovementAt: number; stall: StallReason | null };
+type DetailRow = ReadCard & { ancestors: string; waitingOn: string; boundSessions: string };
 
 const ITEM_PAGE = 100;
 const STALL_MS = 60 * 60 * 1000;
+const boundOutcomes = sql`('Owner', 'Foreman', 'Bound')`;
 
-const readCards = <Row extends CardRow>(
+const readCards = <Row extends ReadCard>(
   db: TenantDb,
   userId: string,
   now: number,
@@ -46,8 +49,14 @@ const readCards = <Row extends CardRow>(
   itemId?: string,
 ): Row[] => {
   const { kind, q, parent, state, stalled, questions, project } = filters;
-  const match = q === undefined ? null : ftsQuery(q);
-  const bindOutcomes = sql`('Owner', 'Foreman', 'Bound')`;
+  const search = q?.trim() ?? "";
+  const match = ftsQuery(search);
+  const searchFilter =
+    match === null
+      ? search === ""
+        ? sql``
+        : sql`AND 0`
+      : sql`AND f.itemSeq IN (SELECT rowid FROM work_items_fts WHERE work_items_fts MATCH ${match})`;
   return db.all<Row>(sql`
     WITH RECURSIVE
     parents(item_id, parent_id) AS (
@@ -75,7 +84,7 @@ const readCards = <Row extends CardRow>(
       FROM work_session_bindings b
       LEFT JOIN sessions s USING (user_id, session_id)
       LEFT JOIN session_history h USING (user_id, session_id)
-      WHERE b.user_id = ${userId} AND b.outcome IN ${bindOutcomes}
+      WHERE b.user_id = ${userId} AND b.outcome IN ${boundOutcomes}
       GROUP BY b.item_id
     ),
     facts AS (
@@ -139,7 +148,7 @@ const readCards = <Row extends CardRow>(
         ${state === undefined ? sql`` : sql`AND f.state = ${state}`}
         ${stalled === undefined ? sql`` : sql`AND (s.stall IS NOT NULL) = ${Number(stalled)}`}
         ${questions === undefined ? sql`` : sql`AND (m.openQuestions > 0) = ${Number(questions)}`}
-        ${match === null ? sql`` : sql`AND f.itemSeq IN (SELECT rowid FROM work_items_fts WHERE work_items_fts MATCH ${match})`}
+        ${searchFilter}
         ${
           parent === undefined
             ? sql``
@@ -192,14 +201,11 @@ const itemDetailColumns = (userId: string) => sql`
        LEFT JOIN sessions s USING (user_id, session_id)
        LEFT JOIN session_history h USING (user_id, session_id)
        LEFT JOIN labels l ON l.user_id = b.user_id AND l.kind = 'session' AND l.value = b.session_id
-       WHERE b.user_id = ${userId} AND b.item_id = page.itemId AND b.outcome IN ('Owner', 'Foreman', 'Bound')
+       WHERE b.user_id = ${userId} AND b.item_id = page.itemId AND b.outcome IN ${boundOutcomes}
        ORDER BY b.bound_at DESC, b.session_id
        LIMIT 20
      )) AS boundSessions
 `;
-
-type StallReason = Exclude<ItemCard["stall"]["reason"], "None">;
-type ReadCard = CardRow & { aggregateMovementAt: number; stall: StallReason | null };
 
 const cardOf = (row: ReadCard, now: number): ItemCard => {
   const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
@@ -264,7 +270,7 @@ export const listItems = (
 };
 
 export const getItem = (db: TenantDb, userId: string, itemId: string, now: number): ItemDetail | null => {
-  const [row] = readCards<ReadCard & DetailRow>(db, userId, now, {}, undefined, itemId);
+  const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, itemId);
   if (row === undefined) return null;
   const sessions: SessionRow[] = JSON.parse(row.boundSessions);
   return {

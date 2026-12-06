@@ -406,6 +406,29 @@ import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
 const itemTransitionSchema = z.discriminatedUnion("to", [BlockSchema, UnblockSchema, MeetSchema, DropSchema]);
 
+const itemListQuery = z.object({
+  kind: ItemLevelSchema.optional(),
+  q: z.string().max(2000).optional(),
+  parent: TaskCreateSchema.shape.parentItemId.optional(),
+  state: z.enum(["Open", "Blocked", "DoneMet", "DoneDropped"]).optional(),
+  stalled: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
+  questions: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
+  project: ProjectSchema.shape.projectId.optional(),
+  cursor: z
+    .base64()
+    .max(2048)
+    .transform((value) => atob(value))
+    .pipe(
+      z
+        .string()
+        .regex(/^[1-9]\d*$/)
+        .transform(Number)
+        .pipe(z.int()),
+    )
+    .or(z.literal("").transform(() => undefined))
+    .optional(),
+});
+
 // How a surface reads the address off a board post. The two differ only there.
 type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
 
@@ -3227,23 +3250,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     return error(404, "not found");
   };
-
-  const itemListQuery = z.object({
-    kind: ItemLevelSchema.optional(),
-    q: z.string().max(2000).optional(),
-    parent: TaskCreateSchema.shape.parentItemId.optional(),
-    state: z.enum(["Open", "Blocked", "DoneMet", "DoneDropped"]).optional(),
-    stalled: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
-    questions: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
-    project: ProjectSchema.shape.projectId.optional(),
-    cursor: z
-      .base64()
-      .max(2048)
-      .transform((value) => Number(atob(value)))
-      .pipe(z.int().positive())
-      .or(z.literal("").transform(() => undefined))
-      .optional(),
-  });
 
   const workItems = async (
     request: Request,
