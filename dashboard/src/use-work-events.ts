@@ -30,8 +30,7 @@ export const useWorkEvents = (enabled: boolean) => {
       };
       socket.onmessage = ({ data }) => {
         const change = JSON.parse(data) as Schemas["WorkChanged"];
-        if (change.event !== "WorkChanged") return;
-        const contiguous = lastSeq !== undefined && change.seq === lastSeq + 1;
+        const contiguous = lastSeq === undefined || change.seq === lastSeq + 1;
         lastSeq = change.seq;
         if (!contiguous) {
           void refreshAll();

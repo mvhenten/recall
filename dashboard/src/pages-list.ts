@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 
 export const PM_TABS = [
-  { to: "/", label: "Sessions", icon: DiscIcon },
   { to: "/work", label: "Work", icon: KanbanIcon },
   { to: "/inbox", label: "Inbox", icon: InboxIcon },
   { to: "/decisions", label: "Decisions", icon: ListChecksIcon },
@@ -21,6 +20,7 @@ export const PM_TABS = [
 
 // Every page the sidebar and the quick switcher offer, in the order the sidebar draws them.
 export const PAGES = [
+  { to: "/", label: "Sessions", icon: DiscIcon },
   ...PM_TABS,
   { to: "/board", label: "Board", icon: MessageSquareIcon },
   { to: "/history", label: "History", icon: ClockIcon },

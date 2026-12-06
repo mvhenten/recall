@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider } from "@tanstack/react-router";
+import { PageHeader } from "./components/parts";
 import { Shell } from "./components/shell";
 import { ArtifactsPage } from "./pages/artifacts";
 import { BoardPage } from "./pages/board";
@@ -77,15 +78,12 @@ const sessionRoute = createRoute({
   component: SessionPage,
   validateSearch: searchOf,
 });
-const PmTitle = ({ children }: { children: string }) => (
-  <h1 className="text-[1.75rem] font-pm-title leading-pm-title tracking-pm-title">{children}</h1>
-);
 const workRoute = createRoute({
   getParentRoute: () => root,
   path: "/work",
   component: () => (
     <>
-      <PmTitle>Work</PmTitle>
+      <PageHeader title="Work" />
       <Outlet />
     </>
   ),
@@ -99,13 +97,13 @@ const workItemRoute = createRoute({
 const inboxRoute = createRoute({
   getParentRoute: () => root,
   path: "/inbox",
-  component: () => <PmTitle>Inbox</PmTitle>,
+  component: () => <PageHeader title="Inbox" />,
   validateSearch: searchOf,
 });
 const decisionsRoute = createRoute({
   getParentRoute: () => root,
   path: "/decisions",
-  component: () => <PmTitle>Decisions</PmTitle>,
+  component: () => <PageHeader title="Decisions" />,
   validateSearch: searchOf,
 });
 const boardRoute = createRoute({
