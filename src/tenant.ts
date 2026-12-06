@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { createTenant, type TenantApi, type TenantCall, type TenantEnv } from "./app";
+import { getArtifact } from "./artifact-store";
 import type { ArtifactListInput, ArtifactRecord, ArtifactVersionRecord } from "./artifacts";
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "./db";
 import type { Caller } from "./device";
@@ -29,7 +30,6 @@ import {
   createArtifact,
   dropVersions,
   finishDeletion,
-  getArtifact,
   listArtifactPage,
   listArtifactVersions,
   markInboxRead,
@@ -115,7 +115,7 @@ export class Tenant extends DurableObject<Env> {
   // that through here would carry sixty-four megabytes Worker to object to storage for nothing;
   // what the Worker cannot hold is the rows, so those and nothing else cross here. Every one
   // names the account it is for, and an id that is not this object's matches no row of it.
-  artifact(userId: string, name: string): Promise<ArtifactRecord | null> {
+  async artifact(userId: string, name: string): Promise<ArtifactRecord | null> {
     return getArtifact(this.db, userId, name);
   }
 

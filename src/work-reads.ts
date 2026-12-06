@@ -240,7 +240,8 @@ const itemDetailColumns = (userId: string, targetId: string) => sql`
      FROM work_references r
      JOIN work_reference_targets t USING (user_id, target_id)
      JOIN work_items i ON i.user_id = r.user_id AND i.item_id = r.item_id
-     WHERE r.user_id = ${userId} AND r.type = 'blocks' AND r.target_id = ${targetId} AND t.target = 'Item'
+     WHERE r.user_id = ${userId} AND r.type = 'Blocks' AND r.target_id = ${targetId}
+       AND json_extract(t.target, '$.target') = 'Item'
        AND page.state NOT IN ('DoneMet', 'DoneDropped') AND i.state NOT IN ('DoneMet', 'DoneDropped')) AS waitingOn
   , (SELECT json_group_array(json_object(
        'sessionId', session_id, 'label', label, 'agentName', agent_name, 'deviceName', device_name,
