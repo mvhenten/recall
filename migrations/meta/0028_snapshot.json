@@ -67,35 +67,22 @@
       "indexes": {
         "artifact_invites_one_per_invitee": {
           "name": "artifact_invites_one_per_invitee",
-          "columns": [
-            "artifact_id",
-            "invitee_user_id"
-          ],
+          "columns": ["artifact_id", "invitee_user_id"],
           "isUnique": true
         },
         "artifact_invites_by_invitee": {
           "name": "artifact_invites_by_invitee",
-          "columns": [
-            "name",
-            "invitee_user_id",
-            "expires_at"
-          ],
+          "columns": ["name", "invitee_user_id", "expires_at"],
           "isUnique": false
         },
         "artifact_invites_by_artifact": {
           "name": "artifact_invites_by_artifact",
-          "columns": [
-            "user_id",
-            "name"
-          ],
+          "columns": ["user_id", "name"],
           "isUnique": false
         },
         "artifact_invites_live": {
           "name": "artifact_invites_live",
-          "columns": [
-            "artifact_id",
-            "expires_at"
-          ],
+          "columns": ["artifact_id", "expires_at"],
           "isUnique": false
         }
       },
@@ -285,9 +272,7 @@
       "indexes": {
         "device_codes_user_code_unique": {
           "name": "device_codes_user_code_unique",
-          "columns": [
-            "user_code"
-          ],
+          "columns": ["user_code"],
           "isUnique": true
         }
       },
@@ -361,9 +346,7 @@
       "indexes": {
         "devices_token_sha256_unique": {
           "name": "devices_token_sha256_unique",
-          "columns": [
-            "token_sha256"
-          ],
+          "columns": ["token_sha256"],
           "isUnique": true
         }
       },
