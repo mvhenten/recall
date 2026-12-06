@@ -2579,6 +2579,14 @@ model BoundSession {
 @pattern("^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$")
 scalar ColumnId extends string;
 
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemQuestionPreview {
+  questionId: InboxId;
+  @maxLength(200)
+  text: string;
+}
+
 @doc("An item as a card shows it. Every field but item is derived on read (S13).")
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
@@ -2589,6 +2597,8 @@ model ItemCard {
   nextStall: NextStall;
   needsAssignment: boolean;
   openQuestions: int32;
+  @doc("The first line of the oldest open question addressed to You on this item.")
+  question: ItemQuestionPreview | null;
   stalledDescendants: int32;
   lastMovementAt: offsetDateTime;
   references: ReferenceRollup;
@@ -2600,6 +2610,10 @@ model ItemCard {
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ItemDetail {
   ...ItemCard;
+
+  @doc("Open questions oldest first, then answered questions newest first. An exact question lookup can include a withdrawn question.")
+  @maxItems(100)
+  questions: ItemQuestion[];
 
   @doc("Nearest ancestor first.")
   ancestors: ItemRef[];
@@ -3367,7 +3381,11 @@ interface WorkOperations<Mount = void> {
 
   @get
   @route("/work/items/{itemId}")
-  op getItem(@path itemId: ItemId): ItemDetail | Refusal;
+  op getItem(
+    @path itemId: ItemId,
+    @doc("Return only this question if it belongs to the item, including when withdrawn.")
+    @query question?: InboxId,
+  ): ItemDetail | Refusal;
 
   @doc("Create an Open item. An empty statement or an invalid parent is refused.")
   @post

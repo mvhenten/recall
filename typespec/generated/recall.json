@@ -5442,6 +5442,22 @@
       "required": ["sessionId", "label", "host", "live", "boundAt"],
       "additionalProperties": false
     },
+    "ItemQuestionPreview": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemQuestionPreview.json",
+      "type": "object",
+      "properties": {
+        "questionId": {
+          "$ref": "InboxId.json"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": ["questionId", "text"],
+      "additionalProperties": false
+    },
     "ItemCard": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "ItemCard.json",
@@ -5466,6 +5482,17 @@
           "type": "integer",
           "minimum": -2147483648,
           "maximum": 2147483647
+        },
+        "question": {
+          "anyOf": [
+            {
+              "$ref": "ItemQuestionPreview.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The first line of the oldest open question addressed to You on this item."
         },
         "stalledDescendants": {
           "type": "integer",
@@ -5496,6 +5523,7 @@
         "nextStall",
         "needsAssignment",
         "openQuestions",
+        "question",
         "stalledDescendants",
         "lastMovementAt",
         "references",
@@ -5632,6 +5660,17 @@
           "minimum": -2147483648,
           "maximum": 2147483647
         },
+        "question": {
+          "anyOf": [
+            {
+              "$ref": "ItemQuestionPreview.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The first line of the oldest open question addressed to You on this item."
+        },
         "stalledDescendants": {
           "type": "integer",
           "minimum": -2147483648,
@@ -5652,6 +5691,14 @@
           "items": {
             "$ref": "ProjectMembership.json"
           }
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "ItemQuestion.json"
+          },
+          "maxItems": 100,
+          "description": "Open questions oldest first, then answered questions newest first. An exact question lookup can include a withdrawn question."
         },
         "ancestors": {
           "type": "array",
@@ -5689,16 +5736,107 @@
         "nextStall",
         "needsAssignment",
         "openQuestions",
+        "question",
         "stalledDescendants",
         "lastMovementAt",
         "references",
         "column",
         "memberships",
+        "questions",
         "ancestors",
         "links",
         "waitingOn",
         "sessions"
       ],
+      "additionalProperties": false
+    },
+    "ItemQuestion": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemQuestion.json",
+      "type": "object",
+      "properties": {
+        "questionId": {
+          "$ref": "InboxId.json"
+        },
+        "askedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "asker": {
+          "$ref": "Party.json"
+        },
+        "target": {
+          "$ref": "Party.json"
+        },
+        "sessionId": {
+          "anyOf": [
+            {
+              "$ref": "InboxSessionId.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "$ref": "InboxBody.json"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxOption.json"
+          },
+          "maxItems": 6
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "ItemAnswer.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["questionId", "askedAt", "asker", "target", "sessionId", "text", "options", "answer"],
+      "additionalProperties": false
+    },
+    "Party": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Party.json",
+      "anyOf": [
+        {
+          "$ref": "YouParty.json"
+        },
+        {
+          "$ref": "SessionParty.json"
+        },
+        {
+          "$ref": "ChatAgentParty.json"
+        }
+      ]
+    },
+    "ItemAnswer": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemAnswer.json",
+      "type": "object",
+      "properties": {
+        "answerId": {
+          "$ref": "InboxId.json"
+        },
+        "text": {
+          "$ref": "InboxBody.json"
+        },
+        "by": {
+          "$ref": "Party.json"
+        },
+        "at": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        }
+      },
+      "required": ["answerId", "text", "by", "at"],
       "additionalProperties": false
     },
     "ReferenceView": {
@@ -5874,21 +6012,6 @@
       },
       "required": ["target", "uri", "itemId"],
       "additionalProperties": false
-    },
-    "Party": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "Party.json",
-      "anyOf": [
-        {
-          "$ref": "YouParty.json"
-        },
-        {
-          "$ref": "SessionParty.json"
-        },
-        {
-          "$ref": "ChatAgentParty.json"
-        }
-      ]
     },
     "TargetState": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7170,80 +7293,6 @@
           "$ref": "AskItemOwnerTarget.json"
         }
       ]
-    },
-    "ItemAnswer": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ItemAnswer.json",
-      "type": "object",
-      "properties": {
-        "answerId": {
-          "$ref": "InboxId.json"
-        },
-        "text": {
-          "$ref": "InboxBody.json"
-        },
-        "by": {
-          "$ref": "Party.json"
-        },
-        "at": {
-          "type": "integer",
-          "description": "Epoch milliseconds."
-        }
-      },
-      "required": ["answerId", "text", "by", "at"],
-      "additionalProperties": false
-    },
-    "ItemQuestion": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ItemQuestion.json",
-      "type": "object",
-      "properties": {
-        "questionId": {
-          "$ref": "InboxId.json"
-        },
-        "askedAt": {
-          "type": "integer",
-          "description": "Epoch milliseconds."
-        },
-        "asker": {
-          "$ref": "Party.json"
-        },
-        "target": {
-          "$ref": "Party.json"
-        },
-        "sessionId": {
-          "anyOf": [
-            {
-              "$ref": "InboxSessionId.json"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "text": {
-          "$ref": "InboxBody.json"
-        },
-        "options": {
-          "type": "array",
-          "items": {
-            "$ref": "InboxOption.json"
-          },
-          "maxItems": 6
-        },
-        "answer": {
-          "anyOf": [
-            {
-              "$ref": "ItemAnswer.json"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": ["questionId", "askedAt", "asker", "target", "sessionId", "text", "options", "answer"],
-      "additionalProperties": false
     },
     "DashboardSocketToken": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -3192,6 +3192,8 @@ export interface components {
       needsAssignment: boolean;
       /** Format: int32 */
       openQuestions: number;
+      /** @description The first line of the oldest open question addressed to You on this item. */
+      question: components["schemas"]["ItemQuestionPreview"] | null;
       /** Format: int32 */
       stalledDescendants: number;
       /** Format: date-time */
@@ -3209,6 +3211,8 @@ export interface components {
       needsAssignment: boolean;
       /** Format: int32 */
       openQuestions: number;
+      /** @description The first line of the oldest open question addressed to You on this item. */
+      question: components["schemas"]["ItemQuestionPreview"] | null;
       /** Format: int32 */
       stalledDescendants: number;
       /** Format: date-time */
@@ -3216,6 +3220,8 @@ export interface components {
       references: components["schemas"]["ReferenceRollup"];
       column: components["schemas"]["ColumnId"];
       memberships: components["schemas"]["ProjectMembership"][];
+      /** @description Open questions oldest first, then answered questions newest first. An exact question lookup can include a withdrawn question. */
+      questions: components["schemas"]["ItemQuestion"][];
       /** @description Nearest ancestor first. */
       ancestors: components["schemas"]["ItemRef"][];
       links: components["schemas"]["ReferenceView"][];
@@ -3266,6 +3272,10 @@ export interface components {
       text: components["schemas"]["InboxBody"];
       options: components["schemas"]["InboxOption"][];
       answer: components["schemas"]["ItemAnswer"] | null;
+    };
+    ItemQuestionPreview: {
+      questionId: components["schemas"]["InboxId"];
+      text: string;
     };
     ItemReason: string;
     ItemRef: {
@@ -8140,7 +8150,10 @@ export interface operations {
   };
   dashboardGetItem: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return only this question if it belongs to the item, including when withdrawn. */
+        question?: components["schemas"]["InboxId"];
+      };
       header?: never;
       path: {
         itemId: components["schemas"]["ItemId"];
@@ -13655,7 +13668,10 @@ export interface operations {
   };
   getItem: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Return only this question if it belongs to the item, including when withdrawn. */
+        question?: components["schemas"]["InboxId"];
+      };
       header?: never;
       path: {
         itemId: components["schemas"]["ItemId"];

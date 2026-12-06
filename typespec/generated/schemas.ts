@@ -1545,6 +1545,11 @@ export const BoundSessionSchema = z.strictObject({
   boundAt: z.int(),
 });
 
+export const ItemQuestionPreviewSchema = z.strictObject({
+  questionId: z.int().min(1).max(9007199254740991),
+  text: z.string().max(200),
+});
+
 export const ImplementsRollupSchema = z.strictObject({
   implemented: z.int(),
   total: z.int(),
@@ -1564,11 +1569,30 @@ export const ItemCardSchema = z.strictObject({
   nextStall: z.union([NoNextStallSchema, StallAtSchema]),
   needsAssignment: z.boolean(),
   openQuestions: z.int(),
+  question: z.union([ItemQuestionPreviewSchema, z.null()]),
   stalledDescendants: z.int(),
   lastMovementAt: z.string().datetime({ offset: true }),
   references: ReferenceRollupSchema,
   column: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
   memberships: z.array(z.union([DirectMembershipSchema, InheritedMembershipSchema])),
+});
+
+export const ItemAnswerSchema = z.strictObject({
+  answerId: z.int().min(1).max(9007199254740991),
+  text: z.string().min(1).max(4096),
+  by: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const ItemQuestionSchema = z.strictObject({
+  questionId: z.int().min(1).max(9007199254740991),
+  askedAt: z.int(),
+  asker: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  target: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  sessionId: z.union([z.string().min(1).max(64), z.null()]),
+  text: z.string().min(1).max(4096),
+  options: z.array(z.string().min(1).max(200)).max(6),
+  answer: z.union([ItemAnswerSchema, z.null()]),
 });
 
 export const IssueTargetSchema = z.strictObject({
@@ -1673,11 +1697,13 @@ export const ItemDetailSchema = z.strictObject({
   nextStall: z.union([NoNextStallSchema, StallAtSchema]),
   needsAssignment: z.boolean(),
   openQuestions: z.int(),
+  question: z.union([ItemQuestionPreviewSchema, z.null()]),
   stalledDescendants: z.int(),
   lastMovementAt: z.string().datetime({ offset: true }),
   references: ReferenceRollupSchema,
   column: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
   memberships: z.array(z.union([DirectMembershipSchema, InheritedMembershipSchema])),
+  questions: z.array(ItemQuestionSchema).max(100),
   ancestors: z.array(ItemRefSchema),
   links: z.array(ReferenceViewSchema).max(100),
   waitingOn: z.array(ItemRefSchema),
@@ -2015,24 +2041,6 @@ export const AskInputSchema = z.strictObject({
     .discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema, AskItemOwnerTargetSchema])
     .optional(),
   sessionId: z.string().min(1).max(64).optional(),
-});
-
-export const ItemAnswerSchema = z.strictObject({
-  answerId: z.int().min(1).max(9007199254740991),
-  text: z.string().min(1).max(4096),
-  by: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
-  at: z.int(),
-});
-
-export const ItemQuestionSchema = z.strictObject({
-  questionId: z.int().min(1).max(9007199254740991),
-  askedAt: z.int(),
-  asker: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
-  target: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
-  sessionId: z.union([z.string().min(1).max(64), z.null()]),
-  text: z.string().min(1).max(4096),
-  options: z.array(z.string().min(1).max(200)).max(6),
-  answer: z.union([ItemAnswerSchema, z.null()]),
 });
 
 export const DashboardSocketTokenSchema = z.object({

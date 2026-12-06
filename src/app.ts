@@ -3607,7 +3607,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!itemId.success) return error(400, "itemId must be an item id");
     if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "GET") {
-      const item = getItem(db, caller.userId, itemId.data, deps.now());
+      const [rawQuestion, duplicate] = url.searchParams.getAll("question");
+      if (duplicate !== undefined) return error(400, "question may be given once");
+      const question =
+        rawQuestion === undefined
+          ? undefined
+          : parseInboxThread({ id: /^\d+$/.test(rawQuestion) ? Number(rawQuestion) : NaN });
+      if (question && !question.ok) return error(question.status, question.error);
+      const item = await getItem(db, env.ACCOUNT, caller.userId, itemId.data, deps.now(), question?.value);
       return item === null ? error(404, `no item ${itemId.data}`) : json(item);
     }
     if (subresource === undefined && method === "PATCH") {

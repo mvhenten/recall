@@ -1,9 +1,12 @@
-import { type SQL, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { components, operations } from "../typespec/generated/paths";
-import type { TenantDb } from "./db";
+import type { AccountDb, TenantDb } from "./db";
 import { sessionHandle } from "./model";
+import { partiesOf } from "./oauth";
 import { ftsQuery } from "./rank";
-import { type Cursor, encodeCursor } from "./store";
+import { inboxMessages } from "./schema/tenant";
+import { type Cursor, encodeCursor, openInboxQuestion } from "./store";
 import { isoOf } from "./v2";
 import {
   boundOutcomes,
@@ -20,6 +23,7 @@ import {
 
 type ItemCard = components["schemas"]["ItemCard"];
 type ItemDetail = components["schemas"]["ItemDetail"];
+type ItemQuestion = components["schemas"]["ItemQuestion"];
 type ItemPage = components["schemas"]["ItemPage"];
 type ItemRef = components["schemas"]["ItemRef"];
 type BoundSession = components["schemas"]["BoundSession"];
@@ -48,7 +52,7 @@ type SessionRow = Pick<BoundSession, "sessionId" | "host" | "boundAt"> & {
 };
 
 type StallReason = Exclude<ItemCard["stall"]["reason"], "None">;
-type ReadCard = CardRow & { aggregateMovementAt: number } & (
+type ReadCard = CardRow & { aggregateMovementAt: number; question: string | null } & (
     | { stall: null; stallSince: null }
     | { stall: "WaitingOnQuestion"; stallSince: number; waitingId: number }
     | { stall: Exclude<StallReason, "WaitingOnQuestion">; stallSince: number }
@@ -57,13 +61,14 @@ type DetailRow = ReadCard & { ancestors: string; waitingOn: string; boundSession
 type DetailKey = { itemId: string };
 
 const ITEM_PAGE = 100;
+const QUESTION_LIMIT = 100;
 const STALL_MS = 60 * 60 * 1000;
 
 export const cardMetrics = (userId: string, now: number, metricMembers: SQL, scope?: SQL) => sql`
     open_questions AS (
-      SELECT id, about_item_id, created_at, party_kind, party_id
+      SELECT id, about_item_id, created_at, party_kind, party_id, target_kind
       FROM inbox_messages
-      WHERE user_id = ${userId} AND kind = 'question' AND answer_id = 0 AND withdrawn_at = 0
+      WHERE user_id = ${userId} AND ${openInboxQuestion}
         AND about_item_id <> ''
         ${scope === undefined ? sql`` : sql`AND about_item_id IN ${scope}`}
     ),
@@ -211,6 +216,12 @@ const readCards = <Row extends ReadCard>(
     ${workAncestry(userId, sql`(SELECT itemId FROM page)`)}
     SELECT page.*,
       ${column.id} AS column,
+      (SELECT json_object('questionId', id, 'text', substr(body, 1, 200))
+       FROM inbox_messages
+       WHERE user_id = ${userId} AND id = (
+         SELECT id FROM open_questions WHERE about_item_id = page.itemId AND target_kind = 'you'
+         ORDER BY created_at, id LIMIT 1
+       )) AS question,
       (SELECT COUNT(*) FROM content JOIN stalls s ON s.itemId = content.item_id
         WHERE content.root_id = page.itemId AND content.item_id <> content.root_id AND s.stall IS NOT NULL) AS stalledDescendants,
       (SELECT json_group_array(
@@ -294,6 +305,9 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
     }
   }
 
+  const question: ItemCard["question"] = row.question === null ? null : JSON.parse(row.question);
+  if (question !== null) question.text = question.text.replace(/[\r\n][\s\S]*$/, "");
+
   return {
     item,
     rollup: { metTasks: row.metTasks, allTasks: row.allTasks },
@@ -302,6 +316,7 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
     needsAssignment:
       !done && (item.kind === "Story" ? item.direction.kind !== "Active" : item.owner.kind === "Unowned"),
     openQuestions: row.openQuestions,
+    question,
     stalledDescendants: row.stalledDescendants,
     lastMovementAt: isoOf(aggregateMovementAt),
     references: referenceRollup(links, row.state),
@@ -331,13 +346,83 @@ export const listItems = (
   };
 };
 
-export const getItem = (db: TenantDb, userId: string, itemId: string, now: number): ItemDetail | null => {
+const itemQuestions = async (
+  db: TenantDb,
+  account: AccountDb,
+  userId: string,
+  itemId: string,
+  questionId: number | undefined,
+): Promise<ItemQuestion[]> => {
+  const question = inboxMessages;
+  const answer = alias(inboxMessages, "answer");
+  const rows = db
+    .select({
+      questionId: question.id,
+      askedAt: question.createdAt,
+      asker: { partyKind: question.partyKind, partyId: question.partyId },
+      target: { partyKind: question.targetKind, partyId: question.targetId },
+      sessionId: question.sessionId,
+      text: question.body,
+      options: question.options,
+      answer: {
+        answerId: answer.id,
+        text: answer.body,
+        at: answer.createdAt,
+        partyKind: answer.partyKind,
+        partyId: answer.partyId,
+      },
+    })
+    .from(question)
+    .leftJoin(answer, and(eq(answer.userId, question.userId), eq(answer.id, question.answerId)))
+    .where(
+      and(
+        eq(question.userId, userId),
+        eq(question.aboutItemId, itemId),
+        eq(question.kind, "question"),
+        questionId === undefined ? eq(question.withdrawnAt, 0) : eq(question.id, questionId),
+      ),
+    )
+    .orderBy(
+      sql`${question.answerId} <> 0`,
+      sql`CASE WHEN ${question.answerId} = 0 THEN ${question.createdAt} ELSE -${question.createdAt} END`,
+      sql`CASE WHEN ${question.answerId} = 0 THEN ${question.id} ELSE -${question.id} END`,
+    )
+    .limit(questionId === undefined ? QUESTION_LIMIT : 1)
+    .all();
+
+  const parties = await partiesOf(
+    account,
+    rows.flatMap(({ asker, target, answer }) => (answer === null ? [asker, target] : [asker, target, answer])),
+  );
+  const resolved = parties.values();
+  const nextParty = () => {
+    const party = resolved.next().value;
+    if (party === undefined) throw new Error("missing party in item questions");
+    return party;
+  };
+  return rows.map(({ asker: _asker, target: _target, answer, ...question }) => ({
+    ...question,
+    asker: nextParty(),
+    target: nextParty(),
+    answer: answer === null ? null : { answerId: answer.answerId, text: answer.text, at: answer.at, by: nextParty() },
+  }));
+};
+
+export const getItem = async (
+  db: TenantDb,
+  account: AccountDb,
+  userId: string,
+  itemId: string,
+  now: number,
+  questionId?: number,
+): Promise<ItemDetail | null> => {
   const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, { itemId });
   if (row === undefined) return null;
   const sessions: SessionRow[] = JSON.parse(row.boundSessions);
   const links = resolveTargets(db, userId, [itemId]).get(itemId) ?? [];
   return {
     ...cardOf(row, now, links),
+    questions: await itemQuestions(db, account, userId, itemId, questionId),
     ancestors: JSON.parse(row.ancestors) as ItemRef[],
     waitingOn: JSON.parse(row.waitingOn) as ItemRef[],
     sessions: sessions.map(({ sessionId, label, agentName, deviceName, host, liveActivityAt, boundAt }) => ({

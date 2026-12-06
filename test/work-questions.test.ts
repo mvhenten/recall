@@ -5,14 +5,31 @@ import { type Client, harness, ORIGIN, tenantRows } from "./harness";
 
 type ItemQuestion = components["schemas"]["ItemQuestion"];
 
-const createItem = async (client: Client): Promise<string> => {
+const createItem = async (
+  client: Client,
+  item: components["schemas"]["CreateItemRequest"]["item"] = {
+    kind: "Epic",
+    title: "Release",
+    endCondition: "The release is published",
+  },
+): Promise<string> => {
   const response = await client.request("POST", "/v2/work/items", {
-    item: { kind: "Epic", title: "Release", endCondition: "The release is published" },
+    item,
     assignment: { kind: "Owner", owner: { kind: "You" } },
   });
   expect(response.status).toBe(201);
-  const item: components["schemas"]["Item"] = await response.json();
-  return item.itemId;
+  const saved: components["schemas"]["Item"] = await response.json();
+  return saved.itemId;
+};
+
+const askQuestion = async (
+  client: Client,
+  itemId: string,
+  input: components["schemas"]["AskInput"],
+): Promise<ItemQuestion> => {
+  const response = await client.request("POST", `/v2/work/items/${itemId}/questions`, input);
+  expect(response.status).toBe(201);
+  return response.json();
 };
 
 describe("item questions", () => {
@@ -44,12 +61,7 @@ describe("item questions", () => {
     const text = "Which release should we publish?";
     const options = ["Stable", "Beta"];
     const sessionId = "release-session";
-    const response = await ask(itemId, {
-      text,
-      options,
-      sessionId,
-      ...(mount === "/api/v2" ? { target: { kind: "ItemOwner" } } : {}),
-    });
+    const response = await ask(itemId, { text, options, sessionId });
     expect(response.status).toBe(201);
     const question: ItemQuestion = await response.json();
     expect(question).toEqual({
@@ -87,6 +99,118 @@ describe("item questions", () => {
       (await client.request("POST", `${path}/transitions`, { to: "DoneDropped", reason: "Cancelled" })).status,
     ).toBe(200);
     expect((await ask(itemId, { text })).status).toBe(409);
+  });
+
+  it("browses 100 questions in order and reads exact questions beyond the list", async () => {
+    const h = await harness();
+    const userId = "read-item-questions";
+    const email = await h.invite("read-item-questions@example.com", userId);
+    const client = h.clientWithToken(await h.login(email), userId);
+    const itemId = await createItem(client);
+    const otherItemId = await createItem(client);
+    const ask = (text: string) => {
+      h.tick(1);
+      return askQuestion(client, itemId, { text, sessionId: "release-session", options: ["Stable", "Beta"] });
+    };
+    const answer = async (question: ItemQuestion, text: string, answerer = client) => {
+      const response = await answerer.request("PUT", `/v2/inbox/${question.questionId}/decision`, { text });
+      expect(response.status).toBe(200);
+      const { answerId, decidedBy }: components["schemas"]["Decision"] = await response.json();
+      return { ...question, answer: { answerId, text, by: decidedBy, at: h.now() } } satisfies ItemQuestion;
+    };
+
+    const { clientId, accessToken } = await h.connect(email);
+    const oldestAnswered = await answer(await ask("Release candidate?"), "Candidate 1", h.clientWithToken(accessToken));
+    const firstOpen = await ask("Who will publish?");
+    const withdrawn = await ask("Release tonight?");
+    expect((await client.request("POST", `/v2/inbox/${withdrawn.questionId}/withdraw`, {})).status).toBe(200);
+    const secondAnswered = await answer(await ask("Which channel?"), "Stable");
+    const secondOpen = await ask("Who will announce?");
+    const newestAnswered = await answer(await ask("Which version?"), "Version 2");
+    const lastId = newestAnswered.answer.answerId;
+    const extraOpenIds = Array.from({ length: 96 }, (_, index) => lastId + index + 1);
+    await tenantRows(
+      userId,
+      `INSERT INTO inbox_messages
+       (user_id,id,sender,subject,body,kind,party_kind,about_item_id,created_at,expires_at)
+       SELECT ?1,value,'You','Release','Release question','question','you',?2,?3,?4 FROM json_each(?5)`,
+      userId,
+      itemId,
+      h.now(),
+      h.now() + INBOX_RETENTION_MS,
+      JSON.stringify(extraOpenIds),
+    );
+
+    const read = async (id: string, questionId?: number): Promise<ItemQuestion[]> => {
+      const query = questionId === undefined ? "" : `?question=${questionId}`;
+      const response = await client.request("GET", `/v2/work/items/${id}${query}`);
+      expect(response.status).toBe(200);
+      const detail: components["schemas"]["ItemDetail"] = await response.json();
+      return detail.questions;
+    };
+    const questions = await read(itemId);
+    expect(questions.map(({ questionId }) => questionId)).toEqual([
+      firstOpen.questionId,
+      secondOpen.questionId,
+      ...extraOpenIds,
+      newestAnswered.questionId,
+      secondAnswered.questionId,
+    ]);
+    expect(questions.slice(-2)).toEqual([newestAnswered, secondAnswered]);
+    expect(oldestAnswered.answer.by).toEqual({ kind: "ChatAgent", clientId, clientName: "a test client" });
+    expect(await read(itemId, oldestAnswered.questionId)).toEqual([oldestAnswered]);
+    expect(await read(itemId, withdrawn.questionId)).toEqual([withdrawn]);
+    expect(await read(otherItemId, oldestAnswered.questionId)).toEqual([]);
+  });
+
+  it("previews the oldest local question to You and rolls up descendant counts", async () => {
+    const h = await harness();
+    const userId = "read-card-questions";
+    const email = await h.invite("read-card-questions@example.com", userId);
+    const client = h.clientWithToken(await h.login(email), userId);
+    const parentItemId = await createItem(client);
+    const taskId = await createItem(client, {
+      kind: "Task",
+      title: "Publish",
+      definitionOfDone: "The release is public",
+      parentItemId,
+    });
+
+    const addressedToSession = await askQuestion(client, taskId, {
+      text: "Are the artifacts ready?",
+      target: { kind: "Session", sessionId: "build-session" },
+    });
+    h.tick(1);
+    const oldestToYou = await askQuestion(client, taskId, { text: "Ready to publish?\r\nThe builds have passed." });
+    const longLine = "é".repeat(205);
+    const newestToYou = await askQuestion(client, taskId, { text: `${longLine}\nWhat do you think?` });
+    h.tick(60 * 60 * 1000);
+
+    const cards = async () => {
+      const response = await client.request("GET", "/v2/work/items?questions=true");
+      expect(response.status).toBe(200);
+      const { items }: components["schemas"]["ItemPage"] = await response.json();
+      return new Map(items.map((card) => [card.item.itemId, card]));
+    };
+    const initial = await cards();
+    expect(initial.get(parentItemId)).toMatchObject({ openQuestions: 3, question: null });
+    expect(initial.get(taskId)).toMatchObject({
+      openQuestions: 3,
+      question: { questionId: oldestToYou.questionId, text: "Ready to publish?" },
+      stall: {
+        reason: "WaitingOnQuestion",
+        since: new Date(addressedToSession.askedAt).toISOString(),
+        questionId: addressedToSession.questionId,
+      },
+    });
+
+    expect(
+      (await client.request("PUT", `/v2/inbox/${oldestToYou.questionId}/decision`, { text: "Publish it" })).status,
+    ).toBe(200);
+    expect((await cards()).get(taskId)?.question).toEqual({
+      questionId: newestToYou.questionId,
+      text: longLine.slice(0, 200),
+    });
   });
 
   it("keeps an answered item thread through inbox admission and expiry", async () => {

@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, lte, notExists } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, notExists, sql } from "drizzle-orm";
 import type { components } from "../typespec/generated/paths";
 import type { AccountDb } from "./db";
 import { randomToken, sameSecret, sha256Hex } from "./device";
@@ -261,7 +261,7 @@ export async function partiesOf(account: AccountDb, rows: readonly PartyRow[]): 
       : await account
           .select({ id: oauthClients.clientId, name: oauthClients.clientName })
           .from(oauthClients)
-          .where(inArray(oauthClients.clientId, clientIds));
+          .where(inArray(oauthClients.clientId, sql`(SELECT value FROM json_each(${JSON.stringify(clientIds)}))`));
   const names = new Map(clients.map(({ id, name }) => [id, name]));
   return rows.map(({ partyKind, partyId }) => {
     switch (partyKind) {
