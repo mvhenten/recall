@@ -1,5 +1,6 @@
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
+import type { components } from "../typespec/generated/paths";
 import {
   ArtifactCommentCreateSchema,
   ArtifactCommentStatusChangeSchema,
@@ -10,6 +11,7 @@ import {
   DropSchema,
   EpicPatchSchema,
   MeetSchema,
+  SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
@@ -147,7 +149,7 @@ import {
   CONNECTOR_ORIGINS,
   CONSENT_PATH,
   clientFor,
-  forgetAuthorization,
+  consumeAuthorization,
   grantCode,
   OPENAPI_PATH,
   PROTECTED_RESOURCE_PATH,
@@ -395,7 +397,8 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { createItem, type ItemWrite, patchItem, transitionItem } from "./work";
+import { createItem, type ItemWrite, patchItem, readDriverSeat, transitionItem } from "./work";
+import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
 const itemTransitionSchema = z.discriminatedUnion("to", [BlockSchema, UnblockSchema, MeetSchema, DropSchema]);
@@ -592,6 +595,9 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
+  /^GET \/v2\/work\/seat(\/grants)?$/,
+  /^POST \/v2\/work\/seat\/transfer$/,
+  /^DELETE \/v2\/work\/seat\/grants\/[^/]+$/,
 ];
 
 // How many board messages one page of the listing holds, for the dashboard and `recall board`
@@ -733,6 +739,16 @@ const decodeSegment = (segment: string): string | null => {
 
 const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: string): DurableObjectStub<Mailbox> =>
   env.MAILBOX.get(env.MAILBOX.idFromName(userId));
+
+const publishSeatChange = async (env: Pick<AppEnv, "MAILBOX">, userId: string, seq: number | undefined) => {
+  if (seq !== undefined) await mailboxFor(env, userId).publishWorkChanged({ seq, items: [], threads: [] });
+};
+
+const driverSeatView = (seat: ReturnType<typeof readDriverSeat>): components["schemas"]["DriverSeat"] => {
+  if (seat === undefined) return { holder: { kind: "You" }, since: 0 };
+  const { since, ...grant } = seat;
+  return { holder: { kind: "ChatAgent", ...grant }, since };
+};
 
 // One file of one artifact, streamed. The request's own headers are handed to R2, so the slice is
 // R2's to compute and a seek in a long track never waits for the bytes before it. The manifest
@@ -3018,7 +3034,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (request.method === "PUT") {
       const input = parseSessionSync(await readJson(request));
       if (!input.ok) return error(400, input.error);
-      await putSession(db, caller, sessionId.value, input.value, deps.now());
+      const seq = await putSession(db, caller, sessionId.value, input.value, deps.now());
+      await publishSeatChange(env, caller.userId, seq);
       return new Response(null, { status: 204 });
     }
     if (request.method !== "DELETE") return error(405, "method not allowed");
@@ -3166,6 +3183,47 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(sent, 201);
   };
 
+  const v2DriverSeat = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    path: readonly string[],
+  ): Promise<Response> => {
+    const { method } = request;
+    const { userId } = caller;
+    const [resource, rawSignInId] = path;
+    if (path.length === 0 && method === "GET") {
+      return json(driverSeatView(readDriverSeat(env.DB, userId)));
+    }
+    if (resource === "grants" && path.length === 1 && method === "GET") {
+      const result = listDriverGrants(env.DB, caller);
+      if (!result.ok) return error(result.status, result.error);
+      return json({ seat: driverSeatView(result.seat), grants: result.grants });
+    }
+    if (resource === "transfer" && path.length === 1 && method === "POST") {
+      const input = SeatTransferSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const result = transferDriverSeat(env.DB, caller, input.data, deps.now());
+      await publishSeatChange(env, userId, result.seq);
+      return result.ok ? json(driverSeatView(result.seat)) : error(result.status, result.error);
+    }
+    if (
+      caller.via.kind === "dashboard" &&
+      resource === "grants" &&
+      path.length === 2 &&
+      rawSignInId !== undefined &&
+      method === "DELETE"
+    ) {
+      const signInId = decodeSegment(rawSignInId);
+      if (signInId === null) return error(400, "signInId is not a percent-encoded path segment");
+      const result = revokeDriverGrant(env.DB, caller, signInId);
+      if (!result.ok) return error(result.status, result.error);
+      await publishSeatChange(env, userId, result.seq);
+      return json(driverSeatView(result.seat));
+    }
+    return error(404, "not found");
+  };
+
   const workItems = async (
     request: Request,
     env: TenantEnv,
@@ -3239,6 +3297,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "insights" && rawName === undefined) return v2Insights(request, db, caller);
     if (collection === "labels" && rawName === undefined) return v2Labels(request, db, caller);
     if (collection === "usage") return v2Readings(request, url, db, caller, rawName);
+    if (collection === "work" && rawName === "seat") return v2DriverSeat(request, env, caller, rest);
     if (collection === "memories") return v2Memories(request, url, env, caller, rawName, rest[0]);
     if (collection !== "messages") return error(404, "not found");
     if (rawName !== undefined) return error(404, "not found");
@@ -3886,14 +3945,15 @@ export const createApp = (deps: Deps): App => {
     if (request.headers.get("origin") !== url.origin || cookie === null || !sameSecret(cookie, csrf)) {
       return messagePage(403, "Request refused", "The form did not come from this page. Reload it and try again.");
     }
-    const asked = await pendingAuthorization(env.DB, form.get("request") ?? "", deps.now());
+    const now = deps.now();
+    const asked = await pendingAuthorization(env.DB, form.get("request") ?? "", now);
     if (asked === null) return expired();
     const action = form.get("action");
     if (action !== "approve" && action !== "deny") {
       return messagePage(400, "Bad request", "Choose Connect or Cancel.");
     }
+    if (!(await consumeAuthorization(env.DB, asked.requestId))) return expired();
     if (action === "deny") {
-      await forgetAuthorization(env.DB, asked.requestId);
       return seeOther(
         redirectBack(asked.redirectUri, asked.state, url.origin, {
           error: "access_denied",
@@ -3901,7 +3961,13 @@ export const createApp = (deps: Deps): App => {
         }),
       );
     }
-    const code = await grantCode(env.DB, asked, userId, deps.now());
+    const signIn = { userId, clientId: asked.clientId, signInId: randomToken() };
+    const seq =
+      form.get("driver") === "yes"
+        ? await tenantOf(env, userId).grantDriver({ ...signIn, clientName: asked.clientName, createdAt: now })
+        : undefined;
+    const code = await grantCode(env.DB, asked, signIn, now);
+    await publishSeatChange(env, userId, seq);
     return seeOther(redirectBack(asked.redirectUri, asked.state, url.origin, { code }));
   };
 
