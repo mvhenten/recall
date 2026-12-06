@@ -1,3 +1,15 @@
+import { z } from "zod";
+import {
+  AssignItemRequestSchema,
+  CreateItemRequestSchema,
+  ItemLevelSchema,
+  NoteKindSchema,
+  ProjectStateSchema,
+  ReferenceAddSchema,
+  ReferenceTypeSchema,
+  StoryCreateSchema,
+  TimelineEntryKindSchema,
+} from "../typespec/generated/schemas";
 import type { Device } from "./device";
 import { inboxTargetNames, threadBoxes } from "./inbox";
 import {
@@ -379,6 +391,162 @@ const REVIEW_TOOLS: ToolDefinition[] = [
 ];
 
 const workSession = text("Your session ID. Omit it for Driver actions.");
+const itemId = text("The item's ID.");
+const projectId = text("The project's ID.");
+const itemKind = z.toJSONSchema(ItemLevelSchema);
+const noteKind = z.toJSONSchema(NoteKindSchema);
+const referenceType = z.toJSONSchema(ReferenceTypeSchema);
+const itemVersion = { type: "integer", description: "The item's current version." };
+const cursor = text("The nextCursor from the preceding page.");
+const queryText = text("Search text.");
+const dateTime = { type: "string", format: "date-time" };
+const trackerRead = (properties: Record<string, unknown>, required?: string[]) =>
+  schema({ ...properties, session_id: text("Your session ID.") }, required);
+const trackerWrite = (properties: Record<string, unknown>, required: string[]) =>
+  schema({ ...properties, session_id: workSession }, required);
+
+const TRACKER_TOOLS: ToolDefinition[] = [
+  {
+    name: "recall_work_projects",
+    description: "List projects with rollups and counters. Every party can read them.",
+    inputSchema: trackerRead({ state: z.toJSONSchema(ProjectStateSchema), level: itemKind }),
+  },
+  {
+    name: "recall_work_items",
+    description: "List item cards. Every party can read them. With kind set, parent matches descendants of that kind.",
+    inputSchema: trackerRead({
+      kind: itemKind,
+      q: queryText,
+      parent: itemId,
+      state: { type: "string", enum: ["Open", "Blocked", "DoneMet", "DoneDropped"] },
+      stalled: flag("Filter by stalled status."),
+      questions: flag("Filter by whether the item has open questions."),
+      project: projectId,
+      cursor,
+    }),
+  },
+  {
+    name: "recall_work_item",
+    description: "Read an item with its memberships, references and sessions. Every party can read it.",
+    inputSchema: trackerRead({ itemId }, ["itemId"]),
+  },
+  {
+    name: "recall_work_timeline",
+    description: "Read an item's timeline, newest first. Every party can read it.",
+    inputSchema: trackerRead({ itemId, entry: z.toJSONSchema(TimelineEntryKindSchema), kind: noteKind, cursor }, [
+      "itemId",
+    ]),
+  },
+  {
+    name: "recall_work_brief",
+    description: "Read an item's compiled brief. Every party can read it.",
+    inputSchema: trackerRead({ itemId }, ["itemId"]),
+  },
+  {
+    name: "recall_work_targets",
+    description: "Search item and artifact reference targets for a reference type. Every party can search.",
+    inputSchema: trackerRead({ q: queryText, type: referenceType }, ["q"]),
+  },
+  {
+    name: "recall_work_project_create",
+    description: "Create a project with a date range. Only You or a chat agent may create a project.",
+    inputSchema: trackerWrite({ name: text("The project's name."), startsAt: dateTime, endsAt: dateTime }, [
+      "name",
+      "startsAt",
+      "endsAt",
+    ]),
+  },
+  {
+    name: "recall_work_project_archive",
+    description: "Archive a project. Only You or a chat agent may archive a project.",
+    inputSchema: trackerWrite({ projectId }, ["projectId"]),
+  },
+  {
+    name: "recall_work_project_add",
+    description: "Add items to an open project. Only You or a chat agent may edit project membership.",
+    inputSchema: trackerWrite({ projectId, itemIds: strings("The IDs of the items to add.") }, [
+      "projectId",
+      "itemIds",
+    ]),
+  },
+  {
+    name: "recall_work_project_remove",
+    description: "Remove a direct member from an open project. Only You or a chat agent may edit project membership.",
+    inputSchema: trackerWrite({ projectId, itemId }, ["projectId", "itemId"]),
+  },
+  {
+    name: "recall_work_item_create",
+    description:
+      "Create an open item. You or a chat agent may create any kind. A session may create a story under an epic it owns or a task under an item it owns or directs. An initial assignment follows the assignment rules.",
+    inputSchema: trackerWrite(
+      {
+        item: z.toJSONSchema(CreateItemRequestSchema.shape.item),
+        assignment: z.toJSONSchema(AssignItemRequestSchema.shape.assignment),
+      },
+      ["item"],
+    ),
+  },
+  {
+    name: "recall_work_item_edit",
+    description: "Edit an item as its owner, foreman or the Driver. Omitted fields keep their values.",
+    inputSchema: trackerWrite(
+      {
+        itemId,
+        itemVersion,
+        kind: itemKind,
+        title: text("The new title."),
+        definitionOfDone: text("The task's definition of done."),
+        parentItemId: text("The task's new parent item ID."),
+        outcome: text("The story's outcome."),
+        parent: z.toJSONSchema(StoryCreateSchema.shape.parent),
+        endCondition: text("The epic's end condition."),
+        reviewAt: dateTime,
+      },
+      ["itemId", "itemVersion", "kind"],
+    ),
+  },
+  {
+    name: "recall_work_transition",
+    description: "Change an item's state as its owner, foreman or the Driver.",
+    inputSchema: trackerWrite(
+      {
+        itemId,
+        to: { type: "string", enum: ["Open", "Blocked", "DoneMet", "DoneDropped"] },
+        reason: text("Required when blocking or dropping an item."),
+      },
+      ["itemId", "to"],
+    ),
+  },
+  {
+    name: "recall_work_assign",
+    description:
+      "Assign a task owner as its owner, its parent's owner or foreman, or the Driver. An epic's owner or the Driver assigns its owner. Only the Driver assigns a story's foreman.",
+    inputSchema: trackerWrite({ itemId, assignment: z.toJSONSchema(AssignItemRequestSchema.shape.assignment) }, [
+      "itemId",
+      "assignment",
+    ]),
+  },
+  {
+    name: "recall_work_note",
+    description:
+      "Append a note to an item. Choice is for the owner or foreman, or the Driver on a Driver-owned item. Supervisor is for an ancestor's owner or foreman, the Driver on session-led items, or You or a chat agent on other items. Decision is for the Driver.",
+    inputSchema: trackerWrite({ itemId, kind: noteKind, text: text("The note's text.") }, ["itemId", "kind", "text"]),
+  },
+  {
+    name: "recall_work_reference_add",
+    description: "Add a reference as You, a chat agent, or the item's owner or foreman.",
+    inputSchema: trackerWrite(
+      { itemId, type: referenceType, target: z.toJSONSchema(ReferenceAddSchema.shape.target) },
+      ["itemId", "type", "target"],
+    ),
+  },
+  {
+    name: "recall_work_reference_remove",
+    description: "Remove a reference as You, a chat agent, or the item's owner or foreman.",
+    inputSchema: trackerWrite({ itemId, referenceId: text("The reference's ID.") }, ["itemId", "referenceId"]),
+  },
+];
+
 const columnId = text("The board column's ID.");
 const columnName = { ...text("The column's name."), minLength: 1, maxLength: 40 };
 
@@ -430,9 +598,9 @@ const COLUMN_TOOLS: ToolDefinition[] = [
     description: "Move a card to a column as its owner, foreman, or the Driver. Column edits are the Driver's.",
     inputSchema: schema(
       {
-        itemId: text("The item's ID."),
+        itemId,
         columnId,
-        itemVersion: { type: "integer", description: "The item's current version." },
+        itemVersion,
         session_id: workSession,
       },
       ["itemId", "columnId", "itemVersion"],
@@ -443,6 +611,7 @@ const COLUMN_TOOLS: ToolDefinition[] = [
 export const TOOLS: ToolDefinition[] = [
   ...INBOX_TOOLS,
   ...COLUMN_TOOLS,
+  ...TRACKER_TOOLS,
   {
     name: "recall_publish",
     description:

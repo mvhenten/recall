@@ -573,7 +573,7 @@ export interface App {
 
 export interface TenantApi {
   api(request: Request, env: TenantEnv, caller: Caller): Promise<Response>;
-  tool(made: ToolCall, env: TenantEnv, caller: Caller): Promise<ToolResult>;
+  tool(made: ToolCall, env: TenantEnv, caller: Caller, origin: string): Promise<ToolResult>;
 }
 
 // The artifacts collection, which the Worker answers for itself. Its rows are a tenant's and
@@ -2535,7 +2535,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     };
   };
 
-  const runTool = (env: TenantEnv, caller: Caller): RunTool => {
+  const runTool = (env: TenantEnv, caller: Caller, origin: string): RunTool => {
     // Every tool but the two listings and the send one reads or writes a memory, which is a row of
     // this account's own.
     const db = env.DB;
@@ -2554,7 +2554,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         body === undefined
           ? { method }
           : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-      return api(new Request(`https://recall${path}`, init), env, caller);
+      return api(new Request(`${origin}${path}`, init), env, caller);
     };
     const failed = async (response: Response): Promise<ToolResult> => {
       const answer: { error: string } = await response.json();
@@ -2590,7 +2590,73 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       if (call.name.startsWith("recall_work_")) {
         const { session_id: sessionId, ...input } = args.value;
+        const pathSegment = (id: unknown) => encodeURIComponent(String(id));
+        const get = (path: string, filters: Record<string, unknown> = {}) => {
+          const query = new URLSearchParams(Object.entries(filters).map(([key, value]) => [key, String(value)]));
+          return routed("GET", path + (query.size === 0 ? "" : `?${query}`));
+        };
         switch (call.name) {
+          case "recall_work_projects":
+            return get("/v2/work/projects", input);
+          case "recall_work_items":
+            return get("/v2/work/items", input);
+          case "recall_work_targets":
+            return get("/v2/work/reference-targets", input);
+          case "recall_work_project_create":
+            return routed("POST", "/v2/work/projects", { ...input, sessionId });
+          case "recall_work_project_archive":
+            return routed("POST", `/v2/work/projects/${pathSegment(input.projectId)}/archive`, { sessionId });
+          case "recall_work_project_add":
+            return routed("POST", `/v2/work/projects/${pathSegment(input.projectId)}/items`, {
+              itemIds: input.itemIds,
+              sessionId,
+            });
+          case "recall_work_project_remove":
+            return routed(
+              "DELETE",
+              `/v2/work/projects/${pathSegment(input.projectId)}/items/${pathSegment(input.itemId)}`,
+              { sessionId },
+            );
+          case "recall_work_item_create":
+            return routed("POST", "/v2/work/items", { ...input, sessionId });
+          case "recall_work_item":
+          case "recall_work_timeline":
+          case "recall_work_brief":
+          case "recall_work_item_edit":
+          case "recall_work_transition":
+          case "recall_work_assign":
+          case "recall_work_note":
+          case "recall_work_reference_add":
+          case "recall_work_reference_remove": {
+            const { itemId, ...body } = input;
+            const path = `/v2/work/items/${pathSegment(itemId)}`;
+            switch (call.name) {
+              case "recall_work_item":
+                return get(path);
+              case "recall_work_timeline":
+                return get(`${path}/timeline`, body);
+              case "recall_work_brief":
+                return get(`${path}/brief`);
+              case "recall_work_item_edit":
+                return routed("PATCH", path, { ...body, sessionId });
+              case "recall_work_transition":
+                return routed("POST", `${path}/transitions`, { ...body, sessionId });
+              case "recall_work_assign":
+                return routed("PUT", `${path}/assignment`, { ...body, sessionId });
+              case "recall_work_note":
+                return routed("POST", `${path}/notes`, { ...body, sessionId });
+              case "recall_work_reference_add":
+                return routed("POST", `${path}/references`, { ...body, sessionId });
+              case "recall_work_reference_remove":
+                return routed(
+                  "DELETE",
+                  `${path}/references/${pathSegment(body.referenceId)}`,
+                  { sessionId },
+                  { done: true },
+                );
+            }
+            break;
+          }
           case "recall_work_columns":
             return routed("GET", "/v2/work/columns");
           case "recall_work_column_create":
@@ -3818,8 +3884,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       };
       return publishArtifact(account, store, host, caller, name, manifest, "replace", async () => null, record);
     },
-    tool(made: ToolCall, env: TenantEnv, caller: Caller): Promise<ToolResult> {
-      return runTool(env, caller)(made);
+    tool(made: ToolCall, env: TenantEnv, caller: Caller, origin: string): Promise<ToolResult> {
+      return runTool(env, caller, origin)(made);
     },
   };
 };
@@ -4479,6 +4545,7 @@ export const createApp = (deps: Deps): App => {
   };
 
   const mcp = async (request: Request, env: WorkerEnv): Promise<Response> => {
+    const { origin } = new URL(request.url);
     const answered = await mcpEndpoint(request, async () => {
       const caller = await mcpCaller(request, env);
       if (caller instanceof Response) return caller;
@@ -4509,7 +4576,7 @@ export const createApp = (deps: Deps): App => {
                 request.signal,
                 deps.now,
               )
-            : tenant.tool(made, caller, handed()),
+            : tenant.tool(made, caller, handed(), origin),
       );
     });
     return withHeaders(answered, corsHeaders(request));

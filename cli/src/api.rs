@@ -596,6 +596,25 @@ pub struct ItemPlacement {
     session_id: Option<String>,
 }
 
+pub fn work_item_path(item_id: &str) -> String {
+    format!("/v2/work/items/{}", encode(item_id))
+}
+
+pub fn work_project_path(project_id: &str) -> String {
+    format!("/v2/work/projects/{}", encode(project_id))
+}
+
+pub fn work_reference_path(item_id: &str, reference_id: &str) -> String {
+    format!("{}/references/{}", work_item_path(item_id), encode(reference_id))
+}
+
+pub enum WorkMethod {
+    Post,
+    Patch,
+    Put,
+    Delete,
+}
+
 fn inbox_link<'de, D: Deserializer<'de>>(read: D) -> Result<Option<String>, D::Error> {
     String::deserialize(read).map(Some)
 }
@@ -693,7 +712,7 @@ pub struct Client {
     config: Config,
 }
 
-fn encode(value: &str) -> String {
+pub(crate) fn encode(value: &str) -> String {
     value
         .bytes()
         .map(|byte| match byte {
@@ -1611,13 +1630,36 @@ impl DeviceLogin {
 }
 
 impl Client {
+    pub fn work_read(&self, path: &str, filters: &[(&str, Option<&str>)]) -> Result<serde_json::Value> {
+        let pairs = filters
+            .iter()
+            .filter_map(|&(key, value)| value.map(|value| (key, value)));
+        let response = self.authed(self.agent.get(self.url(path)).query_pairs(pairs)).call()?;
+        Ok(check(response, "reading work")?.body_mut().read_json()?)
+    }
+
+    pub fn work_write(&self, method: WorkMethod, path: &str, body: &impl Serialize) -> Result<serde_json::Value> {
+        let url = self.url(path);
+        let request = match method {
+            WorkMethod::Post => self.agent.post(url),
+            WorkMethod::Patch => self.agent.patch(url),
+            WorkMethod::Put => self.agent.put(url),
+            WorkMethod::Delete => self.agent.delete(url).force_send_body(),
+        };
+        let response = check(self.authed(request).send_json(body)?, "writing work")?;
+        if response.status().as_u16() == 204 {
+            return Ok(serde_json::json!({ "done": true }));
+        }
+        Ok(response.into_body().read_json()?)
+    }
+
     pub fn list_board_columns(&self) -> Result<serde_json::Value> {
         let response = self.authed(self.agent.get(self.url("/v2/work/columns"))).call()?;
         Ok(check(response, "listing board columns")?.body_mut().read_json()?)
     }
 
     pub fn place_item(&self, input: &ItemPlacement) -> Result<serde_json::Value> {
-        let path = format!("/v2/work/items/{}/column", encode(&input.item_id));
+        let path = format!("{}/column", work_item_path(&input.item_id));
         let response = self.authed(self.agent.put(self.url(&path))).send_json(input)?;
         Ok(check(response, "moving a card")?.body_mut().read_json()?)
     }
