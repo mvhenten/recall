@@ -144,6 +144,14 @@ pub fn listen_request(url: &str, token: &str) -> Result<Request> {
     Ok(request)
 }
 
+/// Whether `connect` failed because the service refused the token before upgrading.
+pub fn unauthorized(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<tokio_tungstenite::tungstenite::Error>(),
+        Some(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 401
+    )
+}
+
 pub async fn connect(url: &str, token: &str) -> Result<Socket> {
     let (socket, _) = connect_async_tls_with_config(listen_request(url, token)?, None, false, None)
         .await

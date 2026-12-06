@@ -78,13 +78,29 @@ fn lookup(file: &HashMap<String, String>, key: &str) -> Option<String> {
         .or_else(|| file.get(key).filter(|value| !value.is_empty()).cloned())
 }
 
+/// A login wins over the connector. The connector token in the env file is the one the newest
+/// `recall listen --ensure` was handed, which is what the listener signs with: it is started
+/// without the connector token in its environment, so the turn that started it cannot pin it.
 fn token(file: &HashMap<String, String>) -> Option<String> {
-    let connector = || {
-        std::env::var(CONNECTOR_TOKEN_KEY)
-            .ok()
-            .filter(|value| !value.is_empty())
+    lookup(file, "RECALL_TOKEN").or_else(|| lookup(file, CONNECTOR_TOKEN_KEY))
+}
+
+/// Keeps the connector token this turn was handed in the env file, where a listener started in an
+/// earlier turn reads it for its next request.
+pub fn save_connector_token() -> Result<()> {
+    let Some(token) = std::env::var(CONNECTOR_TOKEN_KEY)
+        .ok()
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(());
     };
-    lookup(file, "RECALL_TOKEN").or_else(connector)
+    let path = env_file();
+    let text = read_file(&path)?;
+    if parse_env(&text).get(CONNECTOR_TOKEN_KEY) == Some(&token) {
+        return Ok(());
+    }
+    let kept = keep_lines(&text, &[CONNECTOR_TOKEN_KEY]);
+    write_private(&path, &format!("{kept}{CONNECTOR_TOKEN_KEY}={token}\n"))
 }
 
 pub fn endpoint() -> Result<Option<String>> {
@@ -164,7 +180,8 @@ fn write_private(path: &Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    let staged = path.with_extension("tmp");
+    // A name of this process's own, so two writers never write through one staged file.
+    let staged = path.with_extension(format!("{}.tmp", std::process::id()));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -188,9 +205,10 @@ pub fn save_login(endpoint: &str, token: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Signs out of both the login and the connector token `recall listen --ensure` saved.
 pub fn remove_token() -> Result<PathBuf> {
     let path = env_file();
-    let kept = keep_lines(&read_file(&path)?, &["RECALL_TOKEN"]);
+    let kept = keep_lines(&read_file(&path)?, &["RECALL_TOKEN", CONNECTOR_TOKEN_KEY]);
     write_private(&path, &kept)?;
     Ok(path)
 }
@@ -217,13 +235,14 @@ mod tests {
     fn a_login_token_wins_over_the_connector_token() {
         let signed_in = HashMap::from([("RECALL_TOKEN".to_string(), "from-file".to_string())]);
         let signed_out = HashMap::new();
-        let file_only = HashMap::from([(CONNECTOR_TOKEN_KEY.to_string(), "from-file".to_string())]);
+        let saved = HashMap::from([(CONNECTOR_TOKEN_KEY.to_string(), "from-ensure".to_string())]);
         unsafe {
             std::env::remove_var("RECALL_TOKEN");
             std::env::set_var(CONNECTOR_TOKEN_KEY, "from-cde");
         }
         assert_eq!(token(&signed_in).as_deref(), Some("from-file"));
         assert_eq!(token(&signed_out).as_deref(), Some("from-cde"));
+        assert_eq!(token(&saved).as_deref(), Some("from-cde"));
         unsafe { std::env::set_var("RECALL_TOKEN", "from-env") };
         assert_eq!(token(&signed_out).as_deref(), Some("from-env"));
         unsafe {
@@ -232,7 +251,7 @@ mod tests {
         }
         assert_eq!(token(&signed_out), None);
         unsafe { std::env::remove_var(CONNECTOR_TOKEN_KEY) };
-        assert_eq!(token(&file_only), None);
+        assert_eq!(token(&saved).as_deref(), Some("from-ensure"));
     }
 
     #[test]

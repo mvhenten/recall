@@ -1093,9 +1093,8 @@ describe("publishing from the connector", () => {
     const next = await mcp.json("recall_artifacts", { ...args, cursor: first.nextCursor });
     expect(next).toMatchObject({ artifacts: [{ name: "report-b" }], nextCursor: "", total: 3 });
     const http = await client.request("GET", "/v2/artifacts?q=report&type=site&sort=largest&limit=1");
-    expect(await mcp.json("recall_artifacts", { ...args, query: "report", sort: "largest" })).toEqual(
-      await http.json(),
-    );
+    const { byType: _chips, ...listing }: Record<string, unknown> = await http.json();
+    expect(await mcp.json("recall_artifacts", { ...args, query: "report", sort: "largest" })).toEqual(listing);
   });
 
   it("isolates tenants and refuses replacing another owner's writable site", async () => {
