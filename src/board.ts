@@ -1,5 +1,4 @@
-import { MAX_BODY_BYTES } from "./mailbox";
-import { DAY_MS, fail, type Parsed, parseSessionId } from "./model";
+import { DAY_MS, fail, MAX_BODY_BYTES, type Parsed, parseSessionId } from "./model";
 
 // How long a board message waits. Past this nobody reads it, so a post nobody ever booted into
 // cannot haunt the fleet: the pickup and the listing both read within the window, and a post

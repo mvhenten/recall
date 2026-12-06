@@ -16,6 +16,7 @@ export interface Env {
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TENANT: DurableObjectNamespace<Tenant>;
   TRANSCRIPTS: R2Bucket;
+  ASSETS: Fetcher;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
   // The four arrive together, or not at all: a deployment that publishes no artifacts binds none.

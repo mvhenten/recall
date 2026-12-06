@@ -6,6 +6,115 @@
   },
   "tags": [],
   "paths": {
+    "/v2/artifacts": {
+      "get": {
+        "operationId": "listArtifacts",
+        "description": "The artifacts this account published, newest first by default.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ArtifactType"
+            },
+            "explode": false
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["newest", "name", "largest"],
+              "default": "newest"
+            },
+            "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactListing"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
     "/v2/artifacts/{name}/comments": {
       "get": {
         "operationId": "listArtifactComments",
@@ -117,6 +226,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       },
@@ -197,6 +309,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -298,6 +413,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -402,6 +520,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       },
@@ -490,6 +611,418 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/artifacts/{name}/shares": {
+      "get": {
+        "operationId": "listArtifactShares",
+        "description": "The live shares and invites of one artifact, for its owner.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactShares"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "shareArtifact",
+        "description": "Share an artifact by link or with one email address, or invite an account to it.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactShareMade"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactShareCreate"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "revokeArtifactShares",
+        "description": "Revoke the link share, one email's share, one invite, or every share at once with all=true.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "link",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "email",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "invite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactSharesRevoked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/artifacts/{name}/shares/link": {
+      "patch": {
+        "operationId": "extendArtifactLinkShare",
+        "description": "Move the link share's expiry a full window on, under the address it already answers on.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactLinkExtended"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/artifacts/{name}/shares/{shareId}": {
+      "delete": {
+        "operationId": "revokeArtifactShare",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "shareId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactSharesRevoked"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -563,6 +1096,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -665,6 +1201,1208 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/board": {
+      "get": {
+        "operationId": "readBoard",
+        "description": "The board, newest first, a week deep.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "postToBoard",
+        "description": "Post a message that waits on the board until a session at its address picks it up.",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "The request has succeeded and a new resource has been created as a result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardPostCreate"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/devices": {
+      "get": {
+        "operationId": "listDevices",
+        "description": "The devices signed in to this account.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/history/filters": {
+      "get": {
+        "operationId": "listSessionHistoryFilters",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryFilters"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/history/sessions": {
+      "get": {
+        "operationId": "listSessionHistory",
+        "description": "Every session ever synced, newest first or by agent name, narrowed by host and repo. `q`\nmatches the focus lines, the commit subject and the agent name instead of paging.",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "repo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["newest", "agent"],
+              "default": "newest"
+            },
+            "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/labels": {
+      "get": {
+        "operationId": "readLabels",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelSet"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "writeLabels",
+        "description": "Name hosts and accounts. A name replaces the raw value wherever one is printed; an empty one clears it.",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelsWrite"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/memories": {
+      "get": {
+        "operationId": "listMemories",
+        "description": "Memories, newest created first by default, without recalling any of them.",
+        "parameters": [
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/MemoryTag"
+              }
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/MemoryType"
+              }
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "explode": false
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["newest", "name", "recalled"],
+              "default": "newest"
+            },
+            "explode": false
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/memories/search": {
+      "post": {
+        "operationId": "searchMemories",
+        "description": "Search the memories by meaning and words.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchMemories"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/memories/{memoryName}": {
+      "get": {
+        "operationId": "readMemory",
+        "description": "One memory, read without recalling it.",
+        "parameters": [
+          {
+            "name": "memoryName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MemoryName"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/messages": {
+      "post": {
+        "operationId": "sendMessage",
+        "description": "Publish a message on the bus to one host or one session a host still holds. A host not listening never reads it.",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "The request has succeeded and a new resource has been created as a result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessage"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/sessions": {
+      "get": {
+        "operationId": "listSessions",
+        "description": "The sessions a host holds right now, newest activity first.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/sessions/{sessionId}/label": {
+      "put": {
+        "operationId": "labelSession",
+        "description": "Name one session. An empty label clears the name on record.",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteLabel"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/sessions/{sessionId}/spans": {
+      "get": {
+        "operationId": "readSessionSpans",
+        "description": "Where one transcript file's records lie. Without `since` every object of the file is listed;\nwith it, only the objects holding records past that ordinal, read off the mark the index keeps,\nso a reader following a session that wrote nothing opens no object.",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "main"
+            },
+            "explode": false
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordReach"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/sessions/{sessionId}/transcript": {
+      "get": {
+        "operationId": "readSessionTranscript",
+        "description": "One transcript file as JSON Lines. With `records` (`<from>.<through>`, through exclusive), only\nthat window of it, which the archive answers only where its objects tile the window exactly.",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "main"
+            },
+            "explode": false
+          },
+          {
+            "name": "records",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/sessions/{session}": {
+      "get": {
+        "operationId": "readSession",
+        "description": "One session, live or long over, by its id, its handle or its name.",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/stats": {
+      "get": {
+        "operationId": "readStats",
+        "description": "The usage the Stats page prices.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/stats/insights": {
+      "get": {
+        "operationId": "readInsights",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightsReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/stats/memories": {
+      "get": {
+        "operationId": "readMemoryCounts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryCounts"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
+          }
+        ]
+      }
+    },
+    "/v2/stats/now": {
+      "get": {
+        "operationId": "readNow",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Now"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -720,6 +2458,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -788,6 +2529,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -842,6 +2586,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       },
@@ -863,6 +2610,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -898,6 +2648,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -941,6 +2694,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -992,6 +2748,9 @@
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "AccessSignIn": []
           }
         ]
       }
@@ -1324,6 +3083,22 @@
         },
         "additionalProperties": false
       },
+      "ArtifactCounts": {
+        "type": "object",
+        "required": ["total", "byType"],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "byType": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactTypeCount"
+            }
+          }
+        }
+      },
       "ArtifactInvite": {
         "type": "object",
         "required": ["artifactInviteId", "name", "address", "createdAt", "expiresAt"],
@@ -1348,6 +3123,47 @@
         },
         "description": "One invite, listed in the `invites` array of the hand-written shares route.",
         "additionalProperties": false
+      },
+      "ArtifactLinkExtended": {
+        "type": "object",
+        "required": ["share", "invites"],
+        "properties": {
+          "share": {
+            "$ref": "#/components/schemas/ArtifactShare"
+          },
+          "invites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactInvite"
+            }
+          }
+        }
+      },
+      "ArtifactListing": {
+        "type": "object",
+        "required": ["artifacts", "nextCursor", "total", "cut", "counts"],
+        "properties": {
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactSummary"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cut": {
+            "type": "boolean"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ArtifactCounts"
+          }
+        },
+        "description": "One page of the artifacts the account published. A search answers its matches and sets `cut` when it had more."
       },
       "ArtifactQuote": {
         "type": "object",
@@ -1386,9 +3202,215 @@
         },
         "additionalProperties": false
       },
+      "ArtifactShare": {
+        "type": "object",
+        "required": ["mode", "shareId", "name", "createdAt", "expiresAt", "lastUsedAt", "uses"],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["link", "email"]
+          },
+          "shareId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "description": "The email the share admits, on an email share."
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastUsedAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "One live share: the link, or one email address."
+      },
+      "ArtifactShareCreate": {
+        "type": "object",
+        "required": ["mode"],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["link", "email", "invite"]
+          },
+          "address": {
+            "type": "string"
+          }
+        }
+      },
+      "ArtifactShareMade": {
+        "type": "object",
+        "required": ["invites"],
+        "properties": {
+          "share": {
+            "$ref": "#/components/schemas/ArtifactShare"
+          },
+          "invite": {
+            "$ref": "#/components/schemas/ArtifactInvite"
+          },
+          "address": {
+            "type": "string"
+          },
+          "replaced": {
+            "type": "boolean"
+          },
+          "renewed": {
+            "type": "boolean"
+          },
+          "invites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactInvite"
+            }
+          }
+        },
+        "description": "What a share or an invite made. A share carries the address it answers on, which exists on this\none response and nowhere else for a link; `replaced` says a link retired the one before it, and\n`renewed` that an address already held a share and its expiry moved instead."
+      },
+      "ArtifactShares": {
+        "type": "object",
+        "required": ["shares", "invites"],
+        "properties": {
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactShare"
+            }
+          },
+          "invites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactInvite"
+            }
+          }
+        }
+      },
+      "ArtifactSharesRevoked": {
+        "type": "object",
+        "required": ["revoked", "shares", "invites"],
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactShare"
+            }
+          },
+          "invites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactInvite"
+            }
+          }
+        }
+      },
+      "ArtifactSummary": {
+        "type": "object",
+        "required": [
+          "name",
+          "url",
+          "type",
+          "title",
+          "description",
+          "read",
+          "write",
+          "fileCount",
+          "bytes",
+          "createdAt",
+          "updatedAt",
+          "lastWriter",
+          "artifactId",
+          "artifactVersion",
+          "shareCount"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ArtifactType"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "read": {
+            "type": "string",
+            "enum": ["private", "account"]
+          },
+          "write": {
+            "type": "string",
+            "enum": ["owner", "account"]
+          },
+          "fileCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastWriter": {
+            "type": "string"
+          },
+          "artifactId": {
+            "type": "string"
+          },
+          "artifactVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shareCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ArtifactType": {
         "type": "string",
         "enum": ["site", "document", "audio"]
+      },
+      "ArtifactTypeCount": {
+        "type": "object",
+        "required": ["type", "count"],
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/ArtifactType"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "ArtifactVersion": {
         "type": "object",
@@ -1459,6 +3481,170 @@
         },
         "additionalProperties": false
       },
+      "BoardAddress": {
+        "type": "object",
+        "required": ["scope"],
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": ["fleet", "host", "session"]
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "description": "Where a board post waits: the fleet, which names no target, one host by its device id, or one session."
+      },
+      "BoardEntry": {
+        "type": "object",
+        "required": ["state", "message"],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["waiting", "taken"]
+          },
+          "message": {
+            "$ref": "#/components/schemas/BoardMessage"
+          },
+          "takenBy": {
+            "$ref": "#/components/schemas/BoardTaker",
+            "description": "The session that took the message, on a message no longer waiting."
+          }
+        }
+      },
+      "BoardMessage": {
+        "type": "object",
+        "required": [
+          "messageId",
+          "scope",
+          "target",
+          "fromDeviceId",
+          "fromHost",
+          "fromName",
+          "body",
+          "createdAt",
+          "expiresAt"
+        ],
+        "properties": {
+          "messageId": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": ["fleet", "host", "session"]
+          },
+          "target": {
+            "type": "string"
+          },
+          "fromDeviceId": {
+            "type": "string"
+          },
+          "fromHost": {
+            "type": "string"
+          },
+          "fromName": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BoardPage": {
+        "type": "object",
+        "required": ["entries", "nextCursor"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoardEntry"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
+      "BoardPostCreate": {
+        "type": "object",
+        "required": ["address", "body"],
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/BoardAddress"
+          },
+          "fromSessionId": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32768
+          }
+        }
+      },
+      "BoardTaker": {
+        "type": "object",
+        "required": ["sessionId", "deviceId", "host", "pickedUpAt"],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "pickedUpAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DayRun": {
+        "type": "object",
+        "required": ["from", "to", "days"],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        },
+        "description": "A run of UTC days, the first and last of them inclusive."
+      },
+      "DaySessions": {
+        "type": "object",
+        "required": ["day", "sessions"],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Device": {
         "type": "object",
         "required": ["deviceId", "name", "host", "hostLabel", "createdAt", "lastUsedAt", "current"],
@@ -1491,9 +3677,79 @@
           }
         }
       },
+      "DeviceList": {
+        "type": "object",
+        "required": ["devices"],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            }
+          }
+        }
+      },
       "FocusText": {
         "type": "string",
         "maxLength": 200
+      },
+      "GoingStale": {
+        "type": "object",
+        "required": ["entries", "atRisk", "total"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaleMemory"
+            }
+          },
+          "atRisk": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "HistoryFilters": {
+        "type": "object",
+        "required": ["hosts", "repos"],
+        "properties": {
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "The hosts and repositories the session history holds, which a history read narrows by."
+      },
+      "HistoryPage": {
+        "type": "object",
+        "required": ["sessions", "nextCursor", "cut"],
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PastSession"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          },
+          "cut": {
+            "type": "boolean"
+          }
+        },
+        "description": "One page of the session history, newest first or by agent name. A search answers its matches and sets `cut` when it had more."
       },
       "InboxBody": {
         "type": "string",
@@ -1909,6 +4165,116 @@
         },
         "description": "One memory worth putting in front of a prompt, without its body: enough to decide whether to read it."
       },
+      "InsightsReport": {
+        "type": "object",
+        "required": ["fortnight", "usage", "monthly", "working", "stale", "repos", "allTime", "rhythm"],
+        "properties": {
+          "fortnight": {
+            "$ref": "#/components/schemas/DayRun"
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelBucketTokens"
+            }
+          },
+          "monthly": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelBucketTokens"
+            }
+          },
+          "working": {
+            "$ref": "#/components/schemas/WorkingSet"
+          },
+          "stale": {
+            "$ref": "#/components/schemas/GoingStale"
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepoHours"
+            }
+          },
+          "allTime": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepoHours"
+            }
+          },
+          "rhythm": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RhythmCell"
+            }
+          }
+        },
+        "description": "What the Insights page reads: the last 14 days, every month the rollups hold, the memories carrying the recalls and the ones going stale, and when sessions run."
+      },
+      "LabelEntry": {
+        "type": "object",
+        "required": ["value", "label"],
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "description": "The name it carries, or empty where it carries none."
+          }
+        }
+      },
+      "LabelSet": {
+        "type": "object",
+        "required": ["hosts", "accounts"],
+        "properties": {
+          "hosts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelEntry"
+            }
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelEntry"
+            }
+          }
+        },
+        "description": "Every host and account the account has on record, each with the name it carries."
+      },
+      "LabelWrite": {
+        "type": "object",
+        "required": ["kind", "value", "label"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["host", "account"]
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "The name to carry. An empty one clears the name on record."
+          }
+        }
+      },
+      "LabelsWrite": {
+        "type": "object",
+        "required": ["labels"],
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabelWrite"
+            }
+          }
+        }
+      },
       "ListMemories": {
         "type": "object",
         "required": ["tags", "type", "since", "limit", "cursor"],
@@ -1997,6 +4363,31 @@
         "type": "string",
         "maxLength": 100000
       },
+      "MemoryCounts": {
+        "type": "object",
+        "required": ["total", "recalled", "fresh", "byType"],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recalled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fresh": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "byType": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryTypeCount"
+            }
+          }
+        },
+        "description": "How many memories the account holds, how many were ever recalled, how many were saved in the last 30 days, and the count of each type."
+      },
       "MemoryDescription": {
         "type": "string",
         "minLength": 1,
@@ -2025,12 +4416,36 @@
         "maxLength": 100,
         "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
       },
+      "MemoryPage": {
+        "type": "object",
+        "required": ["memories", "nextCursor"],
+        "properties": {
+          "memories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Memory"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
       "MemoryPath": {
         "type": "object",
         "required": ["memoryName"],
         "properties": {
           "memoryName": {
             "$ref": "#/components/schemas/MemoryName"
+          }
+        }
+      },
+      "MemoryRead": {
+        "type": "object",
+        "required": ["memory"],
+        "properties": {
+          "memory": {
+            "$ref": "#/components/schemas/Memory"
           }
         }
       },
@@ -2043,6 +4458,19 @@
       "MemoryType": {
         "type": "string",
         "enum": ["User", "Feedback", "Project", "Reference"]
+      },
+      "MemoryTypeCount": {
+        "type": "object",
+        "required": ["type", "count"],
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/MemoryType"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "MessageAddress": {
         "type": "object",
@@ -2057,6 +4485,165 @@
             "minLength": 1
           }
         }
+      },
+      "MessageOut": {
+        "type": "object",
+        "required": [
+          "messageId",
+          "kind",
+          "toDeviceId",
+          "toSessionId",
+          "fromDeviceId",
+          "fromHost",
+          "fromName",
+          "body",
+          "createdAt"
+        ],
+        "properties": {
+          "messageId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["news", "order"]
+          },
+          "toDeviceId": {
+            "type": "string"
+          },
+          "toSessionId": {
+            "type": "string"
+          },
+          "fromDeviceId": {
+            "type": "string"
+          },
+          "fromHost": {
+            "type": "string"
+          },
+          "fromName": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MessageOutcome": {
+        "type": "object",
+        "required": ["state"],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["fanout", "taken", "untaken"]
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "MessageSent": {
+        "type": "object",
+        "required": ["message", "outcome"],
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/MessageOut"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/MessageOutcome"
+          }
+        }
+      },
+      "ModelBucketTokens": {
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "prompts",
+          "inputTokens",
+          "outputTokens",
+          "cacheWriteTokens",
+          "cacheReadTokens",
+          "bucket"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "prompts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bucket": {
+            "type": "string",
+            "description": "The UTC day, or the month, the reading falls in."
+          }
+        }
+      },
+      "ModelTokens": {
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "prompts",
+          "inputTokens",
+          "outputTokens",
+          "cacheWriteTokens",
+          "cacheReadTokens"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "prompts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "What one model read over a stretch, in the four token classes and the prompts that spent them."
       },
       "ModelUsage": {
         "type": "object",
@@ -2116,6 +4703,31 @@
           }
         },
         "description": "One model's reading. `cost` is null where the price table names no such model."
+      },
+      "Now": {
+        "type": "object",
+        "required": ["sessions", "busy", "sessionsToday", "today"],
+        "properties": {
+          "sessions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "busy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sessionsToday": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "today": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelTokens"
+            }
+          }
+        },
+        "description": "The live and busy session counts, today's sessions and what today spent, by model."
       },
       "PastSession": {
         "type": "object",
@@ -2228,6 +4840,76 @@
         "minimum": 0,
         "maximum": 1000000
       },
+      "RecalledMemory": {
+        "type": "object",
+        "required": ["memoryName", "recalls"],
+        "properties": {
+          "memoryName": {
+            "type": "string"
+          },
+          "recalls": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RecordReach": {
+        "type": "object",
+        "required": ["running", "spans"],
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "spans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordSpan"
+            }
+          }
+        },
+        "description": "Where a file's records lie, and whether a host still holds the session, so a reader knows\nwhether more will land."
+      },
+      "RecordSpan": {
+        "type": "object",
+        "required": ["from", "held", "bytes"],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "held": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "One object of a transcript file: the ordinal its first record carries, how many records it\nholds, and what they weigh. A window of the file opens and ends on these and nowhere else."
+      },
+      "RecordedFile": {
+        "type": "object",
+        "required": ["held", "file", "bytes", "records"],
+        "properties": {
+          "held": {
+            "type": "string",
+            "enum": ["records"]
+          },
+          "file": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "records": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "One transcript file a session archived, and what it holds."
+      },
       "RecordsAccepted": {
         "type": "object",
         "required": ["file", "next"],
@@ -2255,6 +4937,42 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "RepoHours": {
+        "type": "object",
+        "required": ["repo", "ms", "sessions"],
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RhythmCell": {
+        "type": "object",
+        "required": ["weekday", "hour", "sessions"],
+        "properties": {
+          "weekday": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 is Sunday."
+          },
+          "hour": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -2522,9 +5240,47 @@
           }
         }
       },
+      "SessionList": {
+        "type": "object",
+        "required": ["sessions"],
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            }
+          }
+        }
+      },
       "SessionMode": {
         "type": "string",
         "enum": ["Interactive", "Headless", "Unknown"]
+      },
+      "SessionRead": {
+        "type": "object",
+        "required": ["session", "matches", "files", "peeks"],
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/PastSession"
+          },
+          "matches": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordedFile"
+            }
+          },
+          "peeks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Peek"
+            }
+          }
+        },
+        "description": "One session, live or long over, with the transcript files it archived and the peeks it answered, newest first."
       },
       "SessionSync": {
         "type": "object",
@@ -2738,6 +5494,125 @@
           }
         },
         "description": "What each session spent over one window, newest activity first."
+      },
+      "SplitTokens": {
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "prompts",
+          "inputTokens",
+          "outputTokens",
+          "cacheWriteTokens",
+          "cacheReadTokens",
+          "field",
+          "value"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "prompts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outputTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "field": {
+            "type": "string",
+            "enum": ["host", "repo", "account"]
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "StaleMemory": {
+        "type": "object",
+        "required": ["memoryName", "lastRecalledAt", "createdAt"],
+        "properties": {
+          "memoryName": {
+            "type": "string"
+          },
+          "lastRecalledAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "StatsReport": {
+        "type": "object",
+        "required": ["windows", "usage", "splits", "sessions"],
+        "properties": {
+          "windows": {
+            "$ref": "#/components/schemas/StatsWindows"
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelBucketTokens"
+            }
+          },
+          "splits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SplitTokens"
+            }
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DaySessions"
+            }
+          }
+        },
+        "description": "What the Stats page prices: 30 days of readings by day and model, the 30 days split by account, host and repo, and the sessions of each day."
+      },
+      "StatsWindows": {
+        "type": "object",
+        "required": ["month", "fortnight", "week", "prior"],
+        "properties": {
+          "month": {
+            "$ref": "#/components/schemas/DayRun"
+          },
+          "fortnight": {
+            "$ref": "#/components/schemas/DayRun"
+          },
+          "week": {
+            "$ref": "#/components/schemas/DayRun"
+          },
+          "prior": {
+            "$ref": "#/components/schemas/DayRun"
+          }
+        }
       },
       "TokenCount": {
         "type": "integer",
@@ -3322,6 +6197,22 @@
         "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?(/\\S*)?$",
         "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
       },
+      "WorkingSet": {
+        "type": "object",
+        "required": ["entries", "recalls"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecalledMemory"
+            }
+          },
+          "recalls": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "WriteLabel": {
         "type": "object",
         "required": ["label"],
@@ -3348,6 +6239,12 @@
       "BearerAuth": {
         "type": "http",
         "scheme": "Bearer"
+      },
+      "AccessSignIn": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "CF_Authorization",
+        "description": "The dashboard's Cloudflare Access sign-in, which every /v2 operation takes beside a device or\nOAuth token. A request carrying it also carries the `x-recall-csrf` header holding the value of\nthe `__Host-recall_csrf` cookie the dashboard was served with, and any `Origin` it sends is this\nhost's own; one that does not is refused with 403."
       }
     }
   },

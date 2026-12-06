@@ -1,6 +1,7 @@
 import { type ArtifactFile, type ArtifactRecord, RAW_INLINE_BYTES } from "./artifacts";
 import { EDIT_VIEW, type EditorPlan } from "./editor-plan";
 import { EDITOR_SCRIPT } from "./editor-view.generated";
+import { sizeText } from "./model";
 import {
   ARTIFACT_EDITOR_CSP,
   ARTIFACT_PAGE_CSP,
@@ -11,12 +12,11 @@ import {
   escapeHtml,
   htmlPage,
   ICONS_STYLE,
-  sizeText,
-  TOKENS,
 } from "./page";
 import type { PlayerPlan } from "./player";
 import { PLAYER_SCRIPT } from "./player-view.generated";
 import { EDITOR_SEGMENT, FILE_SEGMENT, PLAYER_SEGMENT } from "./shares";
+import { TOKENS } from "./tokens";
 
 // A document this long is not rendered: the bare address answers the raw view instead, and the
 // raw page names the ceiling, the document's own size and the fix. One constant, so changing the

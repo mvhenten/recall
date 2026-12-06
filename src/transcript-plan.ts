@@ -20,6 +20,18 @@
 // scrolls that far back through.
 export const MAX_PLANNED_READS = 500;
 
+// How many bytes of a file a reader pulls down at a time: once on opening it, and once more each
+// time the reader scrolls back past the top. The bound is bytes and never turns, because the
+// machinery a transcript is mostly made of — tool calls, results, file snapshots — is what the
+// fetch pays for and the prose is what survives it.
+export const TRANSCRIPT_STEP_BYTES = 65_536;
+
+// The quickest a reader asks a session still being written how far its file now reaches. It
+// matches the beat a host archives on, so a turn shows about as soon as the archive holds it, and
+// a beat that finds nothing new costs one indexed row read and opens no object. The reader slows
+// itself down from here while nothing arrives and comes back to this pace the moment some does.
+export const TRANSCRIPT_FOLLOW_MS = 10_000;
+
 // Where the box starts following a file still being written, and how often it beats. `from` is
 // the end of the manifest the page was handed, counted in ordinals: a record is a line of the
 // file, which redaction cannot move, so an ordinal is a count and a place at once.

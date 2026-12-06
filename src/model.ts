@@ -221,10 +221,6 @@ export interface HistoryInput {
 
 export const labelKinds = ["host", "account", "session"] as const;
 
-// The kinds the Labels tab draws a field for. A session is named through its own route, which
-// proves the account holds it, so the form takes the two kinds it lists and skips the rest.
-export const formLabelKinds = ["host", "account"] as const;
-
 export type LabelKind = (typeof labelKinds)[number];
 
 export interface Label {
@@ -542,39 +538,21 @@ export const parseSearch = (body: unknown): Parsed<SearchInput> => {
   return { ok: true, value: { query, scope: scope.value, preferScope: preferScope.value, limit, minScore, mode } };
 };
 
-export const parseTypes = (values: string[]): Parsed<MemoryType[]> => {
-  const types = new Set<MemoryType>();
-  for (const value of values) {
-    if (!isOneOf(memoryTypes, value)) return fail(`type must be one of ${memoryTypes.join(", ")}`);
-    types.add(value);
-  }
-  return { ok: true, value: [...types] };
-};
+// A message is a ping that is relevant now. It goes to the sockets attached when it is sent and to
+// nothing else: the bus is not a board a session reads at boot, so one that was not listening then
+// never sees it. Nothing is stored anywhere, and the only thing a send ever waits on is the one
+// session that takes an order, which lives in this isolate until its host names it.
+export const MAX_BODY_BYTES = 32_768;
 
-export const LIST_PARAMS = ["tag", "type", "since", "limit"] as const;
+// A size of a megabyte or more reads in MB to one decimal, on a dashboard row and on an artifact
+// page alike, so the same artifact never prints two different sizes.
+export const sizeText = (bytes: number): string => {
+  if (bytes < 1_024) return `${bytes} B`;
+  if (bytes < 1_048_576) return `${Math.round(bytes / 1_024)} kB`;
+  return `${(bytes / 1_048_576).toFixed(1)} MB`;
+};
 
 export const DEFAULT_PAGE_ROWS = 20;
-
-// The sort a list reads in is settled by the listing component, which owns the parameter name and
-// the keys, and arrives here already folded onto one the list holds. These parsers carry it so the
-// page reader picks its index off the same value the control marks.
-export const parseList = (params: URLSearchParams, sort: string): Parsed<ListInput> => {
-  const given = (name: string): string[] => params.getAll(name).filter((value) => value !== "");
-  const tags = parseTags(given("tag"));
-  if (!tags.ok) return tags;
-  const types = parseTypes(given("type"));
-  if (!types.ok) return types;
-  const since = Number(params.get("since") ?? 0);
-  const limit = Number(params.get("limit") ?? DEFAULT_PAGE_ROWS);
-  if (!isInteger(since, 0, Number.MAX_SAFE_INTEGER)) return fail("since must be a whole number of epoch milliseconds");
-  if (!isInteger(limit, 1, 100)) return fail("limit must be a whole number from 1 to 100");
-  return {
-    ok: true,
-    value: { tags: tags.value, types: types.value, since, cursor: params.get("cursor") ?? "", limit, sort },
-  };
-};
-
-export const HISTORY_PARAMS = ["host", "repo", "limit"] as const;
 
 export const parseHistory = (params: URLSearchParams, sort: string): Parsed<HistoryInput> => {
   const host = params.get("host") ?? "";
@@ -587,28 +565,6 @@ export const parseHistory = (params: URLSearchParams, sort: string): Parsed<Hist
   const query = params.get("q") ?? "";
   if (query.length > MAX_QUERY_CHARS) return fail(`q must hold at most ${MAX_QUERY_CHARS} characters`);
   return { ok: true, value: { host, repo, cursor: params.get("cursor") ?? "", limit, sort, query } };
-};
-
-// The labels form names each field for the raw value it labels, as <kind>:<value>, so a submission
-// carries no ordering the parser has to trust and the form's own fields are skipped by name. An
-// empty label clears the one on record rather than storing a blank.
-export const parseLabels = (form: URLSearchParams): Parsed<Label[]> => {
-  const labels: Label[] = [];
-  for (const [field, text] of form) {
-    const colon = field.indexOf(":");
-    const kind = colon === -1 ? "" : field.slice(0, colon);
-    if (!isOneOf(formLabelKinds, kind)) continue;
-    const value = field.slice(colon + 1);
-    if (value.length < 1 || value.length > MAX_SESSION_TEXT_CHARS) {
-      return fail(`a ${kind} must hold 1 to ${MAX_SESSION_TEXT_CHARS} characters`);
-    }
-    const label = text.trim();
-    if (label.length > MAX_SESSION_TEXT_CHARS) {
-      return fail(`a label must hold at most ${MAX_SESSION_TEXT_CHARS} characters`);
-    }
-    labels.push({ kind, value, label });
-  }
-  return { ok: true, value: labels };
 };
 
 export const parseSessionSearch = (params: URLSearchParams): Parsed<SessionSearch> => {

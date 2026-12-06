@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MAX_BODY_BYTES, type Message, type Sent } from "../src/mailbox";
+import type { Message, Sent } from "../src/mailbox";
+import { MAX_BODY_BYTES } from "../src/model";
 import { type Client, harness, tenantRows } from "./harness";
 
 type Harness = Awaited<ReturnType<typeof harness>>;

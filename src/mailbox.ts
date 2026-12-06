@@ -1,12 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { parseSessionId } from "./model";
 
-// A message is a ping that is relevant now. It goes to the sockets attached when it is sent and to
-// nothing else: the bus is not a board a session reads at boot, so one that was not listening then
-// never sees it. Nothing is stored anywhere, and the only thing a send ever waits on is the one
-// session that takes an order, which lives in this isolate until its host names it.
-export const MAX_BODY_BYTES = 32_768;
-
 // How long a send waits for the host to name the session that took an order: a host that is
 // listening and has said nothing by then loses the order, since a sender told the order failed
 // must not leave one behind for a session to run later.

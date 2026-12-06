@@ -276,6 +276,7 @@ const config = {
   $schema: undefined,
   name,
   main: join(ROOT, base.main),
+  assets: { ...base.assets, directory: join(ROOT, base.assets.directory) },
   d1_databases: base.d1_databases.map((db) => ({
     ...db,
     database_name: name,

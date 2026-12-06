@@ -39,4 +39,5 @@ jobs:
       - run: npm run generate:check
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run build:dashboard
       - run: npm test

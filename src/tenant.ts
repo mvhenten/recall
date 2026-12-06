@@ -94,14 +94,6 @@ export class Tenant extends DurableObject<Env> {
     }
   }
 
-  async dashboard(request: Request, userId: string, email: string, call: TenantCall): Promise<Response> {
-    try {
-      return await this.half(call).dashboard(request, this.store(), userId, email);
-    } finally {
-      release(call);
-    }
-  }
-
   async tool(made: ToolCall, caller: Caller, call: TenantCall): Promise<ToolResult> {
     try {
       return await this.half(call).tool(made, this.store(), caller);

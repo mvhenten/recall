@@ -67,6 +67,10 @@ export interface ArtifactView {
   shareCount: number;
 }
 
+// Where the dashboard manages one artifact's shares, which an owner's bar on the artifact page
+// links to.
+export const sharesPath = (name: string): string => `/dashboard/artifacts/${encodeURIComponent(name)}/shares`;
+
 export const MAX_CONNECTOR_HTML_BYTES = 16_777_216;
 
 export const MAX_FILE_BYTES = 32 * 1024 * 1024;

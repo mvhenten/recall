@@ -837,7 +837,15 @@ model Problem {
   error: string;
 }
 
-@useAuth(BearerAuth)
+@doc("""
+  The dashboard's Cloudflare Access sign-in, which every /v2 operation takes beside a device or
+  OAuth token. A request carrying it also carries the `x-recall-csrf` header holding the value of
+  the `__Host-recall_csrf` cookie the dashboard was served with, and any `Origin` it sends is this
+  host's own; one that does not is refused with 403.
+  """)
+model AccessSignIn is ApiKeyAuth<ApiKeyLocation.cookie, "CF_Authorization">;
+
+@useAuth(BearerAuth | AccessSignIn)
 @route("/v2/webhooks")
 namespace Webhooks {
   @doc("Register a webhook. The secret is returned this once.")
@@ -884,7 +892,7 @@ namespace Webhooks {
   };
 }
 
-@useAuth(BearerAuth)
+@useAuth(BearerAuth | AccessSignIn)
 @route("/v2/usage")
 namespace Usage {
   @doc("What the account's sessions spent, as the recall_usage tool reports it.")
@@ -1119,7 +1127,7 @@ model ArtifactInvite {
   expiresAt: safeint;
 }
 
-@useAuth(BearerAuth)
+@useAuth(BearerAuth | AccessSignIn)
 @route("/v2/artifacts/{name}")
 namespace ArtifactReview {
   @doc("The current version and the previous versions the artifact keeps, newest first.")
@@ -1203,4 +1211,614 @@ namespace ArtifactReview {
     @statusCode statusCode: 400 | 401 | 403 | 404 | 409;
     @body problem: Problem;
   };
+}
+
+// What the dashboard reads and writes, declared beside the operations the CLI and the tools have
+// always called, so the browser's client is generated off the same contract as every other.
+
+model DeviceList {
+  devices: Device[];
+}
+
+model SessionList {
+  sessions: Session[];
+}
+
+@doc("One transcript file a session archived, and what it holds.")
+model RecordedFile {
+  held: "records";
+  file: string;
+  bytes: safeint;
+  records: safeint;
+}
+
+@doc("One session, live or long over, with the transcript files it archived and the peeks it answered, newest first.")
+model SessionRead {
+  session: PastSession;
+  matches: safeint;
+  files: RecordedFile[];
+  peeks: Peek[];
+}
+
+@doc("""
+  One object of a transcript file: the ordinal its first record carries, how many records it
+  holds, and what they weigh. A window of the file opens and ends on these and nowhere else.
+  """)
+model RecordSpan {
+  from: safeint;
+  held: safeint;
+  bytes: safeint;
+}
+
+@doc("""
+  Where a file's records lie, and whether a host still holds the session, so a reader knows
+  whether more will land.
+  """)
+model RecordReach {
+  running: boolean;
+  spans: RecordSpan[];
+}
+
+model MessageOut {
+  messageId: string;
+  kind: "news" | "order";
+  toDeviceId: string;
+  toSessionId: string;
+  fromDeviceId: string;
+  fromHost: string;
+  fromName: string;
+  body: string;
+  createdAt: safeint;
+}
+
+model MessageOutcome {
+  state: "fanout" | "taken" | "untaken";
+  sessionId?: string;
+  reason?: string;
+}
+
+model MessageSent {
+  message: MessageOut;
+  outcome: MessageOutcome;
+}
+
+model BoardMessage {
+  messageId: string;
+  scope: "fleet" | "host" | "session";
+  target: string;
+  fromDeviceId: string;
+  fromHost: string;
+  fromName: string;
+  body: string;
+  createdAt: safeint;
+  expiresAt: safeint;
+}
+
+model BoardTaker {
+  sessionId: string;
+  deviceId: string;
+  host: string;
+  pickedUpAt: safeint;
+}
+
+model BoardEntry {
+  state: "waiting" | "taken";
+  message: BoardMessage;
+
+  @doc("The session that took the message, on a message no longer waiting.")
+  takenBy?: BoardTaker;
+}
+
+model BoardPage {
+  entries: BoardEntry[];
+  nextCursor: string;
+}
+
+@doc("Where a board post waits: the fleet, which names no target, one host by its device id, or one session.")
+model BoardAddress {
+  scope: "fleet" | "host" | "session";
+  target?: string;
+}
+
+model BoardPostCreate {
+  address: BoardAddress;
+  fromSessionId?: string;
+
+  @minLength(1)
+  @maxLength(maxMessageBody)
+  body: string;
+}
+
+@doc("One page of the session history, newest first or by agent name. A search answers its matches and sets `cut` when it had more.")
+model HistoryPage {
+  sessions: PastSession[];
+  nextCursor: string;
+  cut: boolean;
+}
+
+@doc("The hosts and repositories the session history holds, which a history read narrows by.")
+model HistoryFilters {
+  hosts: string[];
+  repos: string[];
+}
+
+model MemoryPage {
+  memories: Memory[];
+  nextCursor: string;
+}
+
+model MemoryRead {
+  memory: Memory;
+}
+
+model MemoryTypeCount {
+  type: MemoryType;
+  count: safeint;
+}
+
+@doc("How many memories the account holds, how many were ever recalled, how many were saved in the last 30 days, and the count of each type.")
+model MemoryCounts {
+  total: safeint;
+  recalled: safeint;
+  fresh: safeint;
+  byType: MemoryTypeCount[];
+}
+
+@doc("What one model read over a stretch, in the four token classes and the prompts that spent them.")
+model ModelTokens {
+  provider: string;
+  `model`: string;
+  prompts: safeint;
+  inputTokens: safeint;
+  outputTokens: safeint;
+  cacheWriteTokens: safeint;
+  cacheReadTokens: safeint;
+}
+
+model ModelBucketTokens {
+  ...ModelTokens;
+
+  @doc("The UTC day, or the month, the reading falls in.")
+  bucket: string;
+}
+
+model SplitTokens {
+  ...ModelTokens;
+  field: "host" | "repo" | "account";
+  value: string;
+}
+
+@doc("The live and busy session counts, today's sessions and what today spent, by model.")
+model Now {
+  sessions: safeint;
+  busy: safeint;
+  sessionsToday: safeint;
+  today: ModelTokens[];
+}
+
+@doc("A run of UTC days, the first and last of them inclusive.")
+model DayRun {
+  from: plainDate;
+  to: plainDate;
+  days: plainDate[];
+}
+
+model StatsWindows {
+  month: DayRun;
+  fortnight: DayRun;
+  week: DayRun;
+  prior: DayRun;
+}
+
+model DaySessions {
+  day: plainDate;
+  sessions: safeint;
+}
+
+@doc("What the Stats page prices: 30 days of readings by day and model, the 30 days split by account, host and repo, and the sessions of each day.")
+model StatsReport {
+  windows: StatsWindows;
+  usage: ModelBucketTokens[];
+  splits: SplitTokens[];
+  sessions: DaySessions[];
+}
+
+model RepoHours {
+  repo: string;
+  ms: safeint;
+  sessions: safeint;
+}
+
+model RhythmCell {
+  @doc("0 is Sunday.")
+  weekday: int32;
+
+  hour: int32;
+  sessions: safeint;
+}
+
+model RecalledMemory {
+  memoryName: string;
+  recalls: safeint;
+}
+
+model WorkingSet {
+  entries: RecalledMemory[];
+  recalls: safeint;
+}
+
+model StaleMemory {
+  memoryName: string;
+  lastRecalledAt: offsetDateTime | null;
+  createdAt: offsetDateTime;
+}
+
+model GoingStale {
+  entries: StaleMemory[];
+  atRisk: safeint;
+  total: safeint;
+}
+
+@doc("What the Insights page reads: the last 14 days, every month the rollups hold, the memories carrying the recalls and the ones going stale, and when sessions run.")
+model InsightsReport {
+  fortnight: DayRun;
+  usage: ModelBucketTokens[];
+  monthly: ModelBucketTokens[];
+  working: WorkingSet;
+  stale: GoingStale;
+  repos: RepoHours[];
+  allTime: RepoHours[];
+  rhythm: RhythmCell[];
+}
+
+model LabelEntry {
+  value: string;
+
+  @doc("The name it carries, or empty where it carries none.")
+  label: string;
+}
+
+@doc("Every host and account the account has on record, each with the name it carries.")
+model LabelSet {
+  hosts: LabelEntry[];
+  accounts: LabelEntry[];
+}
+
+model LabelWrite {
+  kind: "host" | "account";
+
+  @minLength(1)
+  @maxLength(maxSessionText)
+  value: string;
+
+  @doc("The name to carry. An empty one clears the name on record.")
+  @maxLength(maxSessionText)
+  label: string;
+}
+
+model LabelsWrite {
+  labels: LabelWrite[];
+}
+
+model ArtifactSummary {
+  name: string;
+  url: string;
+  type: ArtifactType;
+  title: string;
+  description: string;
+  read: "private" | "account";
+  write: "owner" | "account";
+  fileCount: safeint;
+  bytes: safeint;
+  createdAt: safeint;
+  updatedAt: safeint;
+  lastWriter: string;
+  artifactId: string;
+  artifactVersion: safeint;
+  shareCount: safeint;
+}
+
+model ArtifactTypeCount {
+  type: ArtifactType;
+  count: safeint;
+}
+
+model ArtifactCounts {
+  total: safeint;
+  byType: ArtifactTypeCount[];
+}
+
+@doc("One page of the artifacts the account published. A search answers its matches and sets `cut` when it had more.")
+model ArtifactListing {
+  artifacts: ArtifactSummary[];
+  nextCursor: string;
+  total: safeint;
+  cut: boolean;
+  counts: ArtifactCounts;
+}
+
+@doc("One live share: the link, or one email address.")
+model ArtifactShare {
+  mode: "link" | "email";
+  shareId: string;
+  name: string;
+
+  @doc("The email the share admits, on an email share.")
+  address?: string;
+
+  createdAt: safeint;
+  expiresAt: safeint;
+  lastUsedAt: safeint;
+  uses: safeint;
+}
+
+model ArtifactShares {
+  shares: ArtifactShare[];
+  invites: ArtifactInvite[];
+}
+
+model ArtifactShareCreate {
+  mode: "link" | "email" | "invite";
+  address?: string;
+}
+
+@doc("""
+  What a share or an invite made. A share carries the address it answers on, which exists on this
+  one response and nowhere else for a link; `replaced` says a link retired the one before it, and
+  `renewed` that an address already held a share and its expiry moved instead.
+  """)
+model ArtifactShareMade {
+  share?: ArtifactShare;
+  invite?: ArtifactInvite;
+  address?: string;
+  replaced?: boolean;
+  renewed?: boolean;
+  invites: ArtifactInvite[];
+}
+
+model ArtifactLinkExtended {
+  share: ArtifactShare;
+  invites: ArtifactInvite[];
+}
+
+model ArtifactSharesRevoked {
+  revoked: safeint;
+  shares: ArtifactShare[];
+  invites: ArtifactInvite[];
+}
+
+alias Refused<Codes> = {
+  @statusCode statusCode: Codes;
+  @body problem: Problem;
+};
+
+@useAuth(BearerAuth | AccessSignIn)
+@route("/v2/devices")
+namespace Devices {
+  @doc("The devices signed in to this account.")
+  @TypeSpec.OpenAPI.operationId("listDevices")
+  @get
+  op list(): DeviceList | Refused<401>;
+}
+
+@useAuth(BearerAuth | AccessSignIn)
+@route("/v2/sessions")
+namespace Sessions {
+  @doc("The sessions a host holds right now, newest activity first.")
+  @TypeSpec.OpenAPI.operationId("listSessions")
+  @get
+  op list(): SessionList | Refused<401>;
+
+  @doc("One session, live or long over, by its id, its handle or its name.")
+  @TypeSpec.OpenAPI.operationId("readSession")
+  @get
+  @route("/{session}")
+  op read(@path session: string): SessionRead | Refused<400 | 401 | 404>;
+
+  @doc("""
+    Where one transcript file's records lie. Without `since` every object of the file is listed;
+    with it, only the objects holding records past that ordinal, read off the mark the index keeps,
+    so a reader following a session that wrote nothing opens no object.
+    """)
+  @TypeSpec.OpenAPI.operationId("readSessionSpans")
+  @get
+  @route("/{sessionId}/spans")
+  op spans(
+    @path sessionId: string,
+    @query file?: string = "main",
+    @query @minValue(0) since?: safeint,
+  ): RecordReach | Refused<400 | 401 | 404>;
+
+  @doc("""
+    One transcript file as JSON Lines. With `records` (`<from>.<through>`, through exclusive), only
+    that window of it, which the archive answers only where its objects tile the window exactly.
+    """)
+  @TypeSpec.OpenAPI.operationId("readSessionTranscript")
+  @get
+  @route("/{sessionId}/transcript")
+  op transcript(@path sessionId: string, @query file?: string = "main", @query records?: string): {
+    @header contentType: "application/x-ndjson";
+    @body lines: string;
+  } | Refused<400 | 401 | 404>;
+
+  @doc("Name one session. An empty label clears the name on record.")
+  @TypeSpec.OpenAPI.operationId("labelSession")
+  @put
+  @route("/{sessionId}/label")
+  op label(@path sessionId: string, @body label: WriteLabel): {
+    @statusCode statusCode: 204;
+  } | Refused<400 | 401 | 404>;
+}
+
+@useAuth(BearerAuth | AccessSignIn)
+@route("/v2/messages")
+namespace Messages {
+  @doc("Publish a message on the bus to one host or one session a host still holds. A host not listening never reads it.")
+  @TypeSpec.OpenAPI.operationId("sendMessage")
+  @post
+  op send(@body message: SendMessage): {
+    @statusCode statusCode: 201;
+    @body sent: MessageSent;
+  } | Refused<400 | 401 | 404 | 413>;
+}
+
+@useAuth(BearerAuth | AccessSignIn)
+@route("/v2/board")
+namespace Board {
+  @doc("The board, newest first, a week deep.")
+  @TypeSpec.OpenAPI.operationId("readBoard")
+  @get
+  op read(@query cursor?: string): BoardPage | Refused<400 | 401>;
+
+  @doc("Post a message that waits on the board until a session at its address picks it up.")
+  @TypeSpec.OpenAPI.operationId("postToBoard")
+  @post
+  op post(@body post: BoardPostCreate): {
+    @statusCode statusCode: 201;
+    @body message: BoardMessage;
+  } | Refused<400 | 401 | 404 | 413>;
+}
+
+@useAuth(BearerAuth | AccessSignIn)
+@route("/v2/history")
+namespace History {
+  @doc("""
+    Every session ever synced, newest first or by agent name, narrowed by host and repo. `q`
+    matches the focus lines, the commit subject and the agent name instead of paging.
+    """)
+  @TypeSpec.OpenAPI.operationId("listSessionHistory")
+  @get
+  @route("/sessions")
+  op sessions(
+    @query host?: string,
+    @query repo?: string,
+    @query q?: string,
+    @query sort?: "newest" | "agent" = "newest",
+    @query cursor?: string,
+    @query @minValue(1) @maxValue(maxListRows) limit?: int32 = 20,
+  ): HistoryPage | Refused<400 | 401>;
+
+  @TypeSpec.OpenAPI.operationId("listSessionHistoryFilters")
+  @get
+  @route("/filters")
+  op filters(): HistoryFilters | Refused<401>;
+}
+
+@useAuth(BearerAuth | AccessSignIn)
+@route("/v2/memories")
+namespace Memories {
+  @doc("Memories, newest created first by default, without recalling any of them.")
+  @TypeSpec.OpenAPI.operationId("listMemories")
+  @get
+  op list(
+    @query(#{ explode: true }) tags?: MemoryTag[],
+    @query(#{ explode: true }) type?: MemoryType[],
+    @query since?: offsetDateTime,
+    @query sort?: "newest" | "name" | "recalled" = "newest",
+    @query @minValue(1) @maxValue(maxListRows) limit?: int32 = 20,
+    @query cursor?: string,
+  ): MemoryPage | Refused<400 | 401>;
+
+  @doc("Search the memories by meaning and words.")
+  @TypeSpec.OpenAPI.operationId("searchMemories")
+  @post
+  @route("/search")
+  op search(@body search: SearchMemories): SearchResults | Refused<400 | 401>;
+
+  @doc("One memory, read without recalling it.")
+  @TypeSpec.OpenAPI.operationId("readMemory")
+  @get
+  @route("/{memoryName}")
+  op read(@path memoryName: MemoryName): MemoryRead | Refused<400 | 401 | 404>;
+}
+
+@useAuth(BearerAuth | AccessSignIn)
+@route("/v2/labels")
+namespace Labels {
+  @TypeSpec.OpenAPI.operationId("readLabels")
+  @get
+  op read(): LabelSet | Refused<401>;
+
+  @doc("Name hosts and accounts. A name replaces the raw value wherever one is printed; an empty one clears it.")
+  @TypeSpec.OpenAPI.operationId("writeLabels")
+  @put
+  op write(@body labels: LabelsWrite): {
+    @statusCode statusCode: 204;
+  } | Refused<400 | 401>;
+}
+
+@useAuth(BearerAuth | AccessSignIn)
+@route("/v2/stats")
+namespace Stats {
+  @doc("The usage the Stats page prices.")
+  @TypeSpec.OpenAPI.operationId("readStats")
+  @get
+  op read(): StatsReport | Refused<401>;
+
+  @TypeSpec.OpenAPI.operationId("readNow")
+  @get
+  @route("/now")
+  op now(): Now | Refused<401>;
+
+  @TypeSpec.OpenAPI.operationId("readInsights")
+  @get
+  @route("/insights")
+  op insights(): InsightsReport | Refused<401>;
+
+  @TypeSpec.OpenAPI.operationId("readMemoryCounts")
+  @get
+  @route("/memories")
+  op memories(): MemoryCounts | Refused<401>;
+}
+
+@useAuth(BearerAuth | AccessSignIn)
+@route("/v2/artifacts")
+namespace Artifacts {
+  @doc("The artifacts this account published, newest first by default.")
+  @TypeSpec.OpenAPI.operationId("listArtifacts")
+  @get
+  op list(
+    @query q?: string,
+    @query type?: ArtifactType,
+    @query sort?: "newest" | "name" | "largest" = "newest",
+    @query cursor?: string,
+    @query @minValue(1) @maxValue(maxListRows) limit?: int32 = 20,
+  ): ArtifactListing | Refused<400 | 401 | 404>;
+
+  @doc("The live shares and invites of one artifact, for its owner.")
+  @TypeSpec.OpenAPI.operationId("listArtifactShares")
+  @get
+  @route("/{name}/shares")
+  op shares(@path name: string): ArtifactShares | Refused<401 | 403 | 404>;
+
+  @doc("Share an artifact by link or with one email address, or invite an account to it.")
+  @TypeSpec.OpenAPI.operationId("shareArtifact")
+  @post
+  @route("/{name}/shares")
+  op share(@path name: string, @body share: ArtifactShareCreate): ArtifactShareMade | Refused<
+    400 | 401 | 403 | 404 | 409
+  >;
+
+  @doc("Revoke the link share, one email's share, one invite, or every share at once with all=true.")
+  @TypeSpec.OpenAPI.operationId("revokeArtifactShares")
+  @delete
+  @route("/{name}/shares")
+  op revokeAll(
+    @path name: string,
+    @query link?: string,
+    @query email?: string,
+    @query invite?: string,
+    @query all?: boolean,
+  ): ArtifactSharesRevoked | Refused<400 | 401 | 403 | 404>;
+
+  @doc("Move the link share's expiry a full window on, under the address it already answers on.")
+  @TypeSpec.OpenAPI.operationId("extendArtifactLinkShare")
+  @patch
+  @route("/{name}/shares/link")
+  op extendLink(@path name: string): ArtifactLinkExtended | Refused<401 | 403 | 404>;
+
+  @TypeSpec.OpenAPI.operationId("revokeArtifactShare")
+  @delete
+  @route("/{name}/shares/{shareId}")
+  op revoke(@path name: string, @path shareId: string): ArtifactSharesRevoked | Refused<401 | 403 | 404>;
 }

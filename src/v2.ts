@@ -12,7 +12,11 @@ import {
   type DeviceSchema,
   type InjectedMemorySchema,
   InjectMemoriesSchema,
+  type InsightsReportSchema,
+  type LabelSetSchema,
+  LabelsWriteSchema,
   ListMemoriesSchema,
+  type MemoryCountsSchema,
   type MemoryHitSchema,
   MemoryPathSchema,
   type MemorySchema,
@@ -30,6 +34,7 @@ import {
   type SessionModeSchema,
   type SessionSchema,
   SessionSyncSchema,
+  type StatsReportSchema,
   UsageDeltaSchema,
   WriteLabelSchema,
   WritePeekSchema,
@@ -37,12 +42,17 @@ import {
 import type { Device } from "./device";
 import type { SendInput } from "./mailbox";
 import {
+  type DayWindow,
   DEFAULT_PAGE_ROWS,
   fail,
   type InjectInput,
+  type Insights,
+  type Label,
   type Labels,
+  type LabelTargets,
   type ListInput,
   type Memory,
+  type MemoryCounts,
   type MemoryHit,
   type MemoryType,
   type Mode,
@@ -57,6 +67,7 @@ import {
   type SessionHit,
   type SessionInput,
   type SessionMode,
+  type Stats,
   type UsageInput,
 } from "./model";
 
@@ -78,6 +89,10 @@ export type V2InjectedMemory = z.infer<typeof InjectedMemorySchema>;
 export type V2Peek = z.infer<typeof PeekSchema>;
 export type V2WritePeek = z.infer<typeof WritePeekSchema>;
 export type V2WriteLabel = z.infer<typeof WriteLabelSchema>;
+export type V2LabelSet = z.infer<typeof LabelSetSchema>;
+export type V2StatsReport = z.infer<typeof StatsReportSchema>;
+export type V2InsightsReport = z.infer<typeof InsightsReportSchema>;
+export type V2MemoryCounts = z.infer<typeof MemoryCountsSchema>;
 
 // The three things a session's mode can be. `/v1` said "the host could not tell" with an empty
 // string, which reads as a missing field rather than as an answer.
@@ -251,6 +266,64 @@ export const injectedMemoryView = (hit: MemoryHit): V2InjectedMemory => ({
   inScope: hit.inScope,
 });
 
+// The hosts and accounts on record, each with the name it carries and an empty one where it
+// carries none, so the form that edits them draws a field per value.
+export const labelSetView = (targets: LabelTargets, labels: Labels): V2LabelSet => ({
+  hosts: targets.hosts.map((value) => ({ value, label: labels.hosts.get(value) ?? "" })),
+  accounts: targets.accounts.map((value) => ({ value, label: labels.accounts.get(value) ?? "" })),
+});
+
+export const memoryCountsView = (counts: MemoryCounts): V2MemoryCounts => ({
+  total: counts.total,
+  recalled: counts.recalled,
+  fresh: counts.fresh,
+  byType: counts.byType.map((entry) => ({ type: MEMORY_TYPE_OUT[entry.type], count: entry.count })),
+});
+
+// A run of days names its days and its two ends. The instants it is read between are the server's
+// to know, since only the server reads the rollup against them.
+const dayRunOf = (window: DayWindow): V2StatsReport["windows"]["month"] => ({
+  from: window.from,
+  to: window.to,
+  days: window.days,
+});
+
+export const statsView = (stats: Stats): V2StatsReport => ({
+  windows: {
+    month: dayRunOf(stats.windows.month),
+    fortnight: dayRunOf(stats.windows.fortnight),
+    week: dayRunOf(stats.windows.week),
+    prior: dayRunOf(stats.windows.prior),
+  },
+  usage: stats.usage,
+  splits: stats.splits,
+  sessions: stats.sessions,
+});
+
+// A memory never recalled carries no time it was last recalled, rather than the zero the column
+// holds for it.
+export const insightsView = (insights: Insights): V2InsightsReport => ({
+  fortnight: dayRunOf(insights.fortnight),
+  usage: insights.usage,
+  monthly: insights.monthly,
+  working: {
+    recalls: insights.working.recalls,
+    entries: insights.working.entries.map((entry) => ({ memoryName: entry.name, recalls: entry.recalls })),
+  },
+  stale: {
+    atRisk: insights.stale.atRisk,
+    total: insights.stale.total,
+    entries: insights.stale.entries.map((entry) => ({
+      memoryName: entry.name,
+      lastRecalledAt: entry.recalled ? isoOf(entry.lastRecalledAt) : null,
+      createdAt: isoOf(entry.createdAt),
+    })),
+  },
+  repos: insights.repos,
+  allTime: insights.allTime,
+  rhythm: insights.rhythm,
+});
+
 // What a zod refusal reads as. The issues are joined in the order the schema raised them, so the
 // same body is always refused with the same sentence.
 const complaint = (error: z.ZodError): string =>
@@ -267,6 +340,17 @@ export const parseAppendRecords = (body: unknown): Parsed<V2AppendRecords> => va
 export const parseWritePeek = (body: unknown): Parsed<V2WritePeek> => validated(WritePeekSchema, body);
 
 export const parseWriteLabel = (body: unknown): Parsed<V2WriteLabel> => validated(WriteLabelSchema, body);
+
+// The names the Labels page saves. A name is trimmed, and one trimmed to nothing clears the name on
+// record rather than storing a blank.
+export const parseLabelsWrite = (body: unknown): Parsed<Label[]> => {
+  const read = validated(LabelsWriteSchema, body);
+  if (!read.ok) return read;
+  return {
+    ok: true,
+    value: read.value.labels.map((entry) => ({ kind: entry.kind, value: entry.value, label: entry.label.trim() })),
+  };
+};
 
 // What one call of the session copy is told. It is a body rather than a query string because both
 // of its fields are the run's own state carried between calls, and a contract is what says so.

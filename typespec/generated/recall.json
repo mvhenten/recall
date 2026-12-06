@@ -2,6 +2,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "recall.json",
   "$defs": {
+    "AccessSignIn": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AccessSignIn.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "apiKey",
+          "description": "API key authentication"
+        },
+        "in": {
+          "type": "string",
+          "const": "cookie",
+          "description": "location of the API key"
+        },
+        "name": {
+          "type": "string",
+          "const": "CF_Authorization",
+          "description": "name of the API key"
+        }
+      },
+      "required": ["type", "in", "name"],
+      "description": "The dashboard's Cloudflare Access sign-in, which every /v2 operation takes beside a device or\nOAuth token. A request carrying it also carries the `x-recall-csrf` header holding the value of\nthe `__Host-recall_csrf` cookie the dashboard was served with, and any `Origin` it sends is this\nhost's own; one that does not is refused with 403."
+    },
     "AppendRecords": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "AppendRecords.json",
@@ -2464,6 +2488,1294 @@
       "required": ["artifactInviteId", "name", "address", "createdAt", "expiresAt"],
       "description": "One invite, listed in the `invites` array of the hand-written shares route.",
       "additionalProperties": false
+    },
+    "DeviceList": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DeviceList.json",
+      "type": "object",
+      "properties": {
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "Device.json"
+          }
+        }
+      },
+      "required": ["devices"]
+    },
+    "SessionList": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "SessionList.json",
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "Session.json"
+          }
+        }
+      },
+      "required": ["sessions"]
+    },
+    "RecordedFile": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "RecordedFile.json",
+      "type": "object",
+      "properties": {
+        "held": {
+          "type": "string",
+          "const": "records"
+        },
+        "file": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "records": {
+          "type": "integer"
+        }
+      },
+      "required": ["held", "file", "bytes", "records"],
+      "description": "One transcript file a session archived, and what it holds."
+    },
+    "SessionRead": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "SessionRead.json",
+      "type": "object",
+      "properties": {
+        "session": {
+          "$ref": "PastSession.json"
+        },
+        "matches": {
+          "type": "integer"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "RecordedFile.json"
+          }
+        },
+        "peeks": {
+          "type": "array",
+          "items": {
+            "$ref": "Peek.json"
+          }
+        }
+      },
+      "required": ["session", "matches", "files", "peeks"],
+      "description": "One session, live or long over, with the transcript files it archived and the peeks it answered, newest first."
+    },
+    "RecordSpan": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "RecordSpan.json",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "integer"
+        },
+        "held": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      },
+      "required": ["from", "held", "bytes"],
+      "description": "One object of a transcript file: the ordinal its first record carries, how many records it\nholds, and what they weigh. A window of the file opens and ends on these and nowhere else."
+    },
+    "RecordReach": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "RecordReach.json",
+      "type": "object",
+      "properties": {
+        "running": {
+          "type": "boolean"
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "RecordSpan.json"
+          }
+        }
+      },
+      "required": ["running", "spans"],
+      "description": "Where a file's records lie, and whether a host still holds the session, so a reader knows\nwhether more will land."
+    },
+    "MessageOut": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "MessageOut.json",
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "news"
+            },
+            {
+              "type": "string",
+              "const": "order"
+            }
+          ]
+        },
+        "toDeviceId": {
+          "type": "string"
+        },
+        "toSessionId": {
+          "type": "string"
+        },
+        "fromDeviceId": {
+          "type": "string"
+        },
+        "fromHost": {
+          "type": "string"
+        },
+        "fromName": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "messageId",
+        "kind",
+        "toDeviceId",
+        "toSessionId",
+        "fromDeviceId",
+        "fromHost",
+        "fromName",
+        "body",
+        "createdAt"
+      ]
+    },
+    "MessageOutcome": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "MessageOutcome.json",
+      "type": "object",
+      "properties": {
+        "state": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "fanout"
+            },
+            {
+              "type": "string",
+              "const": "taken"
+            },
+            {
+              "type": "string",
+              "const": "untaken"
+            }
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": ["state"]
+    },
+    "MessageSent": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "MessageSent.json",
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "MessageOut.json"
+        },
+        "outcome": {
+          "$ref": "MessageOutcome.json"
+        }
+      },
+      "required": ["message", "outcome"]
+    },
+    "BoardMessage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardMessage.json",
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "fleet"
+            },
+            {
+              "type": "string",
+              "const": "host"
+            },
+            {
+              "type": "string",
+              "const": "session"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "fromDeviceId": {
+          "type": "string"
+        },
+        "fromHost": {
+          "type": "string"
+        },
+        "fromName": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "expiresAt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "messageId",
+        "scope",
+        "target",
+        "fromDeviceId",
+        "fromHost",
+        "fromName",
+        "body",
+        "createdAt",
+        "expiresAt"
+      ]
+    },
+    "BoardTaker": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardTaker.json",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "deviceId": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "pickedUpAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["sessionId", "deviceId", "host", "pickedUpAt"]
+    },
+    "BoardEntry": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardEntry.json",
+      "type": "object",
+      "properties": {
+        "state": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "waiting"
+            },
+            {
+              "type": "string",
+              "const": "taken"
+            }
+          ]
+        },
+        "message": {
+          "$ref": "BoardMessage.json"
+        },
+        "takenBy": {
+          "$ref": "BoardTaker.json",
+          "description": "The session that took the message, on a message no longer waiting."
+        }
+      },
+      "required": ["state", "message"]
+    },
+    "BoardPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardPage.json",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "BoardEntry.json"
+          }
+        },
+        "nextCursor": {
+          "type": "string"
+        }
+      },
+      "required": ["entries", "nextCursor"]
+    },
+    "BoardAddress": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardAddress.json",
+      "type": "object",
+      "properties": {
+        "scope": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "fleet"
+            },
+            {
+              "type": "string",
+              "const": "host"
+            },
+            {
+              "type": "string",
+              "const": "session"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": ["scope"],
+      "description": "Where a board post waits: the fleet, which names no target, one host by its device id, or one session."
+    },
+    "BoardPostCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardPostCreate.json",
+      "type": "object",
+      "properties": {
+        "address": {
+          "$ref": "BoardAddress.json"
+        },
+        "fromSessionId": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768
+        }
+      },
+      "required": ["address", "body"]
+    },
+    "HistoryPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "HistoryPage.json",
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "PastSession.json"
+          }
+        },
+        "nextCursor": {
+          "type": "string"
+        },
+        "cut": {
+          "type": "boolean"
+        }
+      },
+      "required": ["sessions", "nextCursor", "cut"],
+      "description": "One page of the session history, newest first or by agent name. A search answers its matches and sets `cut` when it had more."
+    },
+    "HistoryFilters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "HistoryFilters.json",
+      "type": "object",
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["hosts", "repos"],
+      "description": "The hosts and repositories the session history holds, which a history read narrows by."
+    },
+    "MemoryPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "MemoryPage.json",
+      "type": "object",
+      "properties": {
+        "memories": {
+          "type": "array",
+          "items": {
+            "$ref": "Memory.json"
+          }
+        },
+        "nextCursor": {
+          "type": "string"
+        }
+      },
+      "required": ["memories", "nextCursor"]
+    },
+    "MemoryRead": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "MemoryRead.json",
+      "type": "object",
+      "properties": {
+        "memory": {
+          "$ref": "Memory.json"
+        }
+      },
+      "required": ["memory"]
+    },
+    "MemoryTypeCount": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "MemoryTypeCount.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "MemoryType.json"
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": ["type", "count"]
+    },
+    "MemoryCounts": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "MemoryCounts.json",
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer"
+        },
+        "recalled": {
+          "type": "integer"
+        },
+        "fresh": {
+          "type": "integer"
+        },
+        "byType": {
+          "type": "array",
+          "items": {
+            "$ref": "MemoryTypeCount.json"
+          }
+        }
+      },
+      "required": ["total", "recalled", "fresh", "byType"],
+      "description": "How many memories the account holds, how many were ever recalled, how many were saved in the last 30 days, and the count of each type."
+    },
+    "ModelTokens": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ModelTokens.json",
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "prompts": {
+          "type": "integer"
+        },
+        "inputTokens": {
+          "type": "integer"
+        },
+        "outputTokens": {
+          "type": "integer"
+        },
+        "cacheWriteTokens": {
+          "type": "integer"
+        },
+        "cacheReadTokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "prompts",
+        "inputTokens",
+        "outputTokens",
+        "cacheWriteTokens",
+        "cacheReadTokens"
+      ],
+      "description": "What one model read over a stretch, in the four token classes and the prompts that spent them."
+    },
+    "ModelBucketTokens": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ModelBucketTokens.json",
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "prompts": {
+          "type": "integer"
+        },
+        "inputTokens": {
+          "type": "integer"
+        },
+        "outputTokens": {
+          "type": "integer"
+        },
+        "cacheWriteTokens": {
+          "type": "integer"
+        },
+        "cacheReadTokens": {
+          "type": "integer"
+        },
+        "bucket": {
+          "type": "string",
+          "description": "The UTC day, or the month, the reading falls in."
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "prompts",
+        "inputTokens",
+        "outputTokens",
+        "cacheWriteTokens",
+        "cacheReadTokens",
+        "bucket"
+      ]
+    },
+    "SplitTokens": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "SplitTokens.json",
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "prompts": {
+          "type": "integer"
+        },
+        "inputTokens": {
+          "type": "integer"
+        },
+        "outputTokens": {
+          "type": "integer"
+        },
+        "cacheWriteTokens": {
+          "type": "integer"
+        },
+        "cacheReadTokens": {
+          "type": "integer"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "host"
+            },
+            {
+              "type": "string",
+              "const": "repo"
+            },
+            {
+              "type": "string",
+              "const": "account"
+            }
+          ]
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "prompts",
+        "inputTokens",
+        "outputTokens",
+        "cacheWriteTokens",
+        "cacheReadTokens",
+        "field",
+        "value"
+      ]
+    },
+    "Now": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Now.json",
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "integer"
+        },
+        "busy": {
+          "type": "integer"
+        },
+        "sessionsToday": {
+          "type": "integer"
+        },
+        "today": {
+          "type": "array",
+          "items": {
+            "$ref": "ModelTokens.json"
+          }
+        }
+      },
+      "required": ["sessions", "busy", "sessionsToday", "today"],
+      "description": "The live and busy session counts, today's sessions and what today spent, by model."
+    },
+    "DayRun": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DayRun.json",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date"
+        },
+        "to": {
+          "type": "string",
+          "format": "date"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "required": ["from", "to", "days"],
+      "description": "A run of UTC days, the first and last of them inclusive."
+    },
+    "StatsWindows": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "StatsWindows.json",
+      "type": "object",
+      "properties": {
+        "month": {
+          "$ref": "DayRun.json"
+        },
+        "fortnight": {
+          "$ref": "DayRun.json"
+        },
+        "week": {
+          "$ref": "DayRun.json"
+        },
+        "prior": {
+          "$ref": "DayRun.json"
+        }
+      },
+      "required": ["month", "fortnight", "week", "prior"]
+    },
+    "DaySessions": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DaySessions.json",
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string",
+          "format": "date"
+        },
+        "sessions": {
+          "type": "integer"
+        }
+      },
+      "required": ["day", "sessions"]
+    },
+    "StatsReport": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "StatsReport.json",
+      "type": "object",
+      "properties": {
+        "windows": {
+          "$ref": "StatsWindows.json"
+        },
+        "usage": {
+          "type": "array",
+          "items": {
+            "$ref": "ModelBucketTokens.json"
+          }
+        },
+        "splits": {
+          "type": "array",
+          "items": {
+            "$ref": "SplitTokens.json"
+          }
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "DaySessions.json"
+          }
+        }
+      },
+      "required": ["windows", "usage", "splits", "sessions"],
+      "description": "What the Stats page prices: 30 days of readings by day and model, the 30 days split by account, host and repo, and the sessions of each day."
+    },
+    "RepoHours": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "RepoHours.json",
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string"
+        },
+        "ms": {
+          "type": "integer"
+        },
+        "sessions": {
+          "type": "integer"
+        }
+      },
+      "required": ["repo", "ms", "sessions"]
+    },
+    "RhythmCell": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "RhythmCell.json",
+      "type": "object",
+      "properties": {
+        "weekday": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647,
+          "description": "0 is Sunday."
+        },
+        "hour": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "sessions": {
+          "type": "integer"
+        }
+      },
+      "required": ["weekday", "hour", "sessions"]
+    },
+    "RecalledMemory": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "RecalledMemory.json",
+      "type": "object",
+      "properties": {
+        "memoryName": {
+          "type": "string"
+        },
+        "recalls": {
+          "type": "integer"
+        }
+      },
+      "required": ["memoryName", "recalls"]
+    },
+    "WorkingSet": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WorkingSet.json",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "RecalledMemory.json"
+          }
+        },
+        "recalls": {
+          "type": "integer"
+        }
+      },
+      "required": ["entries", "recalls"]
+    },
+    "StaleMemory": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "StaleMemory.json",
+      "type": "object",
+      "properties": {
+        "memoryName": {
+          "type": "string"
+        },
+        "lastRecalledAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["memoryName", "lastRecalledAt", "createdAt"]
+    },
+    "GoingStale": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "GoingStale.json",
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "StaleMemory.json"
+          }
+        },
+        "atRisk": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": ["entries", "atRisk", "total"]
+    },
+    "InsightsReport": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InsightsReport.json",
+      "type": "object",
+      "properties": {
+        "fortnight": {
+          "$ref": "DayRun.json"
+        },
+        "usage": {
+          "type": "array",
+          "items": {
+            "$ref": "ModelBucketTokens.json"
+          }
+        },
+        "monthly": {
+          "type": "array",
+          "items": {
+            "$ref": "ModelBucketTokens.json"
+          }
+        },
+        "working": {
+          "$ref": "WorkingSet.json"
+        },
+        "stale": {
+          "$ref": "GoingStale.json"
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "RepoHours.json"
+          }
+        },
+        "allTime": {
+          "type": "array",
+          "items": {
+            "$ref": "RepoHours.json"
+          }
+        },
+        "rhythm": {
+          "type": "array",
+          "items": {
+            "$ref": "RhythmCell.json"
+          }
+        }
+      },
+      "required": ["fortnight", "usage", "monthly", "working", "stale", "repos", "allTime", "rhythm"],
+      "description": "What the Insights page reads: the last 14 days, every month the rollups hold, the memories carrying the recalls and the ones going stale, and when sessions run."
+    },
+    "LabelEntry": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "LabelEntry.json",
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "The name it carries, or empty where it carries none."
+        }
+      },
+      "required": ["value", "label"]
+    },
+    "LabelSet": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "LabelSet.json",
+      "type": "object",
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "items": {
+            "$ref": "LabelEntry.json"
+          }
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "LabelEntry.json"
+          }
+        }
+      },
+      "required": ["hosts", "accounts"],
+      "description": "Every host and account the account has on record, each with the name it carries."
+    },
+    "LabelWrite": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "LabelWrite.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "host"
+            },
+            {
+              "type": "string",
+              "const": "account"
+            }
+          ]
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "The name to carry. An empty one clears the name on record."
+        }
+      },
+      "required": ["kind", "value", "label"]
+    },
+    "LabelsWrite": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "LabelsWrite.json",
+      "type": "object",
+      "properties": {
+        "labels": {
+          "type": "array",
+          "items": {
+            "$ref": "LabelWrite.json"
+          }
+        }
+      },
+      "required": ["labels"]
+    },
+    "ArtifactSummary": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactSummary.json",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "ArtifactType.json"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "read": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "private"
+            },
+            {
+              "type": "string",
+              "const": "account"
+            }
+          ]
+        },
+        "write": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "owner"
+            },
+            {
+              "type": "string",
+              "const": "account"
+            }
+          ]
+        },
+        "fileCount": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "integer"
+        },
+        "lastWriter": {
+          "type": "string"
+        },
+        "artifactId": {
+          "type": "string"
+        },
+        "artifactVersion": {
+          "type": "integer"
+        },
+        "shareCount": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "type",
+        "title",
+        "description",
+        "read",
+        "write",
+        "fileCount",
+        "bytes",
+        "createdAt",
+        "updatedAt",
+        "lastWriter",
+        "artifactId",
+        "artifactVersion",
+        "shareCount"
+      ]
+    },
+    "ArtifactTypeCount": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactTypeCount.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "ArtifactType.json"
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": ["type", "count"]
+    },
+    "ArtifactCounts": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCounts.json",
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer"
+        },
+        "byType": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactTypeCount.json"
+          }
+        }
+      },
+      "required": ["total", "byType"]
+    },
+    "ArtifactListing": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactListing.json",
+      "type": "object",
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactSummary.json"
+          }
+        },
+        "nextCursor": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer"
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "counts": {
+          "$ref": "ArtifactCounts.json"
+        }
+      },
+      "required": ["artifacts", "nextCursor", "total", "cut", "counts"],
+      "description": "One page of the artifacts the account published. A search answers its matches and sets `cut` when it had more."
+    },
+    "ArtifactShare": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactShare.json",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "link"
+            },
+            {
+              "type": "string",
+              "const": "email"
+            }
+          ]
+        },
+        "shareId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string",
+          "description": "The email the share admits, on an email share."
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "expiresAt": {
+          "type": "integer"
+        },
+        "lastUsedAt": {
+          "type": "integer"
+        },
+        "uses": {
+          "type": "integer"
+        }
+      },
+      "required": ["mode", "shareId", "name", "createdAt", "expiresAt", "lastUsedAt", "uses"],
+      "description": "One live share: the link, or one email address."
+    },
+    "ArtifactShares": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactShares.json",
+      "type": "object",
+      "properties": {
+        "shares": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactShare.json"
+          }
+        },
+        "invites": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactInvite.json"
+          }
+        }
+      },
+      "required": ["shares", "invites"]
+    },
+    "ArtifactShareCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactShareCreate.json",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "link"
+            },
+            {
+              "type": "string",
+              "const": "email"
+            },
+            {
+              "type": "string",
+              "const": "invite"
+            }
+          ]
+        },
+        "address": {
+          "type": "string"
+        }
+      },
+      "required": ["mode"]
+    },
+    "ArtifactShareMade": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactShareMade.json",
+      "type": "object",
+      "properties": {
+        "share": {
+          "$ref": "ArtifactShare.json"
+        },
+        "invite": {
+          "$ref": "ArtifactInvite.json"
+        },
+        "address": {
+          "type": "string"
+        },
+        "replaced": {
+          "type": "boolean"
+        },
+        "renewed": {
+          "type": "boolean"
+        },
+        "invites": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactInvite.json"
+          }
+        }
+      },
+      "required": ["invites"],
+      "description": "What a share or an invite made. A share carries the address it answers on, which exists on this\none response and nowhere else for a link; `replaced` says a link retired the one before it, and\n`renewed` that an address already held a share and its expiry moved instead."
+    },
+    "ArtifactLinkExtended": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactLinkExtended.json",
+      "type": "object",
+      "properties": {
+        "share": {
+          "$ref": "ArtifactShare.json"
+        },
+        "invites": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactInvite.json"
+          }
+        }
+      },
+      "required": ["share", "invites"]
+    },
+    "ArtifactSharesRevoked": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactSharesRevoked.json",
+      "type": "object",
+      "properties": {
+        "revoked": {
+          "type": "integer"
+        },
+        "shares": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactShare.json"
+          }
+        },
+        "invites": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactInvite.json"
+          }
+        }
+      },
+      "required": ["revoked", "shares", "invites"]
     },
     "InboxPost": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
