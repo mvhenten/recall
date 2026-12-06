@@ -39,7 +39,11 @@ export const actorRefusal = (rule: string): { ok: false; status: 403; error: str
   error: rule,
 });
 
-export const checkDriver = (tx: TenantTx, caller: Caller, sessionId?: string): ReturnType<typeof actorRefusal> | null => {
+export const checkDriver = (
+  tx: TenantTx,
+  caller: Caller,
+  sessionId?: string,
+): ReturnType<typeof actorRefusal> | null => {
   const seat = tx
     .select({ signInId: workDriverSeat.signInId })
     .from(workDriverSeat)
