@@ -70,7 +70,7 @@ const CardDetail = ({
           params={{ id: parent }}
           resetScroll={false}
           onClick={onOpen}
-          search
+          search={(current) => ({ ...current, project: projectId ?? current.project })}
           className="w-fit underline underline-offset-2"
         >
           {titleOf(parent) ?? "Parent item"}
@@ -167,7 +167,7 @@ export const WorkCard = ({
         params={{ id: item.itemId }}
         resetScroll={false}
         onClick={open}
-        search
+        search={(current) => ({ ...current, project: projectId ?? current.project })}
         draggable={false}
         aria-describedby={detailId}
         className="work-card-face"
