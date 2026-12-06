@@ -2163,12 +2163,6 @@ model ChatAgentParty {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model DriverSeatParty {
-  kind: "DriverSeat";
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ItemOwnerTarget {
   kind: "ItemOwner";
   itemId: ItemId;
@@ -2186,7 +2180,6 @@ union QuestionTarget {
   You: YouParty,
   Session: SessionParty,
   ChatAgent: ChatAgentParty,
-  DriverSeat: DriverSeatParty,
   ItemOwner: ItemOwnerTarget,
 }
 
@@ -2571,28 +2564,24 @@ model ColumnCreate {
   holds: ColumnHolds;
   @doc("Insert after this column. Omit to insert first.")
   after?: ColumnId;
-  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ColumnRename {
   name: ColumnName;
-  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ColumnOrder {
   columnIds: ColumnId[];
-  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ColumnVisibility {
   hidden: boolean;
-  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
@@ -2775,8 +2764,6 @@ enum ReferenceType {
 model IssueTarget {
   target: "Issue";
   uri: InboxLink;
-  repository: string;
-  number: int32;
 }
 
 @extension("additionalProperties", false)
@@ -2784,8 +2771,6 @@ model IssueTarget {
 model PullRequestTarget {
   target: "PullRequest";
   uri: InboxLink;
-  repository: string;
-  number: int32;
 }
 
 @extension("additionalProperties", false)
@@ -2829,23 +2814,6 @@ union ReferenceTarget {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model IssueState {
-  kind: "Issue";
-  state: "Open" | "Completed" | "NotPlanned";
-  readAt: safeint;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model PullRequestState {
-  kind: "PullRequest";
-  state: "Draft" | "Open" | "Merged" | "Closed";
-  review: "None" | "ChangesRequested" | "Approved";
-  readAt: safeint;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ArtifactState {
   kind: "Artifact";
   version: safeint;
@@ -2865,25 +2833,13 @@ model ItemTargetState {
   state: ItemState;
 }
 
-union KnownTargetState {
-  Issue: IssueState,
-  PullRequest: PullRequestState,
-  Artifact: ArtifactState,
-  File: FileState,
-  Item: ItemTargetState,
-}
-
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model UnknownState {
   kind: "Unknown";
-  lastKnown?: KnownTargetState;
-  readAt: safeint;
 }
 
 union TargetState {
-  Issue: IssueState,
-  PullRequest: PullRequestState,
   Artifact: ArtifactState,
   File: FileState,
   Item: ItemTargetState,
@@ -2942,7 +2898,6 @@ model Note {
   kind: NoteKind;
   text: NoteText;
   author: Party;
-  asDriver: boolean;
   createdAt: safeint;
 }
 
@@ -3115,58 +3070,6 @@ model ReferenceTargetList {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model SeatGrantHolder {
-  ...ChatAgentParty;
-  signInId: string;
-}
-
-@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
-union SeatHolder {
-  You: YouParty,
-  ChatAgent: SeatGrantHolder,
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model DriverSeat {
-  holder: SeatHolder;
-  since: safeint;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model DriverGrant {
-  signInId: string;
-  clientId: string;
-  clientName: string;
-  createdAt: safeint;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model DriverGrantList {
-  seat: DriverSeat;
-  grants: DriverGrant[];
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model SeatGrantTarget {
-  kind: "ChatAgent";
-  signInId: string;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model SeatTransfer {
-  @doc("A ChatAgent target names its grant by signInId. Recall supplies the client ID and name.")
-  to: YouParty | SeatGrantTarget;
-
-  ...WorkWriteContext;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
 model QuestionEntry {
   kind: "Question";
   questionId: InboxId;
@@ -3215,8 +3118,6 @@ model Decision {
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model DecisionQueue {
-  seat: DriverSeat;
-
   @doc("Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued.")
   @maxItems(maxListRows)
   entries: QueueEntry[];
@@ -3397,24 +3298,10 @@ interface WorkOperations<Mount = void> {
   ): ReferenceTargetList | Refusal;
 
   @get
-  @route("/work/seat")
-  op getDriverSeat(): DriverSeat | Refusal;
-
-  @doc("Read the seat and the Driver grants. Only the holder and the dashboard may read the grants.")
-  @get
-  @route("/work/seat/grants")
-  op listDriverGrants(): DriverGrantList | Refusal;
-
-  @doc("Transfer the seat to You or to a grant identified by its signInId. An unknown grant is refused.")
-  @post
-  @route("/work/seat/transfer")
-  op transferDriverSeat(@body input: SeatTransfer): DriverSeat | Refusal;
-
-  @get
   @route("/work/decisions")
   op getDecisionQueue(): DecisionQueue | Refusal;
 
-  @doc("The Driver answers the question and appends its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.")
+  @doc("Answer a question to You about an item and append its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.")
   @put
   @route("/inbox/{id}/decision")
   op decide(@path id: InboxId, @body input: DecideInput): Decision | Refusal;
@@ -3438,7 +3325,7 @@ interface WorkOperations<Mount = void> {
   op listThreads(
     @query box: "to-me" | "from-me" | "answered" | "archived",
     @query about?: ItemId,
-    @query targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat",
+    @query targetKind?: "You" | "Session" | "ChatAgent",
     @query targetId?: string,
     @query q?: string,
     @query unread?: boolean,
@@ -3473,11 +3360,6 @@ interface Work extends WorkOperations {}
 @useAuth([DashboardSignIn, DashboardRequestToken])
 @route("/dashboard/api/v2")
 interface DashboardWork extends WorkOperations {
-  @doc("Take away a Driver grant. If it holds the seat, the seat returns to You.")
-  @delete
-  @route("/work/seat/grants/{signInId}")
-  op revokeDriverGrant(@path signInId: DriverGrant.signInId): DriverSeat | Refusal;
-
   @doc("Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie.")
   @useAuth([DashboardSignIn, DashboardSocketToken])
   @get
@@ -3541,13 +3423,6 @@ interface DashboardWork extends WorkOperations {
 @@TypeSpec.OpenAPI.operationId(DashboardWork.removeReference, "dashboardRemoveReference");
 @@TypeSpec.OpenAPI.operationId(Work.searchReferenceTargets, "searchReferenceTargets");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.searchReferenceTargets, "dashboardSearchReferenceTargets");
-@@TypeSpec.OpenAPI.operationId(Work.getDriverSeat, "getDriverSeat");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.getDriverSeat, "dashboardGetDriverSeat");
-@@TypeSpec.OpenAPI.operationId(Work.listDriverGrants, "listDriverGrants");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.listDriverGrants, "dashboardListDriverGrants");
-@@TypeSpec.OpenAPI.operationId(Work.transferDriverSeat, "transferDriverSeat");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.transferDriverSeat, "dashboardTransferDriverSeat");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.revokeDriverGrant, "dashboardRevokeDriverGrant");
 @@TypeSpec.OpenAPI.operationId(Work.getDecisionQueue, "getDecisionQueue");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.getDecisionQueue, "dashboardGetDecisionQueue");
 @@TypeSpec.OpenAPI.operationId(Work.decide, "decide");

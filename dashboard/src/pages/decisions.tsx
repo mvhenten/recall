@@ -4,7 +4,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import type { Schemas } from "../api";
 import { AssignPicker } from "../components/assign-picker";
-import { Loading, Note, PageHeader, Problem } from "../components/parts";
+import { Loading, PageHeader, Problem } from "../components/parts";
 import { ThreadActions, ThreadConversation } from "../components/thread";
 import { ThreadBatch } from "../components/thread-batch";
 import { useTriageCommands, useTriageRows } from "../components/triage";
@@ -86,19 +86,8 @@ const QuestionPreview = ({ entry, active }: { entry: Schemas["QuestionEntry"]; a
   );
 };
 
-const EntryPreview = ({
-  entry,
-  holder,
-  waiting,
-  active,
-}: {
-  entry: Entry;
-  holder: Schemas["SeatHolder"];
-  waiting: boolean;
-  active: boolean;
-}) => {
+const EntryPreview = ({ entry, waiting, active }: { entry: Entry; waiting: boolean; active: boolean }) => {
   const [assigning, setAssigning] = useState(false);
-  const driver = holder.kind === "You";
   const item = itemOf(entry);
   return (
     <section
@@ -126,7 +115,7 @@ const EntryPreview = ({
         <QuestionPreview entry={entry} active={active} />
       ) : (
         <Sheet open={assigning} onOpenChange={setAssigning}>
-          {driver && waiting && (
+          {waiting && (
             <SheetTrigger asChild>
               <Button size="sm" className="h-11 justify-self-start sm:h-8">
                 Assign
@@ -254,7 +243,7 @@ const History = ({
   );
 };
 
-const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
+const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
   const [picked, setPicked] = useState<Entry | null | undefined>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyPicked, setHistoryPicked] = useState<number>();
@@ -288,13 +277,7 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
     },
   ]);
   const preview = selected && (
-    <EntryPreview
-      key={`preview-${selectedKey}`}
-      entry={selected}
-      holder={seat.holder}
-      waiting={waiting}
-      active={selectedKey === focused}
-    />
+    <EntryPreview key={`preview-${selectedKey}`} entry={selected} waiting={waiting} active={selectedKey === focused} />
   );
 
   return (
@@ -304,7 +287,7 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
     >
       {entries.length === 0 && (
         <p className="rounded-pm-sm border border-border bg-card p-4 text-muted-foreground lg:col-start-1">
-          Nothing is waiting on the Driver.
+          Nothing is waiting.
         </p>
       )}
       {[
@@ -374,18 +357,9 @@ export const DecisionsPage = () => {
         : plural(count, "entry", "entries");
   return (
     <>
-      <PageHeader title="Decisions" description={waiting && `${waiting} waiting on the Driver, oldest first`} />
+      <PageHeader title="Decisions" description={waiting && `${waiting} waiting, oldest first`} />
       {queue.isError && <Problem error={queue.error} />}
       {queue.isPending && <Loading />}
-      {queue.data?.seat.holder.kind === "ChatAgent" && (
-        <div className="mb-3">
-          <Note>
-            <span className="wrap-anywhere">
-              Read only · {queue.data.seat.holder.clientName} holds the Driver seat.
-            </span>
-          </Note>
-        </div>
-      )}
       {queue.data && <Queue {...queue.data} />}
     </>
   );

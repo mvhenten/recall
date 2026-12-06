@@ -2093,87 +2093,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "work_driver_grants": {
-      "name": "work_driver_grants",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "sign_in_id": {
-          "name": "sign_in_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "client_name": {
-          "name": "client_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "work_driver_grants_user_id_sign_in_id_pk": {
-          "columns": ["user_id", "sign_in_id"],
-          "name": "work_driver_grants_user_id_sign_in_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "work_driver_seat": {
-      "name": "work_driver_seat",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "sign_in_id": {
-          "name": "sign_in_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "since": {
-          "name": "since",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "work_epic_reviews": {
       "name": "work_epic_reviews",
       "columns": {
@@ -2241,35 +2160,6 @@
         "work_foremen_user_id_item_id_pk": {
           "columns": ["user_id", "item_id"],
           "name": "work_foremen_user_id_item_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "work_harness_sign_ins": {
-      "name": "work_harness_sign_ins",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "sign_in_id": {
-          "name": "sign_in_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "work_harness_sign_ins_user_id_sign_in_id_pk": {
-          "columns": ["user_id", "sign_in_id"],
-          "name": "work_harness_sign_ins_user_id_sign_in_id_pk"
         }
       },
       "uniqueConstraints": {},
@@ -2587,37 +2477,9 @@
           "notNull": true,
           "autoincrement": false
         },
-        "uri": {
-          "name": "uri",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "target": {
           "name": "target",
           "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "read_at": {
-          "name": "read_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "readable": {
-          "name": "readable",
-          "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -2943,13 +2805,6 @@
         "actor_id": {
           "name": "actor_id",
           "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "as_driver": {
-          "name": "as_driver",
-          "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false

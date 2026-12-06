@@ -29,21 +29,6 @@ CREATE TABLE `work_decisions` (
 	PRIMARY KEY(`user_id`, `question_id`)
 );
 --> statement-breakpoint
-CREATE TABLE `work_driver_grants` (
-	`user_id` text NOT NULL,
-	`sign_in_id` text NOT NULL,
-	`client_id` text NOT NULL,
-	`client_name` text NOT NULL,
-	`created_at` integer NOT NULL,
-	PRIMARY KEY(`user_id`, `sign_in_id`)
-);
---> statement-breakpoint
-CREATE TABLE `work_driver_seat` (
-	`user_id` text PRIMARY KEY NOT NULL,
-	`sign_in_id` text NOT NULL,
-	`since` integer NOT NULL
-);
---> statement-breakpoint
 CREATE TABLE `work_epic_reviews` (
 	`user_id` text NOT NULL,
 	`item_id` text NOT NULL,
@@ -56,12 +41,6 @@ CREATE TABLE `work_foremen` (
 	`item_id` text NOT NULL,
 	`session_id` text NOT NULL,
 	PRIMARY KEY(`user_id`, `item_id`)
-);
---> statement-breakpoint
-CREATE TABLE `work_harness_sign_ins` (
-	`user_id` text NOT NULL,
-	`sign_in_id` text NOT NULL,
-	PRIMARY KEY(`user_id`, `sign_in_id`)
 );
 --> statement-breakpoint
 CREATE TABLE `work_item_columns` (
@@ -120,11 +99,7 @@ CREATE TABLE `work_projects` (
 CREATE TABLE `work_reference_targets` (
 	`user_id` text NOT NULL,
 	`target_id` text NOT NULL,
-	`uri` text NOT NULL,
 	`target` text NOT NULL,
-	`state` text NOT NULL,
-	`read_at` integer NOT NULL,
-	`readable` integer NOT NULL,
 	PRIMARY KEY(`user_id`, `target_id`)
 );
 --> statement-breakpoint
@@ -183,7 +158,6 @@ CREATE TABLE `work_timeline` (
 	`text` text NOT NULL,
 	`actor_kind` text NOT NULL,
 	`actor_id` text NOT NULL,
-	`as_driver` integer NOT NULL,
 	`detail` text NOT NULL,
 	`at` integer NOT NULL,
 	PRIMARY KEY(`user_id`, `item_id`, `seq`)

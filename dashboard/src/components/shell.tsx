@@ -21,7 +21,6 @@ import { PAGES, PM_TABS } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
 import { useWorkEvents } from "../use-work-events";
 import { CommandMenu } from "./command-menu";
-import { DriverSeatCandidates } from "./driver-seat";
 import { Logo } from "./logo";
 import { Problem } from "./parts";
 import { Shortcuts } from "./shortcuts";
@@ -226,25 +225,6 @@ export const Shell = () => {
     "/inbox": inbox.data?.nextCursor ? `${inbox.data.threads.length}+` : inbox.data?.threads.length,
     "/decisions": decisionsCount === PM_COUNT_LIMIT ? `${decisionsCount}+` : decisionsCount,
   };
-  const holder = decisions.data?.seat.holder;
-  const driverLabel = `Driver ${holder?.kind === "ChatAgent" ? holder.clientName : holder ? "You" : decisions.isError ? "unavailable" : "…"}`;
-  const [seatOpen, setSeatOpen] = useState(false);
-  const seatTrigger = useRef<HTMLButtonElement>(null);
-  const driverChip = (
-    <button
-      type="button"
-      aria-haspopup="dialog"
-      aria-expanded={seatOpen}
-      className="tint h-11 min-w-0 max-w-full cursor-pointer truncate rounded-pm-sm px-2.5 text-sm hover:opacity-90 sm:h-8 [--c:var(--pm-state-open)]"
-      title={driverLabel}
-      onClick={(event) => {
-        seatTrigger.current = event.currentTarget;
-        setSeatOpen(true);
-      }}
-    >
-      {driverLabel}
-    </button>
-  );
   const pmPage = useMatches({
     select: (matches) => matches.some(({ routeId }) => PM_TABS.some(({ to }) => to === routeId)),
   });
@@ -344,7 +324,6 @@ export const Shell = () => {
                   {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
                 </Button>
               </Tooltip>
-              <div className="flex min-w-0 basis-full justify-center">{driverChip}</div>
             </header>
             <Nav collapsed={collapsed} counts={counts} />
             <SidebarFoot collapsed={collapsed} onSearch={openMenu} onKeys={() => setKeys(true)} me={me.data} />
@@ -358,7 +337,6 @@ export const Shell = () => {
               <Button variant="ghost" size="icon" className="ml-auto" onClick={openMenu} aria-label="Jump to">
                 <SearchIcon />
               </Button>
-              {driverChip}
               <ThemeMenu />
             </header>
             {lapsed && <SignedOutBanner />}
@@ -370,18 +348,6 @@ export const Shell = () => {
           </div>
         </div>
         {pmPage && <Nav bottom counts={counts} />}
-        <Sheet open={seatOpen} onOpenChange={setSeatOpen}>
-          <SheetContent
-            title="Driver seat"
-            description="Give a Driver grant from the connector’s consent page."
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              seatTrigger.current?.focus();
-            }}
-          >
-            <DriverSeatCandidates />
-          </SheetContent>
-        </Sheet>
         <Sheet open={phoneNav} onOpenChange={setPhoneNav}>
           <SheetContent title={<Brand collapsed={false} />} side="left" className="gap-6">
             <Nav counts={counts} onGo={() => setPhoneNav(false)} />

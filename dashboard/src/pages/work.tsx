@@ -128,10 +128,6 @@ export const WorkPage = () => {
     queryKey: [...boardKey, "columns"],
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/columns", { signal })),
   });
-  const seat = useQuery({
-    queryKey: [...boardKey, "seat"],
-    queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/seat", { signal })),
-  });
   const projects = useQuery(projectsQuery(level));
   const epics = useQuery({ ...cardsQuery("Epic", {}), enabled: byEpic });
   const lanes: Lane[] = byEpic
@@ -183,7 +179,6 @@ export const WorkPage = () => {
   const hiddenIds = new Set(hidden.map(({ columnId }) => columnId));
   const hiddenByLane = rows.map((row) => (row.data ?? []).filter(({ column }) => hiddenIds.has(column)));
   const styles = columnStyles(columns.data?.columns ?? []);
-  const driver = seat.data?.holder.kind === "You";
   const laneSource = byEpic ? epics : projects;
   const toggleDone = (columnId: string) => {
     const next = new Set(expanded);
@@ -266,7 +261,6 @@ export const WorkPage = () => {
         onOpen?.();
       }}
       columns={visible}
-      driver={driver}
       projectId={lane.project?.project.projectId}
       titleOf={titleOf}
       moving={move.isPending}
@@ -278,7 +272,7 @@ export const WorkPage = () => {
     typeof sheet === "object" && "hidden" in sheet ? lanes.findIndex(({ id }) => id === sheet.hidden) : -1;
   const hiddenLane = lanes[hiddenLaneIndex];
   const hiddenCards = hiddenByLane[hiddenLaneIndex] ?? [];
-  const boardError = columns.error ?? laneSource.error ?? seat.error;
+  const boardError = columns.error ?? laneSource.error;
 
   return (
     <>
@@ -288,7 +282,7 @@ export const WorkPage = () => {
         className={cn(itemId && "work-board-tools")}
         actions={
           <>
-            <ColumnsSheet columns={columns.data?.columns} driver={driver} />
+            <ColumnsSheet columns={columns.data?.columns} />
             <Button size="sm" className="max-sm:h-11" onClick={() => setSheet("new")}>
               <PlusIcon /> New project
             </Button>

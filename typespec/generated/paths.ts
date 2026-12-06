@@ -232,7 +232,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** @description The Driver answers the question and appends its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts. */
+    /** @description Answer a question to You about an item and append its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts. */
     put: operations["dashboardDecide"];
     post?: never;
     delete?: never;
@@ -884,73 +884,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/seat": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["dashboardGetDriverSeat"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/dashboard/api/v2/work/seat/grants": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** @description Read the seat and the Driver grants. Only the holder and the dashboard may read the grants. */
-    get: operations["dashboardListDriverGrants"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/dashboard/api/v2/work/seat/grants/{signInId}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    post?: never;
-    /** @description Take away a Driver grant. If it holds the seat, the seat returns to You. */
-    delete: operations["dashboardRevokeDriverGrant"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/dashboard/api/v2/work/seat/transfer": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** @description Transfer the seat to You or to a grant identified by its signInId. An unknown grant is refused. */
-    post: operations["dashboardTransferDriverSeat"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/v2/artifacts": {
     parameters: {
       query?: never;
@@ -1264,7 +1197,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** @description The Driver answers the question and appends its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts. */
+    /** @description Answer a question to You about an item and append its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts. */
     put: operations["decide"];
     post?: never;
     delete?: never;
@@ -2000,56 +1933,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v2/work/seat": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["getDriverSeat"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v2/work/seat/grants": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** @description Read the seat and the Driver grants. Only the holder and the dashboard may read the grants. */
-    get: operations["listDriverGrants"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v2/work/seat/transfer": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** @description Transfer the seat to You or to a grant identified by its signInId. An unknown grant is refused. */
-    post: operations["transferDriverSeat"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
 }
 export interface webhooks {
   "answer.posted": {
@@ -2473,7 +2356,6 @@ export interface components {
       holds: components["schemas"]["ColumnHolds"];
       /** @description Insert after this column. Omit to insert first. */
       after?: components["schemas"]["ColumnId"];
-      sessionId?: string;
     };
     /** @enum {string} */
     ColumnHolds: "Open" | "Done";
@@ -2481,15 +2363,12 @@ export interface components {
     ColumnName: string;
     ColumnOrder: {
       columnIds: components["schemas"]["ColumnId"][];
-      sessionId?: string;
     };
     ColumnRename: {
       name: components["schemas"]["ColumnName"];
-      sessionId?: string;
     };
     ColumnVisibility: {
       hidden: boolean;
-      sessionId?: string;
     };
     CreateItemRequest: {
       item:
@@ -2540,7 +2419,6 @@ export interface components {
       decidedAt: number;
     };
     DecisionQueue: {
-      seat: components["schemas"]["DriverSeat"];
       /** @description Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued. */
       entries: components["schemas"]["QueueEntry"][];
       /** @description Decisions from the last seven days, newest first. Only the newest 100 are returned. */
@@ -2590,29 +2468,6 @@ export interface components {
        * @enum {string}
        */
       state: "DoneMet";
-    };
-    DriverGrant: {
-      signInId: string;
-      clientId: string;
-      clientName: string;
-      /** Format: int64 */
-      createdAt: number;
-    };
-    DriverGrantList: {
-      seat: components["schemas"]["DriverSeat"];
-      grants: components["schemas"]["DriverGrant"][];
-    };
-    DriverSeat: {
-      holder: components["schemas"]["SeatHolder"];
-      /** Format: int64 */
-      since: number;
-    };
-    DriverSeatParty: {
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      kind: "DriverSeat";
     };
     Drop: {
       /** @enum {string} */
@@ -2960,21 +2815,10 @@ export interface components {
       renewed: boolean;
       invites: components["schemas"]["ArtifactInvite"][];
     };
-    IssueState: {
-      /** @enum {string} */
-      kind: "Issue";
-      /** @enum {string} */
-      state: "Open" | "Completed" | "NotPlanned";
-      /** Format: int64 */
-      readAt: number;
-    };
     IssueTarget: {
       /** @enum {string} */
       target: "Issue";
       uri: components["schemas"]["InboxLink"];
-      repository: string;
-      /** Format: int32 */
-      number: number;
     };
     Item: components["schemas"]["TaskItem"] | components["schemas"]["StoryItem"] | components["schemas"]["EpicItem"];
     ItemAssignment: components["schemas"]["AssignOwner"] | components["schemas"]["AssignForeman"];
@@ -3085,12 +2929,6 @@ export interface components {
       | components["schemas"]["Drop"];
     /** Format: uri */
     ItemUri: string;
-    KnownTargetState:
-      | components["schemas"]["IssueState"]
-      | components["schemas"]["PullRequestState"]
-      | components["schemas"]["ArtifactState"]
-      | components["schemas"]["FileState"]
-      | components["schemas"]["ItemTargetState"];
     LabelBook: {
       hosts: components["schemas"]["LabelEntry"][];
       accounts: components["schemas"]["LabelEntry"][];
@@ -3304,7 +3142,6 @@ export interface components {
       kind: components["schemas"]["NoteKind"];
       text: components["schemas"]["NoteText"];
       author: components["schemas"]["Party"];
-      asDriver: boolean;
       /** Format: int64 */
       createdAt: number;
     };
@@ -3480,23 +3317,10 @@ export interface components {
     ProjectState: "Open" | "Archived";
     /** Format: int32 */
     PromptCount: number;
-    PullRequestState: {
-      /** @enum {string} */
-      kind: "PullRequest";
-      /** @enum {string} */
-      state: "Draft" | "Open" | "Merged" | "Closed";
-      /** @enum {string} */
-      review: "None" | "ChangesRequested" | "Approved";
-      /** Format: int64 */
-      readAt: number;
-    };
     PullRequestTarget: {
       /** @enum {string} */
       target: "PullRequest";
       uri: components["schemas"]["InboxLink"];
-      repository: string;
-      /** Format: int32 */
-      number: number;
     };
     QuestionEntry: {
       /**
@@ -3515,7 +3339,6 @@ export interface components {
       | components["schemas"]["YouParty"]
       | components["schemas"]["SessionParty"]
       | components["schemas"]["ChatAgentParty"]
-      | components["schemas"]["DriverSeatParty"]
       | components["schemas"]["ItemOwnerTarget"];
     QueueEntry:
       | components["schemas"]["QuestionEntry"]
@@ -3686,27 +3509,6 @@ export interface components {
       count: number;
       results: components["schemas"]["MemoryHit"][];
       scopes: components["schemas"]["ScopeCount"][];
-    };
-    SeatGrantHolder: {
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      kind: "ChatAgent";
-      clientId: string;
-      clientName: string;
-      signInId: string;
-    };
-    SeatGrantTarget: {
-      /** @enum {string} */
-      kind: "ChatAgent";
-      signInId: string;
-    };
-    SeatHolder: components["schemas"]["YouParty"] | components["schemas"]["SeatGrantHolder"];
-    SeatTransfer: {
-      /** @description A ChatAgent target names its grant by signInId. Recall supplies the client ID and name. */
-      to: components["schemas"]["YouParty"] | components["schemas"]["SeatGrantTarget"];
-      sessionId?: string;
     };
     SendMessage: {
       /** @enum {string} */
@@ -3931,8 +3733,6 @@ export interface components {
       sessionId: string;
     };
     TargetState:
-      | components["schemas"]["IssueState"]
-      | components["schemas"]["PullRequestState"]
       | components["schemas"]["ArtifactState"]
       | components["schemas"]["FileState"]
       | components["schemas"]["ItemTargetState"]
@@ -4094,9 +3894,6 @@ export interface components {
     UnknownState: {
       /** @enum {string} */
       kind: "Unknown";
-      lastKnown?: components["schemas"]["KnownTargetState"];
-      /** Format: int64 */
-      readAt: number;
     };
     Unowned: {
       /** @enum {string} */
@@ -5527,7 +5324,7 @@ export interface operations {
       query: {
         box: "to-me" | "from-me" | "answered" | "archived";
         about?: components["schemas"]["ItemId"];
-        targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat";
+        targetKind?: "You" | "Session" | "ChatAgent";
         targetId?: string;
         q?: string;
         unread?: boolean;
@@ -9136,308 +8933,6 @@ export interface operations {
       };
     };
   };
-  dashboardGetDriverSeat: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DriverSeat"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  dashboardListDriverGrants: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DriverGrantList"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  dashboardRevokeDriverGrant: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        signInId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DriverSeat"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  dashboardTransferDriverSeat: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["SeatTransfer"];
-      };
-    };
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DriverSeat"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
   listArtifacts: {
     parameters: {
       query?: {
@@ -11078,7 +10573,7 @@ export interface operations {
       query: {
         box: "to-me" | "from-me" | "answered" | "archived";
         about?: components["schemas"]["ItemId"];
-        targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat";
+        targetKind?: "You" | "Session" | "ChatAgent";
         targetId?: string;
         q?: string;
         unread?: boolean;
@@ -14782,232 +14277,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ReferenceTargetList"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  getDriverSeat: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DriverSeat"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  listDriverGrants: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DriverGrantList"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  transferDriverSeat: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["SeatTransfer"];
-      };
-    };
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DriverSeat"];
         };
       };
       /** @description The server could not understand the request due to invalid syntax. */

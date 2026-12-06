@@ -314,20 +314,19 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
   };
 };
 
-export const listItems = async (
+export const listItems = (
   db: TenantDb,
   userId: string,
   filters: Omit<ListFilters, "cursor">,
   before: Cursor,
   now: number,
-): Promise<ItemPage> => {
+): ItemPage => {
   const rows = readCards<ReadCard>(db, userId, now, filters, before);
   const page = rows.slice(0, ITEM_PAGE);
-  const targets = await resolveTargets(
+  const targets = resolveTargets(
     db,
     userId,
     page.map(({ itemId }) => itemId),
-    now,
   );
   const last = page.at(-1);
   return {
@@ -336,17 +335,17 @@ export const listItems = async (
   };
 };
 
-export const getItem = async (
+export const getItem = (
   db: TenantDb,
   userId: string,
   itemId: string,
   targetId: string,
   now: number,
-): Promise<ItemDetail | null> => {
+): ItemDetail | null => {
   const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, { itemId, targetId });
   if (row === undefined) return null;
   const sessions: SessionRow[] = JSON.parse(row.boundSessions);
-  const links = (await resolveTargets(db, userId, [itemId], now)).get(itemId) ?? [];
+  const links = resolveTargets(db, userId, [itemId]).get(itemId) ?? [];
   return {
     ...cardOf(row, now, links),
     ancestors: JSON.parse(row.ancestors) as ItemRef[],

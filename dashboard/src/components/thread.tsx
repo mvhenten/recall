@@ -15,8 +15,6 @@ const targetName = (target: Message["target"]): string => {
   switch (target?.kind) {
     case "You":
       return "You";
-    case "DriverSeat":
-      return "Driver seat";
     case "ChatAgent":
       return target.clientName;
     case "Session":
@@ -63,6 +61,15 @@ export const ThreadConversation = ({ message, replies }: Schemas["InboxThread"])
 };
 
 const defaultOptions = ["Yes", "No"];
+
+// The one rule for the row and the preview: an open question to You about an item is answered by
+// Decide, whatever the readerRole badge says (it reads Sender when You asked You), so its answer and
+// Decision note commit together. Any other open question to You is answered by its target.
+export const answerAction = (message: Message): "answer" | "decide" | undefined => {
+  if (!isOpen(message) || message.target?.kind !== "You") return undefined;
+  if (message.about !== null) return "decide";
+  return message.readerRole === "Target" ? "answer" : undefined;
+};
 const actionLabel = { answer: "Answer", decide: "Decide", reply: "Reply" };
 
 const useThreadWrite = ({ id, subject }: Message) =>
@@ -79,10 +86,12 @@ const useThreadWrite = ({ id, subject }: Message) =>
         }),
       );
     },
-    onSuccess: (_data, _variables, _result, { client }) =>
+    onSuccess: (_data, { action }, _result, { client }) =>
       Promise.all([
         client.invalidateQueries({ queryKey: ["pm", "inbox"] }),
         client.invalidateQueries({ queryKey: ["pm", "decisions"] }),
+        // Decide also appends the Decision note to the item.
+        action === "decide" && client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
       ]),
   });
 
@@ -123,10 +132,12 @@ const OptionButtons = ({
 
 export const ThreadOptions = ({
   message,
+  action,
   active,
   onPick,
 }: {
   message: Message;
+  action: "answer" | "decide";
   active: boolean;
   onPick: () => void;
 }) => {
@@ -135,12 +146,12 @@ export const ThreadOptions = ({
   const disabled = write.isPending || signedOut;
   const send = (body: string) => {
     onPick();
-    write.mutate({ action: "answer", body });
+    write.mutate({ action, body });
   };
   const choices = choicesOf(message.options);
   const commands = choices.map(
     (body, index): TriageCommand => ({
-      label: `${actionLabel.answer}: ${body}`,
+      label: `${actionLabel[action]}: ${body}`,
       keys: [
         ...(index < 6 ? [String(index + 1)] : []),
         ...(body.toLowerCase() === "yes" ? ["y"] : body.toLowerCase() === "no" ? ["n"] : []),
@@ -157,7 +168,7 @@ export const ThreadOptions = ({
               ? []
               : [
                   {
-                    label: `${actionLabel.answer}: ${body}`,
+                    label: `${actionLabel[action]}: ${body}`,
                     keys: [body === "Yes" ? "y" : "n"],
                     run: () => send(body),
                   },
@@ -170,7 +181,7 @@ export const ThreadOptions = ({
     <div className="grid gap-2 pb-1.5 pl-9">
       {write.isError && <WriteProblem error={write.error} />}
       <div className="flex flex-wrap gap-1">
-        <OptionButtons options={message.options} action="answer" disabled={disabled} send={send} />
+        <OptionButtons options={message.options} action={action} disabled={disabled} send={send} />
       </div>
     </div>
   );
@@ -180,9 +191,7 @@ export const ThreadActions = ({ message, active }: { message: Message; active: b
   const signedOut = useSignedOut();
   const open = isOpen(message);
   const sender = message.readerRole === "Sender";
-  const target = message.readerRole === "Target";
-  const driver = target && message.target?.kind === "DriverSeat";
-  const primary = open && target && (driver ? "decide" : message.target?.kind === "You" ? "answer" : null);
+  const primary = answerAction(message);
   const [reply, setReply] = useState(false);
   const field = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   const mode = primary && !reply ? primary : "reply";

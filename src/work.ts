@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, inArray, max, ne, notExists, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { components } from "../typespec/generated/paths";
 import { artifactReviewFields, getArtifact } from "./artifact-store";
@@ -10,11 +10,8 @@ import { artifacts, sessionHistory, sessions } from "./schema/tenant";
 import {
   workBoardColumns,
   workChangeSeq,
-  workDriverGrants,
-  workDriverSeat,
   workEpicReviews,
   workForemen,
-  workHarnessSignIns,
   workItemColumns,
   workItems,
   workOwners,
@@ -85,23 +82,6 @@ export const resolveParty = (tx: TenantTx, caller: Caller, sessionId?: string): 
     : { partyKind: "you", partyId: "" };
 };
 
-export const checkDriver = (tx: TenantTx, caller: Caller, sessionId?: string): Refusal | null => {
-  const seat = readDriverSeat(tx, caller.userId);
-  const { via } = caller;
-  if (sessionId === undefined) {
-    if (via.kind === "dashboard" && seat === undefined) return null;
-    if (
-      via.kind === "connector" &&
-      seat?.signInId === via.signInId &&
-      eligibleDriverGrant(tx, caller.userId, via.signInId)
-    )
-      return null;
-  }
-
-  const holder = seat?.clientName ?? "You";
-  return refusal(403, `Driver action: the Driver seat is held by ${holder}`);
-};
-
 export const bumpWorkChangeSeq = (tx: TenantTx, userId: string): number =>
   tx
     .insert(workChangeSeq)
@@ -109,81 +89,6 @@ export const bumpWorkChangeSeq = (tx: TenantTx, userId: string): number =>
     .onConflictDoUpdate({ target: workChangeSeq.userId, set: { seq: sql`${workChangeSeq.seq} + 1` } })
     .returning({ seq: workChangeSeq.seq })
     .get().seq;
-
-const grantKey = (userId: string, signInId: string) =>
-  and(eq(workDriverGrants.userId, userId), eq(workDriverGrants.signInId, signInId));
-
-export const readDriverSeat = (tx: TenantDb | TenantTx, userId: string) =>
-  tx
-    .select({
-      signInId: workDriverSeat.signInId,
-      clientId: workDriverGrants.clientId,
-      clientName: workDriverGrants.clientName,
-      since: workDriverSeat.since,
-    })
-    .from(workDriverSeat)
-    .innerJoin(
-      workDriverGrants,
-      and(eq(workDriverGrants.userId, workDriverSeat.userId), eq(workDriverGrants.signInId, workDriverSeat.signInId)),
-    )
-    .where(eq(workDriverSeat.userId, userId))
-    .get();
-
-export type DriverSeatRow = ReturnType<typeof readDriverSeat>;
-
-export const eligibleDriverGrant = (tx: TenantTx, userId: string, signInId: string) =>
-  tx
-    .select({ clientId: workDriverGrants.clientId })
-    .from(workDriverGrants)
-    .where(
-      and(
-        grantKey(userId, signInId),
-        notExists(
-          tx
-            .select()
-            .from(workSessionCredentials)
-            .where(
-              and(
-                eq(workSessionCredentials.userId, userId),
-                eq(workSessionCredentials.viaKind, "connector"),
-                eq(workSessionCredentials.credentialId, signInId),
-              ),
-            ),
-        ),
-        notExists(
-          tx
-            .select()
-            .from(workHarnessSignIns)
-            .where(and(eq(workHarnessSignIns.userId, userId), eq(workHarnessSignIns.signInId, signInId))),
-        ),
-      ),
-    )
-    .get();
-
-export const removeDriverGrant = (tx: TenantTx, userId: string, signInId: string): number | undefined => {
-  const removed = tx
-    .delete(workDriverGrants)
-    .where(grantKey(userId, signInId))
-    .returning({
-      signInId: workDriverGrants.signInId,
-    })
-    .get();
-  if (removed === undefined) return undefined;
-  tx.delete(workDriverSeat)
-    .where(and(eq(workDriverSeat.userId, userId), eq(workDriverSeat.signInId, signInId)))
-    .run();
-  return bumpWorkChangeSeq(tx, userId);
-};
-
-export const recordHarnessEvidence = (
-  tx: TenantTx,
-  { userId, via }: Caller,
-  sessionId: string | undefined,
-): number | undefined => {
-  if (sessionId === undefined || via.kind !== "connector") return undefined;
-  tx.insert(workHarnessSignIns).values({ userId, signInId: via.signInId }).onConflictDoNothing().run();
-  return removeDriverGrant(tx, userId, via.signInId);
-};
 
 type Item = components["schemas"]["Item"];
 type ItemState = components["schemas"]["ItemState"];
@@ -202,23 +107,9 @@ type ReferenceTarget = Reference["target"];
 type ReferenceType = Reference["type"];
 type ReferenceView = components["schemas"]["ReferenceView"];
 type TargetState = ReferenceView["state"];
-type KnownTargetState = Exclude<TargetState, { kind: "Unknown" }>;
-type GitHubTarget = Extract<ReferenceTarget, { target: "Issue" | "PullRequest" }>;
 
 type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
-export type WorkWrite<T> =
-  | { ok: true; value: T; change: WorkChange | null }
-  | Refusal
-  | (Refusal & { change: WorkChange });
-
-export const withEvidence = <T = never>(
-  result: Refusal | { ok: true; value: T },
-  evidence: number | undefined,
-): WorkWrite<T> => {
-  const change = evidence === undefined ? null : { seq: evidence, items: [], threads: [] };
-  if (result.ok) return { ...result, change };
-  return change === null ? result : { ...result, change };
-};
+export type WorkWrite<T> = { ok: true; value: T; change: WorkChange | null } | Refusal;
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -363,7 +254,7 @@ const setStoryParent = (tx: TenantTx, key: ItemKey, epicItemId: string | null): 
     .run();
 };
 
-type Actor = { party: ResolvedParty; asDriver: boolean; sessionId?: string };
+type Actor = { party: ResolvedParty; sessionId?: string };
 type Edit = Pick<components["schemas"]["EditEntry"], "field" | "oldValue" | "newValue">;
 type Transition = Pick<components["schemas"]["TransitionEntry"], "from" | "to">;
 type Assignment = Pick<components["schemas"]["AssignmentEntry"], "from" | "to">;
@@ -394,7 +285,6 @@ const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, en
         text: entry.entry === "Note" ? entry.text : "",
         actorKind: actor.party.partyKind,
         actorId: actor.party.partyId,
-        asDriver: actor.asDriver,
         detail: JSON.stringify(entry.entry === "Note" ? { sessionLabel } : { ...entry.detail, sessionLabel }),
         at,
       })),
@@ -466,47 +356,16 @@ export const settleBinding = (
     .set({ itemVersion: sql`${workItems.itemVersion} + 1`, lastMovementAt: now })
     .where(forItem(workItems, key))
     .run();
-  appendTimeline(tx, key, { party: { partyKind: "session", partyId: sessionId }, asDriver: false }, now, [
+  appendTimeline(tx, key, { party: { partyKind: "session", partyId: sessionId } }, now, [
     { entry: "Bind", detail: { sessionId, became: outcome } },
   ]);
   return itemId;
 };
 
-type ItemActorRule = {
-  allows: (item: ItemRoles, parent: ItemRoles | undefined, party: ResolvedParty) => boolean;
-  s5: Record<Item["kind"], string>;
-  checkKind?: (kind: Item["kind"]) => Refusal | null;
-};
-
-const assignmentS5 = {
-  Task: "only the task's owner, its parent's owner or foreman, or the Driver assigns its owner (S5)",
-  Epic: "only the epic's owner or the Driver assigns its owner (S5)",
-  Story: "only the Driver assigns a story's foreman (S5)",
-};
-
-const assignmentRule = (assignment: ItemAssignment): ItemActorRule => ({
-  allows: (item, parent, party) =>
-    item.kind !== "Story" && (ownsOrDirects(item, party) || (item.kind === "Task" && ownsOrDirects(parent, party))),
-  s5: assignmentS5,
-  checkKind: (kind) =>
-    (assignment.kind === "Foreman") === (kind === "Story")
-      ? null
-      : refusal(400, "a story takes a foreman and a task or epic takes an owner (S2)"),
-});
-
-const checkItemRule = (
-  tx: TenantTx,
-  caller: Caller,
-  actor: Actor,
-  kind: Item["kind"],
-  rule?: ItemActorRule,
-): Refusal | null => {
-  const wrongKind = rule?.checkKind?.(kind);
-  if (wrongKind) return wrongKind;
-  if (!actor.asDriver) return null;
-  const denied = checkDriver(tx, caller, actor.sessionId);
-  return denied && rule ? refusal(denied.status, `${denied.error}; ${rule.s5[kind]}`) : denied;
-};
+const assignmentKind = (assignment: ItemAssignment, kind: Item["kind"]): Refusal | null =>
+  (assignment.kind === "Foreman") === (kind === "Story")
+    ? null
+    : refusal(400, "a story takes a foreman and a task or epic takes an owner (S2)");
 
 const assign = (
   tx: TenantTx,
@@ -544,20 +403,15 @@ const editableItem = (
   caller: Caller,
   key: ItemKey,
   sessionId?: string,
-  { rule, allowDone = false }: { rule?: ItemActorRule; allowDone?: boolean } = {},
+  { assignment, allowDone = false }: { assignment?: ItemAssignment; allowDone?: boolean } = {},
 ) => {
   const item = readItem(tx, key);
   if (item === undefined) return refusal(404, `no item ${key.itemId}`);
   if (!allowDone && done(item)) return refusal(409, "item is done (S7)");
-  const party = resolveParty(tx, caller, sessionId);
-  const parent =
-    rule && item.kind === "Task" && item.parentItemId !== null
-      ? readItem(tx, { ...key, itemId: item.parentItemId })
-      : undefined;
-  const asDriver = !(rule?.allows(item, parent, party) ?? ownsOrDirects(item, party));
-  const actor = { party, asDriver, sessionId };
-  const denied = checkItemRule(tx, caller, actor, item.kind, rule);
-  return denied === null ? ({ ok: true, item, actor } as const) : denied;
+  const wrongKind = assignment && assignmentKind(assignment, item.kind);
+  if (wrongKind) return wrongKind;
+  const actor = { party: resolveParty(tx, caller, sessionId), sessionId };
+  return { ok: true, item, actor } as const;
 };
 
 export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): WorkWrite<Item> =>
@@ -598,12 +452,8 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     }
 
     const roles = { kind, owner: null, foremanId: null };
-    const rule = assignment === undefined ? undefined : assignmentRule(assignment);
-    const assignmentActor = { party, asDriver: rule !== undefined && !rule.allows(roles, parent, party), sessionId };
-    if (rule) {
-      const refused = checkItemRule(tx, caller, assignmentActor, kind, rule);
-      if (refused) return refused;
-    }
+    const wrongKind = assignment && assignmentKind(assignment, kind);
+    if (wrongKind) return wrongKind;
 
     const key = { userId, itemId: newId("itm_") };
     tx.insert(workItems)
@@ -626,11 +476,11 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
         .values({ ...key, reviewAt })
         .run();
 
-    const actor = { party, asDriver: false, sessionId };
+    const actor = { party, sessionId };
     appendTimeline(tx, key, actor, now, [
       { entry: "Edit", detail: { field: "title", oldValue: null, newValue: item.title } },
     ]);
-    if (assignment !== undefined) assign(tx, key, roles, assignmentActor, assignment, now);
+    if (assignment !== undefined) assign(tx, key, roles, actor, assignment, now);
     return writtenItem(tx, key, now);
   });
 
@@ -644,7 +494,7 @@ export const assignItem = (
   db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
     const { assignment, sessionId } = input;
-    const editable = editableItem(tx, caller, key, sessionId, { rule: assignmentRule(assignment) });
+    const editable = editableItem(tx, caller, key, sessionId, { assignment });
     if (!editable.ok) return editable;
     const { item, actor } = editable;
     assign(tx, key, item, actor, assignment, now);
@@ -816,8 +666,6 @@ export const editBoardColumns = (
   now: number,
 ): WorkWrite<BoardColumn | BoardColumns> =>
   db.transaction((tx): WorkWrite<BoardColumn | BoardColumns> => {
-    const refused = checkDriver(tx, caller, edit.sessionId);
-    if (refused) return refused;
     const { userId } = caller;
     let { columns } = listBoardColumns(tx, userId);
     const byId = new Map(columns.map((column) => [column.columnId, column]));
@@ -932,7 +780,7 @@ export const writeNote = (
   now: number,
 ): StoredNote => {
   const seq = appendTimeline(tx, key, actor, now, [{ entry: "Note", kind, text }]);
-  return { itemId: key.itemId, seq, kind, text, author: actor.party, asDriver: actor.asDriver, createdAt: now };
+  return { itemId: key.itemId, seq, kind, text, author: actor.party, createdAt: now };
 };
 
 export const appendNote = (
@@ -945,35 +793,26 @@ export const appendNote = (
   db.transaction((tx): WorkWrite<StoredNote> => {
     const { userId } = caller;
     const key = { userId, itemId };
-    const evidence = recordHarnessEvidence(tx, caller, sessionId);
     const item = readItem(tx, key);
-    if (item === undefined) return withEvidence(refusal(404, `no item ${itemId}`), evidence);
+    if (item === undefined) return refusal(404, `no item ${itemId}`);
 
     const party = resolveParty(tx, caller, sessionId);
-    const driverChoice = kind === "Choice" && item.owner?.kind === "you";
-    if (kind === "Choice" && !driverChoice && !ownsOrDirects(item, party)) {
-      return withEvidence(refusal(403, "only the item's owner or foreman writes Choice notes (N3)"), evidence);
+    if (kind === "Choice" && item.owner?.kind !== "you" && !ownsOrDirects(item, party)) {
+      return refusal(403, "only the item's owner or foreman writes Choice notes (N3)");
     }
     const sessionLed = item.kind === "Story" ? item.foremanId !== null : item.owner?.kind === "session";
-    const ancestorAuthority =
+    if (
       kind === "Supervisor" &&
-      (sessionLed || party.partyKind === "session") &&
-      ancestorsOf(tx, key).some((ancestor) => ownsOrDirects(ancestor, party));
-    if (kind === "Supervisor" && !ancestorAuthority && !sessionLed && party.partyKind === "session") {
-      return withEvidence(
-        refusal(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)"),
-        evidence,
-      );
-    }
-    const asDriver = kind === "Decision" || driverChoice || (kind === "Supervisor" && sessionLed && !ancestorAuthority);
-    if (asDriver) {
-      const denied = checkDriver(tx, caller, sessionId);
-      if (denied !== null) return withEvidence(denied, evidence);
+      !sessionLed &&
+      party.partyKind === "session" &&
+      !ancestorsOf(tx, key).some((ancestor) => ownsOrDirects(ancestor, party))
+    ) {
+      return refusal(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)");
     }
     return {
       ok: true,
-      value: writeNote(tx, key, { party, asDriver, sessionId }, { kind, text }, now),
-      change: { seq: evidence ?? bumpWorkChangeSeq(tx, userId), items: [itemId], threads: [] },
+      value: writeNote(tx, key, { party, sessionId }, { kind, text }, now),
+      change: { seq: bumpWorkChangeSeq(tx, userId), items: [itemId], threads: [] },
     };
   });
 
@@ -1019,17 +858,10 @@ const bytes = (text: string): number => utf8.encode(text).byteLength;
 const noteMarkdown = (kind: string, text: string): string => `**${kind}**\n\n${text}\n\n`;
 const omittedNotice = (count: number): string => (count === 0 ? "" : `Choice notes omitted: ${count}.\n\n`);
 
-const reviewLabel = ({ state, review }: components["schemas"]["PullRequestState"]): string =>
-  state === "Open" && review !== "None" ? review : state;
-
 const targetLabel = (state: TargetState): string => {
   switch (state.kind) {
     case "Unknown":
-      return state.lastKnown === undefined ? "Unknown" : `Unknown (last known: ${targetLabel(state.lastKnown)})`;
-    case "PullRequest":
-      return reviewLabel(state);
-    case "Issue":
-      return state.state;
+      return "Unknown";
     case "Item":
       return "reason" in state.state ? `${state.state.state} (${state.state.reason})` : state.state.state;
     case "Artifact":
@@ -1045,8 +877,7 @@ const briefReferences = (links: readonly ReferenceView[]): string =>
     : `References\n\n${links
         .map(({ reference, state }) => {
           const uri = reference.target.uri.replace(/[<>\s]/g, (char) => encodeURIComponent(char));
-          const read = "readAt" in state && state.readAt !== 0 ? ` (read ${isoOf(state.readAt)})` : "";
-          return `- ${reference.type}: <${uri}> — ${targetLabel(state)}${read}\n`;
+          return `- ${reference.type}: <${uri}> — ${targetLabel(state)}\n`;
         })
         .join("")}\n`;
 
@@ -1060,25 +891,18 @@ export const referenceRollup = (links: readonly ReferenceView[], itemState: Item
     switch (reference.type) {
       case "Implements":
         total++;
-        if (
-          (state.kind === "Issue" && state.state === "Completed") ||
-          (state.kind === "PullRequest" && state.state === "Merged") ||
-          (state.kind === "Item" && state.state.state === "DoneMet")
-        )
-          implemented++;
+        if (state.kind === "Item" && state.state.state === "DoneMet") implemented++;
         break;
       case "Blocks":
         if (
           !done &&
           (state.kind === "Unknown" ||
-            (state.kind === "Issue" && state.state === "Open") ||
-            (state.kind === "PullRequest" && (state.state === "Open" || state.state === "Draft")) ||
             (state.kind === "Item" && (state.state.state === "Open" || state.state.state === "Blocked")))
         )
           blocks++;
         break;
       case "Reviews":
-        reviews.push(targetLabel(state));
+        if (state.kind !== "File") reviews.push(targetLabel(state));
         break;
     }
   }
@@ -1090,8 +914,8 @@ export const referenceRollup = (links: readonly ReferenceView[], itemState: Item
   };
 };
 
-export const buildBrief = async (db: TenantDb, userId: string, itemId: string, now: number) => {
-  const links = (await resolveTargets(db, userId, [itemId], now)).get(itemId) ?? [];
+export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: number) => {
+  const links = resolveTargets(db, userId, [itemId]).get(itemId) ?? [];
 
   return db.transaction((tx): { ok: true; value: Brief } | { ok: false; status: 404 | 413; error: string } => {
     const key = { userId, itemId };
@@ -1224,7 +1048,7 @@ const referenceTarget = (
     if (repository === undefined || resource !== segment || number > 2_147_483_647) {
       return refusal(400, `a ${kind} target must be https://github.com/<owner>/<repo>/${segment}/<n> (K27)`);
     }
-    return { ok: true, value: { target: kind, uri: pick.url, repository, number } };
+    return { ok: true, value: { target: kind, uri: pick.url } };
   }
   const url = URL.parse(pick.url);
   if (url === null || url.protocol !== "https:") return refusal(400, "a reference URL must use https (K27)");
@@ -1245,7 +1069,7 @@ const referenceActor = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId: s
   if (party.partyKind === "session" && !ownsOrDirects(item, party)) {
     return refusal(403, "only You, a chat agent, or the item's owner or foreman may add or remove a reference (R6)");
   }
-  return { ok: true, actor: { party, asDriver: false, sessionId } } as const;
+  return { ok: true, actor: { party, sessionId } } as const;
 };
 
 const referenceKey = (key: ItemKey, referenceId: string) =>
@@ -1258,7 +1082,6 @@ const referenceChanged = (
   at: number,
   change: "Added" | "Removed",
   reference: Reference,
-  evidenceSeq: number | undefined,
 ): WorkChange => {
   tx.update(workItems)
     .set({ lastMovementAt: sql`max(${workItems.lastMovementAt}, ${at})` })
@@ -1270,7 +1093,7 @@ const referenceChanged = (
   if (reference.type === "Blocks" && target.target === "Item" && target.itemId !== key.itemId) {
     items.push(target.itemId);
   }
-  return { seq: evidenceSeq ?? bumpWorkChangeSeq(tx, key.userId), items, threads: [] };
+  return { seq: bumpWorkChangeSeq(tx, key.userId), items, threads: [] };
 };
 
 const targetOf = (stored: string): ReferenceTarget => JSON.parse(stored);
@@ -1312,54 +1135,21 @@ const readReference = (tx: TenantTx, key: ItemKey, referenceId: string): Referen
   return row === undefined ? undefined : referenceView(row.reference, targetOf(row.target));
 };
 
-const GITHUB_FRESH_MS = 5 * 60 * 1000;
-const GITHUB_READ_LIMIT = 20;
-
-const readGitHub = async (target: GitHubTarget, readAt: number): Promise<KnownTargetState | undefined> => {
-  const resource = target.target === "Issue" ? "issues" : "pulls";
-  const response = await fetch(`https://api.github.com/repos/${target.repository}/${resource}/${target.number}`, {
-    headers: { Accept: "application/vnd.github+json", "User-Agent": "recall" },
-  }).catch(() => undefined);
-  if (!response?.ok) return undefined;
-  const data = await response.json<{
-    state: "open" | "closed";
-    state_reason?: string | null;
-    draft?: boolean;
-    merged?: boolean;
-  }>();
-  if (target.target === "Issue") {
-    const state = data.state === "open" ? "Open" : data.state_reason === "completed" ? "Completed" : "NotPlanned";
-    return { kind: "Issue", state, readAt };
-  }
-  const state = data.merged ? "Merged" : data.state === "closed" ? "Closed" : data.draft ? "Draft" : "Open";
-  return { kind: "PullRequest", state, review: "None", readAt };
-};
-
-const unknownTargetState = (state: TargetState, readAt: number): TargetState => ({
-  kind: "Unknown",
-  readAt,
-  lastKnown: state.kind === "Unknown" ? state.lastKnown : state,
-});
-
 type ResolvedTarget = { target: ReferenceTarget; state: TargetState };
 
-export const resolveTargets = async (
+export const resolveTargets = (
   db: TenantDb,
   userId: string,
   itemIds: readonly string[],
-  now: number,
-): Promise<Map<string, ReferenceView[]>> => {
+): Map<string, ReferenceView[]> => {
   const views = new Map<string, ReferenceView[]>();
   if (itemIds.length === 0) return views;
-  const { targetId, target, readAt, readable, state } = workReferenceTargets;
+  const { targetId, target } = workReferenceTargets;
   const targetKind = sql`json_extract(${target}, '$.target')`;
   const rows = db
     .select({
       reference: getTableColumns(workReferences),
       target,
-      readAt,
-      readable,
-      state,
       item: { state: workItems.state, reason: workItems.reason },
       ...artifactReviewFields,
     })
@@ -1387,14 +1177,13 @@ export const resolveTargets = async (
     .all();
 
   const targets = new Map<string, ResolvedTarget>();
-  const stale: { id: string; target: GitHubTarget; readAt: number; resolved: ResolvedTarget }[] = [];
   const links = rows.map((row) => {
     const { targetId: id } = row.reference;
     const existing = targets.get(id);
     if (existing !== undefined) return { reference: row.reference, resolved: existing };
 
     const target = targetOf(row.target);
-    const resolved: ResolvedTarget = { target, state: { kind: "Unknown", readAt: now } };
+    const resolved: ResolvedTarget = { target, state: { kind: "Unknown" } };
     switch (target.target) {
       case "Item":
         if (row.item !== null) resolved.state = { kind: "Item", state: stateOf(row.item) };
@@ -1406,38 +1195,14 @@ export const resolveTargets = async (
         break;
       case "Doc":
       case "File":
+      case "Issue":
+      case "PullRequest":
         resolved.state = { kind: "File" };
         break;
-      case "Issue":
-      case "PullRequest": {
-        const stored: TargetState = JSON.parse(row.state);
-        resolved.state = row.readable ? stored : unknownTargetState(stored, row.readAt);
-        if (now - row.readAt >= GITHUB_FRESH_MS) stale.push({ id, target, readAt: row.readAt, resolved });
-        break;
-      }
     }
     targets.set(id, resolved);
     return { reference: row.reference, resolved };
   });
-
-  await Promise.all(
-    stale
-      .sort((a, b) => a.readAt - b.readAt)
-      .slice(0, GITHUB_READ_LIMIT)
-      .map(async ({ id, target, resolved }) => {
-        const state = await readGitHub(target, now);
-        const key = and(eq(workReferenceTargets.userId, userId), eq(targetId, id));
-        db.update(workReferenceTargets)
-          .set({
-            state: state === undefined ? undefined : JSON.stringify(state),
-            readAt: now,
-            readable: state !== undefined,
-          })
-          .where(key)
-          .run();
-        resolved.state = state ?? unknownTargetState(resolved.state, now);
-      }),
-  );
 
   for (const { reference, resolved } of links) {
     const link = { reference: referenceView(reference, resolved.target), state: resolved.state };
@@ -1477,26 +1242,22 @@ export const addReference = async (
   const prepared = await prepareReference(itemId, input, site);
   const key = { userId: caller.userId, itemId };
   return db.transaction((tx): WorkWrite<Reference> => {
-    const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    if (!prepared.ok) return withEvidence(prepared, evidence);
+    if (!prepared.ok) return prepared;
     const { referenceId, targetId, target } = prepared.value;
     const allowed = referenceActor(tx, caller, key, sessionId);
-    if (!allowed.ok) return withEvidence(allowed, evidence);
+    if (!allowed.ok) return allowed;
     if (target.target === "Item" && readItem(tx, { userId: key.userId, itemId: target.itemId }) === undefined) {
-      return withEvidence(refusal(404, `no target item ${target.itemId} (K27)`), evidence);
+      return refusal(404, `no target item ${target.itemId} (K27)`);
     }
     if (target.target === "Artifact" && getArtifact(tx, key.userId, target.name) === null) {
-      return withEvidence(refusal(404, `no artifact named ${target.name} in this account (K27)`), evidence);
+      return refusal(404, `no artifact named ${target.name} in this account (K27)`);
     }
     const existing = readReference(tx, key, referenceId);
-    if (existing !== undefined) return withEvidence({ ok: true, value: existing }, evidence);
+    if (existing !== undefined) return { ok: true, value: existing, change: null };
     const targetKey = and(eq(workReferenceTargets.userId, key.userId), eq(workReferenceTargets.targetId, targetId));
     const stored = tx.select({ target: workReferenceTargets.target }).from(workReferenceTargets).where(targetKey).get();
     if (stored !== undefined && targetOf(stored.target).target !== target.target) {
-      return withEvidence(
-        refusal(409, "this URI already has a reference target of another kind in this account"),
-        evidence,
-      );
+      return refusal(409, "this URI already has a reference target of another kind in this account");
     }
     const full = tx
       .select({ id: workReferences.referenceId })
@@ -1505,22 +1266,14 @@ export const addReference = async (
       .limit(1)
       .offset(99)
       .get();
-    if (full !== undefined) return withEvidence(refusal(409, "an item holds at most 100 references (K27)"), evidence);
+    if (full !== undefined) return refusal(409, "an item holds at most 100 references (K27)");
 
     if (stored === undefined) {
       tx.insert(workReferenceTargets)
         .values({
           userId: key.userId,
           targetId,
-          uri: target.uri,
           target: JSON.stringify(target),
-          state: JSON.stringify({ kind: "Unknown", readAt: 0 }),
-          readAt: 0,
-          readable:
-            target.target === "Item" ||
-            target.target === "Artifact" ||
-            target.target === "Doc" ||
-            target.target === "File",
         })
         .run();
     }
@@ -1537,7 +1290,7 @@ export const addReference = async (
     };
     tx.insert(workReferences).values(row).run();
     const value = referenceView(row, target);
-    return { ok: true, value, change: referenceChanged(tx, key, actor, now, "Added", value, evidence) };
+    return { ok: true, value, change: referenceChanged(tx, key, actor, now, "Added", value) };
   });
 };
 
@@ -1551,17 +1304,16 @@ export const removeReference = (
 ): WorkWrite<null> =>
   db.transaction((tx) => {
     const key = { userId: caller.userId, itemId };
-    const evidence = recordHarnessEvidence(tx, caller, sessionId);
     const allowed = referenceActor(tx, caller, key, sessionId);
-    if (!allowed.ok) return withEvidence(allowed, evidence);
+    if (!allowed.ok) return allowed;
     const reference = readReference(tx, key, referenceId);
     if (reference === undefined) {
-      return withEvidence(refusal(404, `no reference ${referenceId} on item ${itemId}`), evidence);
+      return refusal(404, `no reference ${referenceId} on item ${itemId}`);
     }
     tx.delete(workReferences).where(referenceKey(key, referenceId)).run();
     return {
       ok: true,
       value: null,
-      change: referenceChanged(tx, key, allowed.actor, now, "Removed", reference, evidence),
+      change: referenceChanged(tx, key, allowed.actor, now, "Removed", reference),
     };
   });

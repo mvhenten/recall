@@ -10,8 +10,6 @@ CREATE TABLE `inbox_thread_reads` (
 ALTER TABLE `inbox_messages` ADD `answer_id` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE `inbox_messages` ADD `party_kind` text DEFAULT '' NOT NULL;--> statement-breakpoint
 ALTER TABLE `inbox_messages` ADD `party_id` text DEFAULT '' NOT NULL;--> statement-breakpoint
-ALTER TABLE `inbox_messages` ADD `author_kind` text DEFAULT '' NOT NULL;--> statement-breakpoint
-ALTER TABLE `inbox_messages` ADD `author_id` text DEFAULT '' NOT NULL;--> statement-breakpoint
 ALTER TABLE `inbox_messages` ADD `target_kind` text DEFAULT 'you' NOT NULL;--> statement-breakpoint
 ALTER TABLE `inbox_messages` ADD `target_id` text DEFAULT '' NOT NULL;--> statement-breakpoint
 ALTER TABLE `inbox_messages` ADD `about_item_id` text DEFAULT '' NOT NULL;--> statement-breakpoint

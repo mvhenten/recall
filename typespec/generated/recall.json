@@ -1713,9 +1713,6 @@
           "$ref": "ChatAgentParty.json"
         },
         {
-          "$ref": "DriverSeatParty.json"
-        },
-        {
           "$ref": "ItemOwnerTarget.json"
         }
       ]
@@ -1766,19 +1763,6 @@
         }
       },
       "required": ["kind", "clientId", "clientName"],
-      "additionalProperties": false
-    },
-    "DriverSeatParty": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "DriverSeatParty.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "DriverSeat"
-        }
-      },
-      "required": ["kind"],
       "additionalProperties": false
     },
     "ItemOwnerTarget": {
@@ -5455,17 +5439,9 @@
         },
         "uri": {
           "$ref": "InboxLink.json"
-        },
-        "repository": {
-          "type": "string"
-        },
-        "number": {
-          "type": "integer",
-          "minimum": -2147483648,
-          "maximum": 2147483647
         }
       },
-      "required": ["target", "uri", "repository", "number"],
+      "required": ["target", "uri"],
       "additionalProperties": false
     },
     "PullRequestTarget": {
@@ -5479,17 +5455,9 @@
         },
         "uri": {
           "$ref": "InboxLink.json"
-        },
-        "repository": {
-          "type": "string"
-        },
-        "number": {
-          "type": "integer",
-          "minimum": -2147483648,
-          "maximum": 2147483647
         }
       },
-      "required": ["target", "uri", "repository", "number"],
+      "required": ["target", "uri"],
       "additionalProperties": false
     },
     "ArtifactTarget": {
@@ -5582,12 +5550,6 @@
       "$id": "TargetState.json",
       "anyOf": [
         {
-          "$ref": "IssueState.json"
-        },
-        {
-          "$ref": "PullRequestState.json"
-        },
-        {
           "$ref": "ArtifactState.json"
         },
         {
@@ -5600,90 +5562,6 @@
           "$ref": "UnknownState.json"
         }
       ]
-    },
-    "IssueState": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "IssueState.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Issue"
-        },
-        "state": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "Open"
-            },
-            {
-              "type": "string",
-              "const": "Completed"
-            },
-            {
-              "type": "string",
-              "const": "NotPlanned"
-            }
-          ]
-        },
-        "readAt": {
-          "type": "integer"
-        }
-      },
-      "required": ["kind", "state", "readAt"],
-      "additionalProperties": false
-    },
-    "PullRequestState": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "PullRequestState.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "PullRequest"
-        },
-        "state": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "Draft"
-            },
-            {
-              "type": "string",
-              "const": "Open"
-            },
-            {
-              "type": "string",
-              "const": "Merged"
-            },
-            {
-              "type": "string",
-              "const": "Closed"
-            }
-          ]
-        },
-        "review": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "None"
-            },
-            {
-              "type": "string",
-              "const": "ChangesRequested"
-            },
-            {
-              "type": "string",
-              "const": "Approved"
-            }
-          ]
-        },
-        "readAt": {
-          "type": "integer"
-        }
-      },
-      "required": ["kind", "state", "review", "readAt"],
-      "additionalProperties": false
     },
     "ArtifactState": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5743,37 +5621,10 @@
         "kind": {
           "type": "string",
           "const": "Unknown"
-        },
-        "lastKnown": {
-          "$ref": "KnownTargetState.json"
-        },
-        "readAt": {
-          "type": "integer"
         }
       },
-      "required": ["kind", "readAt"],
+      "required": ["kind"],
       "additionalProperties": false
-    },
-    "KnownTargetState": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "KnownTargetState.json",
-      "anyOf": [
-        {
-          "$ref": "IssueState.json"
-        },
-        {
-          "$ref": "PullRequestState.json"
-        },
-        {
-          "$ref": "ArtifactState.json"
-        },
-        {
-          "$ref": "FileState.json"
-        },
-        {
-          "$ref": "ItemTargetState.json"
-        }
-      ]
     },
     "ItemPage": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5874,9 +5725,6 @@
         "after": {
           "$ref": "ColumnId.json",
           "description": "Insert after this column. Omit to insert first."
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["name", "holds"],
@@ -5889,9 +5737,6 @@
       "properties": {
         "name": {
           "$ref": "ColumnName.json"
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["name"],
@@ -5907,9 +5752,6 @@
           "items": {
             "$ref": "ColumnId.json"
           }
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["columnIds"],
@@ -5922,9 +5764,6 @@
       "properties": {
         "hidden": {
           "type": "boolean"
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["hidden"],
@@ -6354,14 +6193,11 @@
         "author": {
           "$ref": "Party.json"
         },
-        "asDriver": {
-          "type": "boolean"
-        },
         "createdAt": {
           "type": "integer"
         }
       },
-      "required": ["itemId", "seq", "kind", "text", "author", "asDriver", "createdAt"],
+      "required": ["itemId", "seq", "kind", "text", "author", "createdAt"],
       "additionalProperties": false
     },
     "NoteKind": {
@@ -6809,133 +6645,6 @@
         }
       ]
     },
-    "SeatGrantHolder": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "SeatGrantHolder.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "ChatAgent"
-        },
-        "clientId": {
-          "type": "string"
-        },
-        "clientName": {
-          "type": "string"
-        },
-        "signInId": {
-          "type": "string"
-        }
-      },
-      "required": ["kind", "clientId", "clientName", "signInId"],
-      "additionalProperties": false
-    },
-    "DriverSeat": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "DriverSeat.json",
-      "type": "object",
-      "properties": {
-        "holder": {
-          "$ref": "SeatHolder.json"
-        },
-        "since": {
-          "type": "integer"
-        }
-      },
-      "required": ["holder", "since"],
-      "additionalProperties": false
-    },
-    "SeatHolder": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "SeatHolder.json",
-      "anyOf": [
-        {
-          "$ref": "YouParty.json"
-        },
-        {
-          "$ref": "SeatGrantHolder.json"
-        }
-      ]
-    },
-    "DriverGrant": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "DriverGrant.json",
-      "type": "object",
-      "properties": {
-        "signInId": {
-          "type": "string"
-        },
-        "clientId": {
-          "type": "string"
-        },
-        "clientName": {
-          "type": "string"
-        },
-        "createdAt": {
-          "type": "integer"
-        }
-      },
-      "required": ["signInId", "clientId", "clientName", "createdAt"],
-      "additionalProperties": false
-    },
-    "DriverGrantList": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "DriverGrantList.json",
-      "type": "object",
-      "properties": {
-        "seat": {
-          "$ref": "DriverSeat.json"
-        },
-        "grants": {
-          "type": "array",
-          "items": {
-            "$ref": "DriverGrant.json"
-          }
-        }
-      },
-      "required": ["seat", "grants"],
-      "additionalProperties": false
-    },
-    "SeatGrantTarget": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "SeatGrantTarget.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "ChatAgent"
-        },
-        "signInId": {
-          "type": "string"
-        }
-      },
-      "required": ["kind", "signInId"],
-      "additionalProperties": false
-    },
-    "SeatTransfer": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "SeatTransfer.json",
-      "type": "object",
-      "properties": {
-        "to": {
-          "anyOf": [
-            {
-              "$ref": "YouParty.json"
-            },
-            {
-              "$ref": "SeatGrantTarget.json"
-            }
-          ],
-          "description": "A ChatAgent target names its grant by signInId. Recall supplies the client ID and name."
-        },
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": ["to"],
-      "additionalProperties": false
-    },
     "QuestionEntry": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "QuestionEntry.json",
@@ -7038,9 +6747,6 @@
       "$id": "DecisionQueue.json",
       "type": "object",
       "properties": {
-        "seat": {
-          "$ref": "DriverSeat.json"
-        },
         "entries": {
           "type": "array",
           "items": {
@@ -7058,7 +6764,7 @@
           "description": "Decisions from the last seven days, newest first. Only the newest 100 are returned."
         }
       },
-      "required": ["seat", "entries", "history"],
+      "required": ["entries", "history"],
       "additionalProperties": false
     },
     "QueueEntry": {

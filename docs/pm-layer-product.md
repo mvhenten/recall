@@ -1,16 +1,16 @@
 # Project-management layer: product behaviour
 
-| Field   | Value                                                                                                                                                                                  |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status  | Proposed                                                                                                                                                                               |
-| Scope   | Product behaviour and vocabulary of the spine, projects, the Driver seat, questions, notes, references and grants, as recall serves them. The API and storage shape belong to the spec |
-| Related | [Project-management views](pm-layer-ux.md), [Technical spec](pm-layer-spec.md), [README: Questions and answer webhooks](../README.md#questions-and-answer-webhooks)                    |
+| Field   | Value                                                                                                                                                                                     |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status  | Proposed                                                                                                                                                                                  |
+| Scope   | Product behaviour and vocabulary of the spine, projects, the decision queue, questions, notes, references and grants, as recall serves them. The API and storage shape belong to the spec |
+| Related | [Project-management views](pm-layer-ux.md), [Technical spec](pm-layer-spec.md), [README: Questions and answer webhooks](../README.md#questions-and-answer-webhooks)                       |
 
 ## Summary
 
 Recall tracks work in four kinds of item. A task is one owner's work with one definition of done. A story is an outcome that a foreman directs, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a time-scoped working set, such as "my week's work", that groups items and owns none of them. The Work board is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards by project or by epic.
 
-One seat, the Driver, owns the portfolio and answers the decision queue. You hold it, or a chat agent you granted it to, and it moves by transfer. Agents ask questions through recall's own question and answer threads, and a waiting question shows as a stall. Every item carries append-only notes with a kind, and typed references to issues, pull requests, docs, artifacts, files and other items. The dashboard and the MCP tools call the same operations of one TypeSpec API.
+The decision queue gathers what waits on you: questions to you about an item and items that need an owner or a director. You answer it, or the chat agent you talk to answers it for you. Agents ask questions through recall's own question and answer threads, and a waiting question shows as a stall. Every item carries append-only notes with a kind, and typed references to issues, pull requests, docs, artifacts, files and other items. The dashboard and the MCP tools call the same operations of one TypeSpec API.
 
 This doc owns behaviour and vocabulary. [Project-management views](pm-layer-ux.md) owns layout, navigation, URLs and the mapping of each control to an intent listed here.
 
@@ -34,36 +34,33 @@ Memory is recall's core path, and the tracker does not touch it:
 
 ## Vocabulary
 
-| Term         | Meaning                                                                                                                                                     |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Item         | A task, story or epic. A project is a working set and holds items                                                                                           |
-| You          | The person the account belongs to: the dashboard signed in through Access, or a host's CLI acting for no session                                            |
-| Session      | A recall session record: a harness session on any host, on any provider. Its session id names it                                                            |
-| Chat agent   | A connector client: an MCP client that registered with recall's OAuth flow, such as a claude.ai conversation, acting for no session. Its client id names it |
-| Owner        | The one party that answers for a task or an epic: you or a session                                                                                          |
-| Foreman      | The session that directs a story                                                                                                                            |
-| Portfolio    | Every story and epic in the account                                                                                                                         |
-| Driver seat  | The one seat per account that owns the portfolio and answers the decision queue                                                                             |
-| Driver grant | Your permission, given at one connector sign-in, for the tokens of that sign-in to take the Driver seat                                                     |
-| Movement     | A transition, an edit, a note, a reference change, a thread post, or a prompt in a bound session, on an item or its descendants                             |
-| Rollup       | Values recall derives on read from an item's descendants or a project's content                                                                             |
-| Brief        | An item's compiled prompt (N4)                                                                                                                              |
-| Saved view   | A board filter. A theme with no end, such as "clear the backlog", is a saved view and never an epic                                                         |
+| Term       | Meaning                                                                                                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Item       | A task, story or epic. A project is a working set and holds items                                                                                           |
+| You        | The person the account belongs to: the dashboard signed in through Access, or a host's CLI acting for no session                                            |
+| Session    | A recall session record: a harness session on any host, on any provider. Its session id names it                                                            |
+| Chat agent | A connector client: an MCP client that registered with recall's OAuth flow, such as a claude.ai conversation, acting for no session. Its client id names it |
+| Owner      | The one party that answers for a task or an epic: you or a session                                                                                          |
+| Foreman    | The session that directs a story                                                                                                                            |
+| Portfolio  | Every story and epic in the account                                                                                                                         |
+| Movement   | A transition, an edit, a note, a reference change, a thread post, or a prompt in a bound session, on an item or its descendants                             |
+| Rollup     | Values recall derives on read from an item's descendants or a project's content                                                                             |
+| Brief      | An item's compiled prompt (N4)                                                                                                                              |
+| Saved view | A board filter. A theme with no end, such as "clear the backlog", is a saved view and never an epic                                                         |
 
 ## Parties
 
-Recall has no tenants, members or roles. An account is one person, with the hosts and connector clients they signed in. The tracker lives in that account and is private to it. Four parties act in it:
+Recall has no tenants, members or roles. An account is one person, with the hosts and connector clients they signed in. The tracker lives in that account and is private to it. Three parties act in it:
 
-| Party       | How recall knows the caller                                                           | Holds the Driver seat    |
-| ----------- | ------------------------------------------------------------------------------------- | ------------------------ |
-| You         | The dashboard's Access sign-in, or a device token on a call that names no session     | Yes, from the dashboard  |
-| Session     | A call that names a session id recall can tie to the calling credential (A1)          | Never                    |
-| Chat agent  | A connector OAuth token on a call that names no session it can tie to that credential | Only with a Driver grant |
-| Driver seat | Not a caller. A question can target it, and its holder answers                        | -                        |
+| Party      | How recall knows the caller                                                           |
+| ---------- | ------------------------------------------------------------------------------------- |
+| You        | The dashboard's Access sign-in, or a device token on a call that names no session     |
+| Session    | A call that names a session id recall can tie to the calling credential (A1)          |
+| Chat agent | A connector OAuth token on a call that names no session it can tie to that credential |
 
-A1: A call acts as a session only when the session id it names is tied to the calling credential: the credential that first synced the session record, which recall keeps from that first sync on. Any other session id is context only: it is recorded with the write and gives no session's rights, and the call acts as you (device token) or as the chat agent (connector token). Naming a session never adds the Driver.
+A1: A call acts as a session only when the session id it names is tied to the calling credential: the credential that first synced the session record, which recall keeps from that first sync on. Any other session id is context only: it is recorded with the write and gives no session's rights, and the call acts as you (device token) or as the chat agent (connector token).
 
-A2: The Driver boundary is a credential recall verifies, not a label. A Driver action is accepted only from the dashboard sign-in, or from a connector token issued under a sign-in that carries a Driver grant and naming no session. You give that grant on the connector's consent page, behind Access, for that one sign-in; the tokens it issues carry the grant through every refresh, and the tokens of any other sign-in of the same client never do. A sign-in loses eligibility for good, and any grant it holds, the first time recall sees it carry a harness: it syncs a session record or names a session on a write. A Driver call names no session. A device token never acts as the Driver.
+A2: Recall has no Driver seat. The chat agent you talk to acts for you because you say so, and recall needs no mechanism for that. What no actor rule gives to a particular party, any caller on the account may do.
 
 ## Spine items
 
@@ -85,17 +82,17 @@ S2: A task and an epic each have at most one owner: you or a session. A story ha
 
 S3: Every item starts Open. Creating an item requires its statement, and an epic also requires a review date in the future. An item created without an owner, or a story created without a foreman, is Open and shows needs an owner or needs a director. It enters the decision queue (D6).
 
-S4: A story whose foreman session has left recall's live sessions (it ended, or saw no activity for 24 hours) shows needs a director and enters the decision queue. It keeps naming that foreman, marked inactive. The badge clears when that session is live again or the Driver assigns another foreman.
+S4: A story whose foreman session has left recall's live sessions (it ended, or saw no activity for 24 hours) shows needs a director and enters the decision queue. It keeps naming that foreman, marked inactive. The badge clears when that session is live again or another foreman is assigned.
 
 ### Who creates and transfers
 
-| Kind  | Creates                                                       | Assigns or transfers the owner or foreman                   |
-| ----- | ------------------------------------------------------------- | ----------------------------------------------------------- |
-| Task  | You, a chat agent; a session under an item it owns or directs | The task's owner, its parent's owner or foreman, the Driver |
-| Story | You, a chat agent; a session under an epic it owns            | The Driver                                                  |
-| Epic  | You, a chat agent                                             | The epic's owner, the Driver                                |
+| Kind  | Creates                                                       | Assigns or transfers the owner or foreman |
+| ----- | ------------------------------------------------------------- | ----------------------------------------- |
+| Task  | You, a chat agent; a session under an item it owns or directs | Any caller (A2)                           |
+| Story | You, a chat agent; a session under an epic it owns            | Any caller (A2)                           |
+| Epic  | You, a chat agent                                             | Any caller (A2)                           |
 
-S5: An item's owner or foreman and the Driver edit its title, statement, parent or review date. The timeline keeps the old value as an edit entry.
+S5: Any caller edits an item's title, statement, parent or review date (A2). The timeline keeps the old value as an edit entry.
 
 ### States and transitions
 
@@ -109,7 +106,7 @@ Every item is Open, Blocked or Done. Done carries an outcome: Met or Dropped.
 | Open    | Done, Dropped | A reason, required |
 | Blocked | Done, Dropped | A reason, required |
 
-S6: The item's owner or foreman and the Driver make every transition. A Blocked item whose statement holds returns to Open before Done, Met.
+S6: Any caller makes a transition (A2). A Blocked item whose statement holds returns to Open before Done, Met.
 
 S7: Done is final. A Done item accepts notes and references. Recall refuses its transitions, edits and transfers. A mistaken Done is fixed by a new item that mentions the old one.
 
@@ -173,29 +170,21 @@ W7: A lane's stalled counter counts the cards at the board's current level that 
 
 F1: The board is a left-to-right Kanban overview of where things stand. Its rows are grouped by project or by epic, the reader's choice, and its columns carry the flow. A card sits in exactly one column, the same one in every row that shows it (W6).
 
-F2: The account has one column set, shared by every row of the board, so the columns line up across projects and epics. The default set is To do, Planned, In progress, Review and Done. Until the Driver first edits the set, the board shows the defaults.
+F2: The account has one column set, shared by every row of the board, so the columns line up across projects and epics. The default set is To do, Planned, In progress, Review and Done. Until the set is first edited, the board shows the defaults.
 
-F3: Each column holds one class of state. An Open column holds Open and Blocked items, and a Done column holds Done, Met and Done, Dropped items. Among the defaults, To do, Planned, In progress and Review hold Open, and Done holds Done. A column's class never changes; the Driver adds a new column instead.
+F3: Each column holds one class of state. An Open column holds Open and Blocked items, and a Done column holds Done, Met and Done, Dropped items. Among the defaults, To do, Planned, In progress and Review hold Open, and Done holds Done. A column's class never changes; a new column is added instead.
 
-F4: The Driver adds, renames, reorders and hides columns, and shows a hidden one again. Each column edit is a Driver action (G2). Names are unique and 1 to 40 characters long, and a set holds at most 12 columns. Recall refuses to hide the last visible Open column or the last visible Done column, so every state always has a visible column.
+F4: Any caller adds, renames, reorders and hides columns, and shows a hidden one again (A2). Names are unique and 1 to 40 characters long, and a set holds at most 12 columns. Recall refuses to hide the last visible Open column or the last visible Done column, so every state always has a visible column.
 
-F5: An item that was never moved sits in the first visible column of its class: a new item in the first Open column, and a Done item in the first Done column. Moving a card to another column of the same class places it there, and the move is movement (T1). The owner or foreman and the Driver move a card, as for transitions (S6). Moving an Open card into a Done column marks it Done, Met. Done is final, so no card moves from a Done column to an Open one (S7). Blocking or unblocking leaves a card in its column, and the card shows Blocked as its state. A Meet or Drop made any other way places the item in the first visible Done column.
+F5: An item that was never moved sits in the first visible column of its class: a new item in the first Open column, and a Done item in the first Done column. Moving a card to another column of the same class places it there, and the move is movement (T1). Any caller moves a card, as for transitions (S6). Moving an Open card into a Done column marks it Done, Met. Done is final, so no card moves from a Done column to an Open one (S7). Blocking or unblocking leaves a card in its column, and the card shows Blocked as its state. A Meet or Drop made any other way places the item in the first visible Done column.
 
 F6: Hiding a column keeps its items placed in it. Each row then shows how many of its cards sit in hidden columns, and that count opens their list. Showing the column again puts them back on the board. A hidden column takes no new card.
 
 F7: Columns change nothing else. States, stalls, rollups and the decision queue read as before.
 
-## The Driver seat
+## Decisions
 
-D1: Each account has one Driver seat. You hold it when the account starts, and it is always held: by you, or by one chat agent that holds the Driver grant.
-
-D2: You give a Driver grant on a connector sign-in's consent page and take it away from the seat sheet. A session never holds a grant or the seat (A1).
-
-D3: The holder, or you without the seat, transfers the seat to another holder of the Driver grant or back to you. The transfer takes effect when it commits. From then on recall refuses every Driver action of the previous holder that has not committed, and the refusal names the new holder.
-
-D4: When you take away the holding grant, the seat returns to you in the same write, and the previous holder's next Driver write is refused. A grant whose tokens have lapsed keeps the seat but cannot act with it; you transfer the seat back or take the grant away.
-
-D5: The Driver owns the portfolio: the Driver assigns owners and foremen, may transition and transfer any item, and answers the decision queue. The Driver assigns a foreman and never directs a story.
+D5: You own the portfolio: you assign owners and foremen, may transition and transfer any item, and answer the decision queue, yourself or through the chat agent you talk to. You assign a foreman and never direct a story.
 
 ### Decision queue
 
@@ -203,13 +192,13 @@ D6: The decision queue holds three kinds of entry:
 
 | Entry            | Enters when                             | Leaves when                                 | Answered by      |
 | ---------------- | --------------------------------------- | ------------------------------------------- | ---------------- |
-| Question         | A question targets the Driver seat      | Its answer and its decision note both exist | Decide           |
+| Question         | A question to you about an item         | Its answer and its decision note both exist | Decide           |
 | Assign an owner  | A task or epic is Open with no owner    | It has an owner or is Done                  | Assign an owner  |
 | Assign a foreman | A story shows needs a director (S3, S4) | Its foreman is active or it is Done         | Assign a foreman |
 
 D7: The queue lists entries oldest first by the time each entered. Entries with the same time keep the order recall received them in. An entry keeps its place until it leaves.
 
-D8: Recall accepts a question to the Driver seat only when its subject is an item.
+D8: A question to you enters the queue when its subject is an item.
 
 D9: Decide is one operation on a question entry. It posts the answer to the asker and appends a Decision note with the same text to the subject item. Thread and note live in the same account's store, so Decide writes both in one transaction.
 
@@ -217,17 +206,16 @@ D10: A Decide with the same text as a decision already made returns that decisio
 
 D11: Since both halves commit together, an entry is never half decided: it leaves the queue when Decide commits.
 
-D12: The Driver can reply to a question before deciding. A reply keeps the entry in the queue.
+D12: You can reply to a question before deciding. A reply keeps the entry in the queue.
 
 D13: The queue lists the questions decided in the last 7 days below the open entries, newest first, each with its decision.
 
-D14: A reader without the seat sees the queue read-only, with the holder's name.
 
 ## Questions
 
 Q1: Questions, answers and replies are recall's inbox threads, extended as [Inbox changes](#inbox-changes) lists: one question, at most one answer, then replies, in one thread. The tracker reads and writes the same threads the inbox tools serve; there is no second store of threads.
 
-Q2: Every message carries an envelope: sender, target, kind (question, answer or reply) and thread id. A sender or target is you, a session, a chat agent or the Driver seat. A question can carry a subject, such as an item. The spec names each party and item by URI.
+Q2: Every message carries an envelope: sender, target, kind (question, answer or reply) and thread id. A sender or target is you, a session or a chat agent. A question can carry a subject, such as an item. The spec names each party and item by URI.
 
 Q3: Recall sets every sender from the caller as [Parties](#parties) reads it. A chat agent's message names its client, and readers see it as that client acting for you. The answering party is the sender of the answer.
 
@@ -235,21 +223,21 @@ Q4: Delivery rule: a question that carries a session id, its wake address, is de
 
 Q5: You, a session or a chat agent asks. Ask the owner on an item targets its owner or foreman at the moment of asking.
 
-Q6: The target answers, and a question takes one answer. A chat agent, acting for you, also answers a question to you. For the Driver seat, the holder answers through Decide. The sender and the target reply. Every other party in the account reads.
+Q6: The target answers, and a question takes one answer. A chat agent, acting for you, also answers a question to you. One about an item is answered only by Decide, so its answer and Decision note commit together. The sender and the target reply, and a chat agent replies to a question to you. Every other party in the account reads.
 
 Q7: A question stays open until answered or withdrawn. Its sender withdraws it. A withdrawn thread is final and never enters the decision queue. Withdraw and Decide commit in the same store, so whichever commits first wins: a decided question can no longer be withdrawn, and Decide on a withdrawn one is refused.
 
 Q8: Every thread a reader takes part in sits in one inbox list, checked in this order:
 
-1. To me: it is open and targets the reader, or the Driver seat while the reader holds it. Or it holds a reply the reader has not read.
+1. To me: it is open and targets the reader, or you when the reader is a chat agent. Or it holds a reply the reader has not read.
 2. From me: the reader sent it and it is open.
 3. Answered: every other thread.
 
 Opening a thread marks it read for that reader. An answered thread with an unread reply sits in To me until read, then in Answered.
 
-Q9: A question can offer up to 6 options. Its target answers in text as before, or by picking one, or by Yes or No when it offers none, and the pick is the answer's text, under the one-answer rule of Q6. For the Driver seat, the pick is a Decide (D9).
+Q9: A question can offer up to 6 options. Its target answers in text as before, or by picking one, or by Yes or No when it offers none, and the pick is the answer's text, under the one-answer rule of Q6. For a question to you about an item, the pick is a Decide (D9).
 
-Q10: Dismiss is archive: there is no third primitive. A reader archives a thread it takes part in, for itself alone. The thread leaves that reader's three lists for Archived and is marked read for that reader. The reader unarchives it again, and a new answer or reply brings it back to every reader who archived it. Archive changes nothing for anyone else and nothing about the thread. Recall refuses to archive an open question that targets the reader, or the Driver seat while the reader holds it, so a question waiting on its reader never drops out of sight; it is answered, decided or withdrawn instead.
+Q10: Dismiss is archive: there is no third primitive. A reader archives a thread it takes part in, for itself alone. The thread leaves that reader's three lists for Archived and is marked read for that reader. The reader unarchives it again, and a new answer or reply brings it back to every reader who archived it. Archive changes nothing for anyone else and nothing about the thread. Recall refuses to archive an open question that targets the reader, or you when the reader is a chat agent, so a question waiting on its reader never drops out of sight; it is answered, decided or withdrawn instead.
 
 Q11: Delete removes a closed thread for everyone: the question, its answer, its replies and every reader's read and archive state. You delete any closed thread, and any other party deletes a closed thread it sent. A thread is closed once answered or withdrawn. Recall refuses to delete an open question, so a deletion never strands a decision queue entry or a session waiting on an answer. A delete delivers nothing, and since nothing can be posted to a deleted thread, it never wakes a session later. A decision made on a deleted thread stays: its Decision note on the item and its row in the decision history.
 
@@ -259,7 +247,7 @@ Q12: Archive and delete take 1 to 100 threads in one call, each named once. Eith
 
 The inbox as the [README](../README.md#questions-and-answer-webhooks) describes it requires a session id on every question, threads a reply by its parent id, treats any reply as the answer, expires a message after 30 days and evicts read messages past 1,000. The tracker needs these changes to it, which are now recall's own design work rather than a dependency on another service:
 
-1. I1: A question carries a target: you, a session, a chat agent or the Driver seat (Q2, Q5, Q6, Q8, D6).
+1. I1: A question carries a target: you, a session or a chat agent (Q2, Q5, Q6, Q8, D6).
 2. I2: A question can come from a sender with no session: you or a chat agent (Q2, Q5).
 3. I3: The sender withdraws an open question. The thread reads withdrawn and final, and an answer to it is refused (Q7).
 4. I4: A post states whether it answers or replies, and recall marks a question's answer apart from its replies. A question takes one answer and refuses a second. A reply never answers a question (Q6, D9, D12). Recall keeps room for that one answer from the moment it admits the question.
@@ -284,12 +272,13 @@ N2: The initial kinds:
 
 N3: Each author may write these kinds on an item, and the composer opens on the default:
 
-| Author                          | May write                                              | Default    |
-| ------------------------------- | ------------------------------------------------------ | ---------- |
-| The Driver                      | Decision, Supervisor, and Choice when it owns the item | Decision   |
-| The item's owner or foreman     | Choice, and Supervisor when it is you                  | Choice     |
-| An ancestor's owner or foreman  | Supervisor                                             | Supervisor |
-| You, or a chat agent, otherwise | Supervisor                                             | Supervisor |
+| Author                          | May write                                       | Default    |
+| ------------------------------- | ----------------------------------------------- | ---------- |
+| The item's owner or foreman     | Choice, Decision, and Supervisor when it is you | Choice     |
+| An ancestor's owner or foreman  | Supervisor, Decision                            | Supervisor |
+| Anyone, on an item you own      | Choice                                          | Choice     |
+| Anyone, on a session-led item   | Supervisor                                      | Supervisor |
+| You, or a chat agent, otherwise | Supervisor, Decision                            | Supervisor |
 
 The author sees the kind and changes it to any kind it may write before adding. Decide writes its Decision note itself.
 
@@ -305,16 +294,16 @@ N7: A kind that grows its own lifecycle, queries or constraints becomes its own 
 
 R1: A reference is a typed link from an item to a URI: a GitHub issue, a GitHub pull request, a doc, a recall artifact, a file, or another item. The types form a closed set. Each type accepts some target kinds and rolls up by its own rule:
 
-| Type       | Targets                   | Rollup on the item                                                                                                                                                                                                                             |
-| ---------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| implements | Issue, pull request, item | "k of n implemented". n counts every implements reference. k counts an issue closed as completed, a merged pull request, an item Done, Met. With n of n on an Open item, it adds "ready to close". With no implements reference, no line shows |
-| blocks     | Issue, pull request, item | "blocks n". n counts references whose target is unfinished while the item is not Done. A target item shows "waiting on" the item for as long as it counts. Recall writes nothing to an external target                                         |
-| reviews    | Pull request, artifact    | A pull request's state, the first that holds: merged, closed, draft, changes requested, approved, open; a review counts by each reviewer's latest one. An artifact's open comment count on its current version                                 |
-| mentions   | Any                       | No rollup. The link shows its target's state                                                                                                                                                                                                   |
+| Type       | Targets                   | Rollup on the item                                                                                                                                                                                                                    |
+| ---------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| implements | Issue, pull request, item | "k of n implemented". n counts every implements reference. k counts an item Done, Met; an issue or pull request never counts (R3). With n of n on an Open item, it adds "ready to close". With no implements reference, no line shows |
+| blocks     | Issue, pull request, item | "blocks n". n counts references whose target is unfinished while the item is not Done. A target item shows "waiting on" the item for as long as it counts. Recall writes nothing to an external target                                |
+| reviews    | Pull request, artifact    | An artifact's open comment count on its current version. A pull request shows as its link                                                                                                                                             |
+| mentions   | Any                       | No rollup. The link shows its target's state                                                                                                                                                                                          |
 
-R2: An unfinished target is an open issue, an open or draft pull request, or an item not Done.
+R2: An unfinished target is an item not Done, or a target that reads Unknown. An issue or pull request is never unfinished, since recall reads no GitHub state.
 
-R3: Each target shows its live state: an issue as open, completed or not planned; a pull request as draft, open, merged or closed; an item as its state; an artifact as its current version and open comments; a doc or file as File. A target recall cannot read shows Unknown with its last known state and when it was read. Unknown counts as unfinished. Recall reads GitHub without credentials, so a target in a private repository, or one GitHub will not answer for, reads Unknown. A GitHub state always shows when it was read, and a page with many stale targets may show an older read than the item page does.
+R3: Each target shows its live state: an item as its state; an artifact as its current version and open comments. An issue, a pull request, a doc or a file is a stored URL with its kind, shown as a link with no state (File). Recall makes no call to GitHub. An item or artifact that no longer exists shows Unknown, and Unknown counts as unfinished.
 
 R4: References never change a state. "Ready to close" and "waiting on" are hints, and the owner or foreman still transitions.
 
@@ -326,54 +315,46 @@ R6: You, a chat agent and the item's owner or foreman add and remove references.
 
 G1: Recall checks every rule in the Worker, inside the transaction that commits the write, and the dashboard and the MCP tools call the same operations of one TypeSpec API, so both clients get the same answer. Every refusal names the rule the caller fails.
 
-G2: Driver actions need the caller to hold the seat when the action commits: Decide, a Decision note, a reply as the Driver, a column edit (F4), an assignment the assign table gives only to the Driver, and a transition or transfer of an item the caller neither owns nor directs. You transfer the seat without holding it (D3).
-
-G3: A session follows the same actor rule as any caller for each operation: the create, assign and transition rules, N3 for notes, R6 for references and Q5 and Q6 for threads. Owning an item gives no rights over a descendant's transitions. Recall refuses a Driver action from a call that names a session, and from any device token (A1, A2).
-
-G4: You give a Driver grant on the connector consent page and take it from the seat sheet, both behind the dashboard's Access sign-in.
+G3: A session follows the same actor rule as any caller for each operation: the create, assign and transition rules, N3 for notes, R6 for references and Q5 and Q6 for threads.
 
 ## Operations by intent
 
 Each intent is one operation in `typespec/main.tsp`, with one MCP tool and, where the CLI has a use for it, one CLI command. [Project-management views](pm-layer-ux.md) maps each control to these intents. The spec names each operation.
 
-| Intent                                                      | Kind  | Who may call                                |
-| ----------------------------------------------------------- | ----- | ------------------------------------------- |
-| List projects with rollups and counters                     | Read  | Every party                                 |
-| List the projects that hold an item                         | Read  | Every party                                 |
-| List items, by kind, text, parent, state, badge, project    | Read  | Every party                                 |
-| Get an item with rollup, live references and bound sessions | Read  | Every party                                 |
-| List an item's timeline, by kind                            | Read  | Every party                                 |
-| Read a brief                                                | Read  | Every party                                 |
-| Search reference targets                                    | Read  | Every party                                 |
-| List threads, by inbox list, subject or target              | Read  | Every party                                 |
-| Get a thread                                                | Read  | Every party                                 |
-| Get the decision queue                                      | Read  | Every party                                 |
-| Get the Driver seat                                         | Read  | Every party                                 |
-| List Driver seat candidates                                 | Read  | The Driver, you                             |
-| Create a project                                            | Write | You, a chat agent                           |
-| Archive a project                                           | Write | You, a chat agent                           |
-| Add items to a project                                      | Write | You, a chat agent                           |
-| Remove an item from a project                               | Write | You, a chat agent                           |
-| List the board's columns                                    | Read  | Every party                                 |
-| Add, rename, reorder, hide or show a column                 | Write | The Driver (F4)                             |
-| Move a card to a column                                     | Write | F5                                          |
-| Create an item                                              | Write | The create table                            |
-| Edit an item                                                | Write | S5                                          |
-| Transition an item                                          | Write | S6                                          |
-| Assign or transfer an owner or foreman                      | Write | The assign table                            |
-| Append a note                                               | Write | N3                                          |
-| Add a reference                                             | Write | R6                                          |
-| Remove a reference                                          | Write | R6                                          |
-| Ask a question                                              | Write | Every party                                 |
-| Answer a question                                           | Write | Q6                                          |
-| Reply in a thread                                           | Write | Q6                                          |
-| Withdraw a question                                         | Write | Q7                                          |
-| Mark a thread read                                          | Write | The sender and the target                   |
-| Archive or unarchive threads (dismiss)                      | Write | Each party, for itself (Q10)                |
-| Delete threads                                              | Write | You; the sender of each (Q11)               |
-| Decide                                                      | Write | The Driver                                  |
-| Transfer the Driver seat                                    | Write | The Driver, you                             |
-| Give or take the Driver grant                               | Write | You, on the consent page and the seat sheet |
+| Intent                                                      | Kind  | Who may call                  |
+| ----------------------------------------------------------- | ----- | ----------------------------- |
+| List projects with rollups and counters                     | Read  | Every party                   |
+| List the projects that hold an item                         | Read  | Every party                   |
+| List items, by kind, text, parent, state, badge, project    | Read  | Every party                   |
+| Get an item with rollup, live references and bound sessions | Read  | Every party                   |
+| List an item's timeline, by kind                            | Read  | Every party                   |
+| Read a brief                                                | Read  | Every party                   |
+| Search reference targets                                    | Read  | Every party                   |
+| List threads, by inbox list, subject or target              | Read  | Every party                   |
+| Get a thread                                                | Read  | Every party                   |
+| Get the decision queue                                      | Read  | Every party                   |
+| Create a project                                            | Write | You, a chat agent             |
+| Archive a project                                           | Write | You, a chat agent             |
+| Add items to a project                                      | Write | You, a chat agent             |
+| Remove an item from a project                               | Write | You, a chat agent             |
+| List the board's columns                                    | Read  | Every party                   |
+| Add, rename, reorder, hide or show a column                 | Write | Any caller (F4)               |
+| Move a card to a column                                     | Write | F5                            |
+| Create an item                                              | Write | The create table              |
+| Edit an item                                                | Write | S5                            |
+| Transition an item                                          | Write | S6                            |
+| Assign or transfer an owner or foreman                      | Write | The assign table              |
+| Append a note                                               | Write | N3                            |
+| Add a reference                                             | Write | R6                            |
+| Remove a reference                                          | Write | R6                            |
+| Ask a question                                              | Write | Every party                   |
+| Answer a question                                           | Write | Q6                            |
+| Reply in a thread                                           | Write | Q6                            |
+| Withdraw a question                                         | Write | Q7                            |
+| Mark a thread read                                          | Write | The sender and the target     |
+| Archive or unarchive threads (dismiss)                      | Write | Each party, for itself (Q10)  |
+| Delete threads                                              | Write | You; the sender of each (Q11) |
+| Decide                                                      | Write | Any caller (A2)               |
 
 Binding a session (B1) is no operation: it rides on the session record the host already sends.
 
@@ -403,12 +384,12 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 11. As you, I see a stalled epic in two lanes. Accept: its state, badge and questions match in both lanes, and each lane's stalled counter includes it at the epic level.
 12. As you, I archive a project, then a task joins one of its stories. Accept: the lane leaves the board, every item keeps its state, and the archived project's rollup includes the new task.
 
-### Driver seat and decisions
+### Decisions
 
-13. As the Driver, I transfer the seat to a chat agent with the Driver grant. Accept: a Decide from my dashboard tab, opened before the transfer, is refused and names the new holder. The chat agent's Decide succeeds.
-14. As you, I take the Driver grant from the holding chat agent. Accept: the seat returns to me, and that agent's next Decision note is refused, also after its tokens refresh.
-15. As the Driver, I decide. Accept: the asker's question reads answered, the item gets one Decision note, the entry leaves the queue, and the answer webhook fires once. Repeating the call adds nothing.
-16. As a session, I call Decide. Accept: recall refuses it under G3, also when the call carries a granted chat agent's token.
+13. As you, I tell my chat agent to decide a question in the queue. Accept: its Decide succeeds, and no grant or seat is involved.
+14. As a chat agent, I add a board column through the connector or `recall mcp`. Accept: every reader sees the column.
+15. As you, I decide. Accept: the asker's question reads answered, the item gets one Decision note, the entry leaves the queue, and the answer webhook fires once. Repeating the call adds nothing.
+16. As a session, I call Decide. Accept: it succeeds, with the session as author (A2).
 
 ### Questions
 
@@ -419,8 +400,8 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 ### Notes, briefs and references
 
 20. As a foreman, I add a Supervisor note to my story. Accept: each task's brief includes it under the story, no task timeline holds it, and a session bound to a task reads the same brief text that Read a brief returns.
-21. As the Driver, I append a Decision note, then a Decision note that corrects it. Accept: the timeline and the brief show both, each with its kind, author and time.
-22. As an owner, I link my task to a GitHub issue as implements. Accept: the card shows "0 of 1 implemented". When the issue closes as completed, it shows "1 of 1 implemented" and "ready to close", and the task stays Open. Linking a file as implements is refused.
+21. As you, I append a Decision note, then a Decision note that corrects it. Accept: the timeline and the brief show both, each with its kind, author and time.
+22. As an owner, I link my task to a GitHub issue as implements. Accept: the card shows "0 of 1 implemented" and the issue shows as its link. Linking a file as implements is refused.
 23. As an epic owner session, I mark another owner's task under my epic Done. Accept: recall refuses, and the task keeps its state.
 
 ### Parity
@@ -443,16 +424,16 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 
 This doc re-scopes `docs/pm-layer-product.md` in tumpel/.github, as merged with the architect rulings on its PRs 8 to 11. Rule ids are kept where the rule holds, so a reader can compare.
 
-| Tumpel design                                                 | Here                                                                                                       |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Tenants, members, Owners                                      | One account, one person: you. No roles (Parties)                                                           |
-| Agent named by its turn token; Driver refused on a turn token | Session named by its session id, a label; Driver refused on any session call and any device token (A1, A2) |
-| Chat agent named by a member's OAuth grant                    | Chat agent named by its connector client id                                                                |
-| Driver grant given by an Owner; seat falls to earliest Owner  | You give the grant on one connector sign-in; the seat returns to you when you take it (A2, D2, D4)         |
-| Foreman: session with an Active subscription                  | Foreman: a session; inactive once it leaves the live sessions (S4)                                         |
-| Start an agent on an item                                     | The provider starts it with one optional item reference; recall binds it (B1 to B4)                        |
-| Six "Recall dependencies" across a service boundary           | Inbox changes I1 to I7 inside recall                                                                       |
-| Decide as two writes across services, bound first (D9 to D11) | One transaction; no Deciding state (D9 to D11)                                                             |
-| Withdrawal on session archive and on a member leaving         | Only the sender withdraws (Q7)                                                                             |
-| Tumpel wakes the asking session with a turn                   | Recall delivers `answer.posted` for the answer and later replies; the provider wakes the session (Q4)      |
-| References: issue, pull request, doc, file, item              | Adds the recall artifact; memories are never a target (R1, M3)                                             |
+| Tumpel design                                                 | Here                                                                                                  |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Tenants, members, Owners                                      | One account, one person: you. No roles (Parties)                                                      |
+| Agent named by its turn token; Driver refused on a turn token | Session named by its session id, a label (A1)                                                         |
+| Chat agent named by a member's OAuth grant                    | Chat agent named by its connector client id                                                           |
+| Driver seat and grants                                        | No seat: the chat agent you talk to acts for you because you say so (A2)                              |
+| Foreman: session with an Active subscription                  | Foreman: a session; inactive once it leaves the live sessions (S4)                                    |
+| Start an agent on an item                                     | The provider starts it with one optional item reference; recall binds it (B1 to B4)                   |
+| Six "Recall dependencies" across a service boundary           | Inbox changes I1 to I7 inside recall                                                                  |
+| Decide as two writes across services, bound first (D9 to D11) | One transaction; no Deciding state (D9 to D11)                                                        |
+| Withdrawal on session archive and on a member leaving         | Only the sender withdraws (Q7)                                                                        |
+| Tumpel wakes the asking session with a turn                   | Recall delivers `answer.posted` for the answer and later replies; the provider wakes the session (Q4) |
+| References: issue, pull request, doc, file, item              | Adds the recall artifact; memories are never a target (R1, M3)                                        |
