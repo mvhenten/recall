@@ -16,7 +16,7 @@ import { Sheet, SheetContent } from "../components/ui/sheet";
 import { plural } from "../format";
 import { cn } from "../lib";
 import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
-import { ProjectSheet } from "./work-project";
+import { ArchiveProjectSheet, NewProjectSheet } from "./work-project";
 import "./work.css";
 
 const boardKey = ["pm", "work-board"] as const;
@@ -74,6 +74,8 @@ const matchesFilter = (card: WorkCardData, filter: string) => {
   if (filter === "questions") return card.openQuestions > 0;
   return true;
 };
+
+const stallTime = ({ stall }: WorkCardData) => (stall.reason === "None" ? Infinity : Date.parse(stall.since));
 
 const FilterLink = ({ filter, search, children }: { filter: Filter; search: Search; children: string }) => {
   const active = one(search.filter) === filter;
@@ -146,7 +148,7 @@ export const WorkPage = () => {
       const delay = Math.min(2_147_483_647, Math.max(0, nextStall - Date.now()));
       timer = window.setTimeout(() => {
         if (Date.now() < nextStall) schedule();
-        else void client.invalidateQueries({ queryKey: boardKey });
+        else void client.refetchQueries({ queryKey: boardKey, type: "active" });
       }, delay);
     };
     schedule();
@@ -306,6 +308,8 @@ export const WorkPage = () => {
               {lanes.map((lane, index) => {
                 const row = rows[index];
                 const cards = row?.data ?? [];
+                const orderedCards =
+                  filter === "stalled" ? cards.toSorted((a, b) => stallTime(a) - stallTime(b)) : cards;
                 const hiddenCount =
                   lane.project?.hiddenCards ?? cards.filter(({ column }) => hiddenIds.has(column)).length;
                 return (
@@ -396,7 +400,7 @@ export const WorkPage = () => {
                     )}
                     {visible.map((column, columnIndex) => {
                       const folded = collapsed(column);
-                      const here = cards.filter(
+                      const here = orderedCards.filter(
                         (card) => card.column === column.columnId && matchesFilter(card, filter),
                       );
                       return (
@@ -425,8 +429,9 @@ export const WorkPage = () => {
             </div>
           </div>
         ))}
-      {(sheet === "new" || (typeof sheet === "object" && "archive" in sheet)) && (
-        <ProjectSheet project={sheet === "new" ? undefined : sheet.archive} close={closeSheet} />
+      {sheet === "new" && <NewProjectSheet close={closeSheet} />}
+      {typeof sheet === "object" && "archive" in sheet && (
+        <ArchiveProjectSheet project={sheet.archive} close={closeSheet} />
       )}
       {(sheet === "columns" || hiddenLane) && (
         <Sheet
