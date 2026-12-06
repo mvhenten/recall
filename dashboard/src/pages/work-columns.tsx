@@ -65,6 +65,7 @@ const ColumnForm = ({
 }) => {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name")).trim();
     if (column) {
@@ -84,54 +85,54 @@ const ColumnForm = ({
 
   return (
     <form className="grid gap-3" onSubmit={submit}>
-      <fieldset disabled={pending} className="grid min-w-0 gap-3">
-        <label className="grid gap-1 text-sm" htmlFor="work-column-name">
-          Name
-          <Input
-            id="work-column-name"
-            name="name"
-            ref={focusName}
-            defaultValue={column?.name}
-            required
-            maxLength={40}
-          />
-        </label>
-        {!column && (
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-3">
-            <label className="grid gap-1 text-sm" htmlFor="work-column-class">
-              Class
-              <NativeSelect id="work-column-class" name="holds">
-                <option>Open</option>
-                <option>Done</option>
-              </NativeSelect>
-            </label>
-            <label className="grid min-w-0 gap-1 text-sm" htmlFor="work-column-position">
-              Position
-              <NativeSelect
-                id="work-column-position"
-                name="after"
-                className="w-full"
-                defaultValue={columns.at(-1)?.columnId ?? ""}
-              >
-                <option value="">First</option>
-                {columns.map(({ columnId, name }) => (
-                  <option key={columnId} value={columnId}>
-                    After {name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
-          </div>
-        )}
-        <div className="flex gap-2">
-          <Button size="sm" className="max-sm:h-11">
-            {column ? "Save name" : "Add column"}
-          </Button>
-          <Button size="sm" className="max-sm:h-11" type="button" variant="ghost" onClick={cancel}>
-            Cancel
-          </Button>
+      <label className="grid gap-1 text-sm" htmlFor="work-column-name">
+        Name
+        <Input
+          id="work-column-name"
+          name="name"
+          ref={focusName}
+          defaultValue={column?.name}
+          required
+          maxLength={40}
+          readOnly={pending}
+        />
+      </label>
+      {!column && (
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-3">
+          <label className="grid gap-1 text-sm" htmlFor="work-column-class">
+            Class
+            <NativeSelect id="work-column-class" name="holds" disabled={pending}>
+              <option>Open</option>
+              <option>Done</option>
+            </NativeSelect>
+          </label>
+          <label className="grid min-w-0 gap-1 text-sm" htmlFor="work-column-position">
+            Position
+            <NativeSelect
+              id="work-column-position"
+              name="after"
+              className="w-full"
+              defaultValue={columns.at(-1)?.columnId ?? ""}
+              disabled={pending}
+            >
+              <option value="">First</option>
+              {columns.map(({ columnId, name }) => (
+                <option key={columnId} value={columnId}>
+                  After {name}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
         </div>
-      </fieldset>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" className="max-sm:h-11" disabled={pending}>
+          {column ? "Save name" : "Add column"}
+        </Button>
+        <Button size="sm" className="max-sm:h-11" type="button" variant="ghost" disabled={pending} onClick={cancel}>
+          Cancel
+        </Button>
+      </div>
     </form>
   );
 };
@@ -170,6 +171,7 @@ const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean 
       <ol className="grid">
         {columns.map((column, index) => {
           const { columnId, hidden, holds, name } = column;
+          const renaming = driver && typeof editing === "object" && editing.columnId === columnId;
           return (
             <li
               key={columnId}
@@ -218,10 +220,10 @@ const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean 
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="max-sm:size-11"
+                      className="aria-disabled:opacity-50 max-sm:size-11"
                       aria-label={`Move ${name} left`}
                       title="Move left"
-                      disabled={working || index === 0}
+                      aria-disabled={working || index === 0}
                       onClick={() => move(columnId, index - 1)}
                     >
                       <ArrowLeftIcon />
@@ -230,10 +232,10 @@ const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean 
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="max-sm:size-11"
+                      className="aria-disabled:opacity-50 max-sm:size-11"
                       aria-label={`Move ${name} right`}
                       title="Move right"
-                      disabled={working || index === columns.length - 1}
+                      aria-disabled={working || index === columns.length - 1}
                       onClick={() => move(columnId, index + 1)}
                     >
                       <ArrowRightIcon />
@@ -251,7 +253,14 @@ const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean 
                           <EllipsisIcon />
                         </Button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
+                      <DropdownMenuContent
+                        align="end"
+                        onCloseAutoFocus={(event) => {
+                          if (!renaming) return;
+                          event.preventDefault();
+                          document.getElementById("work-column-name")?.focus();
+                        }}
+                      >
                         <DropdownMenuItem onSelect={() => startEditing({ columnId })}>Rename</DropdownMenuItem>
                         <DropdownMenuItem
                           onSelect={() => save.mutate({ kind: "visibility", columnId, hidden: !hidden })}
@@ -263,7 +272,7 @@ const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean 
                   </div>
                 )}
               </div>
-              {driver && typeof editing === "object" && editing.columnId === columnId && (
+              {renaming && (
                 <ColumnForm
                   column={column}
                   columns={columns}
