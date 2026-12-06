@@ -45,19 +45,12 @@
   --chart-6: #a33a68;
   --chart-7: #7047a8;
   --chart-8: #287381;
-  --primary: color-mix(in srgb, var(--accent) 78%, var(--foreground));
-  --background: var(--bg);
-  --card: var(--surface);
-  --foreground: var(--ink);
-  --muted-foreground: var(--dim);
-  --success: var(--good);
-  --warning: var(--warn);
-  --destructive: var(--bad);
+  --primary: color-mix(in srgb, var(--accent) 78%, var(--ink));
   --pm-state-open: var(--primary);
-  --pm-state-blocked: var(--warning);
-  --pm-state-met: var(--success);
-  --pm-state-dropped: var(--muted-foreground);
-  --pm-state-stalled: var(--destructive);
+  --pm-state-blocked: var(--warn);
+  --pm-state-met: var(--good);
+  --pm-state-dropped: var(--dim);
+  --pm-state-stalled: var(--bad);
   --pm-lane-1: var(--chart-1);
   --pm-lane-2: var(--chart-2);
   --pm-lane-3: var(--chart-3);
@@ -69,11 +62,11 @@
   --pm-kind-epic: var(--chart-7);
   --pm-kind-story: var(--chart-1);
   --pm-kind-task: var(--chart-3);
-  --pm-col-todo: var(--muted-foreground);
+  --pm-col-todo: var(--dim);
   --pm-col-planned: var(--chart-1);
   --pm-col-progress: var(--chart-4);
   --pm-col-review: var(--chart-2);
-  --pm-col-done: var(--success);
+  --pm-col-done: var(--good);
   --pm-col-extra-1: var(--chart-3);
   --pm-col-extra-2: var(--chart-5);
   --pm-col-extra-3: var(--chart-6);
@@ -88,7 +81,7 @@
     radial-gradient(1100px 520px at 8% -8%, color-mix(in srgb, var(--chart-1) 20%, transparent), transparent 70%),
     radial-gradient(900px 480px at 96% -4%, color-mix(in srgb, var(--chart-7) 13%, transparent), transparent 70%),
     radial-gradient(800px 600px at 60% 110%, color-mix(in srgb, var(--chart-3) 8%, transparent), transparent 70%),
-    var(--background);
+    var(--bg);
 }
 :root.dark {
   color-scheme: dark;
@@ -123,7 +116,7 @@
   --t-project: #45c0a0;
   --t-reference: #a98ff0;
   --t-feedback: #e08a4e;
-  --primary: color-mix(in srgb, var(--accent) 62%, var(--foreground));
+  --primary: color-mix(in srgb, var(--accent) 62%, var(--ink));
   --chart-1: #80b5f5;
   --chart-2: #eea386;
   --chart-3: #65cda8;
@@ -159,9 +152,9 @@
   --radius-xl: 24px;
   --radius-pm: var(--pm-radius);
   --radius-pm-sm: var(--pm-radius-sm);
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-card: var(--surface);
   --color-card-foreground: var(--ink);
   --color-popover: var(--surface);
   --color-popover-foreground: var(--ink);
@@ -170,28 +163,20 @@
   --color-secondary: var(--surface2);
   --color-secondary-foreground: var(--ink);
   --color-muted: var(--surface2);
-  --color-muted-foreground: var(--muted-foreground);
+  --color-muted-foreground: var(--dim);
   --color-faint: var(--faint);
   --color-accent: var(--surface2);
   --color-accent-foreground: var(--ink);
   --color-link: var(--accent);
-  --color-destructive: var(--destructive);
-  --color-success: var(--success);
-  --color-warning: var(--warning);
+  --color-destructive: var(--bad);
+  --color-success: var(--good);
+  --color-warning: var(--warn);
   --color-live: var(--live);
   --color-border: color-mix(in srgb, var(--line) 55%, transparent);
   --color-input: color-mix(in srgb, var(--line) 70%, transparent);
   --color-field: color-mix(in srgb, var(--surface2) 40%, var(--surface));
   --color-ring: var(--accent);
   --color-scrim: color-mix(in srgb, var(--ink) 25%, transparent);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-chart-6: var(--chart-6);
-  --color-chart-7: var(--chart-7);
-  --color-chart-8: var(--chart-8);
   --color-pm-state-open: var(--pm-state-open);
   --color-pm-state-blocked: var(--pm-state-blocked);
   --color-pm-state-met: var(--pm-state-met);
@@ -232,9 +217,11 @@
     @apply border-border outline-ring;
   }
   body {
-    @apply font-sans font-pm-body leading-pm-body tracking-pm-body text-foreground bg-pm-wash;
+    @apply font-sans font-pm-body leading-pm-body tracking-pm-body text-foreground;
     font-size: 15px;
     -webkit-font-smoothing: antialiased;
+    background: var(--pm-wash);
+    background-attachment: fixed;
   }
   :focus-visible {
     outline: 2px solid var(--accent);
@@ -242,19 +229,10 @@
   }
 }
 
-@utility bg-pm-wash {
-  background: var(--pm-wash);
-  background-attachment: fixed;
-}
-
-@utility pm-tray {
-  background: color-mix(in srgb, var(--c) var(--pm-tint-soft), var(--card));
-}
-
 /* A pastel tint of whatever colour --c names: a soft fill and deep text over it. */
 @utility tint {
-  background: color-mix(in srgb, var(--c, var(--faint)) var(--pm-tint), var(--card));
-  color: color-mix(in srgb, var(--c, var(--faint)) var(--pm-deep), var(--foreground));
+  background: color-mix(in srgb, var(--c, var(--faint)) var(--pm-tint), var(--surface));
+  color: color-mix(in srgb, var(--c, var(--faint)) var(--pm-deep), var(--ink));
 }
 @utility tint-dot {
   background: color-mix(in srgb, var(--c, var(--faint)) 70%, var(--surface));
