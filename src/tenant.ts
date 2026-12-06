@@ -220,6 +220,7 @@ export class Tenant extends DurableObject<Env> {
     return {
       DB: this.db,
       ACCOUNT: accountStoreOf(this.env.DB),
+      TENANT: this.env.TENANT,
       MAILBOX: this.env.MAILBOX,
       TRANSCRIPTS: this.env.TRANSCRIPTS,
     };

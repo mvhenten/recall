@@ -1,9 +1,10 @@
 import { and, eq, getTableColumns, max, notExists, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { components } from "../typespec/generated/paths";
-import type { TenantDb, TenantTx } from "./db";
-import type { Caller } from "./device";
+import type { AccountDb, TenantDb, TenantTx } from "./db";
+import { type Caller, sha256Hex } from "./device";
 import { SESSION_TTL_MS } from "./model";
+import { clientFor } from "./oauth";
 import { sessions } from "./schema/tenant";
 import {
   workChangeSeq,
@@ -14,12 +15,15 @@ import {
   workHarnessSignIns,
   workItems,
   workOwners,
+  workReferences,
+  workReferenceTargets,
   workSessionCredentials,
   workStoryEpics,
   workTaskParents,
   workTimeline,
 } from "./schema/work";
 import { epochOf, isoOf } from "./v2";
+import { type ReferenceSite, type ReferenceTarget, referenceTarget } from "./work-reference-targets";
 
 type ResolvedParty =
   | { partyKind: "session"; partyId: string }
@@ -158,6 +162,8 @@ type CreateItemRequest = components["schemas"]["CreateItemRequest"];
 type ItemPatch = components["schemas"]["ItemPatch"];
 type ItemTransition = components["schemas"]["ItemTransition"];
 type ItemAssignment = components["schemas"]["ItemAssignment"];
+type Reference = components["schemas"]["Reference"];
+type ReferenceAdd = components["schemas"]["ReferenceAdd"];
 
 type WorkRefusal = { ok: false; status: 400 | 403 | 404 | 409; error: string };
 type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
@@ -254,10 +260,15 @@ const setStoryParent = (tx: TenantTx, key: ItemKey, epicItemId: string | null): 
 type Actor = { party: ResolvedParty; asDriver: boolean; sessionId?: string };
 type Edit = Pick<components["schemas"]["EditEntry"], "field" | "oldValue" | "newValue">;
 type Transition = Pick<components["schemas"]["TransitionEntry"], "from" | "to">;
+type SavedReference = Omit<Reference, "createdBy"> & {
+  createdByKind: string;
+  createdById: string;
+};
 type TimelineWrite =
   | { entry: "Edit"; detail: Edit }
   | { entry: "Transition"; detail: Transition }
-  | { entry: "Assignment"; detail: { from: null; to: ItemAssignment } };
+  | { entry: "Assignment"; detail: { from: null; to: ItemAssignment } }
+  | { entry: "Reference"; detail: { change: "Added" | "Removed"; reference: SavedReference } };
 
 const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, entries: TimelineWrite[]): void => {
   const sessionLabel = actor.party.partyKind === "session" ? undefined : actor.sessionId;
@@ -504,4 +515,177 @@ export const transitionItem = (
       { entry: "Transition", detail: { from: stateOf(item), to: stateOf({ state: to, reason }) } },
     ]);
     return writtenItem(tx, key, now);
+  });
+
+const referenceActor = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: string) => {
+  const item = readItem(tx, key);
+  if (item === undefined) return { ok: false, status: 404, error: `no item ${key.itemId}` } as const;
+  const party = resolveParty(tx, caller, sessionId);
+  if (party.partyKind === "session" && !ownsOrDirects(item, party)) {
+    return {
+      ok: false,
+      status: 403,
+      error: "only You, a chat agent, or the item's owner or foreman may add or remove a reference (R6)",
+    } as const;
+  }
+  return { ok: true, actor: { party, asDriver: false, sessionId } } as const;
+};
+
+const referenceKey = (key: ItemKey, referenceId: string) =>
+  and(forItem(workReferences, key), eq(workReferences.referenceId, referenceId));
+
+const referenceChanged = (
+  tx: TenantTx,
+  key: ItemKey,
+  actor: Actor,
+  at: number,
+  change: "Added" | "Removed",
+  reference: SavedReference,
+): WorkChange => {
+  tx.update(workItems).set({ lastMovementAt: at }).where(forItem(workItems, key)).run();
+  appendTimeline(tx, key, actor, at, [{ entry: "Reference", detail: { change, reference } }]);
+  const items = [key.itemId];
+  const { target } = reference;
+  if (reference.type === "Blocks" && target.target === "Item" && target.itemId !== key.itemId) {
+    items.push(target.itemId);
+  }
+  return { seq: bumpWorkChangeSeq(tx, key.userId), items, threads: [] };
+};
+
+const savedReference = (
+  { referenceId, itemId, type, createdByKind, createdById, createdAt }: typeof workReferences.$inferSelect,
+  target: ReferenceTarget,
+): SavedReference => ({
+  referenceId,
+  itemId,
+  type: type as Reference["type"],
+  target,
+  createdByKind,
+  createdById,
+  createdAt,
+});
+
+const targetOf = (stored: string): ReferenceTarget => JSON.parse(stored);
+
+const readReference = (tx: TenantTx, key: ItemKey, referenceId: string): SavedReference | undefined => {
+  const row = tx
+    .select({ reference: getTableColumns(workReferences), target: workReferenceTargets.target })
+    .from(workReferences)
+    .innerJoin(
+      workReferenceTargets,
+      and(
+        eq(workReferenceTargets.userId, workReferences.userId),
+        eq(workReferenceTargets.targetId, workReferences.targetId),
+      ),
+    )
+    .where(referenceKey(key, referenceId))
+    .get();
+  return row === undefined ? undefined : savedReference(row.reference, targetOf(row.target));
+};
+
+const referenceView = async (account: AccountDb, reference: SavedReference): Promise<Reference> => {
+  const { createdByKind, createdById, ...value } = reference;
+  if (createdByKind === "you") return { ...value, createdBy: { kind: "You" } };
+  if (createdByKind === "session") return { ...value, createdBy: { kind: "Session", sessionId: createdById } };
+  const client = await clientFor(account, createdById);
+  if (client === null) throw new Error(`no registered client ${createdById} for reference ${value.referenceId}`);
+  return { ...value, createdBy: { kind: "ChatAgent", clientId: client.clientId, clientName: client.clientName } };
+};
+
+export const addReference = async (
+  db: TenantDb,
+  account: AccountDb,
+  caller: Caller,
+  itemId: string,
+  input: ReferenceAdd,
+  site: ReferenceSite,
+  now: number,
+): Promise<WorkWrite<Reference>> => {
+  const resolved = await referenceTarget(input.type, input.target, site);
+  if (!resolved.ok) return resolved;
+  const { value: target } = resolved;
+  const { type, sessionId } = input;
+  const id = target.target === "Item" ? target.itemId : target.target === "Artifact" ? target.name : target.uri;
+  const [referenceId, targetId] = await Promise.all([
+    sha256Hex(JSON.stringify([itemId, type, target.target, id])),
+    sha256Hex(target.uri),
+  ]);
+  const key = { userId: caller.userId, itemId };
+  const write = db.transaction((tx): WorkWrite<SavedReference> => {
+    const allowed = referenceActor(tx, caller, key, sessionId);
+    if (!allowed.ok) return allowed;
+    if (target.target === "Item" && readItem(tx, { userId: key.userId, itemId: target.itemId }) === undefined) {
+      return { ok: false, status: 404, error: `no target item ${target.itemId} (K27)` };
+    }
+    const existing = readReference(tx, key, referenceId);
+    if (existing !== undefined) return { ok: true, value: existing, change: null };
+    const targetKey = and(eq(workReferenceTargets.userId, key.userId), eq(workReferenceTargets.targetId, targetId));
+    const stored = tx.select({ target: workReferenceTargets.target }).from(workReferenceTargets).where(targetKey).get();
+    if (stored !== undefined && targetOf(stored.target).target !== target.target) {
+      return {
+        ok: false,
+        status: 409,
+        error: "this URI already has a reference target of another kind in this account",
+      };
+    }
+    const full = tx
+      .select({ id: workReferences.referenceId })
+      .from(workReferences)
+      .where(forItem(workReferences, key))
+      .limit(1)
+      .offset(99)
+      .get();
+    if (full !== undefined) return { ok: false, status: 409, error: "an item holds at most 100 references (K27)" };
+
+    if (stored === undefined) {
+      tx.insert(workReferenceTargets)
+        .values({
+          userId: key.userId,
+          targetId,
+          uri: target.uri,
+          target: JSON.stringify(target),
+          state: JSON.stringify({ kind: "Unknown", readAt: 0 }),
+          readAt: 0,
+          readable:
+            target.target === "Item" ||
+            target.target === "Artifact" ||
+            target.target === "Doc" ||
+            target.target === "File",
+        })
+        .run();
+    }
+    const { actor } = allowed;
+    const row = {
+      ...key,
+      referenceId,
+      type,
+      targetId,
+      createdByKind: actor.party.partyKind,
+      createdById: actor.party.partyId,
+      createdAt: now,
+    };
+    tx.insert(workReferences).values(row).run();
+    const value = savedReference(row, target);
+    return { ok: true, value, change: referenceChanged(tx, key, actor, now, "Added", value) };
+  });
+  return write.ok ? { ...write, value: await referenceView(account, write.value) } : write;
+};
+
+export const removeReference = (
+  db: TenantDb,
+  caller: Caller,
+  itemId: string,
+  referenceId: string,
+  sessionId: string | undefined,
+  now: number,
+): WorkWrite<null> =>
+  db.transaction((tx) => {
+    const key = { userId: caller.userId, itemId };
+    const allowed = referenceActor(tx, caller, key, sessionId);
+    if (!allowed.ok) return allowed;
+    const reference = readReference(tx, key, referenceId);
+    if (reference === undefined)
+      return { ok: false, status: 404, error: `no reference ${referenceId} on item ${itemId}` };
+    tx.delete(workReferences).where(referenceKey(key, referenceId)).run();
+    return { ok: true, value: null, change: referenceChanged(tx, key, allowed.actor, now, "Removed", reference) };
   });

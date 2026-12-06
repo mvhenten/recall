@@ -5352,6 +5352,15 @@
               "$ref": "#/components/schemas/ReferenceType"
             },
             "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ItemCursor"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -11963,6 +11972,15 @@
               "$ref": "#/components/schemas/ReferenceType"
             },
             "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ItemCursor"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -16654,7 +16672,7 @@
       },
       "ReferenceTargetList": {
         "type": "object",
-        "required": ["targets"],
+        "required": ["targets", "nextCursor"],
         "properties": {
           "targets": {
             "type": "array",
@@ -16662,6 +16680,10 @@
               "$ref": "#/components/schemas/ReferenceTargetMatch"
             },
             "maxItems": 100
+          },
+          "nextCursor": {
+            "$ref": "#/components/schemas/ItemCursor",
+            "description": "Opaque cursor for the next page. Empty on the last page."
           }
         },
         "additionalProperties": false

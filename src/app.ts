@@ -16,6 +16,8 @@ import {
   MeetSchema,
   ProjectSchema,
   ProjectStateSchema,
+  ReferenceAddSchema,
+  ReferenceTypeSchema,
   SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
@@ -258,6 +260,7 @@ import {
   endSession,
   extendShare,
   findSession,
+  getArtifact,
   getMemory,
   historyCursorDirection,
   type IndexedChunk,
@@ -403,8 +406,17 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { createItem, patchItem, readDriverSeat, transitionItem, type WorkWrite } from "./work";
+import {
+  addReference,
+  createItem,
+  patchItem,
+  readDriverSeat,
+  removeReference,
+  transitionItem,
+  type WorkWrite,
+} from "./work";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
+import { searchReferenceTargets } from "./work-reference-targets";
 import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
@@ -484,6 +496,7 @@ const workerEnv = (env: AppEnv): WorkerEnv => ({ ...env, DB: accountStoreOf(env.
 export interface TenantEnv {
   DB: TenantDb;
   ACCOUNT: AccountDb;
+  TENANT: DurableObjectNamespace<Tenant>;
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TRANSCRIPTS: R2Bucket;
 }
@@ -3244,7 +3257,99 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (write.change !== null) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
-    return json(write.value, status);
+    return status === 204 ? new Response(null, { status }) : json(write.value, status);
+  };
+
+  const workReferences = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    itemId: string,
+    rawReferenceId: string | undefined,
+  ): Promise<Response> => {
+    const now = deps.now();
+    if (rawReferenceId === undefined && request.method === "POST") {
+      const input = ReferenceAddSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const host = deps.artifacts;
+      const write = await addReference(
+        env.DB,
+        env.ACCOUNT,
+        caller,
+        itemId,
+        input.data,
+        {
+          origin: new URL(request.url).origin,
+          artifactHostname: host?.hostname,
+          async artifactAddress(name) {
+            const parsed = parseName(name);
+            if (!parsed.ok) return { ...parsed, status: 400 };
+            if (host === null) return { ok: false, status: 404, error: "this recall publishes no artifacts" };
+            const readable = await resolveReadable(
+              env.ACCOUNT,
+              {
+                artifact: (userId, name) =>
+                  userId === caller.userId
+                    ? getArtifact(env.DB, userId, name)
+                    : tenantOf(env, userId).artifact(userId, name),
+              },
+              caller.userId,
+              name,
+              now,
+            );
+            if (readable.kind === "ambiguous") {
+              return {
+                ok: false,
+                status: 409,
+                error: `${name} is shared with you by 2 accounts; ask one owner to remove the invite`,
+              };
+            }
+            if (readable.kind === "none") {
+              return { ok: false, status: 404, error: `no readable artifact named ${name} (K27)` };
+            }
+            return { ok: true, value: `https://${host.hostname}${artifactBase(name)}` };
+          },
+        },
+        now,
+      );
+      return answerWork(env, caller, write);
+    }
+    if (rawReferenceId !== undefined && request.method === "DELETE") {
+      const referenceId = decodeSegment(rawReferenceId);
+      if (referenceId === null || !/^[0-9a-f]{64}$/.test(referenceId)) {
+        return error(400, "referenceId must be a SHA-256 reference id");
+      }
+      const body = await request.text();
+      const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
+      if (!context.success) return error(400, firstIssue(context.error.issues));
+      return answerWork(
+        env,
+        caller,
+        removeReference(env.DB, caller, itemId, referenceId, context.data.sessionId, now),
+        204,
+      );
+    }
+    return error(405, "method not allowed");
+  };
+
+  const referenceTargetQuery = z.object({
+    q: z.string().max(2000),
+    type: ReferenceTypeSchema.optional(),
+    cursor: z.string().max(2048).default(""),
+  });
+
+  const workReferenceTargets = async (
+    request: Request,
+    url: URL,
+    env: TenantEnv,
+    caller: Caller,
+  ): Promise<Response> => {
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const input = referenceTargetQuery.safeParse(Object.fromEntries(url.searchParams));
+    if (!input.success) return error(400, firstIssue(input.error.issues));
+    const { q, type, cursor } = input.data;
+    const found = await searchReferenceTargets(env.DB, caller.userId, q, type, cursor, deps.artifacts !== null);
+    return found.ok ? json(found.value) : error(400, found.error);
   };
 
   const workItems = async (
@@ -3253,7 +3358,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     path: readonly string[],
   ): Promise<Response> => {
-    const [rawItemId, subresource] = path;
+    const [rawItemId, subresource, rawReferenceId] = path;
     const { method } = request;
     const db = env.DB;
     if (rawItemId === undefined) {
@@ -3263,11 +3368,16 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(env, caller, createItem(db, caller, input.data, deps.now()), 201);
     }
 
-    if (path.length > 2 || (subresource !== undefined && subresource !== "transitions")) {
+    if (
+      path.length > 3 ||
+      (subresource !== "references" &&
+        (path.length > 2 || (subresource !== undefined && subresource !== "transitions")))
+    ) {
       return error(404, "not found");
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
     if (!itemId.success) return error(400, "itemId must be an item id");
+    if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "PATCH") {
       const input = itemPatchSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
@@ -3352,6 +3462,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
     if (collection === "work" && rawName === "items") return workItems(request, env, caller, rest);
+    if (collection === "work" && rawName === "reference-targets" && rest.length === 0)
+      return workReferenceTargets(request, url, env, caller);
     if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);

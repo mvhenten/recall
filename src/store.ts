@@ -301,7 +301,7 @@ export type Cursor = [number | string, string];
 
 const encodeCursor = (at: number | string, id: string): string => btoa(JSON.stringify([at, id]));
 
-const readCursorJson = (cursor: string): unknown => {
+export const readCursorJson = (cursor: string): unknown => {
   try {
     return JSON.parse(atob(cursor));
   } catch {
@@ -1832,13 +1832,21 @@ export const searchArtifacts = async (
   type: string,
   match: string,
   limit: number,
+  afterName?: string,
 ): Promise<{ artifacts: ArtifactRecord[]; cut: boolean }> => {
   const results = db
     .select(ARTIFACT_FIELDS)
     .from(artifactsFts)
     .innerJoin(artifacts, eq(artifacts.artifactSeq, artifactsFts.rowid))
-    .where(and(sql`${artifactsFts} MATCH ${match}`, eq(artifacts.userId, userId), ofType(type)))
-    .orderBy(sql`bm25(${artifactsFts}, 5.0, 2.0, 1.0)`)
+    .where(
+      and(
+        sql`${artifactsFts} MATCH ${match}`,
+        eq(artifacts.userId, userId),
+        ofType(type),
+        afterName === undefined ? undefined : gt(artifacts.name, afterName),
+      ),
+    )
+    .orderBy(afterName === undefined ? sql`bm25(${artifactsFts}, 5.0, 2.0, 1.0)` : artifacts.name)
     .limit(limit + 1)
     .all();
   return { artifacts: results.slice(0, limit).map(toArtifact), cut: results.length > limit };
@@ -2060,7 +2068,7 @@ export const accountReadableElsewhere = async (db: AccountDb, userId: string, na
 // all the caller's 404.
 export const resolveArtifact = async (
   account: AccountDb,
-  store: ArtifactReads,
+  store: Pick<ArtifactReads, "artifact">,
   readerUserId: string,
   name: string,
 ): Promise<ArtifactRecord | null> => {
@@ -3165,7 +3173,7 @@ export type Readable =
 // because picking one would be a tie-break the reader never sees.
 export const resolveReadable = async (
   account: AccountDb,
-  store: ArtifactReads,
+  store: Pick<ArtifactReads, "artifact">,
   readerUserId: string,
   name: string,
   now: number,

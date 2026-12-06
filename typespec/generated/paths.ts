@@ -3328,6 +3328,8 @@ export interface components {
       | components["schemas"]["ItemTarget"];
     ReferenceTargetList: {
       targets: components["schemas"]["ReferenceTargetMatch"][];
+      /** @description Opaque cursor for the next page. Empty on the last page. */
+      nextCursor: components["schemas"]["ItemCursor"];
     };
     ReferenceTargetMatch: components["schemas"]["ItemTargetMatch"] | components["schemas"]["ArtifactPick"];
     /** @enum {string} */
@@ -8131,6 +8133,7 @@ export interface operations {
       query: {
         q: string;
         type?: components["schemas"]["ReferenceType"];
+        cursor?: components["schemas"]["ItemCursor"];
       };
       header?: never;
       path?: never;
@@ -13200,6 +13203,7 @@ export interface operations {
       query: {
         q: string;
         type?: components["schemas"]["ReferenceType"];
+        cursor?: components["schemas"]["ItemCursor"];
       };
       header?: never;
       path?: never;
