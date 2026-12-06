@@ -829,6 +829,22 @@ impl Recall {
     }
 
     #[tool(
+        name = "recall_work_columns",
+        description = "List the board's columns. Every party can read them. Column edits are the Driver's."
+    )]
+    async fn work_columns(&self, Parameters(_): Parameters<api::WorkColumnsQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.list_board_columns()?)).await
+    }
+
+    #[tool(
+        name = "recall_work_place",
+        description = "Move a card to a column as its owner, foreman, or the Driver. Column edits are the Driver's."
+    )]
+    async fn work_place(&self, Parameters(params): Parameters<api::ItemPlacement>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.place_item(&params)?)).await
+    }
+
+    #[tool(
         name = "recall_inbox_withdraw",
         description = "Withdraw an unanswered question as its sender. A repeat succeeds."
     )]
@@ -1372,7 +1388,9 @@ mod tests {
                 "recall_search",
                 "recall_unpublish",
                 "recall_versions",
+                "recall_work_columns",
                 "recall_work_decisions",
+                "recall_work_place",
                 "recall_work_seat",
                 "recall_work_seat_grants"
             ]

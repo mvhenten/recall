@@ -388,8 +388,71 @@ const REVIEW_TOOLS: ToolDefinition[] = [
   },
 ];
 
+const workSession = text("Your session ID. Omit it for Driver actions.");
+const columnId = text("The board column's ID.");
+const columnName = { ...text("The column's name."), minLength: 1, maxLength: 40 };
+
+const COLUMN_TOOLS: ToolDefinition[] = [
+  {
+    name: "recall_work_columns",
+    description: "List the board's columns. Every party can read them. Column edits are the Driver's.",
+    inputSchema: schema({ session_id: text("Your session ID.") }),
+  },
+  {
+    name: "recall_work_column_create",
+    description: "Add a board column. Only the Driver can edit columns.",
+    inputSchema: schema(
+      {
+        name: columnName,
+        holds: { type: "string", enum: ["Open", "Done"], description: "The class of items the column holds." },
+        after: text("Insert after this column ID. Omit to insert first."),
+        session_id: workSession,
+      },
+      ["name", "holds"],
+    ),
+  },
+  {
+    name: "recall_work_column_rename",
+    description: "Rename a board column. Only the Driver can edit columns.",
+    inputSchema: schema({ columnId, name: columnName, session_id: workSession }, ["columnId", "name"]),
+  },
+  {
+    name: "recall_work_columns_reorder",
+    description: "Reorder the board's columns. Only the Driver can edit columns.",
+    inputSchema: schema(
+      {
+        columnIds: strings("Every column ID exactly once, including hidden columns, in the new order."),
+        session_id: workSession,
+      },
+      ["columnIds"],
+    ),
+  },
+  {
+    name: "recall_work_column_hide",
+    description: "Hide or show a board column. Only the Driver can edit columns.",
+    inputSchema: schema(
+      { columnId, hidden: flag("True to hide the column, false to show it."), session_id: workSession },
+      ["columnId", "hidden"],
+    ),
+  },
+  {
+    name: "recall_work_place",
+    description: "Move a card to a column as its owner, foreman, or the Driver. Column edits are the Driver's.",
+    inputSchema: schema(
+      {
+        itemId: text("The item's ID."),
+        columnId,
+        itemVersion: { type: "integer", description: "The item's current version." },
+        session_id: workSession,
+      },
+      ["itemId", "columnId", "itemVersion"],
+    ),
+  },
+];
+
 export const TOOLS: ToolDefinition[] = [
   ...INBOX_TOOLS,
+  ...COLUMN_TOOLS,
   {
     name: "recall_work_decisions",
     description: "Read the Driver's decision queue and its past seven days of decisions. Every party can read it.",
@@ -402,7 +465,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_seat_grants",
-    description: "List eligible sign-ins for the Driver seat. Only the current Driver can call this tool.",
+    description: "List Driver seat grants. Only the current Driver can call this tool.",
     inputSchema: schema({}),
   },
   {
@@ -412,7 +475,7 @@ export const TOOLS: ToolDefinition[] = [
       {
         id: inboxCursor("The question id.", 1),
         text: { ...text("The decision text, at most 4,096 UTF-8 bytes."), minLength: 1, maxLength: 4096 },
-        session_id: text("Your session ID. Omit it for Driver actions."),
+        session_id: workSession,
       },
       ["id", "text"],
     ),
@@ -425,14 +488,14 @@ export const TOOLS: ToolDefinition[] = [
       {
         to: {
           oneOf: [
-            schema({ kind: { const: "You" } }, ["kind"]),
-            schema({ kind: { const: "ChatAgent" }, signInId: text("The target grant's sign-in id.") }, [
+            schema({ kind: { type: "string", const: "You" } }, ["kind"]),
+            schema({ kind: { type: "string", const: "ChatAgent" }, signInId: text("The target grant's sign-in id.") }, [
               "kind",
               "signInId",
             ]),
           ],
         },
-        session_id: text("Your session ID. Omit it for Driver actions."),
+        session_id: workSession,
       },
       ["to"],
     ),
