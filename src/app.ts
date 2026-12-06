@@ -14,12 +14,15 @@ import {
   EpicPatchSchema,
   ItemLevelSchema,
   MeetSchema,
+  NoteCreateSchema,
+  NoteKindSchema,
   ProjectSchema,
   ProjectStateSchema,
   SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
+  TimelineEntryKindSchema,
   UnblockSchema,
   WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
@@ -403,7 +406,16 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { createItem, patchItem, readDriverSeat, transitionItem, type WorkWrite } from "./work";
+import {
+  appendNote,
+  buildBrief,
+  createItem,
+  listTimeline,
+  patchItem,
+  readDriverSeat,
+  transitionItem,
+  type WorkWrite,
+} from "./work";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
@@ -598,9 +610,10 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/work\/projects$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
+  /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
-  /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
+  /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes))?$/,
   /^PATCH \/v2\/work\/items\/[^/]+$/,
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
@@ -3240,15 +3253,16 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     write: WorkWrite<T>,
     status = 200,
   ): Promise<Response> => {
-    if (!write.ok) return error(write.status, write.error);
-    if (write.change !== null) {
+    // A refused action can still revoke a connector grant when it names a session.
+    if (write.change) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
-    return json(write.value, status);
+    return write.ok ? json(write.value, status) : error(write.status, write.error);
   };
 
   const workItems = async (
     request: Request,
+    url: URL,
     env: TenantEnv,
     caller: Caller,
     path: readonly string[],
@@ -3263,7 +3277,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(env, caller, createItem(db, caller, input.data, deps.now()), 201);
     }
 
-    if (path.length > 2 || (subresource !== undefined && subresource !== "transitions")) {
+    if (
+      path.length > 2 ||
+      (subresource !== undefined && !["transitions", "notes", "timeline", "brief"].includes(subresource))
+    ) {
       return error(404, "not found");
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
@@ -3277,6 +3294,43 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = itemTransitionSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
       return answerWork(env, caller, transitionItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "notes" && method === "POST") {
+      const input = NoteCreateSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, await appendNote(db, env.ACCOUNT, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "timeline" && method === "GET") {
+      const entry = TimelineEntryKindSchema.optional().safeParse(url.searchParams.get("entry") ?? undefined);
+      const kind = NoteKindSchema.optional().safeParse(url.searchParams.get("kind") ?? undefined);
+      if (!entry.success) return error(400, firstIssue(entry.error.issues));
+      if (!kind.success) return error(400, firstIssue(kind.error.issues));
+      const cursor = url.searchParams.get("cursor") ?? "";
+      let before: number | undefined;
+      if (cursor !== "") {
+        const key = cursor.length <= 2048 ? decodeCursor(cursor, "desc") : null;
+        if (
+          key === null ||
+          typeof key[0] !== "number" ||
+          !Number.isSafeInteger(key[0]) ||
+          key[0] < 1 ||
+          key[1] !== itemId.data ||
+          btoa(JSON.stringify(key)) !== cursor
+        ) {
+          return error(400, "cursor is malformed; pass the nextCursor of a previous page");
+        }
+        before = key[0];
+      }
+      const page = await listTimeline(db, env.ACCOUNT, caller.userId, itemId.data, {
+        entry: entry.data,
+        kind: kind.data,
+        before,
+      });
+      return page === undefined ? error(404, `no item ${itemId.data}`) : json(page);
+    }
+    if (subresource === "brief" && method === "GET") {
+      const brief = buildBrief(db, caller.userId, itemId.data, deps.now());
+      return brief.ok ? json(brief.value) : error(brief.status, brief.error);
     }
     return error(405, "method not allowed");
   };
@@ -3351,7 +3405,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
-    if (collection === "work" && rawName === "items") return workItems(request, env, caller, rest);
+    if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
     if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
