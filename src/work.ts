@@ -5,8 +5,8 @@ import { workDriverSeat, workSessionCredentials } from "./schema/work";
 
 type ResolvedParty =
   | { partyKind: "session"; partyId: string }
-  | { partyKind: "you"; partyId: ""; sessionLabel?: string }
-  | { partyKind: "chat_agent"; partyId: string; sessionLabel?: string };
+  | { partyKind: "you"; partyId: "" }
+  | { partyKind: "chat_agent"; partyId: string };
 
 export const resolveParty = (tx: TenantTx, caller: Caller, sessionId?: string): ResolvedParty => {
   const { userId, via } = caller;
@@ -27,23 +27,16 @@ export const resolveParty = (tx: TenantTx, caller: Caller, sessionId?: string): 
     if (tied) return { partyKind: "session", partyId: tied.sessionId };
   }
 
-  // Keep the caller-supplied label for the write, separate from the party that authorizes it.
   return via.kind === "connector"
-    ? { partyKind: "chat_agent", partyId: via.clientId, sessionLabel: sessionId }
-    : { partyKind: "you", partyId: "", sessionLabel: sessionId };
+    ? { partyKind: "chat_agent", partyId: via.clientId }
+    : { partyKind: "you", partyId: "" };
 };
-
-export const actorRefusal = (rule: string): { ok: false; status: 403; error: string } => ({
-  ok: false,
-  status: 403,
-  error: rule,
-});
 
 export const checkDriver = (
   tx: TenantTx,
   caller: Caller,
   sessionId?: string,
-): ReturnType<typeof actorRefusal> | null => {
+): { ok: false; status: 403; error: string } | null => {
   const seat = tx
     .select({ signInId: workDriverSeat.signInId })
     .from(workDriverSeat)
@@ -56,5 +49,5 @@ export const checkDriver = (
   }
 
   const holder = seat === undefined ? "You" : `chat agent sign-in ${seat.signInId}`;
-  return actorRefusal(`Driver action: the Driver seat is held by ${holder}`);
+  return { ok: false, status: 403, error: `Driver action: the Driver seat is held by ${holder}` };
 };
