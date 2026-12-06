@@ -54,10 +54,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "artifact_comment_anchors_artifact_id_artifact_comment_id_pk": {
-          "columns": [
-            "artifact_id",
-            "artifact_comment_id"
-          ],
+          "columns": ["artifact_id", "artifact_comment_id"],
           "name": "artifact_comment_anchors_artifact_id_artifact_comment_id_pk"
         }
       },
@@ -128,10 +125,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "artifact_comment_replies_artifact_id_artifact_comment_reply_id_pk": {
-          "columns": [
-            "artifact_id",
-            "artifact_comment_reply_id"
-          ],
+          "columns": ["artifact_id", "artifact_comment_reply_id"],
           "name": "artifact_comment_replies_artifact_id_artifact_comment_reply_id_pk"
         }
       },
@@ -216,10 +210,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "artifact_comments_artifact_id_artifact_comment_id_pk": {
-          "columns": [
-            "artifact_id",
-            "artifact_comment_id"
-          ],
+          "columns": ["artifact_id", "artifact_comment_id"],
           "name": "artifact_comments_artifact_id_artifact_comment_id_pk"
         }
       },
@@ -307,10 +298,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "artifact_revisions_user_id_name_pk": {
-          "columns": [
-            "user_id",
-            "name"
-          ],
+          "columns": ["user_id", "name"],
           "name": "artifact_revisions_user_id_name_pk"
         }
       },
@@ -388,10 +376,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "artifact_versions_artifact_id_rev_pk": {
-          "columns": [
-            "artifact_id",
-            "rev"
-          ],
+          "columns": ["artifact_id", "rev"],
           "name": "artifact_versions_artifact_id_rev_pk"
         }
       },
@@ -525,10 +510,7 @@
       "indexes": {
         "artifacts_user_id_name_unique": {
           "name": "artifacts_user_id_name_unique",
-          "columns": [
-            "user_id",
-            "name"
-          ],
+          "columns": ["user_id", "name"],
           "isUnique": true
         }
       },
@@ -615,10 +597,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "board_messages_user_id_message_id_pk": {
-          "columns": [
-            "user_id",
-            "message_id"
-          ],
+          "columns": ["user_id", "message_id"],
           "name": "board_messages_user_id_message_id_pk"
         }
       },
@@ -675,10 +654,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "board_pickups_user_id_message_id_pk": {
-          "columns": [
-            "user_id",
-            "message_id"
-          ],
+          "columns": ["user_id", "message_id"],
           "name": "board_pickups_user_id_message_id_pk"
         }
       },
@@ -714,11 +690,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "counted_files_user_id_session_id_file_pk": {
-          "columns": [
-            "user_id",
-            "session_id",
-            "file"
-          ],
+          "columns": ["user_id", "session_id", "file"],
           "name": "counted_files_user_id_session_id_file_pk"
         }
       },
@@ -842,10 +814,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "inbox_messages_user_id_id_pk": {
-          "columns": [
-            "user_id",
-            "id"
-          ],
+          "columns": ["user_id", "id"],
           "name": "inbox_messages_user_id_id_pk"
         }
       },
@@ -888,11 +857,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "labels_user_id_kind_value_pk": {
-          "columns": [
-            "user_id",
-            "kind",
-            "value"
-          ],
+          "columns": ["user_id", "kind", "value"],
           "name": "labels_user_id_kind_value_pk"
         }
       },
@@ -990,25 +955,17 @@
       "indexes": {
         "memories_memory_id_unique": {
           "name": "memories_memory_id_unique",
-          "columns": [
-            "memory_id"
-          ],
+          "columns": ["memory_id"],
           "isUnique": true
         },
         "memories_by_user_memory": {
           "name": "memories_by_user_memory",
-          "columns": [
-            "user_id",
-            "memory_id"
-          ],
+          "columns": ["user_id", "memory_id"],
           "isUnique": false
         },
         "memories_user_id_name_unique": {
           "name": "memories_user_id_name_unique",
-          "columns": [
-            "user_id",
-            "name"
-          ],
+          "columns": ["user_id", "name"],
           "isUnique": true
         }
       },
@@ -1038,10 +995,7 @@
       "indexes": {
         "memory_tags_by_tag": {
           "name": "memory_tags_by_tag",
-          "columns": [
-            "tag",
-            "memory_id"
-          ],
+          "columns": ["tag", "memory_id"],
           "isUnique": false
         }
       },
@@ -1050,22 +1004,15 @@
           "name": "memory_tags_memory_id_memories_memory_id_fk",
           "tableFrom": "memory_tags",
           "tableTo": "memories",
-          "columnsFrom": [
-            "memory_id"
-          ],
-          "columnsTo": [
-            "memory_id"
-          ],
+          "columnsFrom": ["memory_id"],
+          "columnsTo": ["memory_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
         "memory_tags_memory_id_tag_pk": {
-          "columns": [
-            "memory_id",
-            "tag"
-          ],
+          "columns": ["memory_id", "tag"],
           "name": "memory_tags_memory_id_tag_pk"
         }
       },
@@ -1135,11 +1082,7 @@
       "indexes": {
         "session_chunks_user_id_session_id_ordinal_unique": {
           "name": "session_chunks_user_id_session_id_ordinal_unique",
-          "columns": [
-            "user_id",
-            "session_id",
-            "ordinal"
-          ],
+          "columns": ["user_id", "session_id", "ordinal"],
           "isUnique": true
         }
       },
@@ -1269,10 +1212,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "session_history_user_id_session_id_pk": {
-          "columns": [
-            "user_id",
-            "session_id"
-          ],
+          "columns": ["user_id", "session_id"],
           "name": "session_history_user_id_session_id_pk"
         }
       },
@@ -1322,10 +1262,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "session_index_user_id_session_id_pk": {
-          "columns": [
-            "user_id",
-            "session_id"
-          ],
+          "columns": ["user_id", "session_id"],
           "name": "session_index_user_id_session_id_pk"
         }
       },
@@ -1382,12 +1319,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "session_open_chunks_user_id_session_id_file_speaker_pk": {
-          "columns": [
-            "user_id",
-            "session_id",
-            "file",
-            "speaker"
-          ],
+          "columns": ["user_id", "session_id", "file", "speaker"],
           "name": "session_open_chunks_user_id_session_id_file_speaker_pk"
         }
       },
@@ -1437,11 +1369,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "session_peeks_user_id_session_id_peek_id_pk": {
-          "columns": [
-            "user_id",
-            "session_id",
-            "peek_id"
-          ],
+          "columns": ["user_id", "session_id", "peek_id"],
           "name": "session_peeks_user_id_session_id_peek_id_pk"
         }
       },
@@ -1484,11 +1412,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "session_records_user_id_session_id_file_pk": {
-          "columns": [
-            "user_id",
-            "session_id",
-            "file"
-          ],
+          "columns": ["user_id", "session_id", "file"],
           "name": "session_records_user_id_session_id_file_pk"
         }
       },
@@ -1631,10 +1555,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "sessions_user_id_session_id_pk": {
-          "columns": [
-            "user_id",
-            "session_id"
-          ],
+          "columns": ["user_id", "session_id"],
           "name": "sessions_user_id_session_id_pk"
         }
       },
@@ -1733,15 +1654,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "usage_daily_user_id_day_host_repo_account_provider_model_pk": {
-          "columns": [
-            "user_id",
-            "day",
-            "host",
-            "repo",
-            "account",
-            "provider",
-            "model"
-          ],
+          "columns": ["user_id", "day", "host", "repo", "account", "provider", "model"],
           "name": "usage_daily_user_id_day_host_repo_account_provider_model_pk"
         }
       },
@@ -1855,11 +1768,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "usage_events_user_id_session_id_seq_pk": {
-          "columns": [
-            "user_id",
-            "session_id",
-            "seq"
-          ],
+          "columns": ["user_id", "session_id", "seq"],
           "name": "usage_events_user_id_session_id_seq_pk"
         }
       },
@@ -1936,21 +1845,14 @@
       "indexes": {
         "webhook_deliveries_by_webhook": {
           "name": "webhook_deliveries_by_webhook",
-          "columns": [
-            "user_id",
-            "webhook_id",
-            "created_at"
-          ],
+          "columns": ["user_id", "webhook_id", "created_at"],
           "isUnique": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "webhook_deliveries_user_id_id_pk": {
-          "columns": [
-            "user_id",
-            "id"
-          ],
+          "columns": ["user_id", "id"],
           "name": "webhook_deliveries_user_id_id_pk"
         }
       },
@@ -2007,10 +1909,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "webhooks_user_id_id_pk": {
-          "columns": [
-            "user_id",
-            "id"
-          ],
+          "columns": ["user_id", "id"],
           "name": "webhooks_user_id_id_pk"
         }
       },
@@ -2073,20 +1972,14 @@
       "indexes": {
         "work_board_columns_user_id_name_unique": {
           "name": "work_board_columns_user_id_name_unique",
-          "columns": [
-            "user_id",
-            "name"
-          ],
+          "columns": ["user_id", "name"],
           "isUnique": true
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_board_columns_user_id_column_id_pk": {
-          "columns": [
-            "user_id",
-            "column_id"
-          ],
+          "columns": ["user_id", "column_id"],
           "name": "work_board_columns_user_id_column_id_pk"
         }
       },
@@ -2193,10 +2086,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_decisions_user_id_question_id_pk": {
-          "columns": [
-            "user_id",
-            "question_id"
-          ],
+          "columns": ["user_id", "question_id"],
           "name": "work_decisions_user_id_question_id_pk"
         }
       },
@@ -2239,10 +2129,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_driver_grants_user_id_sign_in_id_pk": {
-          "columns": [
-            "user_id",
-            "sign_in_id"
-          ],
+          "columns": ["user_id", "sign_in_id"],
           "name": "work_driver_grants_user_id_sign_in_id_pk"
         }
       },
@@ -2316,10 +2203,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_epic_reviews_user_id_item_id_pk": {
-          "columns": [
-            "user_id",
-            "item_id"
-          ],
+          "columns": ["user_id", "item_id"],
           "name": "work_epic_reviews_user_id_item_id_pk"
         }
       },
@@ -2355,10 +2239,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_foremen_user_id_item_id_pk": {
-          "columns": [
-            "user_id",
-            "item_id"
-          ],
+          "columns": ["user_id", "item_id"],
           "name": "work_foremen_user_id_item_id_pk"
         }
       },
@@ -2387,10 +2268,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_harness_sign_ins_user_id_sign_in_id_pk": {
-          "columns": [
-            "user_id",
-            "sign_in_id"
-          ],
+          "columns": ["user_id", "sign_in_id"],
           "name": "work_harness_sign_ins_user_id_sign_in_id_pk"
         }
       },
@@ -2426,10 +2304,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_item_columns_user_id_item_id_pk": {
-          "columns": [
-            "user_id",
-            "item_id"
-          ],
+          "columns": ["user_id", "item_id"],
           "name": "work_item_columns_user_id_item_id_pk"
         }
       },
@@ -2514,10 +2389,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_items_user_id_item_id_pk": {
-          "columns": [
-            "user_id",
-            "item_id"
-          ],
+          "columns": ["user_id", "item_id"],
           "name": "work_items_user_id_item_id_pk"
         }
       },
@@ -2573,10 +2445,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_owners_user_id_item_id_pk": {
-          "columns": [
-            "user_id",
-            "item_id"
-          ],
+          "columns": ["user_id", "item_id"],
           "name": "work_owners_user_id_item_id_pk"
         }
       },
@@ -2617,11 +2486,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_project_items_user_id_project_id_item_id_pk": {
-          "columns": [
-            "user_id",
-            "project_id",
-            "item_id"
-          ],
+          "columns": ["user_id", "project_id", "item_id"],
           "name": "work_project_items_user_id_project_id_item_id_pk"
         }
       },
@@ -2685,10 +2550,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_projects_user_id_project_id_pk": {
-          "columns": [
-            "user_id",
-            "project_id"
-          ],
+          "columns": ["user_id", "project_id"],
           "name": "work_projects_user_id_project_id_pk"
         }
       },
@@ -2757,10 +2619,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_reference_targets_user_id_target_id_pk": {
-          "columns": [
-            "user_id",
-            "target_id"
-          ],
+          "columns": ["user_id", "target_id"],
           "name": "work_reference_targets_user_id_target_id_pk"
         }
       },
@@ -2830,21 +2689,14 @@
       "indexes": {
         "work_references_item_id_type_target_id_unique": {
           "name": "work_references_item_id_type_target_id_unique",
-          "columns": [
-            "item_id",
-            "type",
-            "target_id"
-          ],
+          "columns": ["item_id", "type", "target_id"],
           "isUnique": true
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_references_user_id_reference_id_pk": {
-          "columns": [
-            "user_id",
-            "reference_id"
-          ],
+          "columns": ["user_id", "reference_id"],
           "name": "work_references_user_id_reference_id_pk"
         }
       },
@@ -2894,10 +2746,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_session_bindings_user_id_session_id_pk": {
-          "columns": [
-            "user_id",
-            "session_id"
-          ],
+          "columns": ["user_id", "session_id"],
           "name": "work_session_bindings_user_id_session_id_pk"
         }
       },
@@ -2945,10 +2794,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_session_credentials_user_id_session_id_pk": {
-          "columns": [
-            "user_id",
-            "session_id"
-          ],
+          "columns": ["user_id", "session_id"],
           "name": "work_session_credentials_user_id_session_id_pk"
         }
       },
@@ -2984,10 +2830,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_story_epics_user_id_item_id_pk": {
-          "columns": [
-            "user_id",
-            "item_id"
-          ],
+          "columns": ["user_id", "item_id"],
           "name": "work_story_epics_user_id_item_id_pk"
         }
       },
@@ -3023,10 +2866,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_task_parents_user_id_item_id_pk": {
-          "columns": [
-            "user_id",
-            "item_id"
-          ],
+          "columns": ["user_id", "item_id"],
           "name": "work_task_parents_user_id_item_id_pk"
         }
       },
@@ -3118,11 +2958,7 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "work_timeline_user_id_item_id_seq_pk": {
-          "columns": [
-            "user_id",
-            "item_id",
-            "seq"
-          ],
+          "columns": ["user_id", "item_id", "seq"],
           "name": "work_timeline_user_id_item_id_seq_pk"
         }
       },
