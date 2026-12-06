@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { ArtifactFile, ArtifactRecord, ArtifactType, ReadPermission, WritePermission } from "./artifacts";
 import type { TenantDb, TenantTx } from "./db";
-import { artifacts } from "./schema/tenant";
+import { artifactComments, artifacts } from "./schema/tenant";
 
 export interface ArtifactRow {
   name: string;
@@ -70,4 +70,13 @@ export const getArtifact = (db: TenantDb | TenantTx, userId: string, name: strin
     .where(and(eq(artifacts.userId, userId), eq(artifacts.name, name)))
     .get();
   return row === undefined ? null : toArtifact(row);
+};
+
+export const artifactReviewFields = {
+  rev: artifacts.rev,
+  artifactOpenComments: sql<number>`(
+    SELECT count(*) FROM ${artifactComments}
+    WHERE ${artifactComments.artifactId} = ${artifacts.artifactId}
+      AND ${artifactComments.rev} = ${artifacts.rev} AND ${artifactComments.status} = 'Open'
+  )`,
 };

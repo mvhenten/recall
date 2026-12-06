@@ -5,6 +5,7 @@ import { DAY_MS, SESSION_TTL_MS } from "./model";
 import { partiesOf } from "./oauth";
 import { workDecisions } from "./schema/work";
 import { openInboxQuestion } from "./store";
+import { resolveTargets } from "./work";
 
 type Decision = components["schemas"]["Decision"];
 type DecisionRow = typeof workDecisions.$inferSelect;
@@ -87,12 +88,16 @@ export const readDecisionQueue = async (
     .limit(QUEUE_LIMIT)
     .all();
 
-  const [askers, authors] = await Promise.all([
-    partiesOf(
-      account,
-      rows.flatMap((row) => (row.questionId === null ? [] : [row])),
-    ),
+  const questions = rows.flatMap((row) => (row.questionId === null ? [] : [row]));
+  const [askers, authors, targets] = await Promise.all([
+    partiesOf(account, questions),
     partiesOf(account, history.map(authorOf)),
+    resolveTargets(
+      db,
+      userId,
+      questions.map(({ itemId }) => itemId),
+      now,
+    ),
   ]);
   const questionAskers = askers.values();
   return {
@@ -103,7 +108,7 @@ export const readDecisionQueue = async (
       }
       const { value: asker } = questionAskers.next();
       if (!asker) throw new Error(`missing asker for question ${questionId}`);
-      return { kind: "Question", questionId, enteredAt, asker, about: item, links: [] };
+      return { kind: "Question", questionId, enteredAt, asker, about: item, links: targets.get(itemId) ?? [] };
     }),
     history: history.map((row, index) => {
       const author = authors[index];

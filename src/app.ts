@@ -450,6 +450,7 @@ import {
   createItem,
   type DriverSeatRow,
   editBoardColumns,
+  itemUri,
   listBoardColumns,
   listTimeline,
   patchItem,
@@ -3453,7 +3454,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         itemId,
         input.data,
         {
-          origin: `https://${new URL(request.url).hostname}`,
+          hostname: new URL(request.url).hostname,
           artifactHostname: deps.artifacts?.hostname,
         },
         clientName,
@@ -3561,7 +3562,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         const { cursor: rawCursor = "", ...filters } = query.data;
         const cursor = decodeCursor(rawCursor, "desc");
         if (cursor === null) return error(400, "invalid item cursor");
-        return json(listItems(db, caller.userId, filters, cursor, deps.now()));
+        return json(await listItems(db, caller.userId, filters, cursor, deps.now()));
       }
       if (method !== "POST") return error(405, "method not allowed");
       const input = CreateItemRequestSchema.safeParse(await readJson(request));
@@ -3580,8 +3581,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!itemId.success) return error(400, "itemId must be an item id");
     if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "GET") {
-      const targetId = await sha256Hex(`https://${url.hostname}/dashboard/work/items/${itemId.data}`);
-      const item = getItem(db, caller.userId, itemId.data, targetId, deps.now());
+      const targetId = await sha256Hex(itemUri(url.hostname, itemId.data));
+      const item = await getItem(db, caller.userId, itemId.data, targetId, deps.now());
       return item === null ? error(404, `no item ${itemId.data}`) : json(item);
     }
     if (subresource === undefined && method === "PATCH") {
@@ -3652,7 +3653,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return json({ entries, nextCursor: page.nextCursor });
     }
     if (subresource === "brief" && method === "GET") {
-      const brief = buildBrief(db, caller.userId, itemId.data, deps.now());
+      const brief = await buildBrief(db, caller.userId, itemId.data, deps.now());
       return brief.ok ? json(brief.value) : error(brief.status, brief.error);
     }
     return error(405, "method not allowed");
