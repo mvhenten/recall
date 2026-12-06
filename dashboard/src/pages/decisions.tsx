@@ -329,7 +329,7 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
   const rows = selected && !waiting ? [...entries, selected] : entries;
   const questions = rows.flatMap((entry) => (entry.kind === "Question" ? [entry.questionId] : []));
   const threads = useQueries({ queries: questions.map(inboxThread) });
-  const messages = new Map(questions.map((id, index) => [id, threads[index].data?.message]));
+  const messages = new Map(questions.map((id, index) => [id, threads[index]?.data?.message]));
   const preview = selected && (
     <EntryPreview key={`preview-${selectedKey}`} entry={selected} holder={seat.holder} waiting={waiting} />
   );
