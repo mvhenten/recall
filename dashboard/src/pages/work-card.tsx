@@ -1,7 +1,9 @@
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { EllipsisIcon } from "lucide-react";
 import { type CSSProperties, type MouseEvent, useId, useRef, useState } from "react";
 import type { Schemas } from "../api";
+import { Note } from "../components/parts";
 import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
@@ -11,6 +13,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { age, plural } from "../format";
 import { cn } from "../lib";
+import { MembershipChip, removeProjectItem } from "./work-membership";
 
 export type WorkCardData = Schemas["ItemCard"];
 export type WorkColumn = Schemas["BoardColumn"];
@@ -76,7 +79,6 @@ const CardDetail = ({
       : item.kind === "Story" && item.parent.kind === "Epic"
         ? item.parent.epicItemId
         : undefined;
-  const projects = memberships.filter((project) => project.projectId !== projectId);
   const now = Date.now();
 
   return (
@@ -99,11 +101,14 @@ const CardDetail = ({
           {titleOf(parent) ?? "Parent item"}
         </Link>
       )}
-      {projects.length > 0 && (
-        <p>
-          {projectId ? "Also in " : "Projects · "}
-          {projects.map(({ name }) => name).join(", ")}
-        </p>
+      {memberships.length > 0 && (
+        <ul aria-label="Projects" className="flex flex-wrap gap-1">
+          {memberships.map((membership) => (
+            <li key={membership.projectId}>
+              <MembershipChip membership={membership} titleOf={titleOf} onOpen={onOpen} />
+            </li>
+          ))}
+        </ul>
       )}
       {references.implements && (
         <p>
@@ -166,6 +171,8 @@ export const WorkCard = ({
   const targets = allowed ? columns.filter((column) => canMoveTo(card, column)) : [];
   const [detail, setDetail] = useState(false);
   const detailId = useId();
+  const membership = card.memberships.find((member) => member.projectId === projectId);
+  const remove = useMutation({ mutationFn: removeProjectItem });
   const face = useRef<HTMLAnchorElement>(null);
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (face.current && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
@@ -221,6 +228,14 @@ export const WorkCard = ({
           <DropdownMenuItem onSelect={() => setDetail(!detail)}>
             {detail ? "Hide details" : "Show details"}
           </DropdownMenuItem>
+          {membership?.kind === "Direct" && membership.state === "Open" && (
+            <DropdownMenuItem
+              disabled={remove.isPending}
+              onSelect={() => remove.mutate({ projectId: membership.projectId, itemId: item.itemId })}
+            >
+              Remove from this project
+            </DropdownMenuItem>
+          )}
           {targets.length > 0 && (
             <>
               <div className="px-3 pt-1.5 text-xs text-muted-foreground">Move to</div>
@@ -241,6 +256,11 @@ export const WorkCard = ({
       <div id={detailId} className={cn("work-card-detail", detail && "work-card-detail-open")}>
         <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={open} />
       </div>
+      {remove.error && (
+        <div role="alert" className="px-3 pb-3 wrap-anywhere">
+          <Note tone="bad">{remove.error.message}</Note>
+        </div>
+      )}
       {error && (
         <p role="alert" className="px-3 pb-3 text-xs wrap-anywhere">
           {error}
