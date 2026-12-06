@@ -8,7 +8,6 @@ import {
   ArtifactReplyCreateSchema,
   BlockSchema,
   ColumnCreateSchema,
-  ColumnIdSchema,
   ColumnOrderSchema,
   ColumnRenameSchema,
   ColumnVisibilitySchema,
@@ -3276,7 +3275,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (path.length !== 2 || (subresource !== "name" && subresource !== "hidden")) return error(404, "not found");
     if (method !== "PUT") return error(405, "method not allowed");
-    const columnId = ColumnIdSchema.safeParse(decodeSegment(rawColumnId));
+    const columnId = ItemPlacementSchema.shape.columnId.safeParse(decodeSegment(rawColumnId));
     if (!columnId.success) return error(400, "columnId must be a column id");
     const body = await readJson(request);
     if (subresource === "name") {
