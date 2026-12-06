@@ -15,6 +15,7 @@ import {
   ColumnVisibilitySchema,
   CreateItemRequestSchema,
   CreateProjectRequestSchema,
+  DecideInputSchema,
   DropSchema,
   EpicPatchSchema,
   ItemLevelSchema,
@@ -104,6 +105,8 @@ import {
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
 import {
+  boundedText,
+  INBOX_BODY_BYTES,
   type InboxChange,
   type InboxMessage,
   type InboxPage,
@@ -273,6 +276,7 @@ import {
   createLinkShare,
   createWebhook,
   type DeliveryAttempt,
+  decideInboxQuestion,
   decodeCursor,
   deleteDeadEmailShare,
   deleteExpiredShare,
@@ -288,6 +292,7 @@ import {
   findSession,
   getMemory,
   historyCursorDirection,
+  type InboxWake,
   type IndexedChunk,
   inboxMessageOf,
   inboxThread,
@@ -442,6 +447,7 @@ import {
   assignItem,
   buildBrief,
   createItem,
+  type DriverSeatRow,
   editBoardColumns,
   listBoardColumns,
   listTimeline,
@@ -452,6 +458,7 @@ import {
   transitionItem,
   type WorkWrite,
 } from "./work";
+import { readDecisionQueue, viewDecision } from "./work-decisions";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 import { getItem, listItems } from "./work-reads";
 import { searchReferenceTargets } from "./work-reference-targets";
@@ -661,6 +668,8 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^PUT \/v2\/work\/(columns\/(order|[^/]+\/(name|hidden))|items\/[^/]+\/column)$/,
   /^GET \/v2\/inbox\/(\d+|threads)$/,
   /^POST \/v2\/inbox(\/\d+\/(withdraw|read))?$/,
+  /^PUT \/v2\/inbox\/\d+\/decision$/,
+  /^GET \/v2\/work\/decisions$/,
   /^GET \/v2\/work\/projects$/,
   /^GET \/v2\/work\/reference-targets$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
@@ -816,11 +825,7 @@ const decodeSegment = (segment: string): string | null => {
 const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: string): DurableObjectStub<Mailbox> =>
   env.MAILBOX.get(env.MAILBOX.idFromName(userId));
 
-const publishSeatChange = async (env: Pick<AppEnv, "MAILBOX">, userId: string, seq: number | undefined) => {
-  if (seq !== undefined) await mailboxFor(env, userId).publishWorkChanged({ seq, items: [], threads: [] });
-};
-
-const driverSeatView = (seat: ReturnType<typeof readDriverSeat>): components["schemas"]["DriverSeat"] => {
+const driverSeatView = (seat: DriverSeatRow): components["schemas"]["DriverSeat"] => {
   if (seat === undefined) return { holder: { kind: "You" }, since: 0 };
   const { since, ...grant } = seat;
   return { holder: { kind: "ChatAgent", ...grant }, since };
@@ -951,18 +956,13 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
 };
 
 // The post commits before any signed wake delivery. Failed deliveries are logged.
-const postToInbox = async (
-  env: TenantEnv,
-  caller: Caller,
-  input: unknown,
+const deliverInboxAnswer = async (
+  db: TenantDb,
+  userId: string,
+  message: Pick<InboxMessage, "id" | "createdAt">,
+  wake: InboxWake | undefined,
   now: number,
-): Promise<InboxResult<{ message: InboxMessage }>> => {
-  const db = env.DB;
-  const { userId } = caller;
-  const posted = await postInbox(db, caller, input, now);
-  if (!posted.ok) return posted;
-  const { message, wake, change } = posted.value;
-  await publishInboxChange(env, userId, change);
+): Promise<void> => {
   if (wake) {
     const payload: AnswerPosted = {
       type: "answer.posted",
@@ -976,6 +976,19 @@ const postToInbox = async (
       ),
     );
   }
+};
+
+const postToInbox = async (
+  env: TenantEnv,
+  caller: Caller,
+  input: unknown,
+  now: number,
+): Promise<InboxResult<{ message: InboxMessage }>> => {
+  const posted = await postInbox(env.DB, caller, input, now);
+  if (!posted.ok) return posted;
+  const { message, wake, change } = posted.value;
+  await publishInboxChange(env, caller.userId, change);
+  await deliverInboxAnswer(env.DB, caller.userId, message, wake, now);
   return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
 };
 
@@ -1107,13 +1120,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const [action] = rest;
     if (
       rest.length === 1 &&
-      (action === "withdraw" || action === "read") &&
+      (action === "withdraw" || action === "read" || action === "decision") &&
       segment !== undefined &&
       /^\d+$/.test(segment)
     ) {
-      if (request.method !== "POST") return error(405, "method not allowed");
+      if (request.method !== (action === "decision" ? "PUT" : "POST")) return error(405, "method not allowed");
       const id = parseInboxThread({ id: Number(segment) });
       if (!id.ok) return inboxResponse(id);
+      if (action === "decision") return decide(request, env, caller, id.value, now);
       if (action === "read") {
         const context = ThreadReadContextSchema.safeParse(request.body === null ? {} : await readJson(request));
         if (!context.success) return error(400, context.error.message);
@@ -3345,22 +3359,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = SeatTransferSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
       const result = transferDriverSeat(env.DB, caller, input.data, deps.now());
-      await publishSeatChange(env, userId, result.seq);
-      return result.ok ? json(driverSeatView(result.seat)) : error(result.status, result.error);
+      return answerWork(env, caller, result, 200, driverSeatView);
     }
-    if (
-      caller.via.kind === "dashboard" &&
-      resource === "grants" &&
-      path.length === 2 &&
-      rawSignInId !== undefined &&
-      method === "DELETE"
-    ) {
+    if (resource === "grants" && path.length === 2 && rawSignInId !== undefined && method === "DELETE") {
       const signInId = decodeSegment(rawSignInId);
       if (signInId === null) return error(400, "signInId is not a percent-encoded path segment");
       const result = revokeDriverGrant(env.DB, caller, signInId);
-      if (!result.ok) return error(result.status, result.error);
-      await publishSeatChange(env, userId, result.seq);
-      return json(driverSeatView(result.seat));
+      return answerWork(env, caller, result, 200, driverSeatView);
     }
     return error(404, "not found");
   };
@@ -3378,6 +3383,34 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (!write.ok) return error(write.status, write.error);
     return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
+  };
+
+  const decide = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    questionId: number,
+    now: number,
+  ): Promise<Response> => {
+    const input = DecideInputSchema.safeParse(await readJson(request));
+    if (!input.success) return error(400, firstIssue(input.error.issues));
+    const { text } = input.data;
+    const issue = boundedText("text", text, INBOX_BODY_BYTES);
+    if (issue !== null) return error(400, issue);
+
+    const result = decideInboxQuestion(env.DB, caller, questionId, input.data, now);
+    if (result.ok && result.value.decision.text !== text) {
+      const prior = await viewDecision(env.ACCOUNT, result.value.decision);
+      const author = "clientName" in prior.decidedBy ? prior.decidedBy.clientName : prior.decidedBy.kind;
+      return error(409, `already decided by ${author}: ${prior.text}`);
+    }
+
+    const response = await answerWork(env, caller, result, 200, ({ decision }) => viewDecision(env.ACCOUNT, decision));
+    if (result.ok && result.value.posted) {
+      const { message, wake } = result.value.posted;
+      await deliverInboxAnswer(env.DB, caller.userId, message, wake, now);
+    }
+    return response;
   };
 
   const workReferences = async (
@@ -3674,6 +3707,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
+    if (collection === "work" && rawName === "decisions" && rest.length === 0) {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      const seat = driverSeatView(readDriverSeat(db, caller.userId));
+      return json({ seat, ...(await readDecisionQueue(db, env.ACCOUNT, caller.userId, deps.now())) });
+    }
     if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
     if (collection === "work" && rawName === "reference-targets" && rest.length === 0)
@@ -4362,7 +4400,7 @@ export const createApp = (deps: Deps): App => {
         ? await tenantOf(env, userId).grantDriver({ ...signIn, clientName: asked.clientName, createdAt: now })
         : undefined;
     const code = await grantCode(env.DB, asked, signIn, now);
-    await publishSeatChange(env, userId, seq);
+    if (seq !== undefined) await mailboxFor(env, userId).publishWorkChanged({ seq, items: [], threads: [] });
     return seeOther(redirectBack(asked.redirectUri, asked.state, url.origin, { code }));
   };
 
