@@ -2576,6 +2576,13 @@ model ItemQuestionPreview {
   text: string;
 }
 
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BlockedBy {
+  count: int32;
+  first: ItemRef | null;
+}
+
 @doc("An item as a card shows it. Every field but item is derived on read (S13).")
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
@@ -2593,6 +2600,7 @@ model ItemCard {
   stalledDescendants: int32;
   lastMovementAt: offsetDateTime;
   references: ReferenceRollup;
+  blockedBy: BlockedBy;
   column: ColumnId;
   memberships: ProjectMembership[];
 }
@@ -2611,6 +2619,9 @@ model ItemDetail {
 
   @maxItems(100)
   links: ReferenceView[];
+
+  @doc("Blocking items in creation order.")
+  @maxItems(100)
   waitingOn: ItemRef[];
 
   @doc("Newest bind first.")

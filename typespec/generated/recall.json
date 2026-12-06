@@ -5442,6 +5442,30 @@
       "required": ["questionId", "text"],
       "additionalProperties": false
     },
+    "BlockedBy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BlockedBy.json",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "first": {
+          "anyOf": [
+            {
+              "$ref": "ItemRef.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["count", "first"],
+      "additionalProperties": false
+    },
     "ItemCard": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "ItemCard.json",
@@ -5495,6 +5519,9 @@
         "references": {
           "$ref": "ReferenceRollup.json"
         },
+        "blockedBy": {
+          "$ref": "BlockedBy.json"
+        },
         "column": {
           "$ref": "ColumnId.json"
         },
@@ -5516,6 +5543,7 @@
         "stalledDescendants",
         "lastMovementAt",
         "references",
+        "blockedBy",
         "column",
         "memberships"
       ],
@@ -5665,6 +5693,9 @@
         "references": {
           "$ref": "ReferenceRollup.json"
         },
+        "blockedBy": {
+          "$ref": "BlockedBy.json"
+        },
         "column": {
           "$ref": "ColumnId.json"
         },
@@ -5700,7 +5731,9 @@
           "type": "array",
           "items": {
             "$ref": "ItemRef.json"
-          }
+          },
+          "maxItems": 100,
+          "description": "Blocking items in creation order."
         },
         "sessions": {
           "type": "array",
@@ -5722,6 +5755,7 @@
         "stalledDescendants",
         "lastMovementAt",
         "references",
+        "blockedBy",
         "column",
         "memberships",
         "questions",

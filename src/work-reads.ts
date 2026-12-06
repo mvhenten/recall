@@ -58,11 +58,13 @@ type ReadCard = CardRow & {
     | { waitingId: null; waitingSince: null; waitingTargetKind: null }
     | { waitingId: number; waitingSince: number; waitingTargetKind: typeof inboxMessages.$inferSelect.targetKind }
   );
-type DetailRow = ReadCard & { ancestors: string; waitingOn: string; boundSessions: string };
+type Blockers = { count: number; items: ItemRef[] };
+type DetailRow = ReadCard & { ancestors: string; boundSessions: string };
 type DetailKey = { itemId: string };
 
 const ITEM_PAGE = 100;
 const QUESTION_LIMIT = 100;
+const BLOCKER_LIMIT = 100;
 const STALL_MS = 60 * 60 * 1000;
 
 export const cardMetrics = (userId: string, now: number, metricMembers: SQL, scope?: SQL) => sql`
@@ -133,6 +135,25 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
     )
 `;
 
+// Pin the reverse index so each lookup seeks by tenant, type, and target.
+const blockers = (userId: string, limit: number) => sql`
+  (SELECT json_object(
+     'count', COALESCE(MAX(blocker_count), 0),
+     'items', json_group_array(json_object('itemId', item_id, 'kind', kind, 'title', title) ORDER BY item_seq)
+   )
+   FROM (
+     SELECT COUNT(*) OVER () AS blocker_count, i.item_seq, i.item_id, i.kind, i.title
+     FROM work_references r INDEXED BY work_references_by_target
+     JOIN work_reference_targets t USING (user_id, target_id)
+     JOIN work_items i ON i.user_id = r.user_id AND i.item_id = r.item_id
+     WHERE r.user_id = ${userId} AND r.type = 'Blocks' AND r.target_id = page.itemId
+       AND json_extract(t.target, '$.target') = 'Item'
+       AND page.state NOT IN ('DoneMet', 'DoneDropped') AND i.state NOT IN ('DoneMet', 'DoneDropped')
+     ORDER BY i.item_seq
+     LIMIT ${limit}
+   ))
+`;
+
 const readCards = <Row extends ReadCard>(
   db: TenantDb,
   userId: string,
@@ -140,7 +161,7 @@ const readCards = <Row extends ReadCard>(
   filters: Omit<ListFilters, "cursor">,
   before: Cursor | undefined,
   detail?: DetailKey,
-): Row[] => {
+): (Row & { blockers: Blockers })[] => {
   const { kind, q, parent, state, stalled, questions, project } = filters;
   const search = q?.trim() ?? "";
   const match = ftsQuery(search);
@@ -180,7 +201,8 @@ const readCards = <Row extends ReadCard>(
   const { columns } = listBoardColumns(db, userId);
   const column = itemColumn(userId, sql`page.itemId`, sql`page.state`, columns);
 
-  return db.all<Row>(sql`
+  return db
+    .all<Row & { blockers: string }>(sql`
     WITH RECURSIVE
     ${workContent(userId, roots)},
     ${cardMetrics(userId, now, metricMembers, detail === undefined ? undefined : sql`(SELECT item_id FROM content)`)},
@@ -211,6 +233,7 @@ const readCards = <Row extends ReadCard>(
     ${workAncestry(userId, sql`(SELECT itemId FROM page)`)}
     SELECT page.*,
       ${column.id} AS column,
+      ${blockers(userId, detail === undefined ? 1 : BLOCKER_LIMIT)} AS blockers,
       (SELECT json_object('questionId', id, 'text', body)
        FROM inbox_messages
        WHERE user_id = ${userId} AND id = (
@@ -231,25 +254,19 @@ const readCards = <Row extends ReadCard>(
          JOIN work_projects p USING (user_id, project_id)
          WHERE a.item_id = page.itemId
        ) WHERE nearest = 1) AS memberships
-      ${detail === undefined ? sql`` : itemDetailColumns(userId, detail.itemId)}
+      ${detail === undefined ? sql`` : itemDetailColumns(userId)}
     FROM page
     ${column.join}
     ORDER BY page.itemSeq DESC, page.itemId DESC
-  `);
+  `)
+    .map((row) => ({ ...row, blockers: JSON.parse(row.blockers) as Blockers }));
 };
 
-const itemDetailColumns = (userId: string, itemId: string) => sql`
+const itemDetailColumns = (userId: string) => sql`
   , (SELECT json_group_array(json_object('itemId', i.item_id, 'kind', i.kind, 'title', i.title)
        ORDER BY a.depth)
      FROM ancestors a JOIN work_items i ON i.user_id = ${userId} AND i.item_id = a.ancestor_id
      WHERE a.depth > 0) AS ancestors
-  , (SELECT json_group_array(json_object('itemId', i.item_id, 'kind', i.kind, 'title', i.title) ORDER BY i.item_seq)
-     FROM work_references r
-     JOIN work_reference_targets t USING (user_id, target_id)
-     JOIN work_items i ON i.user_id = r.user_id AND i.item_id = r.item_id
-     WHERE r.user_id = ${userId} AND r.type = 'Blocks' AND r.target_id = ${itemId}
-       AND json_extract(t.target, '$.target') = 'Item'
-       AND page.state NOT IN ('DoneMet', 'DoneDropped') AND i.state NOT IN ('DoneMet', 'DoneDropped')) AS waitingOn
   , (SELECT json_group_array(json_object(
        'sessionId', session_id, 'label', label, 'agentName', agent_name, 'deviceName', device_name,
        'host', host, 'liveActivityAt', live_at, 'boundAt', bound_at
@@ -268,7 +285,7 @@ const itemDetailColumns = (userId: string, itemId: string) => sql`
      )) AS boundSessions
 `;
 
-const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCard => {
+const cardOf = (row: ReadCard & { blockers: Blockers }, now: number, links: ItemDetail["links"]): ItemCard => {
   const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
   const item = itemView({ ...row, owner }, now);
   const done = row.state === "DoneMet" || row.state === "DoneDropped";
@@ -320,6 +337,7 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
     stalledDescendants: row.stalledDescendants,
     lastMovementAt,
     references: referenceRollup(links, row.state),
+    blockedBy: { count: row.blockers.count, first: row.blockers.items[0] ?? null },
     memberships: JSON.parse(row.memberships) as ProjectMembership[],
     column: row.column,
   };
@@ -424,7 +442,7 @@ export const getItem = async (
     ...cardOf(row, now, links),
     questions: await itemQuestions(db, account, userId, itemId, questionId),
     ancestors: JSON.parse(row.ancestors) as ItemRef[],
-    waitingOn: JSON.parse(row.waitingOn) as ItemRef[],
+    waitingOn: row.blockers.items,
     sessions: sessions.map(({ sessionId, label, agentName, deviceName, host, liveActivityAt, boundAt }) => ({
       sessionId,
       label: label || agentName || sessionHandle(deviceName, sessionId),

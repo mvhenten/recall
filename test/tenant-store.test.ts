@@ -1,11 +1,13 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/durable-sqlite";
 import { describe, expect, it } from "vitest";
 import retireInbox from "../migrations/tenant/pending/0016_retire_inbox.sql";
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "../src/db";
 import { migrateDurableObject } from "../src/durable-migrate";
 import { type HistoryInput, PEEK_HISTORY } from "../src/model";
+import * as tenant from "../src/schema/tenant";
 import { labels, webhookDeliveries, webhooks } from "../src/schema/tenant";
 import { workEvents, workOwners, workSessionBindings, workSessionCredentials } from "../src/schema/work";
 import {
@@ -23,14 +25,15 @@ import {
   saveMemory,
   searchArtifacts,
   searchSessionHistory,
+  startCursor,
   textCandidates,
   unreadInbox,
   vectorCandidates,
   writePeek,
 } from "../src/store";
 import { TENANT_MIGRATIONS } from "../src/tenant-migrations";
-import { createItem, recordWorkEvent, resolveParty, writeNote } from "../src/work";
-import { getItem } from "../src/work-reads";
+import { addReference, createItem, recordWorkEvent, resolveParty, transitionItem, writeNote } from "../src/work";
+import { getItem, listItems } from "../src/work-reads";
 import { tenantRows } from "./harness";
 
 const storeOf = (userId: string) => env.TENANT.get(env.TENANT.idFromName(userId));
@@ -38,6 +41,11 @@ const storeOf = (userId: string) => env.TENANT.get(env.TENANT.idFromName(userId)
 // One account's own store, handed to the shipped reader as the tenant object hands it over.
 const inStore = <T>(userId: string, read: (db: TenantDb) => Promise<T>): Promise<T> =>
   runInDurableObject(storeOf(userId), (_instance, state) => read(tenantStoreOf(state.storage)));
+
+const value = <T>(result: import("../src/inbox").InboxResult<T>): T => {
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+};
 
 const caller = (userId: string) => ({
   userId,
@@ -164,6 +172,79 @@ const withMemories = async (): Promise<string> => {
 };
 
 describe("the tenant store", () => {
+  it("uses the reverse reference index and bounds blocker previews and detail", async () => {
+    const userId = "work-blockers";
+    const author = caller(userId);
+    const account = accountStoreOf(env.DB);
+    await runInDurableObject(storeOf(userId), async (_instance, { storage }) => {
+      const db = tenantStoreOf(storage);
+      const createEpic = (title: string) =>
+        value(createItem(db, author, { item: { kind: "Epic", title, endCondition: "Done" } }, NOW));
+      const { itemId } = createEpic("Release");
+      for (let i = 1; i < 100; i++) createEpic(`Unblocked ${i}`);
+      const createBlocker = (title: string) => {
+        const task = value(
+          createItem(
+            db,
+            author,
+            { item: { kind: "Task", title, definitionOfDone: "Done", parentItemId: itemId } },
+            NOW,
+          ),
+        );
+        return { itemId: task.itemId, kind: task.kind, title: task.title };
+      };
+      const met = createBlocker("Met");
+      const dropped = createBlocker("Dropped");
+      const open = Array.from({ length: 150 }, (_, i) => createBlocker(`Blocker ${i + 1}`));
+      for (const blocker of [...open.toReversed(), met, dropped]) {
+        value(
+          await addReference(
+            db,
+            author,
+            blocker.itemId,
+            { type: "Blocks", target: { kind: "Item", itemId } },
+            { hostname: "recall.test", artifactHostname: undefined },
+            "",
+            NOW,
+          ),
+        );
+      }
+      value(transitionItem(db, author, met.itemId, { to: "DoneMet" }, NOW));
+      value(transitionItem(db, author, dropped.itemId, { to: "DoneDropped", reason: "Cancelled" }, NOW));
+
+      const plan: string[] = [];
+      const planner = drizzle(storage, {
+        schema: tenant,
+        logger: {
+          logQuery(query, params) {
+            for (const row of storage.sql.exec<{ detail: string }>(
+              `EXPLAIN QUERY PLAN ${query}`,
+              ...(params as SqlStorageValue[]),
+            )) {
+              plan.push(row.detail);
+            }
+          },
+        },
+      });
+      const page = listItems(planner, userId, { kind: "Epic" }, startCursor("desc"), NOW);
+      expect(page.items).toHaveLength(100);
+      expect(page.nextCursor).toBe("");
+      const summary = { count: 150, first: open[0] };
+      expect(page.items.find((card) => card.item.itemId === itemId)?.blockedBy).toEqual(summary);
+      for (const card of page.items.filter((card) => card.item.itemId !== itemId)) {
+        expect(card.blockedBy).toEqual({ count: 0, first: null });
+      }
+      expect(plan.join("\n")).toMatch(
+        /SEARCH r USING INDEX work_references_by_target \(user_id=\? AND type=\? AND target_id=\?\)/,
+      );
+      expect(plan.join("\n")).not.toMatch(/\bSCAN (?:r|work_references)\b/);
+
+      const detail = await getItem(db, account, userId, itemId, NOW);
+      expect(detail?.blockedBy).toEqual(summary);
+      expect(detail?.waitingOn).toEqual(open.slice(0, 100));
+    });
+  });
+
   it("takes a whole batch back when one statement of it fails", async () => {
     const userId = `user-${crypto.randomUUID()}`;
     const outcome = await runInDurableObject(storeOf(userId), async (_instance, state) => {
@@ -536,10 +617,6 @@ describe("the tenant store", () => {
 describe("the user inbox", () => {
   const post = { sender: "builder", subject: "Done", body: "Ready for review" };
   const unread = (userId: string, query: unknown) => inStore(userId, (db) => unreadInbox(db, userId, query));
-  const value = <T>(result: import("../src/inbox").InboxResult<T>): T => {
-    if (!result.ok) throw new Error(result.error);
-    return result.value;
-  };
 
   it("predicts both stall transitions from the same item read", async () => {
     const userId = "work-stall-parity";
