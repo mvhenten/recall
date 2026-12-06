@@ -7,7 +7,11 @@ export const UPLOAD_TTL_MS = 15 * 60_000;
 
 // How a reader holding a view address got in: as an account that reads the artifact, or through
 // one share. Every file request repeats that lane's own check.
+// A browser opening an artifact's page goes in on the access that page checked: its owner, or the
+// account read permission. An account reading through the API, recall_versions included, also goes
+// in on an invite.
 const ViewLaneSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("browser"), userId: z.string() }),
   z.object({ kind: z.literal("account"), userId: z.string() }),
   z.object({ kind: z.literal("share"), shareId: z.string() }),
 ]);

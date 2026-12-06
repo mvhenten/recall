@@ -46,6 +46,7 @@ import {
   readArtifactVersion,
   replaceArtifact,
   replyPage,
+  retainRevisions,
   type StatusInput,
   searchArtifacts,
   setCommentStatus,
@@ -148,6 +149,10 @@ export class Tenant extends DurableObject<Env> {
 
   markReleased(userId: string, artifactId: string): Promise<void> {
     return markReleased(this.db, userId, artifactId);
+  }
+
+  retainRevisions(userId: string, artifactId: string, revs: number[]): Promise<void> {
+    return retainRevisions(this.db, userId, artifactId, revs);
   }
 
   finishDeletion(userId: string, artifactId: string): Promise<void> {

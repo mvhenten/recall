@@ -605,6 +605,35 @@ describe("unpublish", () => {
     expect((await fileText(other, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# other's");
   });
 
+  it("deletes a bounded number of revisions a call and resumes from the journal", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("history");
+    await publishDoc(owner, name, "# plan");
+    const { artifactId, artifactVersion } = await viewOf(owner, name);
+    await tenantRows(
+      owner.userId,
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
+       INSERT INTO artifact_versions (artifact_id, rev, user_id, name, type, files, bytes, last_writer, created_at)
+       SELECT ?, ? + i, ?, ?, 'document', '[]', 0, '', i FROM n`,
+      artifactId,
+      artifactVersion,
+      owner.userId,
+      name,
+    );
+    const first = await call(owner, "DELETE", `/v2/artifacts/${name}`);
+    expect(first.status).toBe(503);
+    expect(first.body.error).toContain("52 revisions remain");
+    const journal = await tenantRows<{ keys: string }>(
+      owner.userId,
+      "SELECT keys FROM artifact_deletions WHERE user_id = ?",
+      owner.userId,
+    );
+    expect(JSON.parse(journal[0]?.keys ?? "[]")).toHaveLength(52);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect(await keysUnder(owner.userId, name)).toEqual([]);
+  });
+
   it("journals revision numbers and deletes every revision's prefix", async () => {
     const { account } = await world();
     const owner = await account("owner");

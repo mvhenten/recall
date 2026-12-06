@@ -881,18 +881,44 @@ describe("a site of several files", () => {
       const email = await h.invite(`${label}-${crypto.randomUUID()}@example.com`);
       return { email, client: h.clientWithToken(await h.login(email)) };
     };
+    const name = `plan-${crypto.randomUUID().slice(0, 8)}`;
     const alice = await sign("alice");
     const carol = await sign("carol");
     const bob = await sign("bob");
-    expect((await alice.client.publishArtifact("plan", { read: "account", files: SITE })).status).toBe(200);
-    await carol.client.publishArtifact("plan", { type: "document", files: [{ path: "plan.md", body: "# carol" }] });
-    const invited = await carol.client.request("POST", "/v2/artifacts/plan/shares", {
+    expect((await alice.client.publishArtifact(name, { read: "account", files: SITE })).status).toBe(200);
+    await carol.client.publishArtifact(name, { type: "document", files: [{ path: "plan.md", body: "# carol" }] });
+    const invited = await carol.client.request("POST", `/v2/artifacts/${name}/shares`, {
       mode: "invite",
       address: bob.email,
     });
     expect(invited.status).toBe(200);
-    const opened = await h.openArtifact("/a/plan/f/css/site.css", await h.assertionFor(bob.email, ARTIFACT_AUDIENCE));
+    const opened = await h.openArtifact(
+      `/a/${name}/f/css/site.css`,
+      await h.assertionFor(bob.email, ARTIFACT_AUDIENCE),
+    );
     expect([opened.status, await opened.text()]).toEqual([200, SITE[1]?.body]);
+  });
+
+  it("stops serving an account page's view address once the site goes private, invite or not", async () => {
+    const h = await harness();
+    const sign = async (label: string) => {
+      const email = await h.invite(`${label}-${crypto.randomUUID()}@example.com`);
+      return { email, client: h.clientWithToken(await h.login(email)) };
+    };
+    const name = `closing-${crypto.randomUUID().slice(0, 8)}`;
+    const alice = await sign("alice");
+    const bob = await sign("bob");
+    expect((await alice.client.publishArtifact(name, { read: "account", files: SITE })).status).toBe(200);
+    const invited = await alice.client.request("POST", `/v2/artifacts/${name}/shares`, {
+      mode: "invite",
+      address: bob.email,
+    });
+    expect(invited.status).toBe(200);
+    const base = await viewBase(h, `/a/${name}`, await h.assertionFor(bob.email, ARTIFACT_AUDIENCE));
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(200);
+    const closed = await alice.client.publishArtifact(name, { replace: true, read: "private", files: SITE });
+    expect(closed.status).toBe(200);
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(404);
   });
 
   it("takes a manifest of 200 files with long paths", async () => {

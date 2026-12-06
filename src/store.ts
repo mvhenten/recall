@@ -1889,6 +1889,7 @@ export interface ArtifactStore extends ArtifactReads {
   beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<number[] | null>;
   pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null>;
   markReleased(userId: string, artifactId: string): Promise<void>;
+  retainRevisions(userId: string, artifactId: string, revs: number[]): Promise<void>;
   finishDeletion(userId: string, artifactId: string): Promise<void>;
   adoptArtifacts(userId: string): Promise<number>;
   artifactVersions(target: ReviewTarget): Promise<ArtifactVersionRecord[] | null>;
@@ -2756,6 +2757,19 @@ export const pendingDeletion = async (db: TenantDb, userId: string, name: string
     keys: journal.filter((entry): entry is string => typeof entry === "string"),
     released: row.released,
   };
+};
+
+// The revisions an unpublish still has to delete, written back after each batch it finished.
+export const retainRevisions = async (
+  db: TenantDb,
+  userId: string,
+  artifactId: string,
+  revs: number[],
+): Promise<void> => {
+  db.update(artifactDeletions)
+    .set({ keys: JSON.stringify(revs) })
+    .where(and(eq(artifactDeletions.userId, userId), eq(artifactDeletions.artifactId, artifactId)))
+    .run();
 };
 
 export const markReleased = async (db: TenantDb, userId: string, artifactId: string): Promise<void> => {

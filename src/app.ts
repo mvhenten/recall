@@ -743,6 +743,11 @@ export const HEAD_BYTES = 8_192;
 const CHUNK_MATCHES = 100;
 export const CHUNK_RECENT = 500;
 
+// How many revisions one unpublish request deletes, and how many between journal writes. Each
+// revision costs an R2 list and a delete, which keeps one request well inside its subrequests.
+const UNPUBLISH_REVISIONS = 200;
+const UNPUBLISH_BATCH = 25;
+
 // The largest manifest a publish may send: a title, a description, two permissions and 200 files,
 // each a path of up to 512 UTF-8 bytes that JSON escaping can double, a media type of up to 255
 // characters and a byte count. A body past this is not a manifest.
@@ -950,6 +955,7 @@ const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
     tenantOf(env, userId).beginUnpublish(userId, name, artifactId, rev, at),
   pendingDeletion: (userId, name) => tenantOf(env, userId).pendingDeletion(userId, name),
   markReleased: (userId, artifactId) => tenantOf(env, userId).markReleased(userId, artifactId),
+  retainRevisions: (userId, artifactId, revs) => tenantOf(env, userId).retainRevisions(userId, artifactId, revs),
   finishDeletion: (userId, artifactId) => tenantOf(env, userId).finishDeletion(userId, artifactId),
   adoptArtifacts: (userId) => tenantOf(env, userId).adoptArtifacts(userId),
   artifactVersions: (target) => tenantOf(env, target.userId).artifactVersions(target),
@@ -1792,16 +1798,35 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       await releaseArtifactName(account, owner, name, deletion.artifactId);
       await store.markReleased(owner, deletion.artifactId);
     };
-    const revisions = async (): Promise<void> => {
-      for (const rev of deletion.revs) await deleteRevision(bucket, owner, name, rev);
+    // One request deletes a bounded number of revisions and writes the rest back to the journal
+    // after each batch, so an artifact with more revisions than one request's subrequests reach
+    // finishes over several unpublish calls and no retry starts again from revision 0.
+    const revisions = async (): Promise<number> => {
+      let left = deletion.revs;
+      for (let done = 0; left.length > 0 && done < UNPUBLISH_REVISIONS; done += UNPUBLISH_BATCH) {
+        for (const rev of left.slice(0, UNPUBLISH_BATCH)) await deleteRevision(bucket, owner, name, rev);
+        left = left.slice(UNPUBLISH_BATCH);
+        await store.retainRevisions(owner, deletion.artifactId, left);
+      }
+      return left.length;
+    };
+    const finish = async (left: number): Promise<Response> => {
+      if (left > 0) {
+        return error(
+          503,
+          `recall deleted part of the files of ${name}, and ${left} revisions remain; its owner runs unpublish again to finish`,
+        );
+      }
+      await store.finishDeletion(owner, deletion.artifactId);
+      return new Response(null, { status: 204 });
     };
     return release()
       .then(() => (first === undefined ? undefined : bucket.delete(first)))
       .then(() => deleteKeys(bucket, rest))
       .then(revisions)
-      .then(() => store.finishDeletion(owner, deletion.artifactId))
+      .then(finish)
       .then(
-        () => new Response(null, { status: 204 }),
+        (answer) => answer,
         (failure: unknown) => {
           logFailure(failure, { unpublishing: `${owner}/${name}` });
           return error(503, `recall failed to delete the files of ${name}; its owner runs unpublish again to finish`);
@@ -4331,6 +4356,12 @@ export const createApp = (deps: Deps): App => {
   ): Promise<{ record: ArtifactRecord; accountOnly: boolean } | null> => {
     const store = artifactStoreFor(env);
     const { lane, ownerUserId, name } = claims;
+    if (lane.kind === "browser") {
+      if ((await emailForUser(env.DB, lane.userId)) === "") return null;
+      const record = await resolveArtifact(env.DB, store, lane.userId, name);
+      if (record === null || record.ownerUserId !== ownerUserId) return null;
+      return { record, accountOnly: record.ownerUserId !== lane.userId };
+    }
     if (lane.kind === "account") {
       if ((await emailForUser(env.DB, lane.userId)) === "") return null;
       return readsOwnersArtifact(env.DB, store, lane.userId, ownerUserId, name, now);
@@ -4444,7 +4475,7 @@ export const createApp = (deps: Deps): App => {
     const audience = await audienceFor(db, host, record, userId, deps.now());
     const editable = record.type === "document" && (record.ownerUserId === userId || record.write === "account");
     const chrome: ArtifactChrome = { base: artifactBase(name.value), audience, editable };
-    return artifactView(request, url, host, record, chrome, route, lost, { kind: "account", userId });
+    return artifactView(request, url, host, record, chrome, route, lost, { kind: "browser", userId });
   };
 
   const SHARE_PREFIXES: ReadonlyArray<readonly [ShareMode, string]> = [
