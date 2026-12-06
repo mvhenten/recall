@@ -10,6 +10,8 @@ import {
   InboxThreadPageSchema,
   InboxUnreadSchema,
   InboxWaitSchema,
+  type ThreadArchiveSchema,
+  type ThreadDeleteSchema,
 } from "../typespec/generated/schemas";
 import { DAY_MS } from "./model";
 
@@ -24,6 +26,8 @@ export type InboxPost = z.infer<typeof InboxPostSchema>;
 export type InboxMessage = z.infer<typeof InboxMessageSchema>;
 export type InboxChange = Omit<components["schemas"]["WorkChanged"], "event">;
 export type InboxThreadPage = z.infer<typeof InboxThreadPageSchema>;
+export type ThreadArchive = z.infer<typeof ThreadArchiveSchema>;
+export type ThreadDelete = z.infer<typeof ThreadDeleteSchema>;
 
 export const inboxTargetNames = {
   you: "You",
@@ -38,14 +42,18 @@ export const inboxTargetKinds = Object.fromEntries(
   Object.entries(inboxTargetNames).map(([kind, name]) => [name, kind]),
 ) as Record<TargetName, StoredTargetKind>;
 
+export const threadBoxes = ["to-me", "from-me", "answered", "archived"] as const;
 const threadListSchema = z.strictObject({
-  box: z.enum(["to-me", "from-me", "answered"]),
+  box: z.enum(threadBoxes),
   about: InboxQuestionPostSchema.shape.about,
   targetKind: z
     .enum(inboxTargetNames)
     .transform((kind) => inboxTargetKinds[kind])
     .optional(),
   targetId: z.string().optional(),
+  q: z.string().trim().optional(),
+  unread: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
+  session_id: InboxQuestionPostSchema.shape.session_id,
   cursor: InboxThreadPageSchema.shape.nextCursor.default(""),
   limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(1).max(100)).optional(),
 });
@@ -125,6 +133,15 @@ export const parseThreadList = (params: URLSearchParams): InboxResult<ThreadList
   if ([...params].length !== Object.keys(query).length) return inboxRefusal(400, "thread filters may be given once");
   const parsed = threadListSchema.safeParse(query);
   return parsed.success ? { ok: true, value: parsed.data } : inboxRefusal(400, parsed.error.message);
+};
+
+export const parseThreadBatch = <T extends ThreadDelete>(input: unknown, schema: z.ZodType<T>): InboxResult<T> => {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) return inboxRefusal(400, parsed.error.message);
+  const duplicates = parsed.data.ids.filter((id, index, ids) => ids.indexOf(id) !== index);
+  return duplicates.length
+    ? inboxRefusal(400, `thread ids must be distinct: ${[...new Set(duplicates)].join(", ")}`)
+    : { ok: true, value: parsed.data };
 };
 
 export const parseInboxWait = (input: unknown): InboxResult<InboxWait> => {

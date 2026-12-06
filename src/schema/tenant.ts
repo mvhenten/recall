@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
 import { vector } from "./columns";
 
@@ -432,6 +433,7 @@ export const inboxMessages = sqliteTable(
     targetId: text("target_id").notNull().default(""),
     aboutItemId: text("about_item_id").notNull().default(""),
     withdrawnAt: integer("withdrawn_at").notNull().default(0),
+    options: text("options", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
   },
   (table) => [primaryKey({ columns: [table.userId, table.id] })],
 );
@@ -444,6 +446,18 @@ export const inboxThreadReads = sqliteTable(
     readerKind: text("reader_kind").notNull(),
     readerId: text("reader_id").notNull(),
     readThrough: integer("read_through").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.questionId, table.readerKind, table.readerId] })],
+);
+
+export const inboxThreadArchives = sqliteTable(
+  "inbox_thread_archives",
+  {
+    userId: text("user_id").notNull(),
+    questionId: integer("question_id").notNull(),
+    readerKind: text("reader_kind").notNull(),
+    readerId: text("reader_id").notNull(),
+    archivedAt: integer("archived_at").notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.questionId, table.readerKind, table.readerId] })],
 );
