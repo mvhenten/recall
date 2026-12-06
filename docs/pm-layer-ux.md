@@ -14,7 +14,7 @@ The views are pages of recall's existing dashboard, behind the same Access sign-
 
 ## Wide first
 
-The tracker is designed for a wide screen first. It fills the page width, gives every element plenty of space and air, and shows information only when it is relevant: a card stays calm, and the rest appears on hover, on focus or when the item is opened. A phone still works, but it does not drive the layout. The visual reference is the recall artifact [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), version 3. Where it and this doc disagree on layout, this doc follows the mock and says so. Three of tonight's decisions are newer than the mock, and this doc keeps them: an item opens in a side panel (the mock draws a page), the Done column starts collapsed (the mock draws it open), and the inbox and queue are triage views (the mock draws a list with a reply form). The inbox and the decision queue are the one exception: they are dense triage views built for speed (see Triage), and the airy rules V1 to V4 do not bind them.
+The tracker is designed for a wide screen first. It fills the page width, gives every element plenty of space and air, and shows information only when it is relevant: a card stays calm, and the rest appears on hover, on focus or when the item is opened. A phone still works, but it does not drive the layout. The visual reference is the recall artifact [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), version 3. Where it and this doc disagree on layout, this doc follows the mock and says so. Three later decisions are newer than the mock, and this doc keeps them: an item opens in a side panel (the mock draws a page), the Done column starts collapsed (the mock draws it open), and the inbox and queue are triage views (the mock draws a list with a reply form). The inbox and the decision queue are the one exception: they are dense triage views built for speed (see Triage), and the airy rules V1 to V4 do not bind them.
 
 A reviewer checks these rules on the screenshots a dashboard pull request attaches:
 
@@ -66,7 +66,7 @@ Columns, in the board header, opens the column editor as a sheet for the Driver,
 
 ## Color
 
-Color tells things apart: per state, per row (lane) and per item kind. It is never the only signal. Every role is a token on the shared shadcn/Tailwind theme, the `@theme inline` block of tumpel/dashboard's `styles.css` that the refactor brings. Each role is defined for light and dark from the theme's existing variables, and no component holds a hex value. Each `--pm-*` role is exposed as `--color-pm-*`, so Tailwind makes `bg-pm-lane-1` and `text-pm-state-blocked`.
+Color tells things apart: per state, per row (lane) and per item kind. It is never the only signal. Every role is a token on the shared shadcn/Tailwind theme: #210's palette in `src/tokens.ts`, exposed through the `@theme inline` block of `web/src/styles.css`. Each role is defined there for light and dark; `--chart-1` to `--chart-8` are pastel tokens the first PM pull request adds beside the existing ones, and no component holds a hex value. Each `--pm-*` role is exposed as `--color-pm-*`, so Tailwind makes `bg-pm-lane-1` and `text-pm-state-blocked`.
 
 | Role                       | Token                                   | Defined as                                            | Always paired with                       |
 | -------------------------- | --------------------------------------- | ----------------------------------------------------- | ---------------------------------------- |
@@ -84,7 +84,7 @@ A role color marks a dot, a stripe, a border, or a tint of at most 12% behind fo
 
 ## Theme
 
-The tracker has a pastel light and a pastel dark theme, as the mock draws them. They are shadcn/Tailwind tokens beside the color roles above, in the theme #210 sets up. The header's switch offers Light, Dark and System. System follows `prefers-color-scheme`; the others set shadcn's `dark` class. A role color is never used at full strength on a surface. Each surface mixes it in:
+The tracker has a pastel light and a pastel dark theme, as the mock draws them. They are shadcn/Tailwind tokens beside the color roles above, in the theme #210 sets up. The header's switch offers Light, Dark and System. System follows `prefers-color-scheme`; the others set shadcn's `dark` class, so the first PM pull request turns #210's `dark` variant, which follows `prefers-color-scheme` only, into that class. A role color is never used at full strength on a surface. Each surface mixes it in:
 
 | Token              | Light | Dark | Use                                                                 |
 | ------------------ | ----- | ---- | ------------------------------------------------------------------- |
@@ -99,12 +99,12 @@ Buttons and segmented controls are fully rounded, and cards carry a soft two-lay
 
 ## Typography
 
-These pages drop recall's current dashboard fonts (system-ui and the icon font) and its heavy bold. The mock sets system-ui as a stand-in; the build uses the shared Inter. Its weights and spacing follow the mock. They use the shared theme's modern sans, lighter weights, and more line and letter spacing. The tokens sit on the same theme:
+These pages drop recall's current dashboard fonts (system-ui and the icon font) and its heavy bold. The mock sets system-ui as a stand-in; the build adds Inter, which #210 does not ship. Its weights and spacing follow the mock. They use the shared theme's modern sans, lighter weights, and more line and letter spacing. The tokens sit on the same theme:
 
 | Token                    | Value                                         | Use                                |
 | ------------------------ | --------------------------------------------- | ---------------------------------- |
-| `--font-sans`            | `"Inter Variable"`, shared with tumpel/dashboard | All text                        |
-| `--font-mono`            | `"JetBrains Mono Variable"`, shared            | Ids and URLs                       |
+| `--font-sans`            | `"Inter Variable"`, as tumpel/dashboard uses  | All text                        |
+| `--font-mono`            | `"JetBrains Mono Variable"`, as tumpel/dashboard uses | Ids and URLs                |
 | `--font-weight-pm-body`  | 400                                           | Body text and cards                |
 | `--font-weight-pm-label` | 500                                           | Small uppercase labels             |
 | `--font-weight-pm-title` | 300                                           | Page and item titles               |
@@ -176,7 +176,7 @@ The forms with the keyboard open hold as the Tumpel mockup drew them, with two c
 
 ![Sender and outside reader, phone](pm-layer/pm-inbox-waiting-phone.svg)
 
-The inbox is a triage tool, not an email client: see Triage below. As in the mock, the list (320 to 420 px) sits beside the thread's preview on a wide screen, and the decision queue has the same split. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. For the sender or the target, opening a thread row marks the thread read and then shows the thread; for anyone else it only shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. Driver seat marks a question to the seat. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the three lists. The composer follows Q6 and G2:
+The inbox is a triage tool, not an email client: see Triage below. As in the mock, the list (320 to 420 px) sits beside the thread's preview on a wide screen, and the decision queue has the same split. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. For the sender or the target, opening a thread row marks the thread read and then shows the thread; for anyone else it only shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. Driver seat marks a question to the seat. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the four lists. The composer follows Q6 and G2:
 
 | Reader                                 | Composer                       |
 | -------------------------------------- | ------------------------------ |
@@ -208,7 +208,7 @@ The inbox and the decision queue are triage tools built for speed. They are the 
 
 - **Answer in place.** Each open question to the reader shows its options on the row: the question's options (Q9), or Yes and No when it offers none. One press answers, or decides for a seat question (D9). Reply opens an inline composer on the row.
 - **Dismiss, archive and delete.** Dismiss is archive for the reader (Q10). Archive and delete work on the focused row or on a selection of up to 100 (Q12). Delete asks once for confirmation and is offered only on closed threads (Q11). An open question to the reader offers no dismiss: it is answered, decided or withdrawn.
-- **Filters and search always visible.** The box tabs (To me, From me, Answered, Archived), the filters (unread, to the Driver seat, about an item or project, sender) and the search field stay above the list at every scroll position.
+- **Filters and search always visible.** The box tabs (To me, From me, Answered, Archived), the filters (unread, to the Driver seat, about an item: `listThreads`' `unread`, `target` and `about`) and the search field stay above the list at every scroll position.
 - **Context.** A row shows sender, subject item, age and the question's first line. The focused row's thread, item state and linked references show in a side preview on a wide screen and expand in place on a phone. The queue shows the same for its entries.
 - **Dense type.** Triage rows use `--text-pm-dense` (13 px), `--leading-pm-dense` (1.4) and `--tracking-pm-dense` (0), with the weights of Typography and rows 36 px tall. The phone keeps 44 px rows (V5).
 
@@ -247,7 +247,7 @@ Stalled only keeps the level and the lanes, oldest stall first. Every card names
 
 ## URL
 
-Every view is a route of the single-page app under `/dashboard`, and the account is the one signed in, so no URL names it. The board sits at `/dashboard/work`, with `?level=` and `?filter=`. An item sits at `/dashboard/work/items/<itemId>`, which renders the board with that item's panel open (Item panel), with `?project=` when opened from a lane; that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/dashboard/inbox?box=to-me`, `from-me` or `answered`, and a thread at `/dashboard/inbox/<questionId>`. The queue sits at `/dashboard/decisions`.
+Every view is a route of the single-page app under `/dashboard`, and the account is the one signed in, so no URL names it. The board sits at `/dashboard/work`, with `?level=` and `?filter=`. An item sits at `/dashboard/work/items/<itemId>`, which renders the board with that item's panel open (Item panel), with `?project=` when opened from a lane; that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/dashboard/inbox?box=to-me`, `from-me`, `answered` or `archived`, and a thread at `/dashboard/inbox/<questionId>`. The queue sits at `/dashboard/decisions`.
 
 ## Mockups
 

@@ -12,7 +12,7 @@ The tracker is one set of operations in `typespec/main.tsp`, served under `/v2/w
 
 Questions, answers and replies are inbox messages, so Decide writes the answer, the Decision note and the decision row in one SQLite transaction. The machinery the Tumpel spec needed to span two services is gone: no receiver, no questions credential, no binding before the write, no wake cursor, no open-question mirror, no party closures. A provider passes one optional item reference when it starts a session, and recall binds the session record it already keeps.
 
-Product rules keep their ids (S, B, T, W, D, Q, I, N, R, G, A, M). This spec numbers its own decisions K1 onward. The views doc's layout rules are cited as V1 to V6.
+Product rules keep their ids (S, B, T, W, D, Q, I, N, R, G, A, M). This spec numbers its own decisions K1 onward. The views doc's layout rules are cited as V1 to V11.
 
 ## Sources
 
@@ -230,8 +230,8 @@ K35: Columns are stored configuration, mapped onto item states (F1 to F7), and s
 
 - **Defaults.** With no row in `work_board_columns`, `listBoardColumns` answers the five defaults with the fixed ids `todo`, `planned`, `in-progress`, `review` and `done`, the first four holding Open and the last Done. The first column edit writes those five rows and then applies the edit, in one transaction. A new column gets a `col_` id.
 - **Who edits.** `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns` and `hideBoardColumn` are Driver actions (K7, F4), and every party reads. A duplicate name, a 13th column, or hiding the last visible column of its class answers 409 naming the rule. A reorder that does not list every column exactly once answers 400, and an unknown id answers 404.
-- **Mapping.** An item's column is derived on read (K29) in one place, `columnOf`. It is the item's `work_item_columns` row when that names a column of the item's class; otherwise it is the first visible column of that class. A row whose column is hidden keeps the card off the board and counts it in its row's `hiddenCards` (F6). Since F4 keeps a visible column for each class, every item whose placement is not hidden has a visible column.
-- **Moves.** `placeItem` follows S6's actor rule, and a move that only the seat allows is a Driver action (K7). Into a column of the item's class, it writes the placement, an Edit timeline entry with field `column`, and `last_movement_at`. From an Open column into a Done column, it runs the Meet transition of K11 and the placement in one transaction. Out of a Done column, it answers 409 (S7). Into a hidden column, it answers 409. A Meet or Drop through `transitionItem` deletes the item's placement row, so the item reads in the first visible Done column. Block and Unblock leave the row alone.
+- **Mapping.** An item's column is derived on read (K29) in one place, `columnOf`. It is the item's `work_item_columns` row when that names a column of the item's class; otherwise it is the first visible column of that class. A row whose column is hidden keeps the card off the board and counts it in its row's `hiddenCards` (F6); `listItems` still answers the card with that `column`, which is the list the count opens. Since F4 keeps a visible column for each class, every item whose placement is not hidden has a visible column.
+- **Moves.** `placeItem` follows S6's actor rule, and a move that only the seat allows is a Driver action (K7). Into a column of the item's class, it writes the placement, an Edit timeline entry with field `column`, and `last_movement_at`. From an Open column into a Done column, it runs the Meet transition of K11 and the placement in one transaction. From a Done column into an Open column, it answers 409 (S7). Into a hidden column, it answers 409. A Meet or Drop through `transitionItem` deletes the item's placement row, so the item reads in the first visible Done column. Block and Unblock leave the row alone.
 - **Storage.** `work_board_columns` and `work_item_columns` (K28) sit in `0009_work.sql` with the other tracker tables, outside recall's memory code (K2). Every column write bumps `work_change_seq` (K30).
 
 ## Binding a session
@@ -517,7 +517,7 @@ K30: Events. Recall has no event log, and the tracker adds none. What leaves rec
 
 ## Dashboard rendering
 
-[Project-management views](pm-layer-ux.md) is the source for every view, and its layout rules V1 to V6 bind every dashboard PR.
+[Project-management views](pm-layer-ux.md) is the source for every view, and its layout rules V1 to V11 bind every dashboard PR.
 
 K31: The views are pages of the React single-page app the dashboard refactor builds. They use its setup and add nothing to it: the shadcn/ui component set, Tailwind config, build and TypeSpec-generated client that it takes from tumpel/dashboard, with TanStack Query for reads and TanStack Router for the routes under `/dashboard`. Every read and write is a call to a `/v2` operation of this spec through the generated client, the same API that the CLI and the MCP tools call. There is no browser-only route, no form post and no dashboard handler of its own (MCP and UI parity, story 24). A refusal shows the `Problem` text above the form, with the field contents kept. The views follow the refactor's loading and error states.
 
@@ -525,13 +525,13 @@ For its sender and its target, opening a thread calls `markThreadRead` and then 
 
 The views stay current by K30's events. A write re-reads what it changed, and nothing polls.
 
-K32: Wide first. The views fill the page width, and the board's configured columns run left to right, with project or epic rows across them, in their own horizontally scrolling area (V1, V2, K35). A card renders only the face of V3, the Done column starts collapsed, and the card's detail is one component shown on hover, on focus and on open, so the keyboard reaches all of it (V3, V4). Under 640 px the views stay usable, and a control exists once in the component tree and renders at every width, so no Driver action is lost on a phone (V5). Every color and type value comes from the theme tokens of the views doc's Color, Theme and Typography sections, defined beside the theme #210 sets up (`src/tokens.ts`), in a pastel light and dark variant.
+K32: Wide first. The views fill the page width, and the board's configured columns run left to right, with project or epic rows across them, in their own horizontally scrolling area (V1, V2, K35). A card renders only the face of V3, the Done column starts collapsed, and the card's detail is one component shown on hover, on focus and on open, so the keyboard reaches all of it (V3, V4). Under 640 px the views stay usable, and a control exists once in the component tree and renders at every width, so no Driver action is lost on a phone (V5). Every color and type value comes from the theme tokens of the views doc's Color, Theme and Typography sections, defined beside #210's palette in `src/tokens.ts` and exposed through the `@theme inline` block of `web/src/styles.css`, in a pastel light and dark variant.
 
 K33: Each view reads only these operations:
 
 | View            | Reads                                                                    | Writes                                                                                                              |
 | --------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Work board      | `listBoardColumns`, `listProjects?level`, `listItems?project&level` per project row or `listItems?kind=Epic` and `listItems?parent&level` per epic row, `getDriverSeat` | `createProject`, `archiveProject`, `addProjectItems`, `removeProjectItem`, `placeItem`                  |
+| Work board      | `listBoardColumns`, `listProjects?level`, `listItems?project&level` per project row or `listItems?kind=Epic` and `listItems?parent&kind` per epic row (with `kind` set, `parent` matches every descendant of that kind, by K29's walk), `getDriverSeat` | `createProject`, `archiveProject`, `addProjectItems`, `removeProjectItem`, `placeItem`                  |
 | Column editor   | `listBoardColumns`                                                       | `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn`                                   |
 | Drill-down      | `getItem`, `listItems?parent`, `listTimeline`                            | `transitionItem`, `assignItem`, `patchItem`, `appendNote`, `addReference`, `removeReference`, `addProjectItems`, ask |
 | Pickers         | `listItems?q`, `searchReferenceTargets`, `listProjects`, `listSessions` (K33a), `getItem` | As the form they serve                                                                                              |
