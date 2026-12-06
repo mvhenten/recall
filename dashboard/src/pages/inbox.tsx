@@ -201,8 +201,7 @@ const ThreadRow = ({
   toggle: () => void;
   search: Search;
 }) => (
-  <div
-    role="group"
+  <article
     aria-labelledby={`question-${thread.id}-line`}
     className={cn("min-w-0 border-b border-border px-2 lg:col-start-1", selected && "tint [--c:var(--pm-state-open)]")}
   >
@@ -248,7 +247,7 @@ const ThreadRow = ({
         <ThreadActions message={thread} inline />
       </div>
     )}
-  </div>
+  </article>
 );
 
 const noThreads: Message[] = [];
