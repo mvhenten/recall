@@ -115,6 +115,7 @@ import {
   usageDayStart,
 } from "./model";
 import { clientFor } from "./oauth";
+import { type Refusal, refusal } from "./refusal";
 import { artifactInvites, artifactNames, artifactShares } from "./schema/account";
 import { blobOf, toBytes } from "./schema/columns";
 import { artifactsFts, memoriesFts, sessionChunksFts, sessionHistoryFts } from "./schema/fts";
@@ -2466,7 +2467,7 @@ export type ArtifactCommentStatus = z.infer<typeof ArtifactCommentStatusSchema>;
 export type ArtifactQuote = z.infer<typeof ArtifactQuoteSchema>;
 export type ArtifactInvite = z.infer<typeof ArtifactInviteSchema>;
 
-export type ReviewOutcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
+export type ReviewOutcome<T> = { ok: true; value: T } | Refusal;
 
 export interface CommentAuthor {
   userId: string;
@@ -2519,8 +2520,6 @@ export interface ReplyPageInput extends ReviewTarget {
   limit: number;
   cursor: string;
 }
-
-const refusal = <T>(status: 400 | 403 | 404 | 409, error: string): ReviewOutcome<T> => ({ ok: false, status, error });
 
 const versionColumns = {
   rev: artifactVersions.rev,

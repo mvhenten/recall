@@ -7,6 +7,7 @@ import {
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  AssignItemRequestSchema,
   BlockSchema,
   ColumnCreateSchema,
   ColumnOrderSchema,
@@ -411,6 +412,7 @@ import {
   type WebhookTarget,
 } from "./webhooks";
 import {
+  assignItem,
   createItem,
   editBoardColumns,
   listBoardColumns,
@@ -622,6 +624,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
   /^PATCH \/v2\/work\/items\/[^/]+$/,
+  /^PUT \/v2\/work\/items\/[^/]+\/assignment$/,
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
@@ -3345,7 +3348,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(env, caller, createItem(db, caller, input.data, deps.now()), 201);
     }
 
-    if (path.length > 2 || (subresource !== undefined && subresource !== "transitions" && subresource !== "column")) {
+    if (
+      path.length > 2 ||
+      (subresource !== undefined &&
+        subresource !== "transitions" &&
+        subresource !== "column" &&
+        subresource !== "assignment")
+    ) {
       return error(404, "not found");
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
@@ -3359,6 +3368,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = itemTransitionSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
       return answerWork(env, caller, transitionItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "assignment" && method === "PUT") {
+      const input = AssignItemRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, assignItem(db, caller, itemId.data, input.data, deps.now()));
     }
     if (subresource === "column" && method === "PUT") {
       const input = ItemPlacementSchema.safeParse(await readJson(request));
