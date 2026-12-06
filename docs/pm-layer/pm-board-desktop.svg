@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="860" viewBox="0 0 1280 860">
+<title>Board, wide screen (640 px and up)</title>
+<rect x="0" y="0" width="1280" height="860" fill="#ffffff"/>
+<text x="20" y="32" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#222222" text-anchor="start">Board, wide screen (640 px and up)</text>
+<rect x="20" y="52" width="900" height="790" rx="8" fill="#ffffff" stroke="#555555" stroke-width="2"/>
+<text x="36" y="80" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#222222" text-anchor="start">recall</text>
+<text x="130" y="80" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Board</text>
+<line x1="130" y1="90" x2="167.0" y2="90" stroke="#222222" stroke-width="2.5"/>
+<text x="200" y="80" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#555555" text-anchor="start">Inbox  4</text>
+<text x="280" y="80" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#555555" text-anchor="start">Decisions  3</text>
+<rect x="810" y="66" width="96" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="858.0" y="80" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Driver: ana</text>
+<line x1="20" y1="96" x2="920" y2="96" stroke="#dddddd" stroke-width="1"/>
+<text x="36" y="128" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">Show</text>
+<rect x="72.0" y="112" width="72.0" height="26" rx="0" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="108.0" y="129.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#222222" text-anchor="middle">Epics</text>
+<rect x="144.0" y="112" width="72.0" height="26" rx="0" fill="#222222" stroke="#555555" stroke-width="1"/>
+<text x="180.0" y="129.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#ffffff" text-anchor="middle">Stories</text>
+<rect x="216.0" y="112" width="72.0" height="26" rx="0" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="252.0" y="129.0" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#222222" text-anchor="middle">Tasks</text>
+<rect x="300" y="115" width="92.80000000000001" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="346.4" y="129" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Stalled only</text>
+<rect x="400" y="115" width="105.60000000000001" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="452.8" y="129" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Open questions</text>
+<rect x="800" y="109" width="104" height="32" rx="4" fill="#222222" stroke="#555555" stroke-width="1.5"/>
+<text x="852.0" y="130.0" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle">New project</text>
+<text x="214" y="164" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#555555" text-anchor="start">Open</text>
+<text x="452" y="164" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#555555" text-anchor="start">Blocked</text>
+<text x="690" y="164" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#555555" text-anchor="start">Done</text>
+<rect x="32" y="176" width="876" height="290" rx="6" fill="#f7f7f7" stroke="#bbbbbb" stroke-width="1"/>
+<text x="44" y="202" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#222222" text-anchor="start">My week</text>
+<text x="44" y="220" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Dec 1 to Dec 7</text>
+<rect x="44" y="234" width="150" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
+<rect x="44" y="234" width="96.0" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
+<text x="44" y="256" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="start">9 of 14 tasks met</text>
+<rect x="44" y="268" width="73.6" height="20" rx="10" fill="#222222" stroke="#555555" stroke-width="1"/>
+<text x="80.8" y="282" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">1 stalled</text>
+<rect x="44" y="294" width="86.4" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="87.2" y="308" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">2 questions</text>
+<rect x="44" y="432" width="24" height="20" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="56" y="446" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="middle">...</text>
+<rect x="214" y="186" width="226" height="118" rx="6" fill="#d9d9d9" stroke="#555555" stroke-width="1"/>
+<text x="224" y="204" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#777777" text-anchor="start">STORY</text>
+<rect x="281.6" y="192" width="150.4" height="20" rx="10" fill="#222222" stroke="#555555" stroke-width="1"/>
+<text x="356.8" y="206" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">Waiting on answer 2 h</text>
+<text x="224" y="226" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Tenant downloads invoices</text>
+<text x="224" y="242" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Epic: Billing export</text>
+<text x="224" y="258" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Also in Release 2.4 push</text>
+<text x="224" y="274" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">0 of 1 implemented, review: merged</text>
+<circle cx="230" cy="294" r="6" fill="none" stroke="#555555" stroke-width="1.5"/>
+<text x="242" y="298" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">foreman-2</text>
+<rect x="303.8" y="284" width="35.2" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="321.40000000000003" y="298" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">? 1</text>
+<rect x="356" y="290" width="34" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
+<rect x="356" y="290" width="20.4" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
+<text x="430" y="298" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="end">3 of 5</text>
+<rect x="214" y="324" width="226" height="86" rx="6" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="224" y="342" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#777777" text-anchor="start">STORY</text>
+<text x="224" y="364" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Member sees usage by host</text>
+<text x="224" y="380" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Epic: Usage view</text>
+<circle cx="230" cy="400" r="6" fill="none" stroke="#555555" stroke-width="1.5"/>
+<text x="242" y="404" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">foreman-1</text>
+<rect x="303.8" y="390" width="35.2" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="321.40000000000003" y="404" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">? 1</text>
+<rect x="356" y="396" width="34" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
+<rect x="356" y="396" width="8.5" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
+<text x="430" y="404" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="end">1 of 4</text>
+<rect x="452" y="186" width="226" height="102" rx="6" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="462" y="204" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#777777" text-anchor="start">STORY</text>
+<rect x="609.2" y="192" width="60.800000000000004" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="639.6" y="206" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Blocked</text>
+<text x="462" y="226" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Invite keeps the email</text>
+<text x="462" y="242" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Epic: Onboarding</text>
+<text x="462" y="258" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">blocks 1</text>
+<circle cx="468" cy="278" r="6" fill="none" stroke="#555555" stroke-width="1.5"/>
+<text x="480" y="282" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">foreman-1</text>
+<rect x="594" y="274" width="34" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
+<rect x="594" y="274" width="17.0" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
+<text x="668" y="282" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="end">1 of 2</text>
+<rect x="690" y="186" width="210" height="86" rx="6" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="700" y="204" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#777777" text-anchor="start">DONE</text>
+<text x="700" y="226" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Done (4 stories)</text>
+<text x="700" y="242" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Expand to list them</text>
+<rect x="32" y="476" width="876" height="290" rx="6" fill="#f7f7f7" stroke="#bbbbbb" stroke-width="1"/>
+<text x="44" y="502" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#222222" text-anchor="start">Release 2.4 push</text>
+<text x="44" y="520" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Nov 24 to Dec 12</text>
+<rect x="44" y="534" width="150" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
+<rect x="44" y="534" width="60.0" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
+<text x="44" y="556" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="start">8 of 20 tasks met</text>
+<rect x="44" y="568" width="73.6" height="20" rx="10" fill="#222222" stroke="#555555" stroke-width="1"/>
+<text x="80.8" y="582" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">1 stalled</text>
+<rect x="44" y="594" width="86.4" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="87.2" y="608" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">2 questions</text>
+<rect x="44" y="732" width="24" height="20" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="56" y="746" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="middle">...</text>
+<rect x="214" y="486" width="226" height="118" rx="6" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="224" y="504" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#777777" text-anchor="start">STORY</text>
+<rect x="281.6" y="492" width="150.4" height="20" rx="10" fill="#222222" stroke="#555555" stroke-width="1"/>
+<text x="356.8" y="506" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">Waiting on answer 2 h</text>
+<text x="224" y="526" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Tenant downloads invoices</text>
+<text x="224" y="542" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Epic: Billing export</text>
+<text x="224" y="558" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Also in My week</text>
+<text x="224" y="574" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">0 of 1 implemented, review: merged</text>
+<circle cx="230" cy="594" r="6" fill="none" stroke="#555555" stroke-width="1.5"/>
+<text x="242" y="598" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">foreman-2</text>
+<rect x="303.8" y="584" width="35.2" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="321.40000000000003" y="598" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">? 1</text>
+<rect x="356" y="590" width="34" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
+<rect x="356" y="590" width="20.4" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
+<text x="430" y="598" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="end">3 of 5</text>
+<rect x="214" y="624" width="226" height="102" rx="6" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="224" y="642" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#777777" text-anchor="start">STORY</text>
+<text x="224" y="664" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Host shows its version</text>
+<text x="224" y="680" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Epic: Fleet health</text>
+<text x="224" y="696" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">review: approved</text>
+<circle cx="230" cy="716" r="6" fill="none" stroke="#555555" stroke-width="1.5"/>
+<text x="242" y="720" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">foreman-3</text>
+<rect x="303.8" y="706" width="35.2" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="321.40000000000003" y="720" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">? 1</text>
+<rect x="356" y="712" width="34" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
+<rect x="356" y="712" width="6" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
+<text x="430" y="720" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="end">0 of 3</text>
+<rect x="452" y="486" width="226" height="102" rx="6" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="462" y="504" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#777777" text-anchor="start">STORY</text>
+<rect x="609.2" y="492" width="60.800000000000004" height="20" rx="10" fill="#eeeeee" stroke="#555555" stroke-width="1"/>
+<text x="639.6" y="506" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="middle">Blocked</text>
+<text x="462" y="526" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Prebuild names its phase</text>
+<text x="462" y="542" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Epic: Fleet health</text>
+<text x="462" y="558" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">0 of 1 implemented</text>
+<circle cx="468" cy="578" r="6" fill="none" stroke="#555555" stroke-width="1.5"/>
+<text x="480" y="582" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#222222" text-anchor="start">foreman-3</text>
+<rect x="594" y="574" width="34" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
+<rect x="594" y="574" width="22.44" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
+<text x="668" y="582" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="end">2 of 3</text>
+<rect x="690" y="486" width="210" height="86" rx="6" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="700" y="504" font-family="Helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#777777" text-anchor="start">DONE</text>
+<text x="700" y="526" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Done (2 stories)</text>
+<text x="700" y="542" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Expand to list them</text>
+<rect x="40" y="360" width="166" height="64" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1.5"/>
+<text x="50" y="382" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#222222" text-anchor="start">Add work to My week</text>
+<line x1="40" y1="392" x2="206" y2="392" stroke="#dddddd" stroke-width="1"/>
+<text x="50" y="414" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#222222" text-anchor="start">Archive My week</text>
+<rect x="32" y="776" width="876" height="50" rx="6" fill="#ffffff" stroke="#bbbbbb" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="470" y="806" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#555555" text-anchor="middle">+ New project</text>
+<circle cx="180" cy="104" r="10" fill="#222222"/>
+<text x="180" y="108" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+<circle cx="400" cy="104" r="10" fill="#222222"/>
+<text x="400" y="108" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+<circle cx="26" cy="196" r="10" fill="#222222"/>
+<text x="26" y="200" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+<circle cx="446" cy="196" r="10" fill="#222222"/>
+<text x="446" y="200" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+<circle cx="446" cy="520" r="10" fill="#222222"/>
+<text x="446" y="524" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+<circle cx="786" cy="125" r="10" fill="#222222"/>
+<text x="786" y="129" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">6</text>
+<circle cx="26" cy="440" r="10" fill="#222222"/>
+<text x="26" y="444" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">7</text>
+<circle cx="900" cy="76" r="10" fill="#222222"/>
+<text x="900" y="80" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">8</text>
+<text x="950" y="68" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#222222" text-anchor="start">Notes</text>
+<circle cx="950" cy="96" r="10" fill="#222222"/>
+<text x="950" y="100" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+<text x="970" y="100" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Level control, kept in ?level=.</text>
+<circle cx="950" cy="136" r="10" fill="#222222"/>
+<text x="950" y="140" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+<text x="970" y="140" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Filters across every lane, kept in</text>
+<text x="970" y="158" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">?filter=. A lane counter sets the same</text>
+<text x="970" y="176" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">filter.</text>
+<circle cx="950" cy="212" r="10" fill="#222222"/>
+<text x="950" y="216" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+<text x="970" y="216" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">One lane per project: dates, the lane</text>
+<text x="970" y="234" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">rollup and its counters.</text>
+<circle cx="950" cy="270" r="10" fill="#222222"/>
+<text x="950" y="274" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+<text x="970" y="274" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Card: kind, stall badge with reason and</text>
+<text x="970" y="292" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">age, title, parent, other projects,</text>
+<text x="970" y="310" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">reference rollup, owner, open questions,</text>
+<text x="970" y="328" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">task rollup. A click opens the item.</text>
+<circle cx="950" cy="364" r="10" fill="#222222"/>
+<text x="950" y="368" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+<text x="970" y="368" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">A shared story reads the same in both</text>
+<text x="970" y="386" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">lanes and names the other project.</text>
+<circle cx="950" cy="422" r="10" fill="#222222"/>
+<text x="950" y="426" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">6</text>
+<text x="970" y="426" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">New project: a name and a date range.</text>
+<circle cx="950" cy="462" r="10" fill="#222222"/>
+<text x="950" y="466" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">7</text>
+<text x="970" y="466" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Lane menu: Add work, Archive. A card</text>
+<text x="970" y="484" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">menu holds Remove from this project.</text>
+<circle cx="950" cy="520" r="10" fill="#222222"/>
+<text x="950" y="524" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">8</text>
+<text x="970" y="524" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Driver chip: the seat holder. Tab counts:</text>
+<text x="970" y="542" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">To me threads and queue entries.</text>
+</svg>
