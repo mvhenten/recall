@@ -9,6 +9,7 @@ import { Button } from "../components/ui/button";
 import { age, moment, plural } from "../format";
 import { cardsQuery } from "./work";
 import { referenceBadge, rollupText, stallReasons, states, type WorkColumn, WorkKind, WorkTag } from "./work-card";
+import { AskItemButton, AssignItemButton } from "./work-item-actions";
 import { AddToProjectButton, MembershipChip, type ProjectsRead, removeProjectItem } from "./work-membership";
 import { ReferencePicker, referenceTypes } from "./work-reference-picker";
 
@@ -342,6 +343,7 @@ const ItemContent = ({
               "Unassigned"
             )}
             {item.kind === "Story" && item.direction.kind === "Inactive" && " · Inactive"}
+            <AssignItemButton item={item} />
           </dd>
         </div>
         {item.kind === "Epic" && (
@@ -467,6 +469,7 @@ export const WorkItemPanel = ({
           title={detail?.item.title ?? titleOf(itemId) ?? (item.error ? "Item unavailable" : "Loading item…")}
           headingRef={headingRef}
           headingId="work-item-title"
+          actions={detail && <AskItemButton key={itemId} item={detail.item} />}
           className="mb-4"
         />
       </header>
