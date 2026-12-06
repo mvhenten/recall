@@ -4590,6 +4590,16 @@
             "schema": {
               "$ref": "#/components/schemas/ItemId"
             }
+          },
+          {
+            "name": "question",
+            "in": "query",
+            "required": false,
+            "description": "Return only this question if it belongs to the item, including when withdrawn.",
+            "schema": {
+              "$ref": "#/components/schemas/InboxId"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -11818,6 +11828,16 @@
             "schema": {
               "$ref": "#/components/schemas/ItemId"
             }
+          },
+          {
+            "name": "question",
+            "in": "query",
+            "required": false,
+            "description": "Return only this question if it belongs to the item, including when withdrawn.",
+            "schema": {
+              "$ref": "#/components/schemas/InboxId"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -16229,6 +16249,7 @@
           "nextStall",
           "needsAssignment",
           "openQuestions",
+          "question",
           "stalledDescendants",
           "lastMovementAt",
           "references",
@@ -16254,6 +16275,17 @@
           "openQuestions": {
             "type": "integer",
             "format": "int32"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemQuestionPreview"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first non-empty line of the oldest open question addressed to You on this item."
           },
           "stalledDescendants": {
             "type": "integer",
@@ -16292,11 +16324,13 @@
           "nextStall",
           "needsAssignment",
           "openQuestions",
+          "question",
           "stalledDescendants",
           "lastMovementAt",
           "references",
           "column",
           "memberships",
+          "questions",
           "ancestors",
           "links",
           "waitingOn",
@@ -16322,6 +16356,17 @@
             "type": "integer",
             "format": "int32"
           },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemQuestionPreview"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first non-empty line of the oldest open question addressed to You on this item."
+          },
           "stalledDescendants": {
             "type": "integer",
             "format": "int32"
@@ -16341,6 +16386,14 @@
             "items": {
               "$ref": "#/components/schemas/ProjectMembership"
             }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemQuestion"
+            },
+            "maxItems": 100,
+            "description": "Open questions oldest first, then answered questions newest first. An exact question lookup can include a withdrawn question."
           },
           "ancestors": {
             "type": "array",
@@ -16503,6 +16556,20 @@
                 "type": "null"
               }
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemQuestionPreview": {
+        "type": "object",
+        "required": ["questionId", "text"],
+        "properties": {
+          "questionId": {
+            "$ref": "#/components/schemas/InboxId"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200
           }
         },
         "additionalProperties": false

@@ -1,7 +1,6 @@
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
-import type { components } from "../typespec/generated/paths";
 import {
   AddProjectItemsRequestSchema,
   ArtifactCommentCreateSchema,
@@ -458,7 +457,7 @@ import {
 } from "./work";
 import { readDecisionQueue, viewDecision } from "./work-decisions";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
-import { getItem, listItems } from "./work-reads";
+import { getItem, itemQuestions, listItems } from "./work-reads";
 import { searchReferenceTargets } from "./work-reference-targets";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
@@ -3607,7 +3606,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!itemId.success) return error(400, "itemId must be an item id");
     if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "GET") {
-      const item = getItem(db, caller.userId, itemId.data, deps.now());
+      const [rawQuestion, duplicate] = url.searchParams.getAll("question");
+      if (duplicate !== undefined) return error(400, "question may be given once");
+      const question = rawQuestion === undefined ? undefined : Number(rawQuestion);
+      if (question !== undefined && !isInteger(question, 1, Number.MAX_SAFE_INTEGER)) {
+        return error(400, "question must be an inbox id");
+      }
+      const item = await getItem(db, env.ACCOUNT, caller.userId, itemId.data, deps.now(), question);
       return item === null ? error(404, `no item ${itemId.data}`) : json(item);
     }
     if (subresource === undefined && method === "PATCH") {
@@ -3648,22 +3653,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         (sessionId === undefined ? null : boundedText("sessionId", sessionId, 64));
       if (issue !== null) return error(400, issue);
       const write = askItem(db, caller, itemId.data, input.data, deps.now());
-      return answerWork(env, caller, write, 201, async (row): Promise<components["schemas"]["ItemQuestion"]> => {
-        const [asker, target] = await partiesOf(env.ACCOUNT, [
-          row,
-          { partyKind: row.targetKind, partyId: row.targetId },
-        ]);
-        return {
-          questionId: row.id,
-          askedAt: row.createdAt,
-          asker,
-          target,
-          sessionId: row.sessionId,
-          text: row.body,
-          options: row.options,
-          answer: null,
-        };
-      });
+      return answerWork(
+        env,
+        caller,
+        write,
+        201,
+        async (row) => (await itemQuestions(db, env.ACCOUNT, caller.userId, itemId.data, row.id))[0],
+      );
     }
     if (subresource === "timeline" && method === "GET") {
       const entry = TimelineEntryKindSchema.optional().safeParse(url.searchParams.get("entry") ?? undefined);
