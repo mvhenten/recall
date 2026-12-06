@@ -5,7 +5,7 @@ import { sessionHandle } from "./model";
 import { ftsQuery } from "./rank";
 import { type Cursor, encodeCursor } from "./store";
 import { isoOf } from "./v2";
-import { type ItemRow, itemView, workSessionIsLive } from "./work";
+import { columnOf, defaultColumns, type ItemRow, itemView, workSessionIsLive } from "./work";
 import { projectContent, rollupColumns } from "./work-projects";
 
 type ItemCard = components["schemas"]["ItemCard"];
@@ -13,6 +13,7 @@ type ItemDetail = components["schemas"]["ItemDetail"];
 type ItemPage = components["schemas"]["ItemPage"];
 type ItemRef = components["schemas"]["ItemRef"];
 type BoundSession = components["schemas"]["BoundSession"];
+type BoardColumn = components["schemas"]["BoardColumn"];
 type ListFilters = NonNullable<operations["listItems"]["parameters"]["query"]>;
 
 type CardRow = Omit<ItemRow, "owner"> & {
@@ -25,6 +26,8 @@ type CardRow = Omit<ItemRow, "owner"> & {
   stalledDescendants: number;
   waitingId: number | null;
   waitingSince: number | null;
+  placement: string | null;
+  boardColumns: string;
 };
 
 type SessionRow = Pick<BoundSession, "sessionId" | "host" | "boundAt"> & {
@@ -194,6 +197,13 @@ const readCards = <Row extends ReadCard>(
       LIMIT ${detail === undefined ? ITEM_PAGE + 1 : 1}
     )
     SELECT page.*,
+      (SELECT column_id FROM work_item_columns
+        WHERE user_id = ${userId} AND item_id = page.itemId) AS placement,
+      (SELECT CASE WHEN COUNT(*) = 0 THEN ${JSON.stringify(defaultColumns)} ELSE
+        json_group_array(json_object(
+          'columnId', column_id, 'name', name, 'holds', holds, 'hidden', json(iif(hidden, 'true', 'false'))
+        ) ORDER BY position)
+        END FROM work_board_columns WHERE user_id = ${userId}) AS boardColumns,
       (SELECT COUNT(*) FROM content JOIN stalls s ON s.itemId = content.item_id
         WHERE content.root_id = page.itemId AND content.item_id <> content.root_id AND s.stall IS NOT NULL) AS stalledDescendants
       ${detail === undefined ? sql`` : itemDetailColumns(userId, detail.targetId)}
@@ -234,7 +244,7 @@ const itemDetailColumns = (userId: string, targetId: string) => sql`
      )) AS boundSessions
 `;
 
-const cardOf = (row: ReadCard, now: number): ItemCard => {
+const cardOf = (row: ReadCard, columns: readonly BoardColumn[], now: number): ItemCard => {
   const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
   const item = itemView({ ...row, owner }, now);
   const done = row.state === "DoneMet" || row.state === "DoneDropped";
@@ -279,7 +289,7 @@ const cardOf = (row: ReadCard, now: number): ItemCard => {
     lastMovementAt: isoOf(aggregateMovementAt),
     references: { blocks: 0 },
     memberships: [],
-    column: done ? "done" : "todo",
+    column: columnOf(columns, row.state, row.placement).columnId,
   };
 };
 
@@ -291,10 +301,13 @@ export const listItems = (
   now: number,
 ): ItemPage => {
   const rows = readCards<ReadCard>(db, userId, now, filters, before);
+  const [first] = rows;
+  if (first === undefined) return { items: [], nextCursor: "" };
+  const columns: BoardColumn[] = JSON.parse(first.boardColumns);
   const page = rows.slice(0, ITEM_PAGE);
   const last = page.at(-1);
   return {
-    items: page.map((row) => cardOf(row, now)),
+    items: page.map((row) => cardOf(row, columns, now)),
     nextCursor: rows.length > ITEM_PAGE && last !== undefined ? encodeCursor(last.itemSeq, last.itemId) : "",
   };
 };
@@ -308,9 +321,10 @@ export const getItem = (
 ): ItemDetail | null => {
   const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, { itemId, targetId });
   if (row === undefined) return null;
+  const columns: BoardColumn[] = JSON.parse(row.boardColumns);
   const sessions: SessionRow[] = JSON.parse(row.boundSessions);
   return {
-    ...cardOf(row, now),
+    ...cardOf(row, columns, now),
     ancestors: JSON.parse(row.ancestors) as ItemRef[],
     waitingOn: JSON.parse(row.waitingOn) as ItemRef[],
     sessions: sessions.map(({ sessionId, label, agentName, deviceName, host, liveActivityAt, boundAt }) => ({

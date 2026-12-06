@@ -5706,6 +5706,143 @@
       },
       "additionalProperties": false
     },
+    "BoardColumn": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardColumn.json",
+      "type": "object",
+      "properties": {
+        "columnId": {
+          "$ref": "ColumnId.json"
+        },
+        "name": {
+          "$ref": "ColumnName.json"
+        },
+        "holds": {
+          "$ref": "ColumnHolds.json"
+        },
+        "hidden": {
+          "type": "boolean"
+        }
+      },
+      "required": ["columnId", "name", "holds", "hidden"],
+      "additionalProperties": false
+    },
+    "ColumnName": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnName.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "ColumnHolds": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnHolds.json",
+      "type": "string",
+      "enum": ["Open", "Done"]
+    },
+    "BoardColumns": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardColumns.json",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "BoardColumn.json"
+          }
+        }
+      },
+      "required": ["columns"],
+      "additionalProperties": false
+    },
+    "ColumnCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnCreate.json",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "ColumnName.json"
+        },
+        "holds": {
+          "$ref": "ColumnHolds.json"
+        },
+        "after": {
+          "$ref": "ColumnId.json",
+          "description": "Insert after this column. Omit to insert first."
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["name", "holds"],
+      "additionalProperties": false
+    },
+    "ColumnRename": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnRename.json",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "ColumnName.json"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "ColumnOrder": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnOrder.json",
+      "type": "object",
+      "properties": {
+        "columnIds": {
+          "type": "array",
+          "items": {
+            "$ref": "ColumnId.json"
+          }
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["columnIds"],
+      "additionalProperties": false
+    },
+    "ColumnVisibility": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnVisibility.json",
+      "type": "object",
+      "properties": {
+        "hidden": {
+          "type": "boolean"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["hidden"],
+      "additionalProperties": false
+    },
+    "ItemPlacement": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemPlacement.json",
+      "type": "object",
+      "properties": {
+        "columnId": {
+          "$ref": "ColumnId.json"
+        },
+        "itemVersion": {
+          "type": "integer"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["columnId", "itemVersion"],
+      "additionalProperties": false
+    },
     "Block": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "Block.json",

@@ -8,11 +8,16 @@ import {
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
   BlockSchema,
+  ColumnCreateSchema,
+  ColumnOrderSchema,
+  ColumnRenameSchema,
+  ColumnVisibilitySchema,
   CreateItemRequestSchema,
   CreateProjectRequestSchema,
   DropSchema,
   EpicPatchSchema,
   ItemLevelSchema,
+  ItemPlacementSchema,
   MeetSchema,
   ProjectSchema,
   ProjectStateSchema,
@@ -406,7 +411,16 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { createItem, patchItem, readDriverSeat, transitionItem, type WorkWrite } from "./work";
+import {
+  createItem,
+  editBoardColumns,
+  listBoardColumns,
+  patchItem,
+  placeItem,
+  readDriverSeat,
+  transitionItem,
+  type WorkWrite,
+} from "./work";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 import { getItem, listItems } from "./work-reads";
 import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
@@ -611,6 +625,8 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
   /^GET \/v2\/work\/events$/,
   /^GET \/v2\/work\/items(\/[^/]+)?$/,
+  /^(GET|POST) \/v2\/work\/columns$/,
+  /^PUT \/v2\/work\/(columns\/(order|[^/]+\/(name|hidden))|items\/[^/]+\/column)$/,
   /^GET \/v2\/inbox\/\d+$/,
   /^POST \/v2\/inbox(\/\d+\/withdraw)?$/,
   /^GET \/v2\/work\/projects$/,
@@ -3281,6 +3297,53 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(write.value, status);
   };
 
+  const workColumns = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    path: readonly string[],
+  ): Promise<Response> => {
+    const [rawColumnId, subresource] = path;
+    const { method } = request;
+    const db = env.DB;
+    if (rawColumnId === undefined) {
+      if (method === "GET") return json(listBoardColumns(db, caller.userId));
+      if (method !== "POST") return error(405, "method not allowed");
+      const input = ColumnCreateSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, editBoardColumns(db, caller, { kind: "create", ...input.data }, deps.now()), 201);
+    }
+
+    if (rawColumnId === "order" && subresource === undefined) {
+      if (method !== "PUT") return error(405, "method not allowed");
+      const input = ColumnOrderSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, editBoardColumns(db, caller, { kind: "reorder", ...input.data }, deps.now()));
+    }
+    if (path.length !== 2 || (subresource !== "name" && subresource !== "hidden")) return error(404, "not found");
+    if (method !== "PUT") return error(405, "method not allowed");
+    const columnId = ItemPlacementSchema.shape.columnId.safeParse(decodeSegment(rawColumnId));
+    if (!columnId.success) return error(400, "columnId must be a column id");
+    const body = await readJson(request);
+    if (subresource === "name") {
+      const input = ColumnRenameSchema.safeParse(body);
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(
+        env,
+        caller,
+        editBoardColumns(db, caller, { kind: "rename", columnId: columnId.data, ...input.data }, deps.now()),
+      );
+    }
+
+    const input = ColumnVisibilitySchema.safeParse(body);
+    if (!input.success) return error(400, firstIssue(input.error.issues));
+    return answerWork(
+      env,
+      caller,
+      editBoardColumns(db, caller, { kind: "hide", columnId: columnId.data, ...input.data }, deps.now()),
+    );
+  };
+
   const workItems = async (
     request: Request,
     url: URL,
@@ -3306,7 +3369,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(env, caller, createItem(db, caller, input.data, deps.now()), 201);
     }
 
-    if (path.length > 2 || (subresource !== undefined && subresource !== "transitions")) {
+    if (path.length > 2 || (subresource !== undefined && subresource !== "transitions" && subresource !== "column")) {
       return error(404, "not found");
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
@@ -3325,6 +3388,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = itemTransitionSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
       return answerWork(env, caller, transitionItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "column" && method === "PUT") {
+      const input = ItemPlacementSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, placeItem(db, caller, itemId.data, input.data, deps.now()));
     }
     return error(405, "method not allowed");
   };
@@ -3400,6 +3468,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
+    if (collection === "work" && rawName === "columns") return workColumns(request, env, caller, rest);
     if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
