@@ -242,4 +242,12 @@
   .work-item-header {
     touch-action: pan-x pinch-zoom;
   }
+
+  .work-item-body {
+    container-type: size;
+  }
+
+  .work-item-phone-start {
+    min-height: 100cqh;
+  }
 }

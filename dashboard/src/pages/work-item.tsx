@@ -244,6 +244,7 @@ const Children = ({
               >
                 <span className="min-w-0 flex-1 wrap-anywhere">{child.title}</span>
                 {stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
+                {child.state.state === "Blocked" && <WorkTag color="--pm-state-blocked">Blocked</WorkTag>}
                 <span className="text-sm text-muted-foreground">
                   {child.kind === "Task"
                     ? columns?.find(({ columnId }) => columnId === column)?.name
@@ -311,9 +312,16 @@ const ItemContent = ({
                 {project.name}
               </Link>
               {memberships.length > 1 && (
-                <span>
-                  +{memberships.length - 1} {memberships.length === 2 ? "project" : "projects"}
-                </span>
+                <details>
+                  <summary className="cursor-pointer">+{plural(memberships.length - 1, "project", "projects")}</summary>
+                  <ul className="grid gap-1 pt-1">
+                    {memberships
+                      .filter(({ projectId }) => projectId !== project.projectId)
+                      .map((other) => (
+                        <li key={other.projectId}>{other.name}</li>
+                      ))}
+                  </ul>
+                </details>
               )}
             </>
           )}
@@ -348,6 +356,11 @@ const ItemContent = ({
               </ItemLink>
             ))}
           </div>
+        )}
+        {detail.references.implements && (
+          <p className="text-sm text-muted-foreground">
+            {detail.references.implements.implemented} of {detail.references.implements.total} references implemented
+          </p>
         )}
       </div>
       <dl className="grid gap-3 border-t pt-4 text-sm">
@@ -419,7 +432,7 @@ const ItemContent = ({
           <p>{plural(openQuestions, "open question", "open questions")}</p>
         </Section>
       )}
-      <div data-phone-start className="grid gap-5 empty:hidden">
+      <div className="work-item-phone-start grid content-start gap-5">
         {item.kind !== "Task" && <Children item={item} rollup={rollup} columns={columns} />}
         <Timeline itemId={item.itemId} sessionName={sessionName} />
       </div>
@@ -456,7 +469,7 @@ export const WorkItemPanel = ({
     if (!scroll) return;
     scroll.scrollTop = 0;
     if (loadedItemId !== itemId || !window.matchMedia("(width < 640px)").matches) return;
-    const start = scroll.querySelector<HTMLElement>("[data-phone-start]");
+    const start = scroll.querySelector<HTMLElement>(".work-item-phone-start");
     if (start) scroll.scrollTop = start.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
   }, [itemId, loadedItemId]);
   const state = detail && states[detail.item.state.state];
@@ -496,6 +509,7 @@ export const WorkItemPanel = ({
                 <WorkKind kind={detail.item.kind} />
                 <WorkTag color={state.color}>{state.label}</WorkTag>
                 {detail.stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
+                {detail.references.implements?.readyToClose && <WorkTag color="--pm-state-met">Ready to close</WorkTag>}
                 {detail.needsAssignment && (
                   <WorkTag color="--pm-state-stalled">
                     {detail.item.kind === "Story" ? "Needs a foreman" : "Needs an owner"}
@@ -535,7 +549,10 @@ export const WorkItemPanel = ({
           className="mb-4"
         />
       </header>
-      <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5">
+      <div
+        ref={body}
+        className="work-item-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5"
+      >
         <div className="grid gap-5 pb-2">
           {item.isPending && <Loading />}
           {item.error && <Problem error={item.error} retry={() => void item.refetch()} />}
