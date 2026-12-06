@@ -714,14 +714,16 @@ pub enum Wrote {
 /// twenty seconds every other call gets.
 const PUBLISH_TIMEOUT: Duration = Duration::from_secs(300);
 
-fn agent() -> Agent {
+fn agent_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(5)))
         .timeout_global(Some(Duration::from_secs(20)))
         .http_status_as_error(false)
         .max_redirects(0)
-        .build()
-        .into()
+}
+
+fn agent() -> Agent {
+    agent_config().build().into()
 }
 
 #[derive(Debug, Deserialize)]
@@ -1557,6 +1559,27 @@ impl Client {
 
     pub fn new(config: Config) -> Client {
         Client { agent: agent(), config }
+    }
+
+    /// For the listener, which outlives the token it started with: each request is signed with the
+    /// token `config::load` finds as it is sent, so a rotated connector token is used from the next
+    /// request on.
+    pub fn current(config: Config) -> Client {
+        let agent = agent_config()
+            .middleware(
+                |mut request: ureq::http::Request<ureq::SendBody>, next: ureq::middleware::MiddlewareNext| {
+                    let token = crate::config::load()
+                        .map_err(|error| ureq::Error::Other(error.into()))?
+                        .token;
+                    let value = ureq::http::HeaderValue::try_from(format!("Bearer {token}"))
+                        .map_err(ureq::http::Error::from)?;
+                    request.headers_mut().insert(ureq::http::header::AUTHORIZATION, value);
+                    next.handle(request)
+                },
+            )
+            .build()
+            .into();
+        Client { agent, config }
     }
 
     fn authed<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
