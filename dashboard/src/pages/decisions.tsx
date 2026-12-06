@@ -132,12 +132,12 @@ const EntryPreview = ({
           <SheetContent
             title={entry.kind === "AssignForeman" ? "Assign a foreman" : "Assign an owner"}
             description={item.title}
+            className="text-pm-dense leading-pm-dense tracking-pm-dense"
           >
             <AssignPicker
               itemId={item.itemId}
               foreman={entry.kind === "AssignForeman"}
               close={() => setAssigning(false)}
-              className="text-pm-dense leading-pm-dense tracking-pm-dense"
             />
           </SheetContent>
         </Sheet>
