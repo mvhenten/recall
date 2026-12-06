@@ -246,6 +246,7 @@ export const Shell = () => {
   );
   const openMenu = useCallback(() => {
     menuOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Keep commands bound to the row or selection shown when the menu opened.
     setCommands(getCommands());
     setSwitching(true);
   }, [getCommands]);

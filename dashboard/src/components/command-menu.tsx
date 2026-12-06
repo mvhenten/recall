@@ -23,14 +23,12 @@ export const CommandMenu = ({
   artifacts,
   commands,
   returnFocus,
-  runCommand,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   artifacts: boolean;
   commands: TriageCommand[];
   returnFocus: RefObject<HTMLElement | null>;
-  runCommand: (label: string) => void;
 }) => {
   const navigate = useNavigate();
   const afterClose = useRef<() => void>(undefined);
@@ -77,8 +75,8 @@ export const CommandMenu = ({
             <CommandEmpty>No matching commands.</CommandEmpty>
             {triage.length > 0 && (
               <CommandGroup heading="Triage">
-                {triage.map(({ label }) => (
-                  <CommandItem key={label} value={`triage ${label}`} onSelect={() => go(() => runCommand(label))}>
+                {triage.map(({ label, run }) => (
+                  <CommandItem key={label} value={`triage ${label}`} onSelect={() => go(run)}>
                     {label}
                   </CommandItem>
                 ))}
