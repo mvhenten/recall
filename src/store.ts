@@ -3754,7 +3754,7 @@ export const postInbox = async (
         )
         .run();
     }
-    const message: InboxMessage = {
+    const message = {
       sender: post.sender,
       subject: post.subject,
       body: post.body,
@@ -3766,7 +3766,7 @@ export const postInbox = async (
       createdAt: now,
       expiresAt: now + INBOX_RETENTION_MS,
       readAt: null,
-    };
+    } satisfies InboxMessage;
     tx.insert(inboxCounters)
       .values({ userId, highWater: message.id })
       .onConflictDoUpdate({ target: inboxCounters.userId, set: { highWater: message.id } })
