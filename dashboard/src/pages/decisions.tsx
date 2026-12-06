@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { type CSSProperties, useState } from "react";
-import { ApiFailure, api, type Schemas, settled, useSignedOut } from "../api";
+import { api, type Schemas, settled, useSignedOut } from "../api";
 import { Loading, Note, PageHeader, Problem } from "../components/parts";
 import { ThreadActions, ThreadConversation } from "../components/thread";
 import { Badge } from "../components/ui/badge";
@@ -101,10 +101,9 @@ const QuestionPreview = ({ entry, driver }: { entry: Schemas["QuestionEntry"]; d
   );
 };
 
-const AssignPicker = ({ entry, driver, close }: { entry: Assignment; driver: boolean; close: () => void }) => {
+const AssignPicker = ({ entry, close }: { entry: Assignment; close: () => void }) => {
   const sessions = useQuery(sessionList);
   const signedOut = useSignedOut();
-  const client = useQueryClient();
   const [picked, setPicked] = useState("");
   const foreman = entry.kind === "AssignForeman";
   const write = useMutation({
@@ -116,11 +115,6 @@ const AssignPicker = ({ entry, driver, close }: { entry: Assignment; driver: boo
         }),
       ),
     onSuccess: close,
-    onError: (error) => {
-      if (error instanceof ApiFailure && error.status === 403) {
-        void client.refetchQueries({ queryKey: decisionQueue.queryKey });
-      }
-    },
   });
   if (sessions.isPending) return <Loading />;
   if (sessions.isError && !sessions.data) return <Problem error={sessions.error} />;
@@ -133,7 +127,7 @@ const AssignPicker = ({ entry, driver, close }: { entry: Assignment; driver: boo
     : !foreman && picked === "you"
       ? { kind: "Owner", owner: { kind: "You" } }
       : undefined;
-  const disabled = signedOut || !driver || write.isPending;
+  const disabled = signedOut || write.isPending;
   return (
     <form
       className="grid gap-3 text-pm-dense leading-pm-dense tracking-pm-dense"
@@ -232,7 +226,7 @@ const EntryPreview = ({
             title={entry.kind === "AssignForeman" ? "Assign a foreman" : "Assign an owner"}
             description={item.title}
           >
-            <AssignPicker entry={entry} driver={driver && waiting} close={() => setAssigning(false)} />
+            <AssignPicker entry={entry} close={() => setAssigning(false)} />
           </SheetContent>
         </Sheet>
       )}

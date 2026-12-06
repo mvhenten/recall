@@ -1,7 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiFailure, api, type Schemas, settled, useSignedOut } from "../api";
-import { decisionQueue } from "../decision-queries";
+import { api, type Schemas, settled, useSignedOut } from "../api";
 import { moment } from "../format";
 import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
 import { Composer } from "./composer";
@@ -70,7 +69,6 @@ export const ThreadActions = ({
   driver?: boolean;
 }) => {
   const signedOut = useSignedOut();
-  const client = useQueryClient();
   const [reply, setReply] = useState(false);
   const id = message.id;
   const open = isOpen(message);
@@ -89,11 +87,6 @@ export const ThreadActions = ({
             body: { sender: "You", subject: message.subject, body, reply_to: id, as: action },
           }),
         );
-      }
-    },
-    onError: (error) => {
-      if (error instanceof ApiFailure && error.status === 403 && message.target?.kind === "DriverSeat") {
-        void client.refetchQueries({ queryKey: decisionQueue.queryKey });
       }
     },
   });

@@ -8,7 +8,6 @@ import { EmptyState, Loading, PageHeader, Problem } from "../components/parts";
 import { isOpen, ThreadActions, ThreadConversation } from "../components/thread";
 import { Badge, Dot } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { decisionQueue } from "../decision-queries";
 import { age } from "../format";
 import { type InboxBox, inboxList, inboxThread } from "../inbox-queries";
 import { cn } from "../lib";
@@ -37,7 +36,6 @@ const Thread = ({ id }: { id: number }) => {
     ...inboxThread(id),
     enabled: receipt !== undefined && "participant" in receipt,
   });
-  const queue = useQuery({ ...decisionQueue, refetchOnMount: false });
   if (receipt === undefined) return <Loading />;
   if ("error" in receipt) return <Problem error={receipt.error} />;
   if (thread.isPending) return <Loading />;
@@ -45,9 +43,8 @@ const Thread = ({ id }: { id: number }) => {
   const { message } = thread.data;
   const { participant } = receipt;
   const target = message.target?.kind;
-  const driver = target === "DriverSeat" && queue.data?.seat.holder.kind === "You";
-  const sender =
-    target === "DriverSeat" ? message.readerRole === "Sender" : participant && target !== undefined && target !== "You";
+  const sender = message.readerRole === "Sender";
+  const driver = target === "DriverSeat" && message.readerRole === "Target";
 
   return (
     <article aria-labelledby="thread-subject" className="grid gap-4">

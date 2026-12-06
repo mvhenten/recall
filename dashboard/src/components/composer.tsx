@@ -92,7 +92,7 @@ export const Composer = ({
       <div className="flex flex-wrap items-center gap-3">
         {actions}
         <span className="ml-auto hidden text-xs text-faint sm:inline">⌘Enter sends · ↑ brings back the last one</span>
-        <Button type="submit" disabled={!ready} className={submitLabel && "h-11 sm:h-8"}>
+        <Button type="submit" disabled={!ready} className="h-11 sm:h-8">
           {submitLabel ?? (
             <>
               <SendHorizonalIcon /> Send
