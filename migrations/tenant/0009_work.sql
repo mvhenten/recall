@@ -39,7 +39,6 @@ CREATE TABLE `work_driver_grants` (
 --> statement-breakpoint
 CREATE TABLE `work_driver_seat` (
 	`user_id` text PRIMARY KEY NOT NULL,
-	`holder_kind` text NOT NULL,
 	`sign_in_id` text NOT NULL,
 	`since` integer NOT NULL
 );
@@ -72,6 +71,7 @@ CREATE TABLE `work_item_columns` (
 );
 --> statement-breakpoint
 CREATE TABLE `work_items` (
+	`item_seq` integer PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
 	`item_id` text NOT NULL,
 	`kind` text NOT NULL,
@@ -82,12 +82,12 @@ CREATE TABLE `work_items` (
 	`item_version` integer NOT NULL,
 	`last_movement_at` integer NOT NULL,
 	`created_at` integer NOT NULL,
-	PRIMARY KEY(`user_id`, `item_id`),
 	CONSTRAINT "work_items_kind" CHECK("work_items"."kind" IN ('Task', 'Story', 'Epic')),
 	CONSTRAINT "work_items_state" CHECK("work_items"."state" IN ('Open', 'Blocked', 'DoneMet', 'DoneDropped')),
 	CONSTRAINT "work_items_reason" CHECK("work_items"."state" IN ('Blocked', 'DoneDropped') OR "work_items"."reason" = '')
 );
 --> statement-breakpoint
+CREATE UNIQUE INDEX `work_items_user_id_item_id_unique` ON `work_items` (`user_id`,`item_id`);--> statement-breakpoint
 CREATE TABLE `work_owners` (
 	`user_id` text NOT NULL,
 	`item_id` text NOT NULL,
@@ -139,7 +139,7 @@ CREATE TABLE `work_references` (
 	PRIMARY KEY(`user_id`, `reference_id`)
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `work_references_item_id_type_target_id_unique` ON `work_references` (`item_id`,`type`,`target_id`);--> statement-breakpoint
+CREATE UNIQUE INDEX `work_references_user_id_item_id_type_target_id_unique` ON `work_references` (`user_id`,`item_id`,`type`,`target_id`);--> statement-breakpoint
 CREATE TABLE `work_session_bindings` (
 	`user_id` text NOT NULL,
 	`session_id` text NOT NULL,
@@ -189,6 +189,12 @@ CREATE TABLE `work_timeline` (
 --> statement-breakpoint
 CREATE INDEX work_session_bindings_by_item ON work_session_bindings (user_id, item_id);
 --> statement-breakpoint
+CREATE INDEX work_task_parents_by_parent ON work_task_parents (user_id, parent_item_id);
+--> statement-breakpoint
+CREATE INDEX work_story_epics_by_epic ON work_story_epics (user_id, epic_item_id);
+--> statement-breakpoint
+CREATE INDEX work_project_items_by_item ON work_project_items (user_id, item_id);
+--> statement-breakpoint
 CREATE TRIGGER work_task_parents_insert
 BEFORE INSERT ON work_task_parents
 WHEN EXISTS (
@@ -213,20 +219,21 @@ CREATE VIRTUAL TABLE work_items_fts USING fts5 (
   title,
   statement,
   content = 'work_items',
+  content_rowid = 'item_seq',
   tokenize = 'porter unicode61'
 );
 --> statement-breakpoint
 CREATE TRIGGER work_items_fts_insert AFTER INSERT ON work_items BEGIN
-  INSERT INTO work_items_fts (rowid, title, statement) VALUES (new.rowid, new.title, new.statement);
+  INSERT INTO work_items_fts (rowid, title, statement) VALUES (new.item_seq, new.title, new.statement);
 END;
 --> statement-breakpoint
 CREATE TRIGGER work_items_fts_delete AFTER DELETE ON work_items BEGIN
   INSERT INTO work_items_fts (work_items_fts, rowid, title, statement)
-  VALUES ('delete', old.rowid, old.title, old.statement);
+  VALUES ('delete', old.item_seq, old.title, old.statement);
 END;
 --> statement-breakpoint
 CREATE TRIGGER work_items_fts_update AFTER UPDATE OF title, statement ON work_items BEGIN
   INSERT INTO work_items_fts (work_items_fts, rowid, title, statement)
-  VALUES ('delete', old.rowid, old.title, old.statement);
-  INSERT INTO work_items_fts (rowid, title, statement) VALUES (new.rowid, new.title, new.statement);
+  VALUES ('delete', old.item_seq, old.title, old.statement);
+  INSERT INTO work_items_fts (rowid, title, statement) VALUES (new.item_seq, new.title, new.statement);
 END;

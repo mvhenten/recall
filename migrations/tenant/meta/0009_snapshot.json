@@ -2146,13 +2146,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "holder_kind": {
-          "name": "holder_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "sign_in_id": {
           "name": "sign_in_id",
           "type": "text",
@@ -2314,6 +2307,13 @@
     "work_items": {
       "name": "work_items",
       "columns": {
+        "item_seq": {
+          "name": "item_seq",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
         "user_id": {
           "name": "user_id",
           "type": "text",
@@ -2385,14 +2385,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "work_items_user_id_item_id_pk": {
+      "indexes": {
+        "work_items_user_id_item_id_unique": {
+          "name": "work_items_user_id_item_id_unique",
           "columns": ["user_id", "item_id"],
-          "name": "work_items_user_id_item_id_pk"
+          "isUnique": true
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
         "work_items_kind": {
@@ -2687,9 +2688,9 @@
         }
       },
       "indexes": {
-        "work_references_item_id_type_target_id_unique": {
-          "name": "work_references_item_id_type_target_id_unique",
-          "columns": ["item_id", "type", "target_id"],
+        "work_references_user_id_item_id_type_target_id_unique": {
+          "name": "work_references_user_id_item_id_type_target_id_unique",
+          "columns": ["user_id", "item_id", "type", "target_id"],
           "isUnique": true
         }
       },

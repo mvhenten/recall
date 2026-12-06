@@ -1,9 +1,11 @@
 import { sql } from "drizzle-orm";
 import { check, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
 
+// The INTEGER PRIMARY KEY keeps the FTS content rowid stable across VACUUM.
 export const workItems = sqliteTable(
   "work_items",
   {
+    itemSeq: integer("item_seq").primaryKey().notNull(),
     userId: text("user_id").notNull(),
     itemId: text("item_id").notNull(),
     kind: text("kind", { enum: ["Task", "Story", "Epic"] }).notNull(),
@@ -16,7 +18,7 @@ export const workItems = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (table) => [
-    primaryKey({ columns: [table.userId, table.itemId] }),
+    unique().on(table.userId, table.itemId),
     check("work_items_kind", sql`${table.kind} IN ('Task', 'Story', 'Epic')`),
     check("work_items_state", sql`${table.state} IN ('Open', 'Blocked', 'DoneMet', 'DoneDropped')`),
     check("work_items_reason", sql`${table.state} IN ('Blocked', 'DoneDropped') OR ${table.reason} = ''`),
@@ -151,7 +153,7 @@ export const workReferences = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.referenceId] }),
-    unique().on(table.itemId, table.type, table.targetId),
+    unique().on(table.userId, table.itemId, table.type, table.targetId),
   ],
 );
 
@@ -169,9 +171,9 @@ export const workReferenceTargets = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.targetId] })],
 );
 
+// An absent row means You hold the seat.
 export const workDriverSeat = sqliteTable("work_driver_seat", {
   userId: text("user_id").primaryKey().notNull(),
-  holderKind: text("holder_kind", { enum: ["you", "chat_agent"] }).notNull(),
   signInId: text("sign_in_id").notNull(),
   since: integer("since").notNull(),
 });
