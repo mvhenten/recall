@@ -3853,17 +3853,22 @@ const extendInboxThread = (tx: TenantTx, userId: string, questionId: number, now
 
 const admitInboxPost = (
   tx: TenantTx,
-  userId: string,
-  kind: InboxRow["kind"],
-  parentId: number | undefined,
+  {
+    userId,
+    kind = "message",
+    replyTo,
+    aboutItemId,
+  }: Pick<typeof inboxMessages.$inferInsert, "userId" | "kind" | "replyTo" | "aboutItemId">,
+  answers: boolean,
 ): InboxThreadChange[] | undefined => {
+  if (answers || (kind === "question" && aboutItemId && replyTo == null)) return [];
   // K23: new questions reserve one answer slot. Questions open at migration can
   // all be answered without eviction, for a one-time ceiling of 2,000 messages.
   const { used, itemThread } = tx.get<{ used: number; itemThread: number }>(sql`
     ${inboxThreads(userId)},
     item_members AS (SELECT id FROM thread_members WHERE root_id IN (${itemThreadRoots(userId)}))
     SELECT count(*) + count(*) FILTER (WHERE ${openInboxQuestion}) AS used,
-      EXISTS (SELECT 1 FROM item_members WHERE id = ${parentId ?? null}) AS itemThread
+      EXISTS (SELECT 1 FROM item_members WHERE id = ${replyTo ?? null}) AS itemThread
     FROM inbox_messages WHERE user_id = ${userId}
       AND id NOT IN (SELECT id FROM item_members)
   `);
@@ -3879,7 +3884,7 @@ const admitInboxPost = (
     GROUP BY thread_members.root_id
     HAVING count(*) FILTER (WHERE ${openInboxQuestion}) = 0
       AND count(message.read_at) = count(*)
-      AND count(*) FILTER (WHERE message.id = ${parentId ?? null}) = 0
+      AND count(*) FILTER (WHERE message.id = ${replyTo ?? null}) = 0
     ORDER BY thread_members.root_id
   `);
   const evicted: number[] = [];
@@ -4066,38 +4071,24 @@ export const postInbox = async (
     }
     const target = post.kind === "question" ? resolveInboxTarget(tx, userId, post.target, about ?? "") : undefined;
     if (target && !target.ok) return target;
-    const highWater = inboxHighWater(tx, userId);
-    if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
-    const evicted =
-      answers || (about !== undefined && parent === undefined)
-        ? []
-        : admitInboxPost(tx, userId, post.kind ?? "message", replyTo);
-    if (!evicted) return inboxRefusal(429, "inbox is full of unread messages");
-    return {
-      ok: true,
-      value: writeInboxPost(
-        tx,
-        {
-          userId,
-          id: highWater + 1,
-          ...target?.value,
-          sender: post.sender,
-          subject: post.subject,
-          body: post.body,
-          link: post.link,
-          kind: post.kind,
-          options: post.kind === "question" ? post.options : undefined,
-          replyTo,
-          sessionId: post.kind === "question" ? sessionId : undefined,
-          createdAt: now,
-        },
-        party,
-        question,
-        answers,
-        evicted,
-        "reply.posted",
-      ),
-    };
+    return writeInboxPost(
+      tx,
+      {
+        userId,
+        ...target?.value,
+        sender: post.sender,
+        subject: post.subject,
+        body: post.body,
+        link: post.link,
+        kind: post.kind,
+        options: post.kind === "question" ? post.options : undefined,
+        replyTo,
+        sessionId: post.kind === "question" ? sessionId : undefined,
+        createdAt: now,
+      },
+      party,
+      { question, answers },
+    );
   });
 };
 
@@ -4121,14 +4112,11 @@ export const askItem = (
       itemId,
     );
     if (!address.ok) return address;
-    const highWater = inboxHighWater(tx, userId);
-    if (highWater === Number.MAX_SAFE_INTEGER) return refusal(409, "inbox ids exhausted");
     const { party } = editable.actor;
-    const { message, change } = writeInboxPost(
+    const written = writeInboxPost(
       tx,
       {
         userId,
-        id: highWater + 1,
         ...address.value,
         sender: party.partyKind === "you" ? "You" : party.partyId,
         subject: editable.item.title,
@@ -4139,31 +4127,39 @@ export const askItem = (
         createdAt: now,
       },
       party,
-      undefined,
-      false,
-      [],
-      "reply.posted",
     );
+    if (!written.ok) return refusal(409, written.error);
+    const { message, change } = written.value;
     return { ok: true, value: message, change: change ?? null };
   });
 
 const writeInboxPost = (
   tx: TenantTx,
-  row: Omit<typeof inboxMessages.$inferInsert, "expiresAt" | "partyKind" | "partyId">,
+  row: Omit<typeof inboxMessages.$inferInsert, "id" | "expiresAt" | "partyKind" | "partyId">,
   actor: ReturnType<typeof resolveParty>,
-  question: InboxRow | undefined,
-  answers: boolean,
-  evicted: InboxThreadChange[],
-  otherwise: "reply.posted" | "item.decided",
-): InboxPostWrite => {
-  const { userId, id, createdAt } = row;
+  {
+    question,
+    answers = false,
+    otherwise = "reply.posted",
+  }: {
+    question?: InboxRow;
+    answers?: boolean;
+    otherwise?: "reply.posted" | "item.decided";
+  } = {},
+): InboxResult<InboxPostWrite> => {
+  const { userId, createdAt } = row;
+  const highWater = inboxHighWater(tx, userId);
+  if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
+  const evicted = admitInboxPost(tx, row, answers);
+  if (!evicted) return inboxRefusal(429, "inbox is full of unread messages");
+  const id = highWater + 1;
   tx.insert(inboxCounters)
     .values({ userId, highWater: id })
     .onConflictDoUpdate({ target: inboxCounters.userId, set: { highWater: id } })
     .run();
   const message = tx
     .insert(inboxMessages)
-    .values({ ...row, ...actor, expiresAt: createdAt + INBOX_RETENTION_MS })
+    .values({ ...row, ...actor, id, expiresAt: createdAt + INBOX_RETENTION_MS })
     .returning()
     .get();
   if (answers && question) {
@@ -4200,7 +4196,7 @@ const writeInboxPost = (
       ? { sessionId: question.sessionId, questionId: question.id }
       : undefined;
   if (message.kind !== "question" && replyTo === undefined) {
-    return { message, change: inboxChange(tx, userId, evicted) };
+    return { ok: true, value: { message, change: inboxChange(tx, userId, evicted) } };
   }
 
   const event = wake
@@ -4223,49 +4219,58 @@ const writeInboxPost = (
     },
     createdAt,
   );
-  return { message, change };
+  return { ok: true, value: { message, change } };
 };
 
 type DecisionRow = typeof workDecisions.$inferSelect;
-type DecisionWrite = WorkWrite<{ decision: DecisionRow }>;
+type DecisionWrite = WorkWrite<{ decision: DecisionRow } | { answer: InboxRow }>;
+export type QuestionScope = { questionId: number; itemId?: string; now: number };
 
 export const decideInboxQuestion = (
   db: TenantDb,
   caller: Caller,
-  questionId: number,
-  { text, sessionId }: components["schemas"]["DecideInput"],
-  clientName: string,
-  now: number,
+  {
+    questionId,
+    itemId,
+    now,
+    text,
+    sessionId,
+    clientName,
+  }: QuestionScope & components["schemas"]["DecideInput"] & { clientName: string },
 ): DecisionWrite =>
   db.transaction((tx): DecisionWrite => {
     const { userId } = caller;
-
-    const decision = tx
-      .select()
-      .from(workDecisions)
-      .where(and(eq(workDecisions.userId, userId), eq(workDecisions.questionId, questionId)))
-      .get();
-    if (decision) return { ok: true, value: { decision }, change: null };
+    if (itemId === undefined) {
+      const decision = tx
+        .select()
+        .from(workDecisions)
+        .where(and(eq(workDecisions.userId, userId), eq(workDecisions.questionId, questionId)))
+        .get();
+      if (decision) return { ok: true, value: { decision }, change: null };
+    }
 
     const question = retainedInboxMessage(tx, userId, questionId);
-    if (!question) return refusal(404, "no such inbox question");
+    if (!question || (itemId !== undefined && (question.kind !== "question" || question.aboutItemId !== itemId))) {
+      return refusal(404, "no such inbox question");
+    }
     if (question.kind !== "question") return refusal(409, "this inbox message is not a question");
-    if (question.targetKind !== "you") return refusal(409, "this question does not target You");
-    const { aboutItemId: itemId } = question;
-    if (!itemId) return refusal(409, "this question has no subject item");
+    if (itemId === undefined && question.targetKind !== "you") return refusal(409, "this question does not target You");
+    const { aboutItemId } = question;
+    if (!aboutItemId) return refusal(409, "this question has no subject item");
     if (question.withdrawnAt) return refusal(409, "this question was withdrawn");
-    if (question.answerId) return refusal(409, "this question already has an answer");
+    if (question.answerId) {
+      if (itemId === undefined) return refusal(409, "this question already has an answer");
+      const answer = retainedInboxMessage(tx, userId, question.answerId);
+      if (!answer) throw new Error(`missing answer ${question.answerId} for question ${questionId}`);
+      return { ok: true, value: { answer }, change: null };
+    }
 
-    const highWater = inboxHighWater(tx, userId);
-    if (highWater === Number.MAX_SAFE_INTEGER) return refusal(409, "inbox ids exhausted");
     const party = resolveParty(tx, caller, sessionId);
     const { partyKind: authorKind, partyId: authorId } = party;
-    const answerId = highWater + 1;
-    const { change } = writeInboxPost(
+    const written = writeInboxPost(
       tx,
       {
         userId,
-        id: answerId,
         sender: authorKind === "session" ? authorId : authorKind === "chat_agent" ? clientName : "You",
         subject: question.subject,
         body: text,
@@ -4273,15 +4278,25 @@ export const decideInboxQuestion = (
         createdAt: now,
       },
       party,
-      question,
-      true,
-      [],
-      "item.decided",
+      { question, answers: true, otherwise: "item.decided" },
     );
-    const note = writeNote(tx, { userId, itemId }, { party, sessionId }, { kind: "Decision", text }, now);
+    if (!written.ok) return refusal(409, written.error);
+    const { message: answer, change } = written.value;
+    if (question.targetKind !== "you") return { ok: true, value: { answer }, change: change ?? null };
+    const note = writeNote(tx, { userId, itemId: aboutItemId }, { party, sessionId }, { kind: "Decision", text }, now);
     const saved = tx
       .insert(workDecisions)
-      .values({ userId, questionId, answerId, itemId, noteSeq: note.seq, text, authorKind, authorId, decidedAt: now })
+      .values({
+        userId,
+        questionId,
+        answerId: answer.id,
+        itemId: aboutItemId,
+        noteSeq: note.seq,
+        text,
+        authorKind,
+        authorId,
+        decidedAt: now,
+      })
       .returning()
       .get();
     return { ok: true, value: { decision: saved }, change: change ?? null };
@@ -4290,14 +4305,14 @@ export const decideInboxQuestion = (
 export const withdrawInboxQuestion = (
   db: TenantDb,
   caller: Caller,
-  id: number,
-  sessionId: string | undefined,
-  now: number,
+  { questionId: id, itemId, sessionId, now }: QuestionScope & { sessionId?: string },
 ): InboxResult<{ message: InboxRow; archived: boolean; change?: InboxChange }> =>
   db.transaction((tx) => {
     const { userId } = caller;
     const question = retainedInboxMessage(tx, userId, id);
-    if (question?.kind !== "question") return inboxRefusal(404, "no such inbox question");
+    if (question?.kind !== "question" || (itemId !== undefined && question.aboutItemId !== itemId)) {
+      return inboxRefusal(404, "no such inbox question");
+    }
     const party = resolveParty(tx, caller, sessionId);
     if (question.answerId) return inboxRefusal(409, "this question already has an answer");
     const archived = isThreadArchived(tx, userId, id, party);

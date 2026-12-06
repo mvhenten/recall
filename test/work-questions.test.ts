@@ -32,31 +32,38 @@ const askQuestion = async (
   return response.json();
 };
 
-describe("item questions", () => {
-  it.each(["/v2", "/api/v2"])("asks under %s and records the owner's waiting question", async (mount) => {
-    const h = await harness();
-    const userId = `ask-${mount === "/v2" ? "device" : "dashboard"}`;
-    const email = await h.invite(`${userId}@example.com`, userId);
-    const client = h.clientWithToken(await h.login(email), userId);
-    const itemId = await createItem(client);
+const workRequests = async (mount: "/v2" | "/api/v2", use: string) => {
+  const h = await harness();
+  const userId = `${use}-${mount === "/v2" ? "device" : "dashboard"}`;
+  const email = await h.invite(`${userId}@example.com`, userId);
+  const client = h.clientWithToken(await h.login(email), userId);
+  let request: Client["request"] = (method, path, body) => client.request(method, `/v2${path}`, body);
+  if (mount === "/api/v2") {
+    const assertion = await h.assertionFor(email);
+    const page = await h.send("/board", { headers: { "cf-access-jwt-assertion": assertion } });
+    expect(page.status).toBe(200);
+    const token = /<meta name="recall-csrf" content="([^"]+)">/.exec(await page.text())?.[1];
+    expect(token).toBeTruthy();
+    const headers = {
+      origin: ORIGIN,
+      "cf-access-jwt-assertion": assertion,
+      cookie: page.headers.get("set-cookie")?.split(";")[0] ?? "",
+      "x-recall-csrf": token ?? "",
+      "content-type": "application/json",
+    };
+    request = (method, path, body) =>
+      h.send(`/api/v2${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  }
+  return { h, userId, client, request };
+};
 
-    let ask = (id: string, input: unknown) => client.request("POST", `/v2/work/items/${id}/questions`, input);
-    if (mount === "/api/v2") {
-      const assertion = await h.assertionFor(email);
-      const page = await h.send("/board", { headers: { "cf-access-jwt-assertion": assertion } });
-      expect(page.status).toBe(200);
-      const token = /<meta name="recall-csrf" content="([^"]+)">/.exec(await page.text())?.[1];
-      expect(token).toBeTruthy();
-      const headers = {
-        origin: ORIGIN,
-        "cf-access-jwt-assertion": assertion,
-        cookie: page.headers.get("set-cookie")?.split(";")[0] ?? "",
-        "x-recall-csrf": token ?? "",
-        "content-type": "application/json",
-      };
-      ask = (id, input) =>
-        h.send(`/api/v2/work/items/${id}/questions`, { method: "POST", headers, body: JSON.stringify(input) });
-    }
+const mounts = ["/v2", "/api/v2"] as const;
+
+describe("item questions", () => {
+  it.each(mounts)("asks under %s and records the owner's waiting question", async (mount) => {
+    const { h, userId, client, request } = await workRequests(mount, "ask");
+    const itemId = await createItem(client);
+    const ask = (id: string, input: unknown) => request("POST", `/work/items/${id}/questions`, input);
 
     const text = "Which release should we publish?";
     const options = ["Stable", "Beta"];
@@ -104,6 +111,111 @@ describe("item questions", () => {
       (await client.request("POST", `${path}/transitions`, { to: "DoneDropped", reason: "Cancelled" })).status,
     ).toBe(200);
     expect((await ask(itemId, { text })).status).toBe(409);
+  });
+
+  it.each(mounts)("answers on the item under %s with one event and a decision only for You", async (mount) => {
+    const { h, userId, client, request } = await workRequests(mount, "answer");
+    const itemId = await createItem(client);
+    const otherItemId = await createItem(client);
+    const decisions = [];
+    const expectedEvents = [];
+    for (const target of [{ kind: "You" }, { kind: "Session", sessionId: "reviewer" }] as const) {
+      for (const sessionId of ["release-session", undefined]) {
+        const question = await askQuestion(client, itemId, { text: "Publish the release?", target, sessionId });
+        const { questionId } = question;
+        const path = `/work/items/${itemId}/questions/${questionId}/answer`;
+        const text = `Publish for ${target.kind}, wake ${sessionId ?? "none"}`;
+        const response = await request("PUT", path, { text });
+        expect(response.status).toBe(200);
+        const answered: ItemQuestion = await response.json();
+        const answerId = answered.answer?.answerId;
+        expect(answerId).toBeGreaterThan(questionId);
+        expect(answered).toEqual({ ...question, answer: { answerId, text, by: { kind: "You" }, at: h.now() } });
+        h.tick(1);
+        const repeated = await request("PUT", path, { text });
+        expect(repeated.status).toBe(200);
+        expect(await repeated.json()).toEqual(answered);
+        const conflict = await request("PUT", path, { text: "Do something else" });
+        expect(conflict.status).toBe(409);
+        expect(await conflict.json()).toEqual({ error: `already answered by You: ${text}` });
+
+        if (target.kind === "You") {
+          decisions.push({ question_id: questionId, answer_id: answerId, text });
+          const wrongPath = `/work/items/${otherItemId}/questions/${questionId}`;
+          expect((await request("PUT", `${wrongPath}/answer`, { text })).status).toBe(404);
+          expect((await request("POST", `${wrongPath}/withdraw`)).status).toBe(404);
+        }
+        expectedEvents.push({
+          type: sessionId === undefined ? "item.decided" : "answer.posted",
+          items: [itemId],
+          threads: [questionId],
+          data: sessionId === undefined ? null : { sessionId, questionId, answerId },
+        });
+      }
+    }
+
+    expect(
+      await tenantRows(
+        userId,
+        "SELECT question_id, answer_id, text FROM work_decisions WHERE user_id = ? AND item_id = ? ORDER BY question_id",
+        userId,
+        itemId,
+      ),
+    ).toEqual(decisions);
+    expect(
+      await tenantRows(
+        userId,
+        "SELECT text FROM work_timeline WHERE user_id = ? AND item_id = ? AND entry = 'Note' AND kind = 'Decision' ORDER BY seq",
+        userId,
+        itemId,
+      ),
+    ).toEqual(decisions.map(({ text }) => ({ text })));
+    const events = await tenantRows<{ seq: number; type: string; items: string; threads: string; data: string }>(
+      userId,
+      "SELECT seq, type, items, threads, data FROM work_events WHERE user_id = ? AND type IN ('answer.posted', 'item.decided', 'reply.posted') ORDER BY seq",
+      userId,
+    );
+    expect(
+      events.map(({ type, items, threads, data }) => ({
+        type,
+        items: JSON.parse(items),
+        threads: JSON.parse(threads),
+        data: JSON.parse(data),
+      })),
+    ).toEqual(expectedEvents.map((event, index) => ({ ...event, data: event.data ?? { seq: events[index]?.seq } })));
+  });
+
+  it.each(mounts)("withdraws only on the owning item under %s and clears its stall", async (mount) => {
+    const { h, userId, client, request } = await workRequests(mount, "withdraw");
+    const itemId = await createItem(client);
+    const otherItemId = await createItem(client);
+    const { questionId } = await askQuestion(client, itemId, { text: "Publish the release?" });
+    h.tick(1);
+    const item = `/work/items/${itemId}`;
+    expect((await request("PATCH", item, { kind: "Epic", itemVersion: 1, title: "Publish the release" })).status).toBe(
+      200,
+    );
+    h.tick(60 * 60 * 1000 - 1);
+    const wrongPath = `/work/items/${otherItemId}/questions/${questionId}`;
+    expect((await request("PUT", `${wrongPath}/answer`, { text: "Publish it" })).status).toBe(404);
+    expect((await request("POST", `${wrongPath}/withdraw`)).status).toBe(404);
+    expect(await (await request("GET", item)).json()).toMatchObject({
+      stall: { reason: "WaitingOnQuestion", questionId },
+    });
+
+    const question = `${item}/questions/${questionId}`;
+    expect((await request("POST", `${question}/withdraw`)).status).toBe(204);
+    expect((await request("PUT", `${question}/answer`, { text: "Publish it" })).status).toBe(409);
+    const detail: components["schemas"]["ItemDetail"] = await (await request("GET", item)).json();
+    expect(detail.openQuestions).toBe(0);
+    expect(detail.stall).toEqual({ reason: "None" });
+    expect(
+      await tenantRows(
+        userId,
+        "SELECT items, threads FROM work_events WHERE user_id = ? AND type = 'thread.withdrawn'",
+        userId,
+      ),
+    ).toEqual([{ items: JSON.stringify([itemId]), threads: JSON.stringify([questionId]) }]);
   });
 
   it("browses 100 questions in order and reads exact questions beyond the list", async () => {

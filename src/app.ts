@@ -325,6 +325,7 @@ import {
   postInbox,
   purgeInbox,
   putSession,
+  type QuestionScope,
   type ReviewOutcome,
   type ReviewTarget,
   type RevokeScope,
@@ -657,6 +658,8 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/work\/items(\/[^/]+)?$/,
   /^(GET|POST) \/v2\/work\/columns$/,
   /^PUT \/v2\/work\/(columns\/(order|[^/]+\/(name|hidden))|items\/[^/]+\/column)$/,
+  /^PUT \/v2\/work\/items\/[^/]+\/questions\/\d+\/answer$/,
+  /^POST \/v2\/work\/items\/[^/]+\/questions\/\d+\/withdraw$/,
   /^GET \/v2\/inbox\/(\d+|threads)$/,
   /^POST \/v2\/inbox(\/(archive|delete)|\/\d+\/(withdraw|read))?$/,
   /^PUT \/v2\/inbox\/\d+\/decision$/,
@@ -1113,7 +1116,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (request.method !== (action === "decision" ? "PUT" : "POST")) return error(405, "method not allowed");
       const id = parseInboxThread({ id: Number(segment) });
       if (!id.ok) return inboxResponse(id);
-      if (action === "decision") return decide(request, env, caller, id.value, now);
+      if (action === "decision") return decide(request, env, caller, { questionId: id.value, now });
       if (action === "read") {
         const context = ThreadReadContextSchema.safeParse(request.body === null ? {} : await readJson(request));
         if (!context.success) return error(400, context.error.message);
@@ -1122,13 +1125,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         await publishInboxChange(env, caller.userId, marked.value.change);
         return new Response(null, { status: 204 });
       }
-      const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
-      if (!context.success) return error(400, context.error.message);
-      const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
-      if (!withdrawn.ok) return inboxResponse(withdrawn);
-      const { message, archived, change } = withdrawn.value;
-      await publishWorkEvent(env, caller.userId, change);
-      return json(await inboxMessageOf(env.ACCOUNT, message, archived));
+      return withdraw(request, env, caller, { questionId: id.value, now });
     }
     if (rest.length) return error(404, "not found");
     if (segment === "archive" || segment === "delete") {
@@ -3431,13 +3428,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
   };
 
-  const decide = async (
-    request: Request,
-    env: TenantEnv,
-    caller: Caller,
-    questionId: number,
-    now: number,
-  ): Promise<Response> => {
+  const decide = async (request: Request, env: TenantEnv, caller: Caller, scope: QuestionScope): Promise<Response> => {
     const input = DecideInputSchema.safeParse(await readJson(request));
     if (!input.success) return error(400, firstIssue(input.error.issues));
     const { text } = input.data;
@@ -3447,14 +3438,53 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const { via } = caller;
     const clientName =
       via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
-    const result = decideInboxQuestion(env.DB, caller, questionId, input.data, clientName, now);
-    if (result.ok && result.value.decision.text !== text) {
-      const prior = await viewDecision(env.ACCOUNT, result.value.decision);
-      const author = "clientName" in prior.decidedBy ? prior.decidedBy.clientName : prior.decidedBy.kind;
-      return error(409, `already decided by ${author}: ${prior.text}`);
+    const result = decideInboxQuestion(env.DB, caller, { ...scope, ...input.data, clientName });
+    if (!result.ok) return error(result.status, result.error);
+    const { value } = result;
+    const prior =
+      "decision" in value
+        ? { text: value.decision.text, partyKind: value.decision.authorKind, partyId: value.decision.authorId }
+        : { text: value.answer.body, partyKind: value.answer.partyKind, partyId: value.answer.partyId };
+    if (prior.text !== text) {
+      const [author] = await partiesOf(env.ACCOUNT, [prior]);
+      const name =
+        author.kind === "ChatAgent"
+          ? author.clientName
+          : author.kind === "Session" && scope.itemId !== undefined
+            ? author.sessionId
+            : author.kind;
+      const action = scope.itemId === undefined ? "decided" : "answered";
+      return error(409, `already ${action} by ${name}: ${prior.text}`);
     }
 
-    return answerWork(env, caller, result, 200, ({ decision }) => viewDecision(env.ACCOUNT, decision));
+    const { itemId, questionId } = scope;
+    if (itemId !== undefined) {
+      return answerWork(
+        env,
+        caller,
+        result,
+        200,
+        async () => (await itemQuestions(env.DB, env.ACCOUNT, caller.userId, itemId, questionId))[0],
+      );
+    }
+    if (!("decision" in value)) throw new Error(`missing decision for question ${questionId}`);
+    return answerWork(env, caller, result, 200, () => viewDecision(env.ACCOUNT, value.decision));
+  };
+
+  const withdraw = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    scope: QuestionScope,
+  ): Promise<Response> => {
+    const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
+    if (!context.success) return error(400, context.error.message);
+    const withdrawn = withdrawInboxQuestion(env.DB, caller, { ...scope, ...context.data });
+    if (!withdrawn.ok) return inboxResponse(withdrawn);
+    const { message, archived, change } = withdrawn.value;
+    await publishWorkEvent(env, caller.userId, change);
+    if (scope.itemId !== undefined) return new Response(null, { status: 204 });
+    return json(await inboxMessageOf(env.ACCOUNT, message, archived));
   };
 
   const workReferences = async (
@@ -3575,7 +3605,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     path: readonly string[],
   ): Promise<Response> => {
-    const [rawItemId, subresource, rawReferenceId] = path;
+    const [rawItemId, subresource, rawEntryId, action] = path;
     const { method } = request;
     const db = env.DB;
     if (rawItemId === undefined) {
@@ -3594,7 +3624,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
 
     if (
-      path.length > (subresource === "references" ? 3 : 2) ||
+      path.length > (subresource === "questions" ? 4 : subresource === "references" ? 3 : 2) ||
       (subresource !== undefined &&
         !["transitions", "notes", "questions", "timeline", "brief", "column", "assignment", "references"].includes(
           subresource,
@@ -3604,7 +3634,17 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
     if (!itemId.success) return error(400, "itemId must be an item id");
-    if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
+    if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawEntryId);
+    if (subresource === "questions" && rawEntryId !== undefined) {
+      if (action !== "answer" && action !== "withdraw") return error(404, "not found");
+      if (method !== (action === "answer" ? "PUT" : "POST")) return error(405, "method not allowed");
+      const questionId = Number(rawEntryId);
+      if (!/^\d+$/.test(rawEntryId) || !isInteger(questionId, 1, Number.MAX_SAFE_INTEGER)) {
+        return error(400, "questionId must be an inbox id");
+      }
+      const scope = { questionId, itemId: itemId.data, now: deps.now() };
+      return action === "answer" ? decide(request, env, caller, scope) : withdraw(request, env, caller, scope);
+    }
     if (subresource === undefined && method === "GET") {
       const [rawQuestion, duplicate] = url.searchParams.getAll("question");
       if (duplicate !== undefined) return error(400, "question may be given once");

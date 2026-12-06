@@ -637,7 +637,16 @@ describe("the user inbox", () => {
         const { message } = value(
           await postInbox(db, author, { ...post, kind: "question", about: item.itemId, session_id }, NOW),
         );
-        const { decision } = value(decideInboxQuestion(db, author, message.id, { text: "Approved" }, "", NOW));
+        const result = value(
+          decideInboxQuestion(db, author, {
+            questionId: message.id,
+            text: "Approved",
+            clientName: "",
+            now: NOW,
+          }),
+        );
+        if (!("decision" in result)) throw new Error("expected a decision on a question to You");
+        const { decision } = result;
         const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
         expect(events.at(-1)?.data).toEqual(
           session_id === undefined
