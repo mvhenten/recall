@@ -160,7 +160,8 @@ type ItemTransition = components["schemas"]["ItemTransition"];
 type ItemAssignment = components["schemas"]["ItemAssignment"];
 
 type WorkRefusal = { ok: false; status: 400 | 403 | 404 | 409; error: string };
-export type ItemWrite = { ok: true; item: Item; seq: number | null } | WorkRefusal;
+type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
+export type WorkWrite<T> = { ok: true; value: T; change: WorkChange | null } | WorkRefusal;
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -284,14 +285,18 @@ const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, en
     .run();
 };
 
-const writtenItem = (tx: TenantTx, key: ItemKey, now: number): ItemWrite => {
+const writtenItem = (tx: TenantTx, key: ItemKey, now: number): WorkWrite<Item> => {
   const row = readItem(tx, key);
   if (row === undefined) throw new Error(`item ${key.itemId} vanished inside its write`);
-  return { ok: true, item: itemView(row, now), seq: bumpWorkChangeSeq(tx, key.userId) };
+  return {
+    ok: true,
+    value: itemView(row, now),
+    change: { seq: bumpWorkChangeSeq(tx, key.userId), items: [key.itemId], threads: [] },
+  };
 };
 
-const newItemId = (): string => {
-  let id = "itm_";
+export const newId = (prefix: string): string => {
+  let id = prefix;
   for (const byte of crypto.getRandomValues(new Uint8Array(16))) id += byte.toString(16).padStart(2, "0");
   return id;
 };
@@ -311,8 +316,8 @@ const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: st
   return { ok: true, item, actor: { party, asDriver, sessionId } } as const;
 };
 
-export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const { item, assignment, sessionId } = input;
     const { kind } = item;
     const { userId } = caller;
@@ -357,7 +362,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
       if (refused !== null) return refused;
     }
 
-    const key = { userId, itemId: newItemId() };
+    const key = { userId, itemId: newId("itm_") };
     tx.insert(workItems)
       .values({
         ...key,
@@ -404,8 +409,14 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     return writtenItem(tx, key, now);
   });
 
-export const patchItem = (db: TenantDb, caller: Caller, itemId: string, patch: ItemPatch, now: number): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+export const patchItem = (
+  db: TenantDb,
+  caller: Caller,
+  itemId: string,
+  patch: ItemPatch,
+  now: number,
+): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
     const editable = editableItem(tx, caller, key, patch.sessionId);
     if (!editable.ok) return editable;
@@ -454,7 +465,7 @@ export const patchItem = (db: TenantDb, caller: Caller, itemId: string, patch: I
         tx.update(workEpicReviews).set({ reviewAt }).where(forItem(workEpicReviews, key)).run();
     }
 
-    if (edits.length === 0) return { ok: true, item: itemView(item, now), seq: null };
+    if (edits.length === 0) return { ok: true, value: itemView(item, now), change: null };
     tx.update(workItems)
       .set({ title: patch.title, statement, itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))
@@ -474,8 +485,8 @@ export const transitionItem = (
   itemId: string,
   transition: ItemTransition,
   now: number,
-): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
     const editable = editableItem(tx, caller, key, transition.sessionId);
     if (!editable.ok) return editable;
