@@ -37,8 +37,6 @@
   --t-project: #157a62;
   --t-reference: #7a56c9;
   --t-feedback: #b4541f;
-  --tint: 15%;
-  --deep: 78%;
   --chart-1: #2866b1;
   --chart-2: #a74720;
   --chart-3: #087858;
@@ -47,7 +45,7 @@
   --chart-6: #a33a68;
   --chart-7: #7047a8;
   --chart-8: #287381;
-  --primary: color-mix(in srgb, var(--accent) var(--deep), var(--foreground));
+  --primary: color-mix(in srgb, var(--accent) 78%, var(--foreground));
   --background: var(--bg);
   --card: var(--surface);
   --foreground: var(--ink);
@@ -125,8 +123,7 @@
   --t-project: #45c0a0;
   --t-reference: #a98ff0;
   --t-feedback: #e08a4e;
-  --tint: 17%;
-  --deep: 62%;
+  --primary: color-mix(in srgb, var(--accent) 62%, var(--foreground));
   --chart-1: #80b5f5;
   --chart-2: #eea386;
   --chart-3: #65cda8;
@@ -250,20 +247,14 @@
   background-attachment: fixed;
 }
 
-/* Set --c to a named PM role. */
-@utility pm-tint {
-  background: color-mix(in srgb, var(--c) var(--pm-tint), var(--card));
-  color: color-mix(in srgb, var(--c) var(--pm-deep), var(--foreground));
-}
-
 @utility pm-tray {
   background: color-mix(in srgb, var(--c) var(--pm-tint-soft), var(--card));
 }
 
 /* A pastel tint of whatever colour --c names: a soft fill and deep text over it. */
 @utility tint {
-  background: color-mix(in srgb, var(--c, var(--faint)) var(--tint), var(--surface));
-  color: color-mix(in srgb, var(--c, var(--faint)) var(--deep), var(--ink));
+  background: color-mix(in srgb, var(--c, var(--faint)) var(--pm-tint), var(--card));
+  color: color-mix(in srgb, var(--c, var(--faint)) var(--pm-deep), var(--foreground));
 }
 @utility tint-dot {
   background: color-mix(in srgb, var(--c, var(--faint)) 70%, var(--surface));
