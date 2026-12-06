@@ -510,7 +510,7 @@ Every write that is movement sets `last_movement_at` on the item it touches in i
 
 K30: Events. Recall has no event log, and the tracker adds none. What leaves recall for agents is the inbox's webhooks (K24). Tumpel's `ItemCreated` through `DecisionChanged` catalogue, the event stream and Web Push are not built. The open dashboard is kept current by events and never by polling, over the transport recall already has: the account's `Mailbox` Durable Object, which holds hibernating WebSockets and publishes news to whoever is attached, storing nothing. `Tenant` keeps holding no socket, for the reason its comment gives.
 
-- `GET /v2/work/events` answers only a WebSocket upgrade. It takes the dashboard caller and the Origin check of K34, since a browser sends no custom header on an upgrade. The Worker hands it to the caller's `Mailbox`, which accepts it with the tag `work`. Host sockets carry no tag, so news and orders never reach a dashboard socket, and a `work` frame never reaches a host.
+- `GET /v2/work/events` answers only a WebSocket upgrade. It takes the dashboard caller with the subprotocol CSRF token and the Origin check of K34, since a browser sends no custom header on an upgrade. The Worker hands it to the caller's `Mailbox`, which accepts it with the tag `work`. Host sockets carry no tag, so news and orders never reach a dashboard socket, and a `work` frame never reaches a host.
 - Every write that changes what a K33 view reads bumps `work_change_seq` (K28) in its own transaction. That covers each tracker write, each inbox write of K21 to K23, `settleBinding` and `decide`. The write answers the new value to the Worker, which then publishes `{ "event": "WorkChanged", "seq": n, "items": [...], "threads": [...] }` to the `work` sockets.
 - The SPA opens the socket first and re-reads every PM query once it opens, so a change committed before the open is in that read and one committed after it arrives as a frame. A frame whose `seq` follows the last one invalidates the queries of the items and threads it names. A gap in `seq`, or any reconnect, re-reads every PM query. A closed socket reconnects with exponential backoff, at most 10 attempts, then shows Reconnect.
 - A stall begins without a write, so the board sets one timer to the earliest `nextStall.at` of its cards and re-reads at that moment. That is a scheduled read at a known instant, not polling, and it keeps T3's one-minute rule exactly.
@@ -525,7 +525,7 @@ For its sender and its target, opening a thread calls `markThreadRead` and then 
 
 The views stay current by K30's events. A write re-reads what it changed, and nothing polls.
 
-K32: Wide first. The views fill the page width, and the board's configured columns run left to right, with project or epic rows across them, in their own horizontally scrolling area (V1, V2, K35). A card renders only title, owner and state, and its detail is one component shown on hover, on focus and on open, so the keyboard reaches all of it (V3, V4). Under 640 px the views stay usable, and a control exists once in the component tree and renders at every width, so no Driver action is lost on a phone (V5). Every color and type value comes from the theme tokens of the views doc's Color and Typography sections, defined once in the shared theme.
+K32: Wide first. The views fill the page width, and the board's configured columns run left to right, with project or epic rows across them, in their own horizontally scrolling area (V1, V2, K35). A card renders only the face of V3, the Done column starts collapsed, and the card's detail is one component shown on hover, on focus and on open, so the keyboard reaches all of it (V3, V4). Under 640 px the views stay usable, and a control exists once in the component tree and renders at every width, so no Driver action is lost on a phone (V5). Every color and type value comes from the theme tokens of the views doc's Color, Theme and Typography sections, defined beside the theme #210 sets up (`src/tokens.ts`), in a pastel light and dark variant.
 
 K33: Each view reads only these operations:
 
@@ -550,11 +550,13 @@ K33a: The Assign and Ask forms read the account's live sessions through `listSes
 
 A chat agent is not offered as an Ask target: recall keeps no listing of connector sign-ins outside the seat sheet, so a question to a chat agent is asked through the API, where `target` names it.
 
-K34: The dashboard on `/v2`. The dashboard refactor's API track (crew session c69313fe, PR not yet open) makes `/v2` accept the dashboard's Cloudflare Access sign-in alongside device and OAuth tokens, and serves the SPA at `/dashboard`. The PM layer depends on that PR and adds no auth of its own. It relies on that PR meeting these rules, which its review checks:
+K34: The dashboard on `/v2`. The PM layer depends on the dashboard refactor's two PRs in recall and adds no auth of its own: #209 (crew c69313fe), which makes `/v2` accept the dashboard's Access sign-in and hosts the app, and #210 (crew 3d276ef6), the React single-page app with shadcn/ui on tumpel/dashboard's setup and its generated client. The PM layer relies on what they build:
 
-1. A request that carries `Authorization: Bearer` takes the device or connector path exactly as today and never reads a cookie. A cookie never adds to, or stands in for, a bearer token, so no token path gets weaker.
-2. A request with no bearer is the dashboard when its Access JWT verifies: the `Cf-Access-Jwt-Assertion` header where Access injects it, otherwise the `CF_Authorization` cookie. It is checked by the `src/access.ts` verifier the dashboard uses today, with the team's signing keys, the dashboard application's audience and its expiry. Its email maps to the account through `userForEmail`, as `invited` does, and the caller gets `via: dashboard`. Anything else is 401.
-3. CSRF: a cookie-authenticated request must carry `Sec-Fetch-Site: same-origin`, or an `Origin` equal to the deployment's origin, and every method must also carry the header `x-recall-client: dashboard`. That header makes a cross-site request preflight, and recall answers no CORS for it. A WebSocket upgrade cannot carry the header, so it takes the Origin check alone. Recall does not rely on the cookie's `SameSite`, since Access sets it.
+1. A request that carries `Authorization: Bearer` takes the device or connector path exactly as today and never reads a cookie, so no token path gets weaker.
+2. A request with no bearer is the dashboard when its `CF_Authorization` cookie verifies against the dashboard's Access application (`ACCESS_AUD`) and names an invited email, as #209 and #210 do.
+3. CSRF: every cookie-authenticated request, reads included, carries `x-recall-csrf` matching the refactor's `__Host-` CSRF cookie (double submit), and any `Origin` it sends equals this origin. Another site can set neither without a preflight, which recall never grants. The cookie name is whichever of #209 and #210 merges.
+4. The PM layer adds one thing on top. #210 names the cookie caller the `dashboard` device, but for the tracker that caller must be `via: dashboard` (K4), never `device`, or K7 would refuse You every Driver action. W1 sets it where the cookie lane resolves the caller.
+5. A browser sets no header on a WebSocket upgrade, so `GET /v2/work/events` (K30) carries the CSRF token as the subprotocol `recall-csrf.<token>`, and the Worker checks it against the cookie, and the `Origin`, before it hands the socket to the `Mailbox`.
 
 ### Acceptance criteria
 
@@ -563,7 +565,7 @@ Every dashboard PR for this layer meets these, checked by the reviewer on the sc
 1. Screenshots at 1440 x 900 and 1920 x 1080 of each screen and state the PR touches, one with a card's detail shown on focus, and one phone sanity screenshot at 390 x 844 (V6).
 2. The board fills the width at both desktop sizes (V1).
 3. Horizontal scroll is allowed for lanes and columns, inside the board's area only (V2).
-4. Cards show only title, owner and state; all other detail appears on hover, focus or open, and is reachable by keyboard (V3, V4).
+4. Cards show only the face of V3; all other detail appears on hover, focus or open, and is reachable by keyboard (V3, V4). The Done column is collapsed by default (V2). An item opens in the side panel, never a page (V7).
 5. The phone stays usable, with no Driver action lost (V5).
 6. Each view calls only the operations of K33 and K33a through the generated client, posts to no browser-only route, and stays current from K30's events with no polling.
 7. Color and type come only from the theme tokens of the views doc's Color and Typography sections: no hex value and no weight above 500 in a PM component, text contrast at least 4.5:1, and every color paired with a word or name.
@@ -575,7 +577,7 @@ No new test suite comes with this layer, and nothing here asks for container tes
 
 ## Delivery
 
-The PM layer builds on the dashboard refactor's two PRs in recall, neither open yet: the API track (K34) and the frontend crew's SPA (session 3d276ef6), whose setup K31 uses. One holistic PR in recall carries the inbox changes, the tracker module, its routes, tools and CLI commands, K30's event socket, the hook and listener field, and the PM pages of the SPA, with the screenshots the acceptance criteria ask for. The PM pages are the first pages to ship on the SPA, and they need only the refactor's setup and K34. The order in which the remaining pages move is the refactor PR's to state. One small PR each in Tumpel and CDE adds the optional `spineItem` of K14. Recall ships first; a provider that sets `RECALL_SPINE_ITEM` against an older recall is ignored, since an older hook never reads it.
+The PM layer builds on the dashboard refactor's two PRs in recall: #209, the `/v2` Access sign-in and app hosting (K34), and #210, the single-page app whose setup K31 uses. One holistic PR in recall carries the inbox changes, the tracker module, its routes, tools and CLI commands, K30's event socket, the hook and listener field, and the PM pages of the SPA, with the screenshots the acceptance criteria ask for. The PM pages are the first pages to ship on the SPA, and they need only the refactor's setup and K34. #210 ports the existing pages; the order in which they move is its to state. One small PR each in Tumpel and CDE adds the optional `spineItem` of K14. Recall ships first; a provider that sets `RECALL_SPINE_ITEM` against an older recall is ignored, since an older hook never reads it.
 
 ## Open decisions
 

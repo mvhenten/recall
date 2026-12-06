@@ -8,7 +8,7 @@
 
 ## Summary
 
-Recall tracks work in four kinds of item. A task is one owner's work with one definition of done. A story is an outcome that a foreman directs, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a time-scoped working set, such as "my week's work", that groups items and owns none of them. The Work board shows one swim lane per project.
+Recall tracks work in four kinds of item. A task is one owner's work with one definition of done. A story is an outcome that a foreman directs, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a time-scoped working set, such as "my week's work", that groups items and owns none of them. The Work board is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards by project or by epic.
 
 One seat, the Driver, owns the portfolio and answers the decision queue. You hold it, or a chat agent you granted it to, and it moves by transfer. Agents ask questions through recall's own question and answer threads, and a waiting question shows as a stall. Every item carries append-only notes with a kind, and typed references to issues, pull requests, docs, artifacts, files and other items. The dashboard and the MCP tools call the same operations of one TypeSpec API.
 
