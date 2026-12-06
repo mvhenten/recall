@@ -28,3 +28,14 @@ SET `answer_id` = COALESCE((
 	`party_kind` = 'session',
 	`party_id` = question.session_id
 WHERE question.kind = 'question';
+--> statement-breakpoint
+CREATE TABLE `inbox_thread_archives` (
+	`user_id` text NOT NULL,
+	`question_id` integer NOT NULL,
+	`reader_kind` text NOT NULL,
+	`reader_id` text NOT NULL,
+	`archived_at` integer NOT NULL,
+	PRIMARY KEY(`user_id`, `question_id`, `reader_kind`, `reader_id`)
+);
+--> statement-breakpoint
+ALTER TABLE `inbox_messages` ADD `options` text DEFAULT '[]' NOT NULL;

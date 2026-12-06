@@ -642,6 +642,10 @@ union InboxKind {
 @maxLength(64)
 scalar InboxSessionId extends string;
 
+@minLength(1)
+@maxLength(200)
+scalar InboxOption extends string;
+
 model InboxPostFields {
   sender: InboxSender;
   subject: InboxSubject;
@@ -679,6 +683,8 @@ model InboxQuestionPost {
   session_id?: InboxSessionId;
   target?: QuestionTarget;
   about?: ItemId;
+  @maxItems(6)
+  options?: InboxOption[];
 }
 
 union InboxPost {
@@ -749,6 +755,15 @@ model InboxMessage {
   target?: QuestionTarget;
   @doc("On a question, its subject item, or null.")
   about?: ItemId | null;
+  @doc("On a question, the offered answer texts.")
+  @maxItems(6)
+  options?: InboxOption[];
+  @doc("On a question, whether the calling reader archived its thread.")
+  archived?: boolean;
+  @doc("On a thread read, the caller's role. Sender takes precedence when the caller is both. Null for a reader who does not take part.")
+  readerRole?: "Sender" | "Target" | null;
+  @doc("On a thread read, whether the caller has an unread question or replies from another party.")
+  unread?: boolean;
 }
 
 @extension("additionalProperties", false)
@@ -786,6 +801,32 @@ model InboxThreadPage {
 
   @doc("Opaque cursor for the next page. Empty on the last page.")
   nextCursor: ThreadCursor;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ThreadDelete {
+  @doc("Distinct question ids.")
+  @minItems(1)
+  @maxItems(100)
+  @uniqueItems
+  @TypeSpec.OpenAPI.extension("uniqueItems", true)
+  ids: InboxId[];
+  session_id?: InboxSessionId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ThreadArchive {
+  ...ThreadDelete;
+  archived: boolean;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ThreadReadContext {
+  @doc("The caller's session for party resolution.")
+  session_id?: InboxSessionId;
 }
 
 @extension("additionalProperties", false)
@@ -3390,18 +3431,29 @@ interface WorkOperations<Mount = void> {
 
   @get
   @route("/inbox/{id}")
-  op getThread(@path id: InboxId): InboxThread | Refusal;
+  op getThread(@path id: InboxId, @query session_id?: InboxSessionId): InboxThread | Refusal;
 
   @get
   @route("/inbox/threads")
   op listThreads(
-    @query box: "to-me" | "from-me" | "answered",
+    @query box: "to-me" | "from-me" | "answered" | "archived",
     @query about?: ItemId,
     @query targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat",
     @query targetId?: string,
+    @query q?: string,
+    @query unread?: boolean,
+    @query session_id?: InboxSessionId,
     @query cursor?: ThreadCursor,
     @query @minValue(1) @maxValue(maxListRows) limit?: int32,
   ): InboxThreadPage | Refusal;
+
+  @post
+  @route("/inbox/archive")
+  op archiveThreads(@body input: ThreadArchive): NoContentResponse | Refusal;
+
+  @post
+  @route("/inbox/delete")
+  op deleteThreads(@body input: ThreadDelete): NoContentResponse | Refusal;
 
   @doc("Withdraw an unanswered question as its sender. A repeat succeeds.")
   @post
@@ -3411,7 +3463,7 @@ interface WorkOperations<Mount = void> {
   @doc("Record the sender's or target's read receipt for this thread.")
   @post
   @route("/inbox/{id}/read")
-  op markThreadRead(@path id: InboxId): NoContentResponse | Refusal;
+  op markThreadRead(@path id: InboxId, @body context?: ThreadReadContext): NoContentResponse | Refusal;
 }
 
 @useAuth(BearerAuth)
@@ -3508,6 +3560,10 @@ interface DashboardWork extends WorkOperations {
 @@TypeSpec.OpenAPI.operationId(DashboardWork.getThread, "dashboardGetThread");
 @@TypeSpec.OpenAPI.operationId(Work.listThreads, "listThreads");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.listThreads, "dashboardListThreads");
+@@TypeSpec.OpenAPI.operationId(Work.archiveThreads, "archiveThreads");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.archiveThreads, "dashboardArchiveThreads");
+@@TypeSpec.OpenAPI.operationId(Work.deleteThreads, "deleteThreads");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.deleteThreads, "dashboardDeleteThreads");
 @@TypeSpec.OpenAPI.operationId(Work.withdrawQuestion, "withdrawQuestion");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.withdrawQuestion, "dashboardWithdrawQuestion");
 @@TypeSpec.OpenAPI.operationId(Work.markThreadRead, "markThreadRead");

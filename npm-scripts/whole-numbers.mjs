@@ -21,13 +21,8 @@ const resolved = (property) => {
   if (!ref) return property;
   const target = schemas[ref.slice(ref.lastIndexOf("/") + 1)];
   if (!target) throw new Error(`the OpenAPI names a schema it does not define: ${ref}`);
-  return target;
+  return resolved(target);
 };
-
-const integerFields = (schema) =>
-  Object.entries(schema.properties ?? {})
-    .filter(([, property]) => resolved(property).type === "integer")
-    .map(([field]) => field);
 
 const file = join(generated, "schemas.ts");
 const blocks = readFileSync(file, "utf8").split(/(?=^export const )/m);
@@ -37,8 +32,12 @@ const marked = blocks.map((block) => {
   const schema = name === undefined ? undefined : schemas[name];
   if (!schema) return block;
   const closed = schema.additionalProperties === false ? block.replace("z.object(", "z.strictObject(") : block;
-  return integerFields(schema).reduce((held, field) => {
-    const whole = new RegExp(`(\\b${field}: (?:z\\.union\\(\\[)?z\\.)number\\(\\)`);
+  return Object.entries(schema.properties ?? {}).reduce((held, [field, property]) => {
+    const shape = resolved(property);
+    const array = shape.type === "array" && shape.items && resolved(shape.items).type === "integer";
+    if (shape.type !== "integer" && !array) return held;
+    const item = array ? "z\\.array\\(" : "";
+    const whole = new RegExp(`(\\b${field}: (?:z\\.union\\(\\[)?${item}z\\.)number\\(\\)`);
     if (!whole.test(held)) throw new Error(`no generated z.number() to mark whole: ${name}.${field}`);
     return held.replace(whole, "$1int()");
   }, closed);

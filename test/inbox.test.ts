@@ -131,7 +131,7 @@ describe("/v2/inbox questions", () => {
     const answer = await posted(client, { ...post, subject: "Re", reply_to: question.id });
     expect(answer).toMatchObject({ id: 3, kind: "message", replyTo: 1, sessionId: null });
     expect(await (await client.request("GET", "/v2/inbox/1")).json()).toEqual({
-      message: { ...question, answerId: answer.id },
+      message: { ...question, answerId: answer.id, readerRole: "Sender", unread: false },
       replies: [answer],
     });
     expect(await (await client.request("GET", `/v2/inbox/${other.id}`)).json()).toEqual({
