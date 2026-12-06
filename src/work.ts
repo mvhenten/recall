@@ -162,7 +162,8 @@ type ItemTransition = components["schemas"]["ItemTransition"];
 type ItemAssignment = components["schemas"]["ItemAssignment"];
 
 type WorkRefusal = { ok: false; status: 400 | 403 | 404 | 409; error: string };
-export type ItemWrite = { ok: true; item: Item; seq: number | null } | WorkRefusal;
+type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
+export type WorkWrite<T> = { ok: true; value: T; change: WorkChange | null } | WorkRefusal;
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -286,14 +287,18 @@ const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, en
     .run();
 };
 
-const writtenItem = (tx: TenantTx, key: ItemKey, now: number): ItemWrite => {
+const writtenItem = (tx: TenantTx, key: ItemKey, now: number): WorkWrite<Item> => {
   const row = readItem(tx, key);
   if (row === undefined) throw new Error(`item ${key.itemId} vanished inside its write`);
-  return { ok: true, item: itemView(row, now), seq: bumpWorkChangeSeq(tx, key.userId) };
+  return {
+    ok: true,
+    value: itemView(row, now),
+    change: { seq: bumpWorkChangeSeq(tx, key.userId), items: [key.itemId], threads: [] },
+  };
 };
 
-const newWorkId = (prefix: "itm_" | "col_"): string => {
-  let id: string = prefix;
+export const newId = (prefix: string): string => {
+  let id = prefix;
   for (const byte of crypto.getRandomValues(new Uint8Array(16))) id += byte.toString(16).padStart(2, "0");
   return id;
 };
@@ -313,8 +318,8 @@ const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: st
   return { ok: true, item, actor: { party, asDriver, sessionId } } as const;
 };
 
-export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const { item, assignment, sessionId } = input;
     const { kind } = item;
     const { userId } = caller;
@@ -359,7 +364,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
       if (refused !== null) return refused;
     }
 
-    const key = { userId, itemId: newWorkId("itm_") };
+    const key = { userId, itemId: newId("itm_") };
     tx.insert(workItems)
       .values({
         ...key,
@@ -406,8 +411,14 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     return writtenItem(tx, key, now);
   });
 
-export const patchItem = (db: TenantDb, caller: Caller, itemId: string, patch: ItemPatch, now: number): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+export const patchItem = (
+  db: TenantDb,
+  caller: Caller,
+  itemId: string,
+  patch: ItemPatch,
+  now: number,
+): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
     const editable = editableItem(tx, caller, key, patch.sessionId);
     if (!editable.ok) return editable;
@@ -456,7 +467,7 @@ export const patchItem = (db: TenantDb, caller: Caller, itemId: string, patch: I
         tx.update(workEpicReviews).set({ reviewAt }).where(forItem(workEpicReviews, key)).run();
     }
 
-    if (edits.length === 0) return { ok: true, item: itemView(item, now), seq: null };
+    if (edits.length === 0) return { ok: true, value: itemView(item, now), change: null };
     tx.update(workItems)
       .set({ title: patch.title, statement, itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))
@@ -498,8 +509,8 @@ export const transitionItem = (
   itemId: string,
   transition: ItemTransition,
   now: number,
-): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
     const editable = editableItem(tx, caller, key, transition.sessionId);
     if (!editable.ok) return editable;
@@ -518,7 +529,6 @@ type ColumnEdit =
   | ({ kind: "rename"; columnId: string } & components["schemas"]["ColumnRename"])
   | ({ kind: "reorder" } & components["schemas"]["ColumnOrder"])
   | ({ kind: "hide"; columnId: string } & components["schemas"]["ColumnVisibility"]);
-type BoardColumnWrite = { ok: true; value: BoardColumn | BoardColumns; seq: number } | WorkRefusal;
 
 const defaultColumns: readonly BoardColumn[] = [
   { columnId: "todo", name: "To do", holds: "Open", hidden: false },
@@ -555,8 +565,13 @@ export const columnOf = (
   return column;
 };
 
-export const editBoardColumns = (db: TenantDb, caller: Caller, edit: ColumnEdit, now: number): BoardColumnWrite =>
-  db.transaction((tx): BoardColumnWrite => {
+export const editBoardColumns = (
+  db: TenantDb,
+  caller: Caller,
+  edit: ColumnEdit,
+  now: number,
+): WorkWrite<BoardColumn | BoardColumns> =>
+  db.transaction((tx): WorkWrite<BoardColumn | BoardColumns> => {
     const refused = checkDriver(tx, caller, edit.sessionId);
     if (refused) return refused;
     const { userId } = caller;
@@ -573,7 +588,7 @@ export const editBoardColumns = (db: TenantDb, caller: Caller, edit: ColumnEdit,
       const afterIndex = edit.after === undefined ? -1 : columns.findIndex((column) => column.columnId === edit.after);
       if (edit.after !== undefined && afterIndex === -1) return unknownColumn(edit.after);
       if (columns.length >= 12) return { ok: false, status: 409, error: "a board may have at most 12 columns (F4)" };
-      column = { columnId: newWorkId("col_"), name: edit.name, holds: edit.holds, hidden: false };
+      column = { columnId: newId("col_"), name: edit.name, holds: edit.holds, hidden: false };
       columns.splice(afterIndex + 1, 0, column);
     } else if (edit.kind === "reorder") {
       const { columnIds } = edit;
@@ -608,7 +623,11 @@ export const editBoardColumns = (db: TenantDb, caller: Caller, edit: ColumnEdit,
         set: { name: sql`excluded.name`, position: sql`excluded.position`, hidden: sql`excluded.hidden` },
       })
       .run();
-    return { ok: true, value: column ?? { columns }, seq: bumpWorkChangeSeq(tx, userId) };
+    return {
+      ok: true,
+      value: column ?? { columns },
+      change: { seq: bumpWorkChangeSeq(tx, userId), items: [], threads: [] },
+    };
   });
 
 export const placeItem = (
@@ -617,8 +636,8 @@ export const placeItem = (
   itemId: string,
   input: components["schemas"]["ItemPlacement"],
   now: number,
-): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
     const editable = editableItem(tx, caller, key, input.sessionId, true);
     if (!editable.ok) return editable;

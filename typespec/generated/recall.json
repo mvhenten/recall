@@ -4981,61 +4981,6 @@
       "required": ["sessionId", "label", "host", "live", "boundAt"],
       "additionalProperties": false
     },
-    "BoardColumn": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "BoardColumn.json",
-      "type": "object",
-      "properties": {
-        "columnId": {
-          "$ref": "ColumnId.json"
-        },
-        "name": {
-          "$ref": "ColumnName.json"
-        },
-        "holds": {
-          "$ref": "ColumnHolds.json"
-        },
-        "hidden": {
-          "type": "boolean"
-        }
-      },
-      "required": ["columnId", "name", "holds", "hidden"],
-      "additionalProperties": false
-    },
-    "ColumnId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ColumnId.json",
-      "type": "string",
-      "pattern": "^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$"
-    },
-    "ColumnName": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ColumnName.json",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 40
-    },
-    "ColumnHolds": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ColumnHolds.json",
-      "type": "string",
-      "enum": ["Open", "Done"]
-    },
-    "BoardColumns": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "BoardColumns.json",
-      "type": "object",
-      "properties": {
-        "columns": {
-          "type": "array",
-          "items": {
-            "$ref": "BoardColumn.json"
-          }
-        }
-      },
-      "required": ["columns"],
-      "additionalProperties": false
-    },
     "ItemCard": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "ItemCard.json",
@@ -5185,6 +5130,12 @@
       },
       "required": ["implemented", "total", "readyToClose"],
       "additionalProperties": false
+    },
+    "ColumnId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnId.json",
+      "type": "string",
+      "pattern": "^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$"
     },
     "ProjectMembership": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5729,6 +5680,55 @@
           "type": "string"
         }
       },
+      "additionalProperties": false
+    },
+    "BoardColumn": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardColumn.json",
+      "type": "object",
+      "properties": {
+        "columnId": {
+          "$ref": "ColumnId.json"
+        },
+        "name": {
+          "$ref": "ColumnName.json"
+        },
+        "holds": {
+          "$ref": "ColumnHolds.json"
+        },
+        "hidden": {
+          "type": "boolean"
+        }
+      },
+      "required": ["columnId", "name", "holds", "hidden"],
+      "additionalProperties": false
+    },
+    "ColumnName": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnName.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "ColumnHolds": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnHolds.json",
+      "type": "string",
+      "enum": ["Open", "Done"]
+    },
+    "BoardColumns": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoardColumns.json",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "BoardColumn.json"
+          }
+        }
+      },
+      "required": ["columns"],
       "additionalProperties": false
     },
     "ColumnCreate": {

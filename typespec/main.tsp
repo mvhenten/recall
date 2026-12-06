@@ -2437,30 +2437,6 @@ model BoundSession {
 @pattern("^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$")
 scalar ColumnId extends string;
 
-@minLength(1)
-@maxLength(40)
-scalar ColumnName extends string;
-
-enum ColumnHolds {
-  Open,
-  Done,
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model BoardColumn {
-  columnId: ColumnId;
-  name: ColumnName;
-  holds: ColumnHolds;
-  hidden: boolean;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model BoardColumns {
-  columns: BoardColumn[];
-}
-
 @doc("An item as a card shows it. Every field but item is derived on read (S13).")
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
@@ -2511,6 +2487,30 @@ model ItemPage {
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model WorkWriteContext {
   sessionId?: string;
+}
+
+@minLength(1)
+@maxLength(40)
+scalar ColumnName extends string;
+
+enum ColumnHolds {
+  Open,
+  Done,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BoardColumn {
+  columnId: ColumnId;
+  name: ColumnName;
+  holds: ColumnHolds;
+  hidden: boolean;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BoardColumns {
+  columns: BoardColumn[];
 }
 
 @extension("additionalProperties", false)

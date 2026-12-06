@@ -18,9 +18,9 @@ export const ItemLevelSchema = z.enum(["Epic", "Story", "Task"]);
 
 export const ProjectStateSchema = z.enum(["Open", "Archived"]);
 
-export const ColumnHoldsSchema = z.enum(["Open", "Done"]);
-
 export const ReferenceTypeSchema = z.enum(["Implements", "Blocks", "Reviews", "Mentions"]);
+
+export const ColumnHoldsSchema = z.enum(["Open", "Done"]);
 
 export const NoteKindSchema = z.enum(["Supervisor", "Choice", "Decision"]);
 
@@ -1360,17 +1360,6 @@ export const BoundSessionSchema = z.strictObject({
   boundAt: z.int(),
 });
 
-export const BoardColumnSchema = z.strictObject({
-  columnId: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
-  name: z.string().min(1).max(40),
-  holds: ColumnHoldsSchema,
-  hidden: z.boolean(),
-});
-
-export const BoardColumnsSchema = z.strictObject({
-  columns: z.array(BoardColumnSchema),
-});
-
 export const ImplementsRollupSchema = z.strictObject({
   implemented: z.int(),
   total: z.int(),
@@ -1555,6 +1544,17 @@ export const ItemPageSchema = z.strictObject({
 
 export const WorkWriteContextSchema = z.strictObject({
   sessionId: z.string().optional(),
+});
+
+export const BoardColumnSchema = z.strictObject({
+  columnId: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
+  name: z.string().min(1).max(40),
+  holds: ColumnHoldsSchema,
+  hidden: z.boolean(),
+});
+
+export const BoardColumnsSchema = z.strictObject({
+  columns: z.array(BoardColumnSchema),
 });
 
 export const ColumnCreateSchema = z.strictObject({
