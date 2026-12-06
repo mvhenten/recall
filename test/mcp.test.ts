@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import type { ContentPublish } from "../src/app";
 import { type ArtifactView, artifactPrefix, MAX_CONNECTOR_HTML_BYTES } from "../src/artifacts";
+import { sha256Hex } from "../src/device";
 import { NO_PEEK_LISTENING, ORDERS, ORDERS_HEADER, type PeekFrame, type PeekOrder } from "../src/mailbox";
 import { authenticatedTools, MCP_PATH, waitInbox } from "../src/mcp";
 import { LIVE_WITHIN_MS, type Peek, SESSION_TTL_MS } from "../src/model";
@@ -1837,15 +1838,14 @@ describe("publishing every artifact type from the connector", () => {
 
     const fresh = await ticketFor(mcp, "only-this");
     const other = await h.connector(email);
-    const revoked = await h.send("/oauth/revoke", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token: mcp.refreshToken, client_id: mcp.clientId }).toString(),
-    });
-    expect(revoked.status).toBe(200);
+    const kept = await ticketFor(other, "only-this");
+    await env.DB.prepare(
+      "DELETE FROM oauth_tokens WHERE sign_in_id = (SELECT sign_in_id FROM oauth_tokens WHERE token_sha256 = ?)",
+    )
+      .bind(await sha256Hex(mcp.accessToken))
+      .run();
     expect((await send(h, fresh, "site", [{ path: "index.html", body: "x" }])).status).toBe(401);
-    expect((await h.rpc({ id: 1, method: "tools/list" }, mcp.headers)).status).toBe(401);
-    expect((await h.rpc({ id: 1, method: "tools/list" }, other.headers)).status).toBe(200);
+    expect((await send(h, kept, "site", [{ path: "index.html", body: "x" }])).status).toBe(200);
   });
 
   it("replaces its own artifact of the same type and keeps its permissions and shares", async () => {

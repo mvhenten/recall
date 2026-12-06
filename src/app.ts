@@ -195,7 +195,6 @@ import {
   pendingAuthorization,
   protectedResourceMetadata,
   REGISTER_PATH,
-  REVOKE_PATH,
   readAuthorizeAsk,
   readRegistration,
   redeemCode,
@@ -205,7 +204,6 @@ import {
   registerClient,
   registrationResponse,
   resourceMetadataUrl,
-  revokeSignIn,
   signInForAccessToken,
   signInLive,
   startAuthorization,
@@ -4790,19 +4788,10 @@ export const createApp = (deps: Deps): App => {
   // The connector's OAuth surface, which every deployment serves, as it serves /mcp. Everything
   // but the consent path carries no credential of this host at all, which is why only that one
   // sits behind the Access application.
-  const oauthRevoke = async (request: Request, db: AccountDb): Promise<Response> => {
-    if (request.method !== "POST") return oauthError("invalid_request", `${REVOKE_PATH} answers a POST`, 405);
-    const params = await readParams(request);
-    const read = (name: string): string => (typeof params[name] === "string" ? params[name] : "");
-    if (read("token") === "") return oauthError("invalid_request", "token is required");
-    await revokeSignIn(db, read("token"), read("client_id"));
-    return new Response(null, { status: 200, headers: { "cache-control": "no-store" } });
-  };
-
   const oauth = async (request: Request, url: URL, env: WorkerEnv): Promise<Response | null> => {
     const path = url.pathname;
     const document = metadataFor(path);
-    const endpoints = [REGISTER_PATH, TOKEN_PATH, REVOKE_PATH, AUTHORIZE_PATH, CONSENT_PATH];
+    const endpoints = [REGISTER_PATH, TOKEN_PATH, AUTHORIZE_PATH, CONSENT_PATH];
     if (document === null && !endpoints.includes(path)) return null;
     if (request.method === "OPTIONS") return preflight(request);
     if (document !== null) {
@@ -4814,7 +4803,6 @@ export const createApp = (deps: Deps): App => {
     }
     if (path === REGISTER_PATH) return withHeaders(await registerOauthClient(request, env.DB), corsHeaders(request));
     if (path === TOKEN_PATH) return withHeaders(await oauthToken(request, url, env.DB), corsHeaders(request));
-    if (path === REVOKE_PATH) return withHeaders(await oauthRevoke(request, env.DB), corsHeaders(request));
     if (path === AUTHORIZE_PATH) return authorize(request, url, env.DB);
     return consent(request, url, env, deps.mcpHost);
   };

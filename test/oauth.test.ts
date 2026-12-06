@@ -159,7 +159,6 @@ describe("what a web MCP client discovers", () => {
         authorization_endpoint: `${ORIGIN}/oauth/authorize`,
         token_endpoint: `${ORIGIN}/oauth/token`,
         registration_endpoint: `${ORIGIN}/oauth/register`,
-        revocation_endpoint: `${ORIGIN}/oauth/revoke`,
 
         grant_types_supported: ["authorization_code", "refresh_token"],
         token_endpoint_auth_methods_supported: ["none"],
