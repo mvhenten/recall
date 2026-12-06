@@ -2729,28 +2729,22 @@ export interface components {
       subject: components["schemas"]["InboxSubject"];
       body: components["schemas"]["InboxBody"];
       link?: components["schemas"]["InboxLink"];
-      /** @description The retained message this one replies to. A missing or expired one is a 404. */
-      reply_to?: components["schemas"]["InboxId"];
       /** @enum {string} */
       kind?: "message";
-      /**
-       * @description Requires reply_to. When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.
-       * @enum {string}
-       */
-      as?: "answer" | "reply";
     };
     InboxPage: {
       messages: components["schemas"]["InboxMessage"][];
       nextCursor: components["schemas"]["InboxCursor"];
     };
-    InboxPost: components["schemas"]["InboxMessagePost"] | components["schemas"]["InboxQuestionPost"];
+    InboxPost:
+      | components["schemas"]["InboxMessagePost"]
+      | components["schemas"]["InboxReplyPost"]
+      | components["schemas"]["InboxQuestionPost"];
     InboxPostFields: {
       sender: components["schemas"]["InboxSender"];
       subject: components["schemas"]["InboxSubject"];
       body: components["schemas"]["InboxBody"];
       link?: components["schemas"]["InboxLink"];
-      /** @description The retained message this one replies to. A missing or expired one is a 404. */
-      reply_to?: components["schemas"]["InboxId"];
     };
     InboxPosted: {
       message: components["schemas"]["InboxMessage"];
@@ -2761,10 +2755,9 @@ export interface components {
       subject: components["schemas"]["InboxSubject"];
       body: components["schemas"]["InboxBody"];
       link?: components["schemas"]["InboxLink"];
-      /** @description The retained message this one replies to. A missing or expired one is a 404. */
-      reply_to?: components["schemas"]["InboxId"];
       /** @enum {string} */
       kind: "question";
+      reply_to?: components["schemas"]["InboxId"];
       session_id?: components["schemas"]["InboxSessionId"];
       target?: components["schemas"]["QuestionTarget"];
       about?: components["schemas"]["ItemId"];
@@ -2778,6 +2771,23 @@ export interface components {
     };
     InboxReadThrough: {
       up_to: components["schemas"]["InboxCursor"];
+    };
+    InboxReplyPost: {
+      sender: components["schemas"]["InboxSender"];
+      subject: components["schemas"]["InboxSubject"];
+      body: components["schemas"]["InboxBody"];
+      link?: components["schemas"]["InboxLink"];
+      /** @enum {string} */
+      kind?: "message";
+      /** @description The retained message this one replies to. A missing or expired one is a 404. */
+      reply_to: components["schemas"]["InboxId"];
+      /** @description The caller's session for party resolution. */
+      session_id?: components["schemas"]["InboxSessionId"];
+      /**
+       * @description When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.
+       * @enum {string}
+       */
+      as?: "answer" | "reply";
     };
     /** @description A caller-supplied label, never authorization. Nonblank, at most 64 UTF-8 bytes. */
     InboxSender: string;
@@ -5591,7 +5601,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
     responses: {
       /** @description The request has succeeded. */
       200: {
@@ -10977,7 +10991,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
     responses: {
       /** @description The request has succeeded. */
       200: {

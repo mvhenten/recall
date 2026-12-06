@@ -452,7 +452,6 @@ export const InboxPostFieldsSchema = z.object({
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048)
     .optional(),
-  reply_to: z.int().min(1).max(9007199254740991).optional(),
 });
 
 export const InboxMessagePostSchema = z.strictObject({
@@ -464,8 +463,21 @@ export const InboxMessagePostSchema = z.strictObject({
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048)
     .optional(),
-  reply_to: z.int().min(1).max(9007199254740991).optional(),
   kind: z.literal("message").optional(),
+});
+
+export const InboxReplyPostSchema = z.strictObject({
+  sender: z.string().min(1).max(64),
+  subject: z.string().min(1).max(160),
+  body: z.string().min(1).max(4096),
+  link: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048)
+    .optional(),
+  kind: z.literal("message").optional(),
+  reply_to: z.int().min(1).max(9007199254740991),
+  session_id: z.string().min(1).max(64).optional(),
   as: z.union([z.literal("answer"), z.literal("reply")]).optional(),
 });
 
@@ -502,8 +514,8 @@ export const InboxQuestionPostSchema = z.strictObject({
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048)
     .optional(),
-  reply_to: z.int().min(1).max(9007199254740991).optional(),
   kind: z.literal("question"),
+  reply_to: z.int().min(1).max(9007199254740991).optional(),
   session_id: z.string().min(1).max(64).optional(),
   target: z
     .discriminatedUnion("kind", [
