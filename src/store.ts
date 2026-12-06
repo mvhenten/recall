@@ -3708,10 +3708,116 @@ type InboxRow = typeof inboxMessages.$inferSelect;
 const inboxHighWater = (tx: TenantTx, userId: string): number =>
   tx.select().from(inboxCounters).where(eq(inboxCounters.userId, userId)).get()?.highWater ?? 0;
 
-const purgeInbox = (tx: TenantTx, userId: string, now: number): void => {
-  tx.delete(inboxMessages)
-    .where(and(eq(inboxMessages.userId, userId), lte(inboxMessages.expiresAt, now)))
-    .run();
+type InboxThreadChange = Pick<InboxRow, "id" | "aboutItemId">;
+
+const openInboxQuestion = sql`kind = 'question' AND answer_id = 0 AND withdrawn_at = 0`;
+
+// Find each question's root, then collect all its descendants. Ordinary messages
+// outside those threads keep their individual deadlines and eviction order.
+const inboxThreads = (userId: string): SQL => sql`
+  WITH RECURSIVE ancestors(id, reply_to) AS (
+    SELECT id, reply_to FROM inbox_messages WHERE user_id = ${userId} AND kind = 'question'
+    UNION
+    SELECT parent.id, parent.reply_to FROM ancestors
+    JOIN inbox_messages AS parent ON parent.user_id = ${userId} AND parent.id = ancestors.reply_to
+  ),
+  tree(root_id, id) AS (
+    SELECT id, id FROM ancestors WHERE NOT EXISTS (
+      SELECT 1 FROM inbox_messages AS parent WHERE parent.user_id = ${userId} AND parent.id = ancestors.reply_to
+    )
+    UNION ALL
+    SELECT tree.root_id, reply.id FROM tree
+    JOIN inbox_messages AS reply ON reply.user_id = ${userId} AND reply.reply_to = tree.id
+  ),
+  members(root_id, id) AS (
+    SELECT root_id, id FROM tree
+    UNION ALL
+    SELECT message.id, message.id FROM inbox_messages AS message
+    WHERE message.user_id = ${userId} AND NOT EXISTS (SELECT 1 FROM tree WHERE tree.id = message.id)
+  )`;
+
+const removeInboxRoots = (tx: TenantTx, userId: string, roots: SQL): InboxThreadChange[] => {
+  const removed = tx.all<InboxThreadChange & Pick<InboxRow, "kind">>(sql`
+    ${inboxThreads(userId)}
+    DELETE FROM inbox_messages
+    WHERE user_id = ${userId} AND id IN (SELECT id FROM members WHERE root_id IN (${roots}))
+    RETURNING id, kind, about_item_id AS aboutItemId
+  `);
+  if (removed.length) {
+    tx.delete(inboxThreadReads)
+      .where(
+        and(
+          eq(inboxThreadReads.userId, userId),
+          sql`${inboxThreadReads.questionId} IN ${jsonEach(removed.map((row) => row.id))}`,
+        ),
+      )
+      .run();
+  }
+  return removed.filter((row) => row.kind === "question");
+};
+
+export const purgeInbox = (db: TenantDb, userId: string, now: number): InboxChange | undefined =>
+  db.transaction((tx) =>
+    inboxChange(
+      tx,
+      userId,
+      removeInboxRoots(
+        tx,
+        userId,
+        sql`
+        SELECT members.root_id
+        FROM members JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = members.id
+        WHERE members.root_id IN (
+          SELECT id FROM inbox_messages WHERE user_id = ${userId} AND expires_at <= ${now}
+        )
+        GROUP BY members.root_id
+        HAVING count(*) FILTER (WHERE ${openInboxQuestion}) = 0
+      `,
+      ),
+    ),
+  );
+
+const extendInboxThread = (tx: TenantTx, userId: string, questionId: number, now: number): void => {
+  tx.run(sql`
+    ${inboxThreads(userId)}
+    UPDATE inbox_messages SET expires_at = max(expires_at, ${now + INBOX_RETENTION_MS})
+    WHERE user_id = ${userId} AND id = (SELECT root_id FROM members WHERE id = ${questionId})
+  `);
+};
+
+const admitInboxPost = (
+  tx: TenantTx,
+  userId: string,
+  kind: InboxRow["kind"],
+  parentId: number | undefined,
+): InboxThreadChange[] | undefined => {
+  // K23: new questions reserve one answer slot. Questions open at migration can
+  // all be answered without eviction, for a one-time ceiling of 2,000 messages.
+  const { used } = tx.get<{ used: number }>(sql`
+    SELECT count(*) + count(*) FILTER (WHERE ${openInboxQuestion}) AS used
+    FROM inbox_messages WHERE user_id = ${userId}
+  `);
+  let needed = used + (kind === "question" ? 2 : 1) - INBOX_CAPACITY;
+  if (needed <= 0) return [];
+
+  const readRoots = tx.all<{ id: number; size: number }>(sql`
+    ${inboxThreads(userId)}
+    SELECT members.root_id AS id, count(*) AS size
+    FROM members JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = members.id
+    GROUP BY members.root_id
+    HAVING count(*) FILTER (WHERE ${openInboxQuestion}) = 0
+      AND count(message.read_at) = count(*)
+      AND count(*) FILTER (WHERE message.id = ${parentId ?? null}) = 0
+    ORDER BY members.root_id
+  `);
+  const evicted: number[] = [];
+  for (const root of readRoots) {
+    evicted.push(root.id);
+    needed -= root.size;
+    if (needed <= 0)
+      return removeInboxRoots(tx, userId, sql`SELECT value AS id FROM json_each(${JSON.stringify(evicted)})`);
+  }
+  return undefined;
 };
 
 const inboxColumns = {
@@ -3824,11 +3930,14 @@ const takesPart = (
   (question.targetKind === party.partyKind && question.targetId === party.partyId) ||
   (question.targetKind === "driver_seat" && checkDriver(tx, caller, sessionId) === null);
 
-const inboxChange = (tx: TenantTx, userId: string, threads: InboxRow[]): InboxChange => ({
-  seq: bumpWorkChangeSeq(tx, userId),
-  items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
-  threads: threads.map((thread) => thread.id),
-});
+const inboxChange = (tx: TenantTx, userId: string, threads: InboxThreadChange[]): InboxChange | undefined =>
+  threads.length
+    ? {
+        seq: bumpWorkChangeSeq(tx, userId),
+        items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
+        threads: threads.map((thread) => thread.id),
+      }
+    : undefined;
 
 export const postInbox = async (
   db: TenantDb,
@@ -3846,7 +3955,6 @@ export const postInbox = async (
   const sessionId = "session_id" in post ? post.session_id : undefined;
   const as = "as" in post ? post.as : undefined;
   return db.transaction((tx) => {
-    purgeInbox(tx, userId, now);
     const parent = replyTo === undefined ? undefined : retainedInboxMessage(tx, userId, replyTo);
     if (replyTo !== undefined && parent === undefined) return inboxRefusal(404, "no such inbox message to reply to");
     const question = parent?.kind === "question" ? parent : undefined;
@@ -3875,37 +3983,8 @@ export const postInbox = async (
     if (target && !target.ok) return target;
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
-    const retained =
-      tx.select({ n: count() }).from(inboxMessages).where(eq(inboxMessages.userId, userId)).get()?.n ?? 0;
-    if (retained >= INBOX_CAPACITY) {
-      const oldest = tx
-        .select({ id: inboxMessages.id })
-        .from(inboxMessages)
-        .where(
-          and(
-            eq(inboxMessages.userId, userId),
-            sql`${inboxMessages.readAt} IS NOT NULL`,
-            // The message this post replies to stays: a reply that evicted its question would
-            // send a delivery naming a question nobody can read any more.
-            parent === undefined ? undefined : ne(inboxMessages.id, parent.id),
-          ),
-        )
-        .orderBy(asc(inboxMessages.id))
-        .limit(retained - INBOX_CAPACITY + 1)
-        .all();
-      if (oldest.length < retained - INBOX_CAPACITY + 1) return inboxRefusal(429, "inbox is full of unread messages");
-      tx.delete(inboxMessages)
-        .where(
-          and(
-            eq(inboxMessages.userId, userId),
-            inArray(
-              inboxMessages.id,
-              oldest.map((row) => row.id),
-            ),
-          ),
-        )
-        .run();
-    }
+    const evicted = answers ? [] : admitInboxPost(tx, userId, post.kind ?? "message", replyTo);
+    if (!evicted) return inboxRefusal(429, "inbox is full of unread messages");
     const id = highWater + 1;
     tx.insert(inboxCounters)
       .values({ userId, highWater: id })
@@ -3932,13 +4011,14 @@ export const postInbox = async (
       .returning()
       .get();
     if (answers && question) {
+      extendInboxThread(tx, userId, question.id, now);
       tx.update(inboxMessages)
         .set({ answerId: id })
         .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, question.id)))
         .run();
     }
     const threads = [question, message].filter((row): row is InboxRow => row?.kind === "question");
-    const change = threads.length ? inboxChange(tx, userId, threads) : undefined;
+    const change = inboxChange(tx, userId, [...evicted, ...threads]);
     const selfReply = !answers && partyKind === "session" && partyId === question?.sessionId;
     const wake =
       question && question.sessionId !== null && !selfReply
@@ -3957,7 +4037,6 @@ export const withdrawInboxQuestion = (
 ): InboxResult<{ message: InboxRow; change?: InboxChange }> =>
   db.transaction((tx) => {
     const { userId } = caller;
-    purgeInbox(tx, userId, now);
     const question = retainedInboxMessage(tx, userId, id);
     if (question?.kind !== "question") return inboxRefusal(404, "no such inbox question");
     if (!sentBy(question, resolveParty(tx, caller, sessionId))) {
@@ -3965,6 +4044,7 @@ export const withdrawInboxQuestion = (
     }
     if (question.answerId) return inboxRefusal(409, "this question already has an answer");
     if (question.withdrawnAt) return { ok: true, value: { message: question } };
+    extendInboxThread(tx, userId, question.id, now);
     const message = tx
       .update(inboxMessages)
       .set({ withdrawnAt: now })
@@ -3979,13 +4059,11 @@ export const inboxThread = async (
   account: AccountDb,
   userId: string,
   input: unknown,
-  now: number,
 ): Promise<InboxResult<InboxThread>> => {
   const parsed = parseInboxThread(input);
   if (!parsed.ok) return parsed;
   const id = parsed.value;
   const thread = db.transaction((tx) => {
-    purgeInbox(tx, userId, now);
     const message = retainedInboxMessage(tx, userId, id);
     if (message === undefined) return inboxRefusal(404, "no such inbox message");
     const replies = tx
@@ -4012,7 +4090,6 @@ export const listInboxThreads = async (
   account: AccountDb,
   caller: Caller,
   query: ThreadListQuery,
-  now: number,
 ): Promise<InboxResult<InboxThreadPage>> => {
   const { box, about, targetKind, targetId, cursor, limit = 50 } = query;
   const key = decodeCursor(cursor, "desc");
@@ -4020,7 +4097,6 @@ export const listInboxThreads = async (
   const [createdAt, after] = key;
   const { userId } = caller;
   const rows = db.transaction((tx) => {
-    purgeInbox(tx, userId, now);
     const { partyKind, partyId } = resolveParty(tx, caller);
     const question = inboxMessages;
     const receipt = inboxThreadReads;
@@ -4088,15 +4164,9 @@ export const listInboxThreads = async (
   };
 };
 
-export const markThreadRead = (
-  db: TenantDb,
-  caller: Caller,
-  id: number,
-  now: number,
-): InboxResult<{ change?: InboxChange }> =>
+export const markThreadRead = (db: TenantDb, caller: Caller, id: number): InboxResult<{ change?: InboxChange }> =>
   db.transaction((tx) => {
     const { userId } = caller;
-    purgeInbox(tx, userId, now);
     const question = retainedInboxMessage(tx, userId, id);
     if (question?.kind !== "question" || question.replyTo !== null) return inboxRefusal(404, "no such inbox thread");
     const party = resolveParty(tx, caller);
@@ -4124,18 +4194,12 @@ export const markThreadRead = (
     return { ok: true, value: { change: changed ? inboxChange(tx, userId, [question]) : undefined } };
   });
 
-export const unreadInbox = async (
-  db: TenantDb,
-  userId: string,
-  input: unknown,
-  now: number,
-): Promise<InboxResult<InboxPage>> => {
+export const unreadInbox = async (db: TenantDb, userId: string, input: unknown): Promise<InboxResult<InboxPage>> => {
   const parsed = parseInboxQuery(input);
   if (!parsed.ok) return parsed;
   const { after, limit } = parsed.value;
   return db.transaction((tx) => {
     if (after > inboxHighWater(tx, userId)) return inboxRefusal(400, "after exceeds the allocated high-water mark");
-    purgeInbox(tx, userId, now);
     const rows = tx
       .select(inboxColumns)
       .from(inboxMessages)
@@ -4166,7 +4230,6 @@ export const markInboxRead = async (
   return db.transaction((tx) => {
     if (up_to !== undefined && up_to > inboxHighWater(tx, userId))
       return inboxRefusal(400, "up_to exceeds the allocated high-water mark");
-    purgeInbox(tx, userId, now);
     if (id !== undefined && retainedInboxMessage(tx, userId, id) === undefined)
       return inboxRefusal(404, "no such inbox message");
     const updated = tx

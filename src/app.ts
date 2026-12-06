@@ -94,7 +94,14 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import { type InboxChange, type InboxMessage, type InboxResult, parseInboxThread, parseThreadList } from "./inbox";
+import {
+  type InboxChange,
+  type InboxMessage,
+  type InboxPage,
+  type InboxResult,
+  parseInboxThread,
+  parseThreadList,
+} from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -293,6 +300,7 @@ import {
   type PendingDeletion,
   postBoardMessage,
   postInbox,
+  purgeInbox,
   putSession,
   type ReviewOutcome,
   type ReviewTarget,
@@ -1075,6 +1083,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     rest: readonly string[],
   ): Promise<Response> => {
     const now = deps.now();
+    const purged = purgeInbox(env.DB, caller.userId, now);
+    await publishInboxChange(env, caller.userId, purged);
     const [action] = rest;
     if (
       rest.length === 1 &&
@@ -1086,7 +1096,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const id = parseInboxThread({ id: Number(segment) });
       if (!id.ok) return inboxResponse(id);
       if (action === "read") {
-        const marked = markThreadRead(env.DB, caller, id.value, now);
+        const marked = markThreadRead(env.DB, caller, id.value);
         if (!marked.ok) return inboxResponse(marked);
         await publishInboxChange(env, caller.userId, marked.value.change);
         return new Response(null, { status: 204 });
@@ -1104,7 +1114,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (request.method !== "GET") return error(405, "method not allowed");
       const query = parseThreadList(url.searchParams);
       if (!query.ok) return inboxResponse(query);
-      return inboxResponse(await listInboxThreads(env.DB, env.ACCOUNT, caller, query.value, now));
+      return inboxResponse(await listInboxThreads(env.DB, env.ACCOUNT, caller, query.value));
     }
     if (segment === "read") {
       return request.method === "POST"
@@ -1114,7 +1124,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      return inboxResponse(await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }, now));
+      return inboxResponse(await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }));
     }
     if (request.method === "POST") {
       return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
@@ -1127,7 +1137,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       query[key] = Number(raw);
     }
-    return inboxResponse(await unreadInbox(env.DB, caller.userId, query, now));
+    return inboxResponse(await unreadInbox(env.DB, caller.userId, query));
   };
 
   // Where a client registers to be told of an answer, reads what was sent and sends a failed
@@ -2505,21 +2515,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (definition === undefined) return refused(`no tool named ${call.name}`);
       const args = toolArguments(definition, call.arguments);
       if (!args.ok) return refused(args.error);
-      if (
-        call.name === "recall_inbox_post" ||
-        call.name === "recall_inbox_unread" ||
-        call.name === "recall_inbox_mark_read" ||
-        call.name === "recall_inbox_thread"
-      ) {
-        const result =
-          call.name === "recall_inbox_post"
-            ? await postToInbox(env, caller, args.value, deps.now())
-            : call.name === "recall_inbox_unread"
-              ? await unreadInbox(db, userId, args.value, deps.now())
-              : call.name === "recall_inbox_thread"
-                ? await inboxThread(db, env.ACCOUNT, userId, args.value, deps.now())
-                : await markInboxRead(db, userId, args.value, deps.now());
-        return result.ok ? document(result.value) : refused(result.error);
+      if (call.name === "recall_inbox_post") return routed("POST", "/v2/inbox", args.value);
+      if (call.name === "recall_inbox_mark_read") return routed("POST", "/v2/inbox/read", args.value);
+      if (call.name === "recall_inbox_thread") return routed("GET", `/v2/inbox/${args.value.id}`);
+      if (call.name === "recall_inbox_unread") {
+        const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
+        return routed("GET", `/v2/inbox?${query}`);
       }
       if (call.name === "recall_search") {
         const input = parseSearchArgs(args.value);
@@ -4260,7 +4261,19 @@ export const createApp = (deps: Deps): App => {
           made.name === "recall_inbox_wait"
             ? waitInbox(
                 made.arguments,
-                (query) => tenant.inboxUnread(caller.userId, query, deps.now()),
+                async ({ after, limit }) => {
+                  const response = await tenant.api(
+                    new Request(`https://recall/v2/inbox?after=${after}&limit=${limit}`),
+                    caller,
+                    handed(),
+                  );
+                  if (response.ok) return { ok: true, value: await response.json<InboxPage>() };
+                  return {
+                    ok: false,
+                    status: response.status,
+                    error: (await response.json<{ error: string }>()).error,
+                  };
+                },
                 request.signal,
                 deps.now,
               )
