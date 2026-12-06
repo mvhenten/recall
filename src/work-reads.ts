@@ -10,6 +10,8 @@ import {
   itemColumn,
   itemView,
   listBoardColumns,
+  referenceRollup,
+  resolveTargets,
   workAncestry,
   workContent,
   workSessionIsLive,
@@ -261,7 +263,7 @@ const itemDetailColumns = (userId: string, targetId: string) => sql`
      )) AS boundSessions
 `;
 
-const cardOf = (row: ReadCard, now: number): ItemCard => {
+const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCard => {
   const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
   const item = itemView({ ...row, owner }, now);
   const done = row.state === "DoneMet" || row.state === "DoneDropped";
@@ -304,40 +306,47 @@ const cardOf = (row: ReadCard, now: number): ItemCard => {
     openQuestions: row.openQuestions,
     stalledDescendants: row.stalledDescendants,
     lastMovementAt: isoOf(aggregateMovementAt),
-    references: { blocks: 0 },
+    references: referenceRollup(links, row.state),
     memberships: [],
     column: row.column,
   };
 };
 
-export const listItems = (
+export const listItems = async (
   db: TenantDb,
   userId: string,
   filters: Omit<ListFilters, "cursor">,
   before: Cursor,
   now: number,
-): ItemPage => {
+): Promise<ItemPage> => {
   const rows = readCards<ReadCard>(db, userId, now, filters, before);
   const page = rows.slice(0, ITEM_PAGE);
+  const targets = await resolveTargets(
+    db,
+    userId,
+    page.map(({ itemId }) => itemId),
+    now,
+  );
   const last = page.at(-1);
   return {
-    items: page.map((row) => cardOf(row, now)),
+    items: page.map((row) => cardOf(row, now, targets.get(row.itemId) ?? [])),
     nextCursor: rows.length > ITEM_PAGE && last !== undefined ? encodeCursor(last.itemSeq, last.itemId) : "",
   };
 };
 
-export const getItem = (
+export const getItem = async (
   db: TenantDb,
   userId: string,
   itemId: string,
   targetId: string,
   now: number,
-): ItemDetail | null => {
+): Promise<ItemDetail | null> => {
   const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, { itemId, targetId });
   if (row === undefined) return null;
   const sessions: SessionRow[] = JSON.parse(row.boundSessions);
+  const links = (await resolveTargets(db, userId, [itemId], now)).get(itemId) ?? [];
   return {
-    ...cardOf(row, now),
+    ...cardOf(row, now, links),
     ancestors: JSON.parse(row.ancestors) as ItemRef[],
     memberships: JSON.parse(row.memberships) as ProjectMembership[],
     waitingOn: JSON.parse(row.waitingOn) as ItemRef[],
@@ -348,6 +357,6 @@ export const getItem = (
       live: workSessionIsLive(liveActivityAt, now),
       boundAt,
     })),
-    links: [],
+    links,
   };
 };

@@ -798,7 +798,7 @@ impl Recall {
 
     #[tool(
         name = "recall_inbox_archive",
-        description = "Dismiss inbox threads by archiving them for yourself and marking them read. Only a thread's sender or target can archive it. An open question waiting on you or the Driver seat you hold cannot be archived. Set archived to false to restore threads."
+        description = "Dismiss inbox threads by archiving them for yourself and marking them read. The sender and target each manage their own archive. An open question waiting on you cannot be archived. Set archived to false to restore threads to your inbox."
     )]
     async fn inbox_archive(&self, Parameters(params): Parameters<api::ThreadArchive>) -> Result<String, String> {
         blocking(move || {
@@ -810,7 +810,7 @@ impl Recall {
 
     #[tool(
         name = "recall_inbox_delete",
-        description = "Delete closed inbox threads for everyone. You may delete any closed thread, and other parties may delete the closed threads they sent."
+        description = "Delete inbox threads for everyone. Only closed threads can be deleted. You may delete any closed thread, and other parties may delete the closed threads they sent."
     )]
     async fn inbox_delete(&self, Parameters(params): Parameters<api::ThreadDelete>) -> Result<String, String> {
         blocking(move || {
@@ -826,6 +826,22 @@ impl Recall {
     )]
     async fn inbox_threads(&self, Parameters(params): Parameters<api::ThreadListQuery>) -> Result<String, String> {
         blocking(move || to_json(&client()?.inbox_threads(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_columns",
+        description = "List the board's columns. Every party can read them. Column edits are the Driver's."
+    )]
+    async fn work_columns(&self, Parameters(_): Parameters<api::WorkColumnsQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.list_board_columns()?)).await
+    }
+
+    #[tool(
+        name = "recall_work_place",
+        description = "Move a card to a column as its owner, foreman, or the Driver. Column edits are the Driver's."
+    )]
+    async fn work_place(&self, Parameters(params): Parameters<api::ItemPlacement>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.place_item(&params)?)).await
     }
 
     #[tool(
@@ -1325,7 +1341,9 @@ mod tests {
                 "recall_save",
                 "recall_search",
                 "recall_unpublish",
-                "recall_versions"
+                "recall_versions",
+                "recall_work_columns",
+                "recall_work_place"
             ]
         );
     }

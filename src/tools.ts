@@ -189,7 +189,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_archive",
     description:
-      "Dismiss inbox threads by archiving them for yourself and marking them read. Only a thread's sender or target can archive it. An open question waiting on you or the Driver seat you hold cannot be archived. Set archived to false to restore threads.",
+      "Dismiss inbox threads by archiving them for yourself and marking them read. The sender and target each manage their own archive. An open question waiting on you or the Driver seat you hold cannot be archived. Set archived to false to restore threads to your inbox.",
     inputSchema: schema({ ...inboxBatch, archived: flag("Archive the threads when true, restore them when false.") }, [
       "ids",
       "archived",
@@ -198,7 +198,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_delete",
     description:
-      "Delete closed inbox threads for everyone. You may delete any closed thread, and other parties may delete the closed threads they sent.",
+      "Delete inbox threads for everyone. Only closed threads can be deleted. You may delete any closed thread, and other parties may delete the closed threads they sent.",
     inputSchema: schema(inboxBatch, ["ids"]),
   },
   {
@@ -378,8 +378,71 @@ const REVIEW_TOOLS: ToolDefinition[] = [
   },
 ];
 
+const workSession = text("Your session ID. Omit it for Driver actions.");
+const columnId = text("The board column's ID.");
+const columnName = { ...text("The column's name."), minLength: 1, maxLength: 40 };
+
+const COLUMN_TOOLS: ToolDefinition[] = [
+  {
+    name: "recall_work_columns",
+    description: "List the board's columns. Every party can read them. Column edits are the Driver's.",
+    inputSchema: schema({ session_id: text("Your session ID.") }),
+  },
+  {
+    name: "recall_work_column_create",
+    description: "Add a board column. Only the Driver can edit columns.",
+    inputSchema: schema(
+      {
+        name: columnName,
+        holds: { type: "string", enum: ["Open", "Done"], description: "The class of items the column holds." },
+        after: text("Insert after this column ID. Omit to insert first."),
+        session_id: workSession,
+      },
+      ["name", "holds"],
+    ),
+  },
+  {
+    name: "recall_work_column_rename",
+    description: "Rename a board column. Only the Driver can edit columns.",
+    inputSchema: schema({ columnId, name: columnName, session_id: workSession }, ["columnId", "name"]),
+  },
+  {
+    name: "recall_work_columns_reorder",
+    description: "Reorder the board's columns. Only the Driver can edit columns.",
+    inputSchema: schema(
+      {
+        columnIds: strings("Every column ID exactly once, including hidden columns, in the new order."),
+        session_id: workSession,
+      },
+      ["columnIds"],
+    ),
+  },
+  {
+    name: "recall_work_column_hide",
+    description: "Hide or show a board column. Only the Driver can edit columns.",
+    inputSchema: schema(
+      { columnId, hidden: flag("True to hide the column, false to show it."), session_id: workSession },
+      ["columnId", "hidden"],
+    ),
+  },
+  {
+    name: "recall_work_place",
+    description: "Move a card to a column as its owner, foreman, or the Driver. Column edits are the Driver's.",
+    inputSchema: schema(
+      {
+        itemId: text("The item's ID."),
+        columnId,
+        itemVersion: { type: "integer", description: "The item's current version." },
+        session_id: workSession,
+      },
+      ["itemId", "columnId", "itemVersion"],
+    ),
+  },
+];
+
 export const TOOLS: ToolDefinition[] = [
   ...INBOX_TOOLS,
+  ...COLUMN_TOOLS,
   {
     name: "recall_publish",
     description:

@@ -13,6 +13,7 @@ import { decisionQueue } from "../decision-queries";
 import { age, moment, plural } from "../format";
 import { inboxThread } from "../inbox-queries";
 import { cn } from "../lib";
+import { PM_COUNT_LIMIT } from "../limits";
 import { sessionList } from "../session-queries";
 
 type Entry = Schemas["QueueEntry"];
@@ -153,8 +154,8 @@ const AssignPicker = ({ entry, driver, close }: { entry: Assignment; driver: boo
         <p className="text-muted-foreground">No live sessions can be assigned as foreman.</p>
       ) : (
         <>
-          <label className="grid min-w-0 gap-1.5" htmlFor="decision-assignee">
-            {foreman ? "Foreman" : "Owner"}
+          <div className="grid min-w-0 gap-1.5">
+            <label htmlFor="decision-assignee">{foreman ? "Foreman" : "Owner"}</label>
             <NativeSelect
               id="decision-assignee"
               className="h-11 max-w-full sm:h-9"
@@ -172,7 +173,7 @@ const AssignPicker = ({ entry, driver, close }: { entry: Assignment; driver: boo
                 </option>
               ))}
             </NativeSelect>
-          </label>
+          </div>
           <Button type="submit" size="sm" className="h-11 justify-self-start sm:h-8" disabled={disabled || !assignment}>
             Assign
           </Button>
@@ -198,7 +199,7 @@ const EntryPreview = ({
     <section
       id="decision-preview"
       aria-label="Queue entry"
-      className="grid min-w-0 self-start gap-3 rounded-pm-sm border border-border bg-card p-4 sm:col-start-2 sm:row-[1/-1] sm:p-5"
+      className="grid min-w-0 self-start gap-3 rounded-pm-sm border border-border bg-card p-4 lg:col-start-2 lg:row-[1/-1] sm:p-5"
     >
       <header className="grid gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -251,7 +252,7 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
   );
   return (
     <div
-      className="grid gap-y-2 text-pm-dense leading-pm-dense tracking-pm-dense sm:grid-cols-[minmax(280px,420px)_minmax(0,1fr)] sm:grid-rows-(--queue-rows) sm:gap-x-4 sm:gap-y-0"
+      className="grid gap-y-2 text-pm-dense leading-pm-dense tracking-pm-dense lg:grid-cols-[minmax(320px,min(36%,420px))_minmax(0,1fr)] lg:grid-rows-(--queue-rows) lg:gap-x-4 lg:gap-y-0"
       style={{ "--queue-rows": `repeat(${Math.max(1, entries.length)}, auto) auto 1fr` } as CSSProperties}
     >
       {entries.length === 0 && (
@@ -272,9 +273,9 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
               aria-controls={expanded ? "decision-preview" : undefined}
               onClick={() => setPicked(expanded ? null : entry)}
               className={cn(
-                "grid min-h-11 w-full min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-pm-sm border border-border bg-card px-3 text-left hover:bg-muted sm:col-start-1 sm:h-9 sm:min-h-9 sm:rounded-none sm:border-t-0 focus-visible:z-10",
-                index === 0 && "sm:rounded-t-pm-sm sm:border-t",
-                index === entries.length - 1 && "sm:rounded-b-pm-sm",
+                "grid min-h-11 w-full min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-pm-sm border border-border bg-card px-3 text-left hover:bg-muted sm:h-9 sm:min-h-9 lg:col-start-1 lg:rounded-none lg:border-t-0 focus-visible:z-10",
+                index === 0 && "lg:rounded-t-pm-sm lg:border-t",
+                index === entries.length - 1 && "lg:rounded-b-pm-sm",
                 expanded && "tint [--c:var(--pm-state-open)]",
               )}
             >
@@ -290,7 +291,7 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
               </time>
               <ChevronRightIcon
                 aria-hidden="true"
-                className={cn("size-3.5 text-muted-foreground", expanded && "rotate-90 sm:rotate-0")}
+                className={cn("size-3.5 text-muted-foreground", expanded && "rotate-90 lg:rotate-0")}
               />
             </button>,
             expanded && preview,
@@ -298,12 +299,12 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
         }),
         !waiting && preview,
       ]}
-      <details className="rounded-pm-sm border border-border bg-card sm:col-start-1 sm:mt-3">
+      <details className="rounded-pm-sm border border-border bg-card lg:col-start-1 lg:mt-3">
         <summary className="min-h-11 cursor-pointer px-3 py-3 font-pm-label sm:min-h-9 sm:py-2">
           History, last 7 days <span className="text-muted-foreground">· {history.length}</span>
         </summary>
         {history.length === 0 ? (
-          <p className="px-3 pb-3 text-muted-foreground">No decisions this week.</p>
+          <p className="px-3 pb-3 text-muted-foreground">No decisions in the last 7 days.</p>
         ) : (
           <ul className="divide-y divide-border border-t border-border">
             {history.map((decision) => (
@@ -324,14 +325,16 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
 
 export const DecisionsPage = () => {
   const queue = useQuery({ ...decisionQueue, refetchOnMount: false });
+  const count = queue.data?.entries.length;
+  const waiting =
+    count === PM_COUNT_LIMIT
+      ? `${count}+ entries`
+      : count === undefined
+        ? undefined
+        : plural(count, "entry", "entries");
   return (
     <>
-      <PageHeader
-        title="Decisions"
-        description={
-          queue.data && `${plural(queue.data.entries.length, "entry", "entries")} waiting on the Driver, oldest first`
-        }
-      />
+      <PageHeader title="Decisions" description={waiting && `${waiting} waiting on the Driver, oldest first`} />
       {queue.isError && <Problem error={queue.error} />}
       {queue.isPending && <Loading />}
       {queue.data?.seat.holder.kind === "ChatAgent" && (

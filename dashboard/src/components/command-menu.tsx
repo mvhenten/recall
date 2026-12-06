@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { BookmarkIcon, ClockIcon, DiscIcon, FileTextIcon } from "lucide-react";
 import { useState } from "react";
-import { api, settled } from "../api";
 import { PAGES } from "../pages-list";
+import { sessionList } from "../session-queries";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Dialog, DialogContent } from "./ui/dialog";
 
@@ -28,11 +28,7 @@ export const CommandMenu = ({
   const navigate = useNavigate();
   const [typed, setTyped] = useState("");
   const query = typed.trim();
-  const live = useQuery({
-    queryKey: ["sessions"],
-    queryFn: () => settled(api.GET("/dashboard/api/v2/sessions")),
-    enabled: open,
-  });
+  const live = useQuery({ ...sessionList, enabled: open });
   const words = query.toLowerCase();
   const matches = (text: string): boolean => text.toLowerCase().includes(words);
   const go = (to: () => void) => {

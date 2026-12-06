@@ -122,7 +122,7 @@ export const ThreadActions = ({
           busy={write.isPending}
           disabled={!canPost}
           send={(body) => write.mutateAsync({ action, body })}
-          submitLabel={label}
+          submitLabel={action === "reply" && primary ? "Send reply" : label}
           actions={
             sender &&
             open && (
@@ -143,7 +143,7 @@ export const ThreadActions = ({
             <fieldset className="flex gap-1">
               <legend className="sr-only">Message action</legend>
               {[
-                { label: primary === "decide" ? "Decide" : "Answer", reply: false },
+                { label: primary === "decide" ? "Decision" : "Answer", reply: false },
                 { label: "Reply", reply: true },
               ].map((mode) => (
                 <Button

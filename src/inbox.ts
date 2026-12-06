@@ -12,6 +12,7 @@ import {
   InboxWaitSchema,
   type ThreadArchiveSchema,
   type ThreadDeleteSchema,
+  ThreadReadContextSchema,
 } from "../typespec/generated/schemas";
 import { DAY_MS } from "./model";
 
@@ -132,6 +133,13 @@ export const parseThreadList = (params: URLSearchParams): InboxResult<ThreadList
   const query = Object.fromEntries(params);
   if ([...params].length !== Object.keys(query).length) return inboxRefusal(400, "thread filters may be given once");
   const parsed = threadListSchema.safeParse(query);
+  return parsed.success ? { ok: true, value: parsed.data } : inboxRefusal(400, parsed.error.message);
+};
+
+export const parseThreadRead = (params: URLSearchParams): InboxResult<z.infer<typeof ThreadReadContextSchema>> => {
+  const query = Object.fromEntries(params);
+  if ([...params].length !== Object.keys(query).length) return inboxRefusal(400, "session_id may be given once");
+  const parsed = ThreadReadContextSchema.safeParse(query);
   return parsed.success ? { ok: true, value: parsed.data } : inboxRefusal(400, parsed.error.message);
 };
 

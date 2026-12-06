@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider } from "@tanstack/react-router";
-import { PageHeader } from "./components/parts";
+import { createRootRoute, createRoute, createRouter, Link, RouterProvider } from "@tanstack/react-router";
 import { Shell } from "./components/shell";
 import { ArtifactsPage } from "./pages/artifacts";
 import { BoardPage } from "./pages/board";
@@ -14,6 +13,7 @@ import { SessionPage } from "./pages/session";
 import { SessionsPage } from "./pages/sessions";
 import { SharesPage } from "./pages/shares";
 import { StatsPage } from "./pages/stats";
+import { WorkPage } from "./pages/work";
 
 // Every page's state lives in its address, as plain query parameters, so a filtered list or a
 // search is a link. A parameter left blank is a parameter not given, and one given more than once,
@@ -83,12 +83,7 @@ const sessionRoute = createRoute({
 const workRoute = createRoute({
   getParentRoute: () => root,
   path: "/work",
-  component: () => (
-    <>
-      <PageHeader title="Work" />
-      <Outlet />
-    </>
-  ),
+  component: WorkPage,
   validateSearch: searchOf,
 });
 const workItemRoute = createRoute({

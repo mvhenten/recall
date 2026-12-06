@@ -1,0 +1,193 @@
+.work-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--surface));
+  color: var(--ink);
+  font-size: var(--text-pm-dense);
+  font-weight: var(--font-weight-pm-label);
+  line-height: var(--leading-pm-dense);
+}
+
+.work-column-headings .work-pill,
+.work-tray > :where(p) .work-pill {
+  font-weight: var(--font-weight-pm-heading);
+}
+
+.work-column-headings .work-pill::before,
+.work-tray .work-pill::before {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--work-color);
+}
+
+.work-card {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--pm-radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+
+.work-card-face {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border-radius: inherit;
+}
+
+.work-card-face .work-pill {
+  font-size: var(--text-xs);
+  padding: 0.2rem 0.45rem;
+}
+
+.work-card-detail {
+  display: none;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.work-card-detail-open,
+.work-card:has(:focus-visible) .work-card-detail {
+  display: block;
+}
+
+.work-lane-label {
+  position: sticky;
+  z-index: 1;
+  background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--surface));
+  border: 1px solid var(--line);
+  border-radius: var(--pm-radius-sm);
+  padding: 0.8rem;
+  align-self: start;
+  min-width: 0;
+}
+
+.work-progress {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.65rem;
+}
+
+.work-progress progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 0.35rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--surface2);
+}
+
+.work-progress progress::-webkit-progress-bar {
+  background: var(--surface2);
+}
+
+.work-progress progress::-webkit-progress-value {
+  background: var(--work-color);
+}
+
+.work-progress progress::-moz-progress-bar {
+  background: var(--work-color);
+}
+
+.work-counters {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0.45rem -0.4rem -0.25rem;
+}
+
+.work-counters a,
+.work-counters button {
+  padding-inline: 0.4rem;
+  font-size: var(--text-xs);
+}
+
+.work-tray {
+  min-width: 0;
+  padding: 0.5rem;
+  border-radius: var(--pm-radius);
+  background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--bg));
+}
+
+.work-tray .work-card + .work-card {
+  margin-top: 0.5rem;
+}
+
+@media (min-width: 640px) {
+  .work-scroll {
+    overflow-x: auto;
+    padding: 0.2rem 0.2rem 0.8rem;
+  }
+
+  .work-grid {
+    display: grid;
+    grid-template-columns: 11rem var(--work-tracks);
+    gap: 0.8rem;
+  }
+
+  .work-column-headings,
+  .work-lane {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .work-column-headings > :first-child {
+    grid-column: 2;
+  }
+
+  .work-lane-label {
+    left: 0;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .work-card:is(:hover, :focus-within) .work-card-detail {
+    display: block;
+  }
+
+  .work-row-message {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+
+  .work-lane > .work-tray {
+    grid-row: 1;
+    min-height: 7rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .work-column-headings {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .work-column-headings > :not(:has(button)),
+  .work-tray-quiet {
+    display: none;
+  }
+
+  .work-column-headings button {
+    min-height: 2.75rem;
+  }
+
+  .work-lane {
+    display: grid;
+    gap: 0.55rem;
+    margin-bottom: 1rem;
+  }
+
+  .work-lane-label {
+    top: 3.5rem;
+  }
+}

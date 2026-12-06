@@ -573,6 +573,29 @@ pub enum ThreadBox {
     Archived,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkColumnsQuery {
+    /// Your session ID.
+    #[serde(rename = "session_id")]
+    _session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ItemPlacement {
+    /// The item's ID.
+    #[serde(skip_serializing)]
+    item_id: String,
+    /// The board column's ID.
+    column_id: String,
+    /// The item's current version.
+    item_version: i64,
+    /// Your session ID.
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
 fn inbox_link<'de, D: Deserializer<'de>>(read: D) -> Result<Option<String>, D::Error> {
     String::deserialize(read).map(Some)
 }
@@ -1588,6 +1611,17 @@ impl DeviceLogin {
 }
 
 impl Client {
+    pub fn list_board_columns(&self) -> Result<serde_json::Value> {
+        let response = self.authed(self.agent.get(self.url("/v2/work/columns"))).call()?;
+        Ok(check(response, "listing board columns")?.body_mut().read_json()?)
+    }
+
+    pub fn place_item(&self, input: &ItemPlacement) -> Result<serde_json::Value> {
+        let path = format!("/v2/work/items/{}/column", encode(&input.item_id));
+        let response = self.authed(self.agent.put(self.url(&path))).send_json(input)?;
+        Ok(check(response, "moving a card")?.body_mut().read_json()?)
+    }
+
     pub fn inbox_post(&self, post: &InboxPost) -> Result<InboxPosted> {
         let response = self.authed(self.agent.post(self.url("/v2/inbox"))).send_json(post)?;
         Ok(check(response, "posting to the inbox")?.body_mut().read_json()?)
@@ -1603,9 +1637,6 @@ impl Client {
     }
 
     pub fn inbox_thread(&self, query: &InboxThreadQuery) -> Result<InboxThread> {
-        if !(1..=MAX_INBOX_ID).contains(&query.id) {
-            bail!("id must be a positive JSON safe integer");
-        }
         let response = self
             .authed(
                 self.agent
