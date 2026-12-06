@@ -434,22 +434,31 @@ fn report_lifecycle(
     client: &Arc<Client>,
     places: &Arc<Mutex<transcripts::Archive>>,
     sent: &Arc<Sent>,
+    renewing: &Arc<AtomicBool>,
     scan: sessions::Scan,
 ) {
-    if scan.live.is_empty() && scan.ended.is_empty() {
+    let renewal = (!scan.live.is_empty() && !renewing.swap(true, Ordering::AcqRel)).then(|| Pass(Arc::clone(renewing)));
+    if renewal.is_none() && scan.ended.is_empty() {
         return;
     }
     let client = Arc::clone(client);
     let held_at = Arc::clone(places);
     let sent = Arc::clone(sent);
     tokio::task::spawn_blocking(move || {
-        for (_, status) in scan.live {
-            let mut last = remembered(&sent);
-            if last
-                .get(&status.session_id)
-                .is_none_or(|(_, at)| at.elapsed() >= SEEN_EVERY)
-            {
-                sync_record(&client, &mut last, &status, carried(&status.record));
+        if let Some(_pass) = renewal {
+            let due: Vec<_> = {
+                let last = remembered(&sent);
+                scan.live
+                    .iter()
+                    .map(|(_, status)| status)
+                    .filter(|status| {
+                        last.get(&status.session_id)
+                            .is_none_or(|(_, at)| at.elapsed() >= SEEN_EVERY)
+                    })
+                    .collect()
+            };
+            for status in due {
+                sync_record(&client, &sent, status, carried(&status.record));
             }
         }
         for session in scan.ended {
@@ -597,12 +606,12 @@ fn carried(record: &sessions::Record) -> u64 {
     hasher.finish()
 }
 
-fn sync_record(client: &Client, last: &mut HashMap<String, (u64, Instant)>, status: &sessions::Status, hash: u64) {
+fn sync_record(client: &Client, sent: &Sent, status: &sessions::Status, hash: u64) {
     let id = &status.session_id;
     let started = Instant::now();
     match client.sync_record(id, &status.record) {
         Ok(()) => {
-            last.insert(id.clone(), (hash, Instant::now()));
+            remembered(sent).insert(id.clone(), (hash, Instant::now()));
             log(&format!("sessions:synced:{id}"), started.elapsed());
         }
         Err(error) => log(&format!("sessions:sync-failed:{id}:{error:#}"), started.elapsed()),
@@ -617,11 +626,9 @@ fn sync_record(client: &Client, last: &mut HashMap<String, (u64, Instant)>, stat
 fn carry(client: &Client, sent: &Sent, dir: &Path, status: &sessions::Status) {
     let id = &status.session_id;
     let moved = carried(&status.record);
-    {
-        let mut last = remembered(sent);
-        if last.get(id).is_none_or(|(hash, _)| *hash != moved) {
-            sync_record(client, &mut last, status, moved);
-        }
+    let changed = remembered(sent).get(id).is_none_or(|(hash, _)| *hash != moved);
+    if changed {
+        sync_record(client, sent, status, moved);
     }
     let Some(pending) = status.record.usage_pending.as_ref() else {
         return;
@@ -707,9 +714,7 @@ async fn archive_loop(
     .await;
 }
 
-/// One adoption pass at a time, whatever the tick does: a pass reads transcripts and then waits on
-/// the service, so passes left to pile up behind each other would have two of them writing the
-/// same records.
+/// One pass at a time, even when service calls last longer than the tick interval.
 struct Pass(Arc<AtomicBool>);
 
 impl Drop for Pass {
@@ -766,6 +771,7 @@ async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
         log(&format!("sessions:adopt-failed:{error:#}"), Duration::ZERO);
     }
     let adopting = Arc::new(AtomicBool::new(false));
+    let renewing = Arc::new(AtomicBool::new(false));
     let held_at = Arc::new(Mutex::new(transcripts::Archive::at(uploaded_dir())));
     let sent = Arc::new(Mutex::new(HashMap::new()));
     let (wake, woken) = watch::wake();
@@ -791,7 +797,7 @@ async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
         _ = terminate.recv() => Ok(()),
         _ = archive_loop(Arc::clone(&client), Arc::clone(&held_at), Arc::clone(&sent), sessions_dir.clone(), archive_every, watching, woken) => Ok(()),
         _ = sessions::idle_exit(&sessions_dir, IDLE_CHECK, IDLE_TIMEOUT, |scan| {
-            report_lifecycle(&client, &held_at, &sent, scan);
+            report_lifecycle(&client, &held_at, &sent, &renewing, scan);
             if let Ok(scope) = scope.as_ref() {
                 adopt_running(&client, scope, &adopting);
             }
