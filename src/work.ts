@@ -188,7 +188,7 @@ const readItem = (tx: TenantTx, key: ItemKey) =>
     .where(forItem(workItems, key))
     .get();
 
-type ItemRow = NonNullable<ReturnType<typeof readItem>>;
+export type ItemRow = NonNullable<ReturnType<typeof readItem>>;
 type ItemRoles = Pick<ItemRow, "kind" | "owner" | "foremanId">;
 
 const stateOf = ({ state, reason }: Pick<ItemRow, "state" | "reason">): ItemState =>
@@ -197,7 +197,10 @@ const stateOf = ({ state, reason }: Pick<ItemRow, "state" | "reason">): ItemStat
 const ownerParty = ({ kind, id }: NonNullable<ItemRow["owner"]>): components["schemas"]["AssignOwner"]["owner"] =>
   kind === "you" ? { kind: "You" } : { kind: "Session", sessionId: id };
 
-const itemView = (row: ItemRow, now: number): Item => {
+export const workSessionIsLive = (lastActivityAt: number | null, now: number): boolean =>
+  lastActivityAt !== null && lastActivityAt > now - SESSION_TTL_MS;
+
+export const itemView = (row: ItemRow, now: number): Item => {
   const { itemId, kind, title, statement, itemVersion, createdAt, foremanId, foremanActivityAt } = row;
   const common = { itemId, title, itemVersion, createdAt, state: stateOf(row) };
   if (kind === "Story") {
@@ -210,7 +213,7 @@ const itemView = (row: ItemRow, now: number): Item => {
         foremanId === null
           ? { kind: "None" }
           : {
-              kind: foremanActivityAt !== null && foremanActivityAt > now - SESSION_TTL_MS ? "Active" : "Inactive",
+              kind: workSessionIsLive(foremanActivityAt, now) ? "Active" : "Inactive",
               sessionId: foremanId,
             },
     };
@@ -603,7 +606,7 @@ type ColumnEdit =
   | ({ kind: "reorder" } & components["schemas"]["ColumnOrder"])
   | ({ kind: "hide"; columnId: string } & components["schemas"]["ColumnVisibility"]);
 
-const defaultColumns: readonly BoardColumn[] = [
+export const defaultColumns: readonly BoardColumn[] = [
   { columnId: "todo", name: "To do", holds: "Open", hidden: false },
   { columnId: "planned", name: "Planned", holds: "Open", hidden: false },
   { columnId: "in-progress", name: "In progress", holds: "Open", hidden: false },
