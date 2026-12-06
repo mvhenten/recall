@@ -2341,19 +2341,6 @@ impl Client {
         Ok(check(response, "listing inbox threads")?.body_mut().read_json()?)
     }
 
-    pub fn inbox_withdraw(&self, input: &InboxThreadQuery) -> Result<serde_json::Value> {
-        let body = input
-            .session_id
-            .as_ref()
-            .map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "sessionId": id }));
-        let response = self
-            .authed(self.agent.post(self.url(&format!("/v2/inbox/{}/withdraw", input.id))))
-            .send_json(body)?;
-        Ok(check(response, "withdrawing an inbox question")?
-            .body_mut()
-            .read_json()?)
-    }
-
     pub fn inbox_thread_read(&self, input: &InboxThreadQuery) -> Result<()> {
         let body = input
             .session_id
