@@ -4,7 +4,7 @@ import type { ArtifactListInput, ArtifactRecord, ArtifactVersionRecord } from ".
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "./db";
 import type { Caller } from "./device";
 import { migrateDurableObject } from "./durable-migrate";
-import type { InboxMessage, InboxPage, InboxResult } from "./inbox";
+import type { InboxPage, InboxResult } from "./inbox";
 import type { Env } from "./index";
 import type { ToolCall, ToolResult } from "./mcp";
 import { workDriverGrants } from "./schema/work";
@@ -204,8 +204,8 @@ export class Tenant extends DurableObject<Env> {
     return adoptArtifacts(this.db, bucket, userId);
   }
 
-  inboxPost(userId: string, input: unknown, now: number): Promise<InboxResult<{ message: InboxMessage }>> {
-    return postInbox(this.db, userId, input, now);
+  inboxPost(caller: Caller, input: unknown, now: number): ReturnType<typeof postInbox> {
+    return postInbox(this.db, caller, input, now);
   }
 
   inboxUnread(userId: string, input: unknown, now: number): Promise<InboxResult<InboxPage>> {

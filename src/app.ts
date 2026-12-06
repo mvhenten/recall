@@ -89,7 +89,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import type { InboxMessage, InboxResult } from "./inbox";
+import { type InboxMessage, type InboxResult, parseInboxThread } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -264,6 +264,7 @@ import {
   getMemory,
   historyCursorDirection,
   type IndexedChunk,
+  inboxMessageOf,
   inboxThread,
   labelTargets,
   listBoard,
@@ -329,6 +330,7 @@ import {
   usageRepos,
   vectorCandidates,
   webhookTargets,
+  withdrawInboxQuestion,
   writeInvite,
   writeLabels,
   writePeek,
@@ -608,6 +610,8 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
   /^GET \/v2\/work\/events$/,
+  /^GET \/v2\/inbox\/\d+$/,
+  /^POST \/v2\/inbox(\/\d+\/withdraw)?$/,
   /^GET \/v2\/work\/projects$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
@@ -893,19 +897,21 @@ const attemptDelivery = async (
     attemptedAt: now,
   });
 
-// A post, and when it answers a question, one signed delivery to every webhook registered for
-// answers. The answer is committed before anything is sent, so a delivery that fails leaves it in
-// the inbox and in the delivery log, and never turns the post into an error a poster retries.
+// Every reply to a question with a wake address sends one signed delivery per registered webhook.
+// The reply commits first, so a failed delivery stays in the delivery log without failing the post.
 const postToInbox = async (
-  db: TenantDb,
-  userId: string,
+  env: TenantEnv,
+  caller: Caller,
   input: unknown,
   now: number,
 ): Promise<InboxResult<{ message: InboxMessage }>> => {
-  const posted = await postInbox(db, userId, input, now);
+  const db = env.DB;
+  const { userId } = caller;
+  const posted = await postInbox(db, caller, input, now);
   if (!posted.ok) return posted;
-  const { message, question } = posted.value;
-  if (question !== null && question.sessionId !== null) {
+  const { message, question, change } = posted.value;
+  if (change) await mailboxFor(env, userId).publishWorkChanged(change);
+  if (question && question.sessionId !== null) {
     const payload: AnswerPosted = {
       type: "answer.posted",
       timestamp: new Date(message.createdAt).toISOString(),
@@ -918,7 +924,7 @@ const postToInbox = async (
       ),
     );
   }
-  return { ok: true, value: { message } };
+  return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
 };
 
 export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
@@ -1041,8 +1047,22 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     env: TenantEnv,
     caller: Caller,
     segment: string | undefined,
+    rest: readonly string[],
   ): Promise<Response> => {
     const now = deps.now();
+    if (rest.length === 1 && rest[0] === "withdraw" && segment !== undefined && /^\d+$/.test(segment)) {
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const id = parseInboxThread({ id: Number(segment) });
+      if (!id.ok) return inboxResponse(id);
+      const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
+      if (!context.success) return error(400, context.error.message);
+      const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
+      if (!withdrawn.ok) return inboxResponse(withdrawn);
+      const { message, change } = withdrawn.value;
+      if (change) await mailboxFor(env, caller.userId).publishWorkChanged(change);
+      return json(await inboxMessageOf(env.ACCOUNT, message));
+    }
+    if (rest.length) return error(404, "not found");
     if (segment === "read") {
       return request.method === "POST"
         ? inboxResponse(await markInboxRead(env.DB, caller.userId, await readJson(request), now))
@@ -1051,10 +1071,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      return inboxResponse(await inboxThread(env.DB, caller.userId, { id: Number(segment) }, now));
+      return inboxResponse(await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }, now));
     }
     if (request.method === "POST") {
-      return inboxResponse(await postToInbox(env.DB, caller.userId, await readJson(request), now), 201);
+      return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
     }
     if (request.method !== "GET") return error(405, "method not allowed");
     const query: Record<string, unknown> = {};
@@ -2450,11 +2470,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       ) {
         const result =
           call.name === "recall_inbox_post"
-            ? await postToInbox(db, userId, args.value, deps.now())
+            ? await postToInbox(env, caller, args.value, deps.now())
             : call.name === "recall_inbox_unread"
               ? await unreadInbox(db, userId, args.value, deps.now())
               : call.name === "recall_inbox_thread"
-                ? await inboxThread(db, userId, args.value, deps.now())
+                ? await inboxThread(db, env.ACCOUNT, userId, args.value, deps.now())
                 : await markInboxRead(db, userId, args.value, deps.now());
         return result.ok ? document(result.value) : refused(result.error);
       }
@@ -3460,7 +3480,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
-    if (collection === "inbox") return inbox(request, url, env, caller, rawName);
+    if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "work" && rawName === "items") return workItems(request, env, caller, rest);
     if (collection === "work" && rawName === "reference-targets" && rest.length === 0)
       return workReferenceTargets(request, url, env, caller);
@@ -4274,6 +4294,7 @@ export const createApp = (deps: Deps): App => {
       collection !== "sessions" &&
       collection !== "artifacts" &&
       collection !== "memories" &&
+      collection !== "inbox" &&
       collection !== "webhooks" &&
       collection !== "work"
     ) {

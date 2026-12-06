@@ -1,10 +1,12 @@
 import { z } from "zod";
+import type { components } from "../typespec/generated/paths";
 import {
   InboxMessagePostSchema,
   type InboxMessageSchema,
   InboxQuestionPostSchema,
   InboxReadOneSchema,
   InboxReadThroughSchema,
+  InboxReplyPostSchema,
   InboxUnreadSchema,
   InboxWaitSchema,
 } from "../typespec/generated/schemas";
@@ -14,11 +16,11 @@ export const INBOX_RETENTION_MS = 30 * DAY_MS;
 export const INBOX_CAPACITY = 1000;
 export const INBOX_PAGE_BYTES = 96 * 1024;
 
-// A plain message or a question, which alone names the session asking it. The emitter writes no
-// schema for a union of models, so the union is drawn here.
-const InboxPostSchema = z.union([InboxMessagePostSchema, InboxQuestionPostSchema]);
+// The emitter writes no schema for a union of these models.
+const InboxPostSchema = z.union([InboxMessagePostSchema, InboxReplyPostSchema, InboxQuestionPostSchema]);
 export type InboxPost = z.infer<typeof InboxPostSchema>;
 export type InboxMessage = z.infer<typeof InboxMessageSchema>;
+export type InboxChange = Omit<components["schemas"]["WorkChanged"], "event">;
 
 export interface InboxQuery {
   after: number;
@@ -40,8 +42,9 @@ export interface InboxPage {
   nextCursor: number;
 }
 
-export type InboxResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 429; error: string };
-export const inboxRefusal = (status: 400 | 404 | 429, error: string): InboxResult<never> => ({
+type InboxStatus = 400 | 403 | 404 | 409 | 429;
+export type InboxResult<T> = { ok: true; value: T } | { ok: false; status: InboxStatus; error: string };
+export const inboxRefusal = (status: InboxStatus, error: string): InboxResult<never> => ({
   ok: false,
   status,
   error,
@@ -56,7 +59,7 @@ export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
     ["subject", post.subject, 160],
     ["body", post.body, 4096],
   ];
-  if (post.kind === "question" && post.session_id !== undefined) labels.push(["session_id", post.session_id, 64]);
+  if ("session_id" in post && post.session_id !== undefined) labels.push(["session_id", post.session_id, 64]);
   for (const [key, value, max] of labels) {
     if (value.trim() === "" || new TextEncoder().encode(value).length > max) {
       return inboxRefusal(400, `${key} must be nonblank and at most ${max} UTF-8 bytes`);

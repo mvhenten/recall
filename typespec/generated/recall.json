@@ -1532,10 +1532,6 @@
         },
         "link": {
           "$ref": "InboxLink.json"
-        },
-        "reply_to": {
-          "$ref": "InboxId.json",
-          "description": "The retained message this one replies to. A missing or expired one is a 404."
         }
       },
       "required": ["sender", "subject", "body"]
@@ -1572,13 +1568,6 @@
       "pattern": "^[hH][tT][tT][pP][sS]://[^/\\s]+",
       "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
     },
-    "InboxId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxId.json",
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 9007199254740991
-    },
     "InboxMessagePost": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "InboxMessagePost.json",
@@ -1596,13 +1585,42 @@
         "link": {
           "$ref": "InboxLink.json"
         },
-        "reply_to": {
-          "$ref": "InboxId.json",
-          "description": "The retained message this one replies to. A missing or expired one is a 404."
+        "kind": {
+          "type": "string",
+          "const": "message"
+        }
+      },
+      "required": ["sender", "subject", "body"],
+      "additionalProperties": false
+    },
+    "InboxReplyPost": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxReplyPost.json",
+      "type": "object",
+      "properties": {
+        "sender": {
+          "$ref": "InboxSender.json"
+        },
+        "subject": {
+          "$ref": "InboxSubject.json"
+        },
+        "body": {
+          "$ref": "InboxBody.json"
+        },
+        "link": {
+          "$ref": "InboxLink.json"
         },
         "kind": {
           "type": "string",
           "const": "message"
+        },
+        "reply_to": {
+          "$ref": "InboxId.json",
+          "description": "The retained message this one replies to. A missing or expired one is a 404."
+        },
+        "session_id": {
+          "$ref": "InboxSessionId.json",
+          "description": "The caller's session for party resolution."
         },
         "as": {
           "anyOf": [
@@ -1615,11 +1633,26 @@
               "const": "reply"
             }
           ],
-          "description": "Requires reply_to. When omitted, a reply to an open, unanswered question is its answer if the caller may answer it."
+          "description": "When omitted, a reply to an open, unanswered question is its answer if the caller may answer it."
         }
       },
-      "required": ["sender", "subject", "body"],
+      "required": ["sender", "subject", "body", "reply_to"],
       "additionalProperties": false
+    },
+    "InboxId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxId.json",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "InboxSessionId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxSessionId.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The asking session's id. A caller-supplied label like the sender, never checked. Nonblank, at most 64 UTF-8 bytes."
     },
     "InboxQuestionPost": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1638,13 +1671,12 @@
         "link": {
           "$ref": "InboxLink.json"
         },
-        "reply_to": {
-          "$ref": "InboxId.json",
-          "description": "The retained message this one replies to. A missing or expired one is a 404."
-        },
         "kind": {
           "type": "string",
           "const": "question"
+        },
+        "reply_to": {
+          "$ref": "InboxId.json"
         },
         "session_id": {
           "$ref": "InboxSessionId.json"
@@ -1659,14 +1691,6 @@
       "required": ["sender", "subject", "body", "kind"],
       "description": "A question may name the session that an answer's delivery wakes.",
       "additionalProperties": false
-    },
-    "InboxSessionId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxSessionId.json",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64,
-      "description": "The asking session's id. A caller-supplied label like the sender, never checked. Nonblank, at most 64 UTF-8 bytes."
     },
     "QuestionTarget": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6894,6 +6918,9 @@
       "anyOf": [
         {
           "$ref": "InboxMessagePost.json"
+        },
+        {
+          "$ref": "InboxReplyPost.json"
         },
         {
           "$ref": "InboxQuestionPost.json"
