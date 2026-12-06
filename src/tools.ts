@@ -78,6 +78,7 @@ export interface ListArgs {
   tags: string[];
   since: number;
   limit: number;
+  cursor: string;
 }
 
 export interface SaveArgs {
@@ -724,10 +725,11 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "recall_list",
     description:
-      "List memories, newest created first. Covers every memory unless tags is given. Use recall_search to find memories by topic.",
+      "List memories, newest created first. Covers every memory unless tags is given. Use recall_search to find memories by topic. Returns {memories, nextCursor}. Pass nextCursor for the next page with the same tags, since and limit as the first call; an empty nextCursor ends the list.",
     inputSchema: schema({
       tags: strings("List only memories carrying one of these tags."),
       since: text("Only memories created at or after this ISO 8601 time, date or epoch ms."),
+      cursor: { type: "string", maxLength: 2_048, default: "" },
       limit: {
         type: "integer",
         minimum: 1,
@@ -1022,7 +1024,11 @@ export const parseListArgs = (args: Record<string, unknown>): Parsed<ListArgs> =
   if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 100) {
     return fail("limit must be a whole number from 1 to 100");
   }
-  return { ok: true, value: { tags: tags.value, since: since.value, limit } };
+  const cursor = args.cursor === undefined ? "" : args.cursor;
+  if (typeof cursor !== "string" || cursor.length > 2_048) {
+    return fail("cursor must be a string of at most 2048 characters");
+  }
+  return { ok: true, value: { tags: tags.value, since: since.value, limit, cursor } };
 };
 
 export const parseSaveArgs = (args: Record<string, unknown>): Parsed<SaveArgs> => {
