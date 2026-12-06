@@ -1,9 +1,14 @@
 import openapi from "../typespec/generated/openapi.json";
 import {
+  AddProjectItemsRequestSchema,
   ArtifactCommentCreateSchema,
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  CreateProjectRequestSchema,
+  ItemLevelSchema,
+  ProjectStateSchema,
+  WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
@@ -385,6 +390,7 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
+import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 
 // How a surface reads the address off a board post. The two differ only there.
 type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
@@ -453,6 +459,8 @@ interface WorkerEnv extends Omit<AppEnv, "DB"> {
 
 const workerEnv = (env: AppEnv): WorkerEnv => ({ ...env, DB: accountStoreOf(env.DB) });
 
+type PublishWorkChanged = (change: Parameters<Mailbox["publishWorkChanged"]>[0]) => Promise<void>;
+
 // What the tenant half reads. `DB` is this account's own store and nobody else's; `ACCOUNT` is the
 // account store, which holds the rows a request reads before it knows whose it is — the
 // invitations, the devices, the claim on an artifact name and the shares on it. The copy that
@@ -462,6 +470,7 @@ export interface TenantEnv {
   ACCOUNT: AccountDb;
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TRANSCRIPTS: R2Bucket;
+  publishWorkChanged?: PublishWorkChanged;
 }
 
 // What crosses to a tenant object on every call. The clock is the one the Worker read, so one
@@ -470,6 +479,7 @@ export interface TenantEnv {
 export interface TenantCall {
   now: number;
   embed(texts: string[]): Promise<Float32Array[]>;
+  publishWorkChanged?: PublishWorkChanged;
   artifacts: { hostname: string; dashboard: string; sharing: boolean } | null;
 }
 
@@ -571,6 +581,9 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
   /^GET \/v2\/work\/events$/,
+  /^GET \/v2\/work\/projects$/,
+  /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
+  /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^PUT \/v2\/labels$/,
@@ -3150,6 +3163,62 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(sent, 201);
   };
 
+  const v2Projects = async (
+    request: Request,
+    url: URL,
+    env: TenantEnv,
+    caller: Caller,
+    rest: readonly string[],
+  ): Promise<Response> => {
+    const { DB: db, publishWorkChanged } = env;
+    const answer = async (
+      result: ReturnType<typeof createProject | typeof archiveProject | typeof editProjectItems>,
+      status = 200,
+    ): Promise<Response> => {
+      if (!result.ok) return error(result.status, result.error);
+      if (result.change !== undefined) {
+        if (publishWorkChanged === undefined) throw new Error("project writes require a WorkChanged publisher");
+        await publishWorkChanged(result.change);
+      }
+      return json(result.value, status);
+    };
+
+    if (rest.length === 0) {
+      if (request.method === "GET") {
+        const state = ProjectStateSchema.safeParse(url.searchParams.get("state") ?? "Open");
+        if (!state.success) return error(400, "state must be Open or Archived");
+        const level = url.searchParams.get("level");
+        if (level !== null && !ItemLevelSchema.safeParse(level).success) {
+          return error(400, "level must be Epic, Story or Task");
+        }
+        return json(listProjects(db, caller.userId, state.data));
+      }
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const input = CreateProjectRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(createProject(db, caller, input.data, deps.now()), 201);
+    }
+
+    const [projectId, action, itemId] = rest;
+    const archive = rest.length === 2 && action === "archive";
+    const add = rest.length === 2 && action === "items";
+    const remove = rest.length === 3 && action === "items" && itemId !== undefined;
+    if (projectId === undefined || !(archive || add || remove)) return error(404, "not found");
+    if (request.method !== (remove ? "DELETE" : "POST")) return error(405, "method not allowed");
+    if (!/^prj_[0-9a-f]{32}$/.test(projectId)) return error(400, "invalid projectId");
+    if (add) {
+      const input = AddProjectItemsRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(editProjectItems(db, caller, projectId, { add: input.data.itemIds }, input.data.sessionId));
+    }
+    const body = await request.text();
+    const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
+    if (!context.success) return error(400, firstIssue(context.error.issues));
+    if (archive) return answer(archiveProject(db, caller, projectId, context.data.sessionId));
+    if (!remove || !/^itm_[0-9a-f]{32}$/.test(itemId)) return error(400, "invalid itemId");
+    return answer(editProjectItems(db, caller, projectId, { remove: itemId }, context.data.sessionId));
+  };
+
   // The tenant half of the API, which is every collection below the device token. The Worker
   // weighed the shape of the address and proved the caller; nothing here reaches back for a
   // binding.
@@ -3163,6 +3232,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     rest: readonly string[],
   ): Promise<Response> => {
     const db = env.DB;
+    if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
@@ -3937,12 +4007,18 @@ export const createApp = (deps: Deps): App => {
     now: deps.now,
   });
 
+  const workPublisher =
+    (env: WorkerEnv, userId: string): PublishWorkChanged =>
+    (change) =>
+      mailboxFor(env, userId).publishWorkChanged(change);
+
   // What a tenant object is handed on every call: the clock the Worker read, the embedder it was
   // built with, and the artifact surface of this deployment. They are built once, here, so the
   // object has nothing of its own to construct and nothing to disagree with the Worker about.
-  const handed = (): TenantCall => ({
+  const handed = (publishWorkChanged?: PublishWorkChanged): TenantCall => ({
     now: deps.now(),
     embed: (texts: string[]): Promise<Float32Array[]> => deps.embedder.embed(texts),
+    publishWorkChanged,
     artifacts:
       deps.artifactHost === null
         ? null
@@ -3966,11 +4042,18 @@ export const createApp = (deps: Deps): App => {
       collection !== "sessions" &&
       collection !== "artifacts" &&
       collection !== "memories" &&
-      collection !== "webhooks"
+      collection !== "webhooks" &&
+      collection !== "work"
     ) {
       return error(404, "not found");
     }
-    if (rest.length > 1 && collection !== "artifacts" && collection !== "sessions" && collection !== "webhooks") {
+    if (
+      rest.length > 1 &&
+      collection !== "artifacts" &&
+      collection !== "sessions" &&
+      collection !== "webhooks" &&
+      collection !== "work"
+    ) {
       return error(404, "not found");
     }
     // The device grant is RFC 8628 and its snake_case is the standard rather than a slip, so it is
@@ -4022,7 +4105,8 @@ export const createApp = (deps: Deps): App => {
     if (collection === "artifacts") {
       return account.artifacts(request, url, env.DB, artifactStoreFor(env), caller, rawName, rest);
     }
-    return tenantOf(env, caller.userId).api(request, caller, handed());
+    const publish = collection === "work" ? workPublisher(env, caller.userId) : undefined;
+    return tenantOf(env, caller.userId).api(request, caller, handed(publish));
   };
 
   // The dashboard app calling the API under the dashboard's Access application, which proves the
