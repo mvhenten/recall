@@ -23,7 +23,13 @@ export const ThreadBatch = ({
       action === "delete"
         ? settled(api.POST("/dashboard/api/v2/inbox/delete", { body: { ids } }))
         : settled(api.POST("/dashboard/api/v2/inbox/archive", { body: { ids, archived: action === "archive" } })),
-    onSuccess: (_, { ids }) => onDone(ids),
+    onSuccess: (_data, { ids }, _result, { client }) => {
+      onDone(ids);
+      return Promise.all([
+        client.invalidateQueries({ queryKey: ["pm", "inbox"] }),
+        client.invalidateQueries({ queryKey: ["pm", "decisions"] }),
+      ]);
+    },
   });
   const disabled = signedOut || write.isPending;
   return (

@@ -27,6 +27,11 @@ const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) 
           body: { kind: "question", sender: "You", subject: questionSubject(title), about: itemId, target, body },
         }),
       ),
+    onSuccess: (_data, _variables, _result, { client }) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ["pm", "inbox"] }),
+        client.invalidateQueries({ queryKey: ["pm", "decisions"] }),
+      ]),
   });
 
   return (

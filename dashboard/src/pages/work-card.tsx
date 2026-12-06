@@ -26,13 +26,14 @@ export const stallReasons = {
   NoMovement: "No movement",
 };
 
-// What a card shows as its stall: the server's, or its next one once that deadline has passed while
-// the board stayed open, so a stall shows without a read.
+// What a card shows as its stall: its next one once that deadline has passed while the board stayed
+// open, so a stall shows without a read, or else the server's. The server only advertises a next
+// stall that outranks the current one, so a passed one always wins.
 export const shownStall = ({ stall, nextStall }: WorkCardData, now = Date.now()) =>
-  stall.reason !== "None"
-    ? stall
-    : nextStall.kind === "At" && Date.parse(nextStall.at) <= now
-      ? { reason: nextStall.reason, since: nextStall.at }
+  nextStall.kind === "At" && Date.parse(nextStall.at) <= now
+    ? { reason: nextStall.reason, since: nextStall.at }
+    : stall.reason !== "None"
+      ? stall
       : undefined;
 
 export const states = {
@@ -183,7 +184,10 @@ export const WorkCard = ({
   const [detail, setDetail] = useState(false);
   const detailId = useId();
   const membership = card.memberships.find((member) => member.projectId === projectId);
-  const remove = useMutation({ mutationFn: removeProjectItem });
+  const remove = useMutation({
+    mutationFn: removeProjectItem,
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
+  });
   const face = useRef<HTMLAnchorElement>(null);
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (face.current && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {

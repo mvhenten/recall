@@ -48,7 +48,7 @@ const readWindow = (sessionId: string, file: string, from: number, through: numb
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 // What one beat brings: the turns that landed past the reader, what they weigh, and whether the
-// session has ended with every record it advertised read.
+// session has ended and the beat found nothing past the reader.
 interface Beat {
   turns: Turn[];
   bytes: number;
@@ -138,11 +138,15 @@ export const useTranscript = (
       : 0;
   const { hasNextPage, isFetching, isError, fetchNextPage } = walk;
   const held = useRef<number | null>(null);
+  // Rows about to land above: remember how far the reader sits from the bottom of the box.
+  const anchor = useCallback(() => {
+    if (box.current !== null) held.current = box.current.scrollHeight - box.current.scrollTop;
+  }, [box]);
   const loadEarlier = useCallback(async (): Promise<void> => {
     if (!hasNextPage || isFetching || isError) return;
-    if (box.current !== null) held.current = box.current.scrollHeight - box.current.scrollTop;
+    anchor();
     await fetchNextPage();
-  }, [hasNextPage, isFetching, isError, fetchNextPage, box]);
+  }, [hasNextPage, isFetching, isError, fetchNextPage, anchor]);
   useEffect(() => {
     if (blank > 0 && blank % BLANK_STEPS !== 0) void loadEarlier();
   }, [blank, loadEarlier]);
@@ -166,7 +170,7 @@ export const useTranscript = (
         });
 
   // Following a file still being written: one query, beating every TRANSCRIPT_FOLLOW_MS until the
-  // session has ended and the last window it advertised has landed. Only the session's own file
+  // session has ended and a beat finds nothing new. Only the session's own file
   // keeps a mark cheap enough to beat against, a hidden tab does not beat, and a beat that fails
   // stops the follow and is said once.
   const follow = useQuery<Beat>({
@@ -190,9 +194,7 @@ export const useTranscript = (
         window.through > window.from ? await readWindow(sessionId, file, window.from, window.through, signal) : "";
       place.at = window.through;
       place.bytes += window.bytes;
-      const advertised = reach.spans.at(-1);
-      const behind = advertised !== undefined && window.through < advertised.from + advertised.held;
-      return { turns: readTurns(text, file), bytes: window.bytes, ended: !reach.running && !behind };
+      return { turns: readTurns(text, file), bytes: window.bytes, ended: !reach.running && window.through === at };
     },
   });
 
@@ -216,8 +218,11 @@ export const useTranscript = (
 
   const retry = useCallback(() => {
     if (manifest.error) void manifest.refetch();
-    else void fetchNextPage();
-  }, [manifest, fetchNextPage]);
+    else {
+      anchor();
+      void fetchNextPage();
+    }
+  }, [manifest, fetchNextPage, anchor]);
 
   const seenFoot = useCallback(() => {
     if (atFoot(box.current)) setNewer(0);

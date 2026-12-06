@@ -175,6 +175,7 @@ export const WorkPage = () => {
           body: { columnId: column.columnId, itemVersion: item.itemVersion },
         }),
       ),
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
   });
 
   const visible = columns.data?.columns.filter((column) => !column.hidden) ?? [];
