@@ -714,12 +714,19 @@ describe("the user inbox", () => {
         const { message } = value(
           await postInbox(db, author, { ...post, kind: "question", about: item.itemId, session_id }, NOW),
         );
-        const { decision } = value(decideInboxQuestion(db, author, message.id, { text: "Approved" }, "", NOW));
+        const { answer } = value(
+          decideInboxQuestion(db, author, {
+            questionId: message.id,
+            text: "Approved",
+            clientName: "",
+            now: NOW,
+          }),
+        );
         const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
         expect(events.at(-1)?.data).toEqual(
           session_id === undefined
             ? { seq: events.length }
-            : { sessionId: session_id, questionId: message.id, answerId: decision.answerId },
+            : { sessionId: session_id, questionId: message.id, answerId: answer.id },
         );
       }
       const events = db.select({ type: workEvents.type }).from(workEvents).orderBy(workEvents.seq).all();

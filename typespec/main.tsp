@@ -1898,6 +1898,11 @@ alias Refusal = {
   @body problem: Problem;
 };
 
+alias InboxWriteRefusal = Refusal | {
+  @statusCode statusCode: 429;
+  @body problem: Problem;
+};
+
 // Each set of operations is declared once and mounted twice: at `/v2` under a bearer token, and at
 // `/api/v2` under the dashboard sign-in. The unused template parameter keeps the shared
 // declaration from being routed on its own.
@@ -3437,6 +3442,26 @@ interface WorkOperations<Mount = void> {
   op askItem(@path itemId: ItemId, @body input: AskInput): {
     @statusCode statusCode: 201;
     @body question: ItemQuestion;
+  } | InboxWriteRefusal;
+
+  @doc("Answer a question on this item. Repeating the same text returns the answer. Different text conflicts.")
+  @put
+  @route("/work/items/{itemId}/questions/{questionId}/answer")
+  op answerItemQuestion(
+    @path itemId: ItemId,
+    @path questionId: InboxId,
+    @body input: DecideInput,
+  ): ItemQuestion | InboxWriteRefusal;
+
+  @doc("Withdraw an unanswered question on this item. A repeat succeeds.")
+  @post
+  @route("/work/items/{itemId}/questions/{questionId}/withdraw")
+  op withdrawItemQuestion(
+    @path itemId: ItemId,
+    @path questionId: InboxId,
+    @body context?: WorkWriteContext,
+  ): {
+    @statusCode statusCode: 204;
   } | Refusal;
 
   @doc("Read the compiled brief. A brief that still exceeds 32768 UTF-8 bytes after dropping Choice notes is refused.")
@@ -3477,17 +3502,14 @@ interface WorkOperations<Mount = void> {
   @doc("Answer a question to You about an item and append its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.")
   @put
   @route("/inbox/{id}/decision")
-  op decide(@path id: InboxId, @body input: DecideInput): Decision | Refusal;
+  op decide(@path id: InboxId, @body input: DecideInput): Decision | InboxWriteRefusal;
 
   @post
   @route("/inbox")
   op postInbox(@body post: InboxPost): {
     @statusCode statusCode: 201;
     @body posted: InboxPosted;
-  } | Refusal | {
-    @statusCode statusCode: 429;
-    @body problem: Problem;
-  };
+  } | InboxWriteRefusal;
 
   @get
   @route("/inbox/{id}")
@@ -3590,6 +3612,10 @@ interface DashboardWork extends WorkOperations {
 @@TypeSpec.OpenAPI.operationId(DashboardWork.appendNote, "dashboardAppendNote");
 @@TypeSpec.OpenAPI.operationId(Work.askItem, "askItem");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.askItem, "dashboardAskItem");
+@@TypeSpec.OpenAPI.operationId(Work.answerItemQuestion, "answerItemQuestion");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.answerItemQuestion, "dashboardAnswerItemQuestion");
+@@TypeSpec.OpenAPI.operationId(Work.withdrawItemQuestion, "withdrawItemQuestion");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.withdrawItemQuestion, "dashboardWithdrawItemQuestion");
 @@TypeSpec.OpenAPI.operationId(Work.getBrief, "getBrief");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.getBrief, "dashboardGetBrief");
 @@TypeSpec.OpenAPI.operationId(Work.addReference, "addReference");
