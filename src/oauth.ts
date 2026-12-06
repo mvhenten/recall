@@ -382,8 +382,13 @@ export const pendingAuthorization = async (
   };
 };
 
-export const forgetAuthorization = async (db: AccountDb, requestId: string): Promise<void> => {
-  await db.delete(oauthRequests).where(eq(oauthRequests.requestId, requestId)).run();
+export const forgetAuthorization = async (db: AccountDb, requestId: string): Promise<boolean> => {
+  const taken = await db
+    .delete(oauthRequests)
+    .where(eq(oauthRequests.requestId, requestId))
+    .returning({ requestId: oauthRequests.requestId })
+    .get();
+  return taken !== undefined;
 };
 
 // The code is minted out of the request row rather than out of anything the browser posted back,
@@ -392,7 +397,7 @@ export const forgetAuthorization = async (db: AccountDb, requestId: string): Pro
 export const grantCode = async (
   db: AccountDb,
   request: AuthorizationRequest,
-  userId: string,
+  { userId, signInId }: SignIn,
   now: number,
 ): Promise<string> => {
   const code = randomToken();
@@ -402,13 +407,12 @@ export const grantCode = async (
       codeSha256: await sha256Hex(code),
       clientId: request.clientId,
       userId,
-      signInId: randomToken(),
+      signInId,
       redirectUri: request.redirectUri,
       codeChallenge: request.codeChallenge,
       createdAt: now,
       expiresAt: now + CODE_TTL_MS,
     }),
-    db.delete(oauthRequests).where(eq(oauthRequests.requestId, request.requestId)),
   ]);
   return code;
 };

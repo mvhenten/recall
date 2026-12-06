@@ -1,9 +1,11 @@
 import openapi from "../typespec/generated/openapi.json";
+import type { components } from "../typespec/generated/paths";
 import {
   ArtifactCommentCreateSchema,
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  SeatTransferSchema,
 } from "../typespec/generated/schemas";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
@@ -385,6 +387,7 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
+import { driverRefusalText, listDriverGrants, readDriverSeat, revokeDriverGrant, transferDriverSeat } from "./work";
 
 // How a surface reads the address off a board post. The two differ only there.
 type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
@@ -571,6 +574,9 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
   /^GET \/v2\/work\/events$/,
+  /^GET \/v2\/work\/seat(\/grants)?$/,
+  /^POST \/v2\/work\/seat\/transfer$/,
+  /^DELETE \/v2\/work\/seat\/grants\/[^/]+$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^PUT \/v2\/labels$/,
@@ -717,6 +723,33 @@ const decodeSegment = (segment: string): string | null => {
 
 const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: string): DurableObjectStub<Mailbox> =>
   env.MAILBOX.get(env.MAILBOX.idFromName(userId));
+
+const publishSeatChange = async (env: Pick<AppEnv, "MAILBOX">, userId: string, seq: number | undefined) => {
+  if (seq !== undefined) await mailboxFor(env, userId).publishWorkChanged({ seq, items: [], threads: [] });
+};
+
+const driverClientName = async (db: AccountDb, clientId: string): Promise<string> =>
+  (await clientFor(db, clientId))?.clientName ?? "an MCP client";
+
+const driverSeatView = async (
+  db: AccountDb,
+  seat: ReturnType<typeof readDriverSeat>,
+): Promise<components["schemas"]["DriverSeat"]> => {
+  if (seat?.clientId == null) return { holder: { kind: "You" }, since: seat?.since ?? 0 };
+  const { clientId, signInId, since } = seat;
+  return { holder: { kind: "ChatAgent", clientId, signInId, clientName: await driverClientName(db, clientId) }, since };
+};
+
+const driverError = async (
+  db: AccountDb,
+  refusal: { status: number; error: string; holderClientId?: string },
+): Promise<Response> =>
+  error(
+    refusal.status,
+    refusal.holderClientId === undefined
+      ? refusal.error
+      : driverRefusalText(await driverClientName(db, refusal.holderClientId)),
+  );
 
 // One file of one artifact, streamed. The request's own headers are handed to R2, so the slice is
 // R2's to compute and a seek in a long track never waits for the bytes before it. The manifest
@@ -3002,7 +3035,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (request.method === "PUT") {
       const input = parseSessionSync(await readJson(request));
       if (!input.ok) return error(400, input.error);
-      await putSession(db, caller, sessionId.value, input.value, deps.now());
+      const seq = await putSession(db, caller, sessionId.value, input.value, deps.now());
+      await publishSeatChange(env, caller.userId, seq);
       return new Response(null, { status: 204 });
     }
     if (request.method !== "DELETE") return error(405, "method not allowed");
@@ -3150,6 +3184,50 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(sent, 201);
   };
 
+  const v2DriverSeat = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    path: readonly string[],
+  ): Promise<Response> => {
+    const { method } = request;
+    const { userId } = caller;
+    const [resource, rawSignInId] = path;
+    if (path.length === 0 && method === "GET") {
+      return json(await driverSeatView(env.ACCOUNT, readDriverSeat(env.DB, userId)));
+    }
+    if (resource === "grants" && path.length === 1 && method === "GET") {
+      const result = listDriverGrants(env.DB, caller);
+      if (!result.ok) return driverError(env.ACCOUNT, result);
+      const [seat, grants] = await Promise.all([
+        driverSeatView(env.ACCOUNT, result.seat),
+        Promise.all(
+          result.grants.map(async (grant) => ({
+            ...grant,
+            clientName: await driverClientName(env.ACCOUNT, grant.clientId),
+          })),
+        ),
+      ]);
+      return json({ seat, grants });
+    }
+    if (resource === "transfer" && path.length === 1 && method === "POST") {
+      const input = SeatTransferSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const result = transferDriverSeat(env.DB, caller, input.data, deps.now());
+      await publishSeatChange(env, userId, result.seq);
+      return result.ok ? json(await driverSeatView(env.ACCOUNT, result.seat)) : driverError(env.ACCOUNT, result);
+    }
+    if (resource === "grants" && path.length === 2 && rawSignInId !== undefined && method === "DELETE") {
+      const signInId = decodeSegment(rawSignInId);
+      if (signInId === null) return error(400, "signInId is not a percent-encoded path segment");
+      const result = revokeDriverGrant(env.DB, caller, signInId, deps.now());
+      if (!result.ok) return driverError(env.ACCOUNT, result);
+      await publishSeatChange(env, userId, result.seq);
+      return json(await driverSeatView(env.ACCOUNT, result.seat));
+    }
+    return error(404, "not found");
+  };
+
   // The tenant half of the API, which is every collection below the device token. The Worker
   // weighed the shape of the address and proved the caller; nothing here reaches back for a
   // binding.
@@ -3165,6 +3243,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
+    if (collection === "work" && rawName === "seat") return v2DriverSeat(request, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
@@ -3824,14 +3903,15 @@ export const createApp = (deps: Deps): App => {
     if (request.headers.get("origin") !== url.origin || cookie === null || !sameSecret(cookie, csrf)) {
       return messagePage(403, "Request refused", "The form did not come from this page. Reload it and try again.");
     }
-    const asked = await pendingAuthorization(env.DB, form.get("request") ?? "", deps.now());
+    const now = deps.now();
+    const asked = await pendingAuthorization(env.DB, form.get("request") ?? "", now);
     if (asked === null) return expired();
     const action = form.get("action");
     if (action !== "approve" && action !== "deny") {
       return messagePage(400, "Bad request", "Choose Connect or Cancel.");
     }
+    if (!(await forgetAuthorization(env.DB, asked.requestId))) return expired();
     if (action === "deny") {
-      await forgetAuthorization(env.DB, asked.requestId);
       return seeOther(
         redirectBack(asked.redirectUri, asked.state, url.origin, {
           error: "access_denied",
@@ -3839,7 +3919,10 @@ export const createApp = (deps: Deps): App => {
         }),
       );
     }
-    const code = await grantCode(env.DB, asked, userId, deps.now());
+    const signIn = { userId, clientId: asked.clientId, signInId: randomToken() };
+    const seq = form.get("driver") === "yes" ? await tenantOf(env, userId).grantDriver(signIn, now) : undefined;
+    const code = await grantCode(env.DB, asked, signIn, now);
+    await publishSeatChange(env, userId, seq);
     return seeOther(redirectBack(asked.redirectUri, asked.state, url.origin, { code }));
   };
 
@@ -3966,7 +4049,8 @@ export const createApp = (deps: Deps): App => {
       collection !== "sessions" &&
       collection !== "artifacts" &&
       collection !== "memories" &&
-      collection !== "webhooks"
+      collection !== "webhooks" &&
+      collection !== "work"
     ) {
       return error(404, "not found");
     }
