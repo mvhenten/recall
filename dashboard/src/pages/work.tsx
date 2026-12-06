@@ -315,7 +315,10 @@ export const WorkPage = () => {
                       style={{ "--work-color": `var(--pm-lane-${(index % 8) + 1})` } as CSSProperties}
                     >
                       <div className="flex items-start justify-between gap-1">
-                        <h2 id={`lane-${lane.id}`} className="font-pm-label leading-pm-title wrap-anywhere">
+                        <h2
+                          id={`lane-${lane.id}`}
+                          className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere"
+                        >
                           {lane.project ? (
                             lane.title
                           ) : (

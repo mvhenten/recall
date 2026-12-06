@@ -11,6 +11,11 @@
   line-height: var(--leading-pm-dense);
 }
 
+.work-column-headings .work-pill,
+.work-tray > :where(p) .work-pill {
+  font-weight: var(--font-weight-pm-heading);
+}
+
 .work-column-headings .work-pill::before,
 .work-tray .work-pill::before {
   content: "";
@@ -38,7 +43,7 @@
 }
 
 .work-card-face .work-pill {
-  font-size: 0.6875rem;
+  font-size: var(--text-xs);
   padding: 0.2rem 0.45rem;
 }
 
@@ -101,7 +106,7 @@
 .work-counters a,
 .work-counters button {
   padding-inline: 0.4rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 
 .work-tray {

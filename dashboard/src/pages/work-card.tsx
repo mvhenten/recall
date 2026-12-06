@@ -162,7 +162,7 @@ export const WorkCard = ({
           {stall.reason !== "None" && <CardTag color="--pm-state-stalled">Stalled</CardTag>}
           {item.state.state === "Blocked" && <CardTag color="--pm-state-blocked">Blocked</CardTag>}
         </div>
-        <h3 className="font-pm-label leading-pm-title wrap-anywhere">{item.title}</h3>
+        <h3 className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">{item.title}</h3>
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span className="wrap-anywhere">{owner}</span>
           {item.kind !== "Task" && <span>{rollupText(rollup)}</span>}
@@ -187,7 +187,12 @@ export const WorkCard = ({
             <>
               <div className="px-3 pt-1.5 text-xs text-muted-foreground">Move to</div>
               {targets.map((column) => (
-                <DropdownMenuItem key={column.columnId} disabled={moving} onSelect={() => move(card, column)}>
+                <DropdownMenuItem
+                  key={column.columnId}
+                  aria-label={`Move to ${column.name}`}
+                  disabled={moving}
+                  onSelect={() => move(card, column)}
+                >
                   {column.name}
                 </DropdownMenuItem>
               ))}
