@@ -191,3 +191,30 @@
     top: 3.5rem;
   }
 }
+
+.work-item-panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: clamp(480px, 40vw, 720px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--pm-radius) 0 0 var(--pm-radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+@media (width < 640px) {
+  .work-item-panel {
+    inset: auto 0 0;
+    width: auto;
+    height: 90dvh;
+    border-radius: var(--pm-radius) var(--pm-radius) 0 0;
+  }
+
+  .work-item-header {
+    touch-action: pan-x pinch-zoom;
+  }
+}

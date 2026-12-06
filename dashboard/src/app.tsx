@@ -89,7 +89,6 @@ const workRoute = createRoute({
 const workItemRoute = createRoute({
   getParentRoute: () => workRoute,
   path: "items/$id",
-  component: () => null,
 });
 const inboxRoute = createRoute({
   getParentRoute: () => root,

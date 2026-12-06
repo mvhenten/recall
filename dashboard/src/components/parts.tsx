@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { useSignedOut } from "../api";
 import { cn, type Tone } from "../lib";
 import { Badge } from "./ui/badge";
@@ -11,14 +11,25 @@ export const PageHeader = ({
   title,
   description,
   actions,
+  headingRef,
+  headingId,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
+  headingId?: string;
 }) => (
   <div className="mb-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
     <div className="min-w-0">
-      <h1 className="text-3xl font-pm-title leading-pm-title tracking-pm-title wrap-anywhere">{title}</h1>
+      <h1
+        ref={headingRef}
+        id={headingId}
+        tabIndex={headingRef ? -1 : undefined}
+        className="text-3xl font-pm-title leading-pm-title tracking-pm-title wrap-anywhere"
+      >
+        {title}
+      </h1>
       {description !== undefined && <p className="mt-1.5 text-muted-foreground">{description}</p>}
     </div>
     {actions !== undefined && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -45,7 +56,7 @@ export const Note = ({ children, tone = "faint" }: { children: ReactNode; tone?:
 
 // What a page draws in place of what it could not read. A lapsed sign-in is fixed by a reload,
 // since only a fresh navigation goes back through Access.
-export const Problem = ({ error }: { error: unknown }) => {
+export const Problem = ({ error, retry }: { error: unknown; retry?: () => void }) => {
   const lapsed = useSignedOut();
   return (
     <Card role="alert" className="max-w-2xl">
@@ -57,9 +68,16 @@ export const Problem = ({ error }: { error: unknown }) => {
           {lapsed ? "Your dashboard sign-in has ended" : "This page could not be read"}
         </p>
         <p className="text-sm text-muted-foreground">{error instanceof Error ? error.message : String(error)}</p>
-        <Button variant="outline" className="justify-self-start" onClick={() => window.location.reload()}>
-          {lapsed ? "Sign in again" : "Reload"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={retry && !lapsed ? retry : () => window.location.reload()}>
+            {lapsed ? "Sign in again" : retry ? "Try again" : "Reload"}
+          </Button>
+          {retry && !lapsed && (
+            <Button asChild variant="ghost">
+              <a href="https://github.com/mvhenten/recall/issues/new">Report an issue</a>
+            </Button>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

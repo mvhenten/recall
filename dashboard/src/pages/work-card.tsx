@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { EllipsisIcon } from "lucide-react";
-import { type CSSProperties, useId, useState } from "react";
+import { type CSSProperties, type MouseEvent, useId, useRef, useState } from "react";
 import type { Schemas } from "../api";
 import { Button } from "../components/ui/button";
 import {
@@ -17,7 +17,7 @@ export type WorkColumn = Schemas["BoardColumn"];
 export type MoveCard = (card: WorkCardData, column: WorkColumn) => void;
 
 const kindColors = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
-const stallReasons = {
+export const stallReasons = {
   WaitingOnQuestion: "Waiting on a question",
   PastReviewDate: "Past review date",
   NoMovement: "No movement",
@@ -25,10 +25,14 @@ const stallReasons = {
 
 export const rollupText = ({ metTasks, allTasks }: Schemas["Rollup"]) => `${metTasks} of ${allTasks} tasks met`;
 
-const CardTag = ({ color, children }: { color: string; children: string }) => (
+export const WorkTag = ({ color, children }: { color: string; children: string }) => (
   <span className="work-pill" style={{ "--work-color": `var(${color})` } as CSSProperties}>
     {children}
   </span>
+);
+
+export const WorkKind = ({ kind }: { kind: Schemas["ItemLevel"] }) => (
+  <WorkTag color={kindColors[kind]}>{kind}</WorkTag>
 );
 
 const CardDetail = ({
@@ -40,7 +44,7 @@ const CardDetail = ({
   card: WorkCardData;
   projectId?: string;
   titleOf: (itemId: string) => string | undefined;
-  onOpen?: () => void;
+  onOpen: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => {
   const { item, stall, references, openQuestions, memberships, lastMovementAt } = card;
   const parent =
@@ -64,6 +68,7 @@ const CardDetail = ({
         <Link
           to="/work/items/$id"
           params={{ id: parent }}
+          resetScroll={false}
           onClick={onOpen}
           search
           className="w-fit underline underline-offset-2"
@@ -116,7 +121,7 @@ export const WorkCard = ({
   card: WorkCardData;
   projectId?: string;
   titleOf: (itemId: string) => string | undefined;
-  onOpen?: () => void;
+  onOpen: (opener: HTMLAnchorElement) => void;
   columns: WorkColumn[];
   driver: boolean;
   moving: boolean;
@@ -138,6 +143,12 @@ export const WorkCard = ({
   const targets = allowed ? columns.filter((column) => canMoveTo(card, column)) : [];
   const [detail, setDetail] = useState(false);
   const detailId = useId();
+  const face = useRef<HTMLAnchorElement>(null);
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (face.current && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      onOpen(face.current);
+    }
+  };
 
   return (
     <article
@@ -149,18 +160,21 @@ export const WorkCard = ({
       }}
     >
       <Link
+        ref={face}
+        data-work-item={item.itemId}
         to="/work/items/$id"
         params={{ id: item.itemId }}
-        onClick={onOpen}
+        resetScroll={false}
+        onClick={open}
         search
         draggable={false}
         aria-describedby={detailId}
         className="work-card-face"
       >
         <div className="flex flex-wrap gap-1.5 pr-8">
-          <CardTag color={kindColors[item.kind]}>{item.kind}</CardTag>
-          {stall.reason !== "None" && <CardTag color="--pm-state-stalled">Stalled</CardTag>}
-          {item.state.state === "Blocked" && <CardTag color="--pm-state-blocked">Blocked</CardTag>}
+          <WorkKind kind={item.kind} />
+          {stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
+          {item.state.state === "Blocked" && <WorkTag color="--pm-state-blocked">Blocked</WorkTag>}
         </div>
         <h3 className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">{item.title}</h3>
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -201,7 +215,7 @@ export const WorkCard = ({
         </DropdownMenuContent>
       </DropdownMenu>
       <div id={detailId} className={cn("work-card-detail", detail && "work-card-detail-open")}>
-        <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={onOpen} />
+        <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={open} />
       </div>
       {error && (
         <p role="alert" className="px-3 pb-3 text-xs wrap-anywhere">
