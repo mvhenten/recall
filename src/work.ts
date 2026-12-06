@@ -129,6 +129,8 @@ export const readDriverSeat = (tx: TenantDb | TenantTx, userId: string) =>
     .where(eq(workDriverSeat.userId, userId))
     .get();
 
+export type DriverSeatRow = ReturnType<typeof readDriverSeat>;
+
 export const eligibleDriverGrant = (tx: TenantTx, userId: string, signInId: string) =>
   tx
     .select({ clientId: workDriverGrants.clientId })
@@ -204,6 +206,9 @@ export type WorkWrite<T> =
   | { ok: true; value: T; change: WorkChange | null }
   | Refusal
   | (Refusal & { change: WorkChange });
+
+export const withEvidence = (denied: Refusal, evidence: number | undefined) =>
+  evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -908,6 +913,17 @@ export const placeItem = (
 
 type StoredNote = Omit<Note, "author"> & { author: ResolvedParty };
 
+export const writeNote = (
+  tx: TenantTx,
+  key: ItemKey,
+  actor: Actor,
+  { kind, text }: Pick<NoteCreate, "kind" | "text">,
+  now: number,
+): StoredNote => {
+  const seq = appendTimeline(tx, key, actor, now, [{ entry: "Note", kind, text }]);
+  return { itemId: key.itemId, seq, kind, text, author: actor.party, asDriver: actor.asDriver, createdAt: now };
+};
+
 export const appendNote = (
   db: TenantDb,
   caller: Caller,
@@ -919,17 +935,13 @@ export const appendNote = (
     const { userId } = caller;
     const key = { userId, itemId };
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const refuse = (status: Refusal["status"], error: string) => {
-      const denied = refusal(status, error);
-      return evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
-    };
     const item = readItem(tx, key);
-    if (item === undefined) return refuse(404, `no item ${itemId}`);
+    if (item === undefined) return withEvidence(refusal(404, `no item ${itemId}`), evidence);
 
     const party = resolveParty(tx, caller, sessionId);
     const driverChoice = kind === "Choice" && item.owner?.kind === "you";
     if (kind === "Choice" && !driverChoice && !ownsOrDirects(item, party)) {
-      return refuse(403, "only the item's owner or foreman writes Choice notes (N3)");
+      return withEvidence(refusal(403, "only the item's owner or foreman writes Choice notes (N3)"), evidence);
     }
     const sessionLed = item.kind === "Story" ? item.foremanId !== null : item.owner?.kind === "session";
     const ancestorAuthority =
@@ -937,17 +949,19 @@ export const appendNote = (
       (sessionLed || party.partyKind === "session") &&
       ancestorsOf(tx, key).some((ancestor) => ownsOrDirects(ancestor, party));
     if (kind === "Supervisor" && !ancestorAuthority && !sessionLed && party.partyKind === "session") {
-      return refuse(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)");
+      return withEvidence(
+        refusal(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)"),
+        evidence,
+      );
     }
     const asDriver = kind === "Decision" || driverChoice || (kind === "Supervisor" && sessionLed && !ancestorAuthority);
     if (asDriver) {
-      const refusal = checkDriver(tx, caller, sessionId);
-      if (refusal !== null) return refuse(refusal.status, refusal.error);
+      const denied = checkDriver(tx, caller, sessionId);
+      if (denied !== null) return withEvidence(denied, evidence);
     }
-    const seq = appendTimeline(tx, key, { party, asDriver, sessionId }, now, [{ entry: "Note", kind, text }]);
     return {
       ok: true,
-      value: { itemId, seq, kind, text, author: party, asDriver, createdAt: now },
+      value: writeNote(tx, key, { party, asDriver, sessionId }, { kind, text }, now),
       change: { seq: evidence ?? bumpWorkChangeSeq(tx, userId), items: [itemId], threads: [] },
     };
   });
