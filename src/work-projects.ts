@@ -5,7 +5,7 @@ import type { Caller } from "./device";
 import { workItems, workProjectItems, workProjects, workStoryEpics, workTaskParents } from "./schema/work";
 import { jsonEach } from "./store";
 import { epochOf, isoOf } from "./v2";
-import { bumpWorkChangeSeq, newId, resolveParty, type WorkWrite, workRefusal } from "./work";
+import { bumpWorkChangeSeq, newId, resolveParty, type WorkWrite, workAncestry, workRefusal } from "./work";
 
 type Project = components["schemas"]["Project"];
 type ProjectLane = components["schemas"]["ProjectLane"];
@@ -21,18 +21,23 @@ const projectView = ({ projectId, name, startsAt, endsAt, state, createdAt }: Pr
 });
 
 // UNION gives the project's content set semantics even when a descendant is a direct member too.
-const projectContent = (userId: string, roots: SQL) => sql`
-  content(project_id, item_id) AS (
+export const projectContent = (userId: string, roots: SQL) => sql`
+  content(root_id, item_id) AS (
     ${roots}
     UNION
-    SELECT content.project_id, tasks.item_id
+    SELECT content.root_id, tasks.item_id
     FROM content JOIN ${workTaskParents} AS tasks ON tasks.parent_item_id = content.item_id
     WHERE tasks.user_id = ${userId}
     UNION
-    SELECT content.project_id, stories.item_id
+    SELECT content.root_id, stories.item_id
     FROM content JOIN ${workStoryEpics} AS stories ON stories.epic_item_id = content.item_id
     WHERE stories.user_id = ${userId}
   )
+`;
+
+export const rollupColumns = sql`
+  COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state = 'DoneMet') AS metTasks,
+  COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state <> 'DoneDropped') AS allTasks
 `;
 
 const contentOf = (tx: TenantTx, userId: string, roots: string[]): string[] =>
@@ -64,10 +69,9 @@ export const listProjects = (
       ), ${projectContent(userId, roots)}
       SELECT projects.user_id AS userId, projects.project_id AS projectId, projects.name,
         projects.starts_at AS startsAt, projects.ends_at AS endsAt, projects.state, projects.created_at AS createdAt,
-        COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state = 'DoneMet') AS metTasks,
-        COUNT(*) FILTER (WHERE items.kind = 'Task') AS allTasks
+        ${rollupColumns}
       FROM projects
-      LEFT JOIN content ON content.project_id = projects.project_id
+      LEFT JOIN content ON content.root_id = projects.project_id
       LEFT JOIN ${workItems} AS items ON items.user_id = ${userId} AND items.item_id = content.item_id
       GROUP BY projects.project_id
       ORDER BY projects.created_at DESC, projects.project_id
@@ -163,19 +167,9 @@ export const archiveProject = (
     };
   });
 
-const ancestryOf = (db: TenantDb, { userId, projectId }: ProjectRow, itemIds: string[]) =>
+const ancestryOf = (db: TenantTx, { userId, projectId }: ProjectRow, itemIds: string[]) =>
   db.all<{ itemId: string; ancestorId: string; title: string; direct: 0 | 1 }>(sql`
-    WITH RECURSIVE ancestors(item_id, ancestor_id, depth) AS (
-      SELECT item_id, item_id, 0 FROM ${workItems} WHERE user_id = ${userId} AND item_id IN ${jsonEach(itemIds)}
-      UNION ALL
-      SELECT ancestors.item_id, tasks.parent_item_id, ancestors.depth + 1
-      FROM ancestors JOIN ${workTaskParents} AS tasks ON tasks.item_id = ancestors.ancestor_id
-      WHERE tasks.user_id = ${userId}
-      UNION ALL
-      SELECT ancestors.item_id, stories.epic_item_id, ancestors.depth + 1
-      FROM ancestors JOIN ${workStoryEpics} AS stories ON stories.item_id = ancestors.ancestor_id
-      WHERE stories.user_id = ${userId}
-    )
+    WITH RECURSIVE ${workAncestry(userId, itemIds)}
     SELECT ancestors.item_id AS itemId, ancestors.ancestor_id AS ancestorId, items.title,
       members.item_id IS NOT NULL AS direct
     FROM ancestors

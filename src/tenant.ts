@@ -5,7 +5,7 @@ import type { ArtifactListInput, ArtifactRecord, ArtifactVersionRecord } from ".
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "./db";
 import type { Caller } from "./device";
 import { migrateDurableObject } from "./durable-migrate";
-import type { InboxPage, InboxResult } from "./inbox";
+import type { InboxResult } from "./inbox";
 import type { Env } from "./index";
 import type { ToolCall, ToolResult } from "./mcp";
 import { workDriverGrants } from "./schema/work";
@@ -52,7 +52,6 @@ import {
   searchArtifacts,
   setCommentStatus,
   type TrimVersion,
-  unreadInbox,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
 import { bumpWorkChangeSeq } from "./work";
@@ -206,10 +205,6 @@ export class Tenant extends DurableObject<Env> {
 
   inboxPost(caller: Caller, input: unknown, now: number): ReturnType<typeof postInbox> {
     return postInbox(this.db, caller, input, now);
-  }
-
-  inboxUnread(userId: string, input: unknown, now: number): Promise<InboxResult<InboxPage>> {
-    return unreadInbox(this.db, userId, input, now);
   }
 
   inboxMarkRead(userId: string, input: unknown, now: number): Promise<InboxResult<{ updated: number }>> {
