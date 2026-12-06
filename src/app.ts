@@ -112,9 +112,9 @@ import {
   type InboxPage,
   type InboxResult,
   parseInboxThread,
+  parseQuery,
   parseThreadBatch,
-  parseThreadList,
-  parseThreadRead,
+  ThreadListQuerySchema,
 } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
@@ -1164,7 +1164,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (segment === "threads") {
       if (request.method !== "GET") return error(405, "method not allowed");
-      const query = parseThreadList(url.searchParams);
+      const query = parseQuery(url.searchParams, ThreadListQuerySchema);
       if (!query.ok) return inboxResponse(query);
       return inboxResponse(await listInboxThreads(env.DB, env.ACCOUNT, caller, query.value));
     }
@@ -1176,7 +1176,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      const context = parseThreadRead(url.searchParams);
+      const context = parseQuery(url.searchParams, ThreadReadContextSchema);
       if (!context.ok) return inboxResponse(context);
       return inboxResponse(
         await inboxThread(env.DB, env.ACCOUNT, caller, { id: Number(segment) }, context.value.session_id),
