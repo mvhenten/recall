@@ -940,8 +940,7 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
   if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
-// Every reply to a question with a wake address sends one signed delivery per registered webhook.
-// The reply commits first, so a failed delivery stays in the delivery log without failing the post.
+// The post commits before any signed wake delivery. Failed deliveries are logged.
 const postToInbox = async (
   env: TenantEnv,
   caller: Caller,
@@ -952,13 +951,13 @@ const postToInbox = async (
   const { userId } = caller;
   const posted = await postInbox(db, caller, input, now);
   if (!posted.ok) return posted;
-  const { message, question, change } = posted.value;
+  const { message, wake, change } = posted.value;
   await publishInboxChange(env, userId, change);
-  if (question && question.sessionId !== null) {
+  if (wake) {
     const payload: AnswerPosted = {
       type: "answer.posted",
       timestamp: new Date(message.createdAt).toISOString(),
-      data: { sessionId: question.sessionId, questionId: question.id, answerId: message.id },
+      data: { ...wake, answerId: message.id },
     };
     const body = JSON.stringify(payload);
     await Promise.all(
