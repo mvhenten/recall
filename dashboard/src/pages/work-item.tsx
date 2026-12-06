@@ -556,7 +556,8 @@ export const WorkItemPanel = ({
                 maxLength={200}
                 save={
                   detail &&
-                  ((title) => patchItem(itemId, { kind: detail.item.kind, itemVersion: detail.item.itemVersion, title }))
+                  ((title) =>
+                    patchItem(itemId, { kind: detail.item.kind, itemVersion: detail.item.itemVersion, title }))
                 }
               />
             </div>
