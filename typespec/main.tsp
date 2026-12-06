@@ -647,8 +647,6 @@ model InboxPostFields {
   subject: InboxSubject;
   body: InboxBody;
   link?: InboxLink;
-  @doc("The retained message this one replies to. A missing or expired one is a 404.")
-  reply_to?: InboxId;
 }
 
 @extension("additionalProperties", false)
@@ -656,8 +654,17 @@ model InboxPostFields {
 model InboxMessagePost {
   ...InboxPostFields;
   kind?: "message";
+}
 
-  @doc("Requires reply_to. When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model InboxReplyPost {
+  ...InboxPostFields;
+  kind?: "message";
+  @doc("The retained message this one replies to. A missing or expired one is a 404.")
+  reply_to: InboxId;
+  session_id?: InboxSessionId;
+  @doc("When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.")
   as?: "answer" | "reply";
 }
 
@@ -667,6 +674,7 @@ model InboxMessagePost {
 model InboxQuestionPost {
   ...InboxPostFields;
   kind: "question";
+  reply_to?: InboxId;
   session_id?: InboxSessionId;
   target?: QuestionTarget;
   about?: ItemId;
@@ -674,6 +682,7 @@ model InboxQuestionPost {
 
 union InboxPost {
   InboxMessagePost,
+  InboxReplyPost,
   InboxQuestionPost,
 }
 
@@ -3305,7 +3314,7 @@ interface WorkOperations<Mount = void> {
   @doc("Withdraw an unanswered question as its sender. A repeat succeeds.")
   @post
   @route("/inbox/{id}/withdraw")
-  op withdrawQuestion(@path id: InboxId): InboxMessage | Refusal;
+  op withdrawQuestion(@path id: InboxId, @query session_id?: InboxSessionId): InboxMessage | Refusal;
 
   @doc("Record the sender's or target's read receipt for this thread.")
   @post
