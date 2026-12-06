@@ -358,7 +358,7 @@ describe("the user inbox", () => {
   it("orders pages, shares acknowledgements, and keeps newer messages unread", async () => {
     const userId = crypto.randomUUID();
     const tenant = storeOf(userId);
-    for (let n = 0; n < 4; n++) value(await tenant.inboxPost(userId, post, NOW));
+    for (let n = 0; n < 4; n++) value(await tenant.inboxPost(caller(userId), post, NOW));
     const first = value(await tenant.inboxUnread(userId, { limit: 2 }, NOW));
     expect(first.messages.map((m) => m.id)).toEqual([1, 2]);
     expect(first.nextCursor).toBe(2);
@@ -392,11 +392,11 @@ describe("the user inbox", () => {
       { ...post, link: `https://example.com/${"é".repeat(1024)}` },
       { ...post, userId: "other" },
     ])
-      expect(await tenant.inboxPost(userId, invalid, NOW)).toMatchObject({ ok: false, status: 400 });
+      expect(await tenant.inboxPost(caller(userId), invalid, NOW)).toMatchObject({ ok: false, status: 400 });
     expect(
       value(
         await tenant.inboxPost(
-          userId,
+          caller(userId),
           { sender: "é".repeat(32), subject: "é".repeat(80), body: "é".repeat(2048), link: "https://example.com" },
           NOW,
         ),
@@ -421,7 +421,7 @@ describe("the user inbox", () => {
     const userId = crypto.randomUUID();
     const tenant = storeOf(userId);
     for (let n = 0; n < 20; n++)
-      value(await tenant.inboxPost(userId, { ...post, body: `${"\u0001".repeat(4095)}x` }, NOW));
+      value(await tenant.inboxPost(caller(userId), { ...post, body: `${"\u0001".repeat(4095)}x` }, NOW));
     const page = value(await tenant.inboxUnread(userId, { limit: 20 }, NOW));
     expect(page.messages.length).toBeGreaterThan(0);
     expect(page.messages.length).toBeLessThan(20);
@@ -432,19 +432,19 @@ describe("the user inbox", () => {
   it("purges expiry, retains allocation across eviction and deletion, and isolates users", async () => {
     const userId = crypto.randomUUID();
     const tenant = storeOf(userId);
-    value(await tenant.inboxPost(userId, post, NOW));
+    value(await tenant.inboxPost(caller(userId), post, NOW));
     const expiredAt = NOW + 30 * 86400000;
     expect(value(await tenant.inboxUnread(userId, {}, expiredAt)).messages).toEqual([]);
     expect(await tenant.inboxMarkRead(userId, { id: 1 }, expiredAt)).toMatchObject({ ok: false, status: 404 });
     await evictDurableObject(tenant);
-    expect(value(await storeOf(userId).inboxPost(userId, post, expiredAt)).message.id).toBe(2);
+    expect(value(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).message.id).toBe(2);
     await tenantRows(userId, "DELETE FROM inbox_messages WHERE user_id = ?1", userId);
-    expect(value(await storeOf(userId).inboxPost(userId, post, expiredAt)).message.id).toBe(3);
+    expect(value(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).message.id).toBe(3);
     await inStore(userId, async (db) => {
       const { postInbox, unreadInbox, markInboxRead } = await import("../src/store");
       expect(value(await unreadInbox(db, "other", {}, NOW)).messages).toEqual([]);
       expect(await markInboxRead(db, "other", { id: 3 }, NOW)).toMatchObject({ ok: false, status: 404 });
-      expect(value(await postInbox(db, "other", post, NOW)).message.id).toBe(1);
+      expect(value(await postInbox(db, caller("other"), post, NOW)).message.id).toBe(1);
     });
   });
 
@@ -452,10 +452,10 @@ describe("the user inbox", () => {
     const userId = crypto.randomUUID();
     await inStore(userId, async (db) => {
       const { postInbox, markInboxRead, unreadInbox } = await import("../src/store");
-      for (let n = 0; n < 1000; n++) value(await postInbox(db, userId, post, NOW));
-      expect(await postInbox(db, userId, post, NOW)).toMatchObject({ ok: false, status: 429 });
+      for (let n = 0; n < 1000; n++) value(await postInbox(db, caller(userId), post, NOW));
+      expect(await postInbox(db, caller(userId), post, NOW)).toMatchObject({ ok: false, status: 429 });
       value(await markInboxRead(db, userId, { id: 2 }, NOW));
-      expect(value(await postInbox(db, userId, post, NOW)).message.id).toBe(1001);
+      expect(value(await postInbox(db, caller(userId), post, NOW)).message.id).toBe(1001);
       expect(await markInboxRead(db, userId, { id: 2 }, NOW)).toMatchObject({ ok: false, status: 404 });
       expect(value(await unreadInbox(db, userId, {}, NOW)).messages[0]?.id).toBe(1);
     });
@@ -466,7 +466,9 @@ describe("the user inbox", () => {
       userId,
     );
     const expiredAt = NOW + 30 * 86400000;
-    expect(value(await storeOf(userId).inboxPost(userId, post, expiredAt)).message.id).toBe(Number.MAX_SAFE_INTEGER);
-    expect(await storeOf(userId).inboxPost(userId, post, expiredAt)).toMatchObject({ ok: false, status: 429 });
+    expect(value(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).message.id).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+    expect(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).toMatchObject({ ok: false, status: 429 });
   });
 });
