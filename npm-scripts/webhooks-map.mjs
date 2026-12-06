@@ -10,15 +10,21 @@ import { fileURLToPath } from "node:url";
 const file = join(dirname(fileURLToPath(import.meta.url)), "..", "typespec", "generated", "openapi.json");
 const document = JSON.parse(readFileSync(file, "utf8"));
 
-const { WorkEventBellType, AnswerPosted } = document.components.schemas;
+const { WorkEventBellType, AnswerPosted, ArtifactCommented } = document.components.schemas;
 const [answerPosted] = AnswerPosted.properties.type.enum;
-const events = [...WorkEventBellType.enum, answerPosted];
+const commented = ArtifactCommented.properties.type.enum;
+const events = [...WorkEventBellType.enum, answerPosted, ...commented];
+const payloadOf = (event) => {
+  if (event === answerPosted) return "AnswerPosted";
+  return commented.includes(event) ? "ArtifactCommented" : "WorkEventBell";
+};
 
 const header = (name, description) => ({ name, in: "header", required: true, description, schema: { type: "string" } });
 
 document.webhooks = Object.fromEntries(
   events.map((event) => {
-    const schema = event === answerPosted ? "AnswerPosted" : "WorkEventBell";
+    const schema = payloadOf(event);
+
     const operationId = event.replace(/\.(\w)/, (_, letter) => letter.toUpperCase());
     return [
       event,

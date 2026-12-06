@@ -20,6 +20,9 @@ export const DASHBOARD_AUDIENCE = "recall-test-aud";
 export const ARTIFACT_HOSTNAME = "artifact.recall.test";
 export const ARTIFACT_AUDIENCE = "recall-test-artifact-aud";
 
+// The Worker secret that signs view and upload tokens; the test config binds the same value.
+export const SITE_KEY = "recall-test-site-key";
+
 // The email share application's audience, which is not the artifact host's: an assertion minted by
 // the host's own application must not open a share, and a test proves that by signing for the
 // wrong one of these two.
@@ -83,6 +86,7 @@ export interface Hit {
 export interface PublishFile {
   path: string;
   body: string | Uint8Array;
+  contentType?: string;
 }
 
 // What a publish sends, with everything the CLI fills in by default already filled in, so a test
@@ -297,6 +301,7 @@ export const harness = async ({
             bucket: env.ARTIFACTS,
             dashboard: `${ORIGIN}/`,
             sharing: sharing === "off" ? null : { verify: accessVerifier(source, ISSUER, ARTIFACT_SHARE_AUDIENCE) },
+            siteKey: SITE_KEY,
           },
     mcpHost: { verify: accessVerifier(source, ISSUER, MCP_AUDIENCE) },
     embedder,
@@ -335,6 +340,15 @@ export const harness = async ({
       }),
       env,
     );
+
+  // A browser opening an address: a site's address answers a redirect to its view address, which a
+  // browser follows with no Access cookie, so the second request carries no assertion.
+  const openArtifact = async (path: string, assertion: string | null, init: RequestInit = {}): Promise<Response> => {
+    const first = await sendToArtifactHost(path, assertion, init);
+    const location = first.headers.get("location") ?? "";
+    if (first.status !== 302 || !location.startsWith("/view/")) return first;
+    return sendToArtifactHost(location, null);
+  };
 
   // Both share lanes answer on the artifact hostname under one of two prefixes, and the guard is
   // what keeps a test from reaching the host's own addresses through this helper by mistake. The
@@ -444,7 +458,11 @@ export const harness = async ({
           description: input.description ?? "",
           read: input.read ?? "private",
           write: input.write ?? "owner",
-          files: sized.map((file) => ({ path: file.path, bytes: file.blob.size })),
+          files: sized.map((file) => ({
+            path: file.path,
+            bytes: file.blob.size,
+            ...(file.contentType === undefined ? {} : { contentType: file.contentType }),
+          })),
         }),
       );
       for (const file of sized) form.append("file", file.blob, file.path);
@@ -709,6 +727,7 @@ export const harness = async ({
     requestDevice,
     send,
     sendToArtifactHost,
+    openArtifact,
     sendToSharePrefix,
     shareAssertionFor,
     rpc,

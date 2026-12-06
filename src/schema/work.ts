@@ -176,7 +176,10 @@ export const workChangeSeq = sqliteTable("work_change_seq", {
 });
 
 type WorkEvent = components["schemas"]["WorkEvent"];
-type WorkEventData = components["schemas"]["AnswerPostedData"] | components["schemas"]["WorkEventBellData"];
+type WorkEventData =
+  | components["schemas"]["AnswerPostedData"]
+  | components["schemas"]["ArtifactCommentedData"]
+  | components["schemas"]["WorkEventBellData"];
 
 export const workEvents = sqliteTable(
   "work_events",

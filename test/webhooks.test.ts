@@ -399,7 +399,14 @@ describe("/openapi.json", () => {
     expect(document.openapi).toBe("3.1.0");
     const events = document.components.schemas.WorkEventBellType?.enum ?? [];
     expect(events).toHaveLength(17);
-    expect(Object.keys(document.webhooks).sort()).toEqual([...events, "answer.posted"].sort());
+    expect(Object.keys(document.webhooks).sort()).toEqual(
+      [...events, "answer.posted", "comment.posted", "comment.replied"].sort(),
+    );
+    for (const event of ["comment.posted", "comment.replied"]) {
+      expect(document.webhooks[event]?.post.requestBody.content["application/json"]?.schema.$ref).toBe(
+        "#/components/schemas/ArtifactCommented",
+      );
+    }
     for (const event of events) {
       expect(document.webhooks[event]?.post.requestBody.content["application/json"]?.schema.$ref).toBe(
         "#/components/schemas/WorkEventBell",

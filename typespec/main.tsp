@@ -885,6 +885,8 @@ union WorkEventBellType {
 union WebhookEvent {
   WorkEventBellType,
   "answer.posted",
+  "comment.posted",
+  "comment.replied",
 }
 
 @doc("Absolute HTTPS URL, at most 2048 UTF-8 bytes.")
@@ -967,6 +969,29 @@ model AnswerPosted {
   timestamp: utcDateTime;
 
   data: AnswerPostedData;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactCommentedData {
+  @doc("The session that published the version, which the receiver wakes.")
+  sessionId: InboxSessionId;
+
+  name: string;
+  artifactVersion: int32;
+  artifactCommentId: string;
+}
+
+@doc("The body of a comment.posted or comment.replied delivery, in the Standard Webhooks shape. The event goes to the session that published the commented version.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactCommented {
+  type: "comment.posted" | "comment.replied";
+
+  @doc("When the comment or the reply was posted.")
+  timestamp: utcDateTime;
+
+  data: ArtifactCommentedData;
 }
 
 @extension("additionalProperties", false)
@@ -1114,11 +1139,11 @@ namespace Usage {
   };
 }
 
-const maxCommentBody = 8000;
+const maxCommentBody = 32768;
 const maxQuoteExact = 2000;
 const maxQuoteContext = 200;
-const maxFilePath = 200;
-const maxArtifactFiles = 50;
+const maxFilePath = 512;
+const maxArtifactFiles = 200;
 const maxReviewPage = 50;
 const maxReviewCursor = 2048;
 
@@ -1139,6 +1164,9 @@ model ArtifactVersionFile {
   path: string;
   bytes: safeint;
   contentType: string;
+
+  @doc("A /view/ address minted for the caller, valid 12 hours.")
+  url: string;
 }
 
 @extension("additionalProperties", false)
@@ -1162,8 +1190,7 @@ model ArtifactVersion {
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ArtifactVersionList {
-  @doc("Newest first, current version included.")
-  @maxItems(10)
+  @doc("Newest first, current version included. Every version stays until the artifact is unpublished.")
   versions: ArtifactVersion[];
 }
 
@@ -1276,6 +1303,9 @@ model ArtifactCommentCreate {
   body: string;
 
   quote?: ArtifactQuote;
+
+  @doc("The commenter's own session. A comment never wakes the session that wrote it.")
+  sessionId?: InboxSessionId;
 }
 
 @extension("additionalProperties", false)
@@ -1284,6 +1314,9 @@ model ArtifactReplyCreate {
   @minLength(1)
   @maxLength(maxCommentBody)
   body: string;
+
+  @doc("The replier's own session. A reply never wakes the session that wrote it.")
+  sessionId?: InboxSessionId;
 }
 
 @extension("additionalProperties", false)
@@ -1841,11 +1874,17 @@ model LinkShareCreate {
 
   @doc("Retire a live link to mint this one. False refuses with 409 where a live link is held.")
   replace?: boolean = true;
+
+  @doc("ISO 8601 with an offset, at most 365 days out. Absent, 30 days.")
+  expiresAt?: offsetDateTime;
 }
 
 model EmailShareCreate {
   mode: "email";
   address: string;
+
+  @doc("ISO 8601 with an offset, at most 365 days out. Absent, 30 days.")
+  expiresAt?: offsetDateTime;
 }
 
 model InviteCreate {
@@ -2140,6 +2179,68 @@ interface Labels extends LabelsOperations {}
 @route("/api/v2/labels")
 interface DashboardLabels extends LabelsOperations {}
 
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactManifestFile {
+  @doc("Segments joined by /, no leading /, no empty, . or .. segment, no NUL or control character, at most 512 UTF-8 bytes. Case is kept.")
+  @maxLength(maxFilePath)
+  path: string;
+
+  @doc("A media type without parameters. Absent, the extension decides.")
+  contentType?: string;
+
+  @doc("Exact byte length of the part that carries this file.")
+  bytes: safeint;
+}
+
+@doc("A file copied from the version being replaced. No part carries it.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactKeptFile {
+  @maxLength(maxFilePath)
+  path: string;
+
+  keep: true;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactManifest {
+  @doc("site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order.")
+  type: ArtifactType;
+
+  title: string;
+  description: string;
+  read: "private" | "account";
+  write: "owner" | "account";
+
+  @doc("Entry file first. Parts follow the manifest in this order.")
+  @minItems(1)
+  @maxItems(maxArtifactFiles)
+  files: (ArtifactManifestFile | ArtifactKeptFile)[];
+}
+
+model ArtifactPublishBody {
+  manifest: HttpPart<ArtifactManifest>;
+  files: HttpPart<File>[];
+}
+
+@doc("A short-lived credential that sends one artifact's files to PUT /v2/artifacts/{name} from a shell.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactUploadTicket {
+  name: string;
+
+  @doc("https://<hostname>/v2/artifacts/<name>")
+  uploadUrl: string;
+
+  @doc("The bearer token PUT /v2/artifacts/{name} takes for this name until expiresAt.")
+  uploadToken: string;
+
+  @doc("Epoch milliseconds, UTC. Fifteen minutes after the ticket is minted.")
+  expiresAt: safeint;
+}
+
 interface ArtifactsOperations<Mount = void> {
   @doc("The artifacts this account publishes. `q` searches name, title and description in one page.")
   @get
@@ -2149,6 +2250,10 @@ interface ArtifactsOperations<Mount = void> {
     @query sort?: "newest" | "name" | "largest",
     @query cursor?: string,
     @query shares?: boolean,
+
+    @doc("Only artifacts with a version this session published.")
+    @query
+    sessionId?: InboxSessionId,
   ): ArtifactListing | Refusal;
 
   @get
@@ -2188,7 +2293,20 @@ interface ArtifactsOperations<Mount = void> {
 
 @useAuth(BearerAuth)
 @route("/v2/artifacts")
-interface Artifacts extends ArtifactsOperations {}
+interface Artifacts extends ArtifactsOperations {
+  @doc("Publish an artifact: a manifest part, then one part per file in manifest order. Takes a device token, a connector access token or an upload token from recall_publish_ticket.")
+  @put
+  @route("/{name}")
+  op publish(
+    @path name: string,
+    @query replace?: boolean,
+    @header contentType: "multipart/form-data",
+    @multipartBody body: ArtifactPublishBody,
+  ): ArtifactRecord | {
+    @statusCode statusCode: 400 | 401 | 403 | 404 | 409 | 413;
+    @body problem: Problem;
+  };
+}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
 @route("/api/v2/artifacts")
@@ -2239,7 +2357,9 @@ interface DashboardArtifacts extends ArtifactsOperations {}
 @@TypeSpec.OpenAPI.operationId(DashboardLabels.write, "dashboardWriteLabels");
 @@TypeSpec.OpenAPI.operationId(Artifacts.list, "listArtifacts");
 @@TypeSpec.OpenAPI.operationId(DashboardArtifacts.list, "dashboardListArtifacts");
+@@TypeSpec.OpenAPI.operationId(Artifacts.publish, "publishArtifact");
 @@TypeSpec.OpenAPI.operationId(Artifacts.read, "readArtifact");
+
 @@TypeSpec.OpenAPI.operationId(DashboardArtifacts.read, "dashboardReadArtifact");
 @@TypeSpec.OpenAPI.operationId(Artifacts.shares, "listArtifactShares");
 @@TypeSpec.OpenAPI.operationId(DashboardArtifacts.shares, "dashboardListArtifactShares");

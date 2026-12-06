@@ -28,7 +28,7 @@ export const RAW_VIEW = "raw";
 // Where the page sits and who is reading it. Every address the module draws is built from `base`:
 // an owner's page passes `/a/<name>` and a shared page passes `/link/<token>` or `/email/<id>`, so
 // the three are values of one parameter rather than three cases.
-// `editable` is true for the owner of a document on its own address, and only then does a page
+// `editable` is true for an account that can write a document, on its own address, and only then does a page
 // draw the Edit control.
 export interface ArtifactChrome {
   base: string;
@@ -124,6 +124,9 @@ a{color:var(--accent)}
 .EasyMDEContainer .CodeMirror,.editor-toolbar,.editor-preview{background:var(--surface);color:var(--ink);border-color:var(--line2)}
 .editor-toolbar button{color:var(--ink)}
 .CodeMirror-cursor{border-color:var(--ink)}
+.afiles{width:100%;border-collapse:collapse;font:400 .85rem/1.5 var(--mono)}
+.afiles th,.afiles td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.afiles th{color:var(--dim);font-weight:600}
 @media (min-width:48rem){.wrap{padding-left:1.5rem;padding-right:1.5rem}}`;
 
 interface Frame {
@@ -521,5 +524,37 @@ export const shareNotice = (refusal: ShareRefusal): Response => {
     column: "",
     pinned: "",
     referrer: "no-referrer",
+  });
+};
+
+export const FILES_VIEW = "files";
+
+// recall's own listing of every file one artifact holds, under any base an artifact answers on. Each
+// row links to the file's own address under that base.
+export const filesPage = (record: ArtifactRecord, chrome: ArtifactChrome): Response => {
+  const { audience } = chrome;
+  const rows = record.files
+    .map((file) => {
+      const address = `${chrome.base}/${FILE_SEGMENT}/${file.path.split("/").map(encodeURIComponent).join("/")}`;
+      return `<tr><td><a href="${escapeHtml(address)}">${escapeHtml(file.path)}</a></td><td>${escapeHtml(
+        sizeText(file.bytes),
+      )}</td><td>${escapeHtml(file.contentType)}</td></tr>`;
+    })
+    .join("");
+  const meta = metaLine(
+    audience,
+    record,
+    `${record.files.length} ${record.files.length === 1 ? "file" : "files"} · ${sizeText(record.bytes)} · published ${moment(record.updatedAt)}`,
+  );
+  return page({
+    title: record.title,
+    badge: record.type,
+    band: band(audience),
+    main: `${heading(record, meta)}<table class="afiles"><thead><tr><th>Path</th><th>Size</th><th>Type</th></tr></thead><tbody>${rows}</tbody></table>${footer(record, audience)}`,
+    status: 200,
+    csp: ARTIFACT_PAGE_CSP,
+    column: "",
+    pinned: "",
+    referrer: referrerFor(audience),
   });
 };

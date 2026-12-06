@@ -110,6 +110,7 @@ type WorkEventInput = {
   sessions: readonly string[];
 } & (
   | { type: "answer.posted"; data: components["schemas"]["AnswerPostedData"] }
+  | { type: "comment.posted" | "comment.replied"; data: components["schemas"]["ArtifactCommentedData"] }
   | { type: components["schemas"]["WorkEventBellType"]; data?: never }
 );
 
@@ -198,7 +199,7 @@ type ReferenceType = Reference["type"];
 type ReferenceView = components["schemas"]["ReferenceView"];
 type TargetState = ReferenceView["state"];
 
-type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
+export type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
 export type WorkWrite<T> = { ok: true; value: T; change: WorkChange | null } | Refusal;
 
 type ItemKey = { userId: string; itemId: string };

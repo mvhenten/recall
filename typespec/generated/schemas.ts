@@ -659,6 +659,8 @@ export const WebhookCreateSchema = z.strictObject({
           z.literal("thread.deleted"),
         ]),
         z.literal("answer.posted"),
+        z.literal("comment.posted"),
+        z.literal("comment.replied"),
       ]),
     )
     .min(1),
@@ -692,6 +694,8 @@ export const WebhookSchema = z.strictObject({
         z.literal("thread.deleted"),
       ]),
       z.literal("answer.posted"),
+      z.literal("comment.posted"),
+      z.literal("comment.replied"),
     ]),
   ),
   createdAt: z.int(),
@@ -729,6 +733,8 @@ export const WebhookDeliverySchema = z.strictObject({
       z.literal("thread.deleted"),
     ]),
     z.literal("answer.posted"),
+    z.literal("comment.posted"),
+    z.literal("comment.replied"),
   ]),
   status: z.union([z.literal("pending"), z.literal("delivered"), z.literal("failed")]),
   responseCode: z.union([z.int(), z.null()]),
@@ -749,6 +755,19 @@ export const AnswerPostedSchema = z.strictObject({
   type: z.literal("answer.posted"),
   timestamp: z.string().datetime(),
   data: AnswerPostedDataSchema,
+});
+
+export const ArtifactCommentedDataSchema = z.strictObject({
+  sessionId: z.string().min(1).max(64),
+  name: z.string(),
+  artifactVersion: z.int(),
+  artifactCommentId: z.string(),
+});
+
+export const ArtifactCommentedSchema = z.strictObject({
+  type: z.union([z.literal("comment.posted"), z.literal("comment.replied")]),
+  timestamp: z.string().datetime(),
+  data: ArtifactCommentedDataSchema,
 });
 
 export const WorkEventBellDataSchema = z.strictObject({
@@ -812,6 +831,8 @@ export const WorkEventSchema = z.strictObject({
       z.literal("thread.deleted"),
     ]),
     z.literal("answer.posted"),
+    z.literal("comment.posted"),
+    z.literal("comment.replied"),
   ]),
   actor: WorkEventActorSchema,
   items: z.array(z.string().regex(/^itm_[0-9a-f]{32}$/)),
@@ -835,27 +856,28 @@ export const ArtifactVersionFileSchema = z.strictObject({
   path: z.string(),
   bytes: z.int(),
   contentType: z.string(),
+  url: z.string(),
 });
 
 export const ArtifactVersionSchema = z.strictObject({
   name: z.string(),
   artifactVersion: z.int(),
   type: ArtifactTypeSchema,
-  files: z.array(ArtifactVersionFileSchema).max(50),
+  files: z.array(ArtifactVersionFileSchema).max(200),
   bytes: z.int(),
   lastWriter: z.string(),
   createdAt: z.int(),
 });
 
 export const ArtifactVersionListSchema = z.strictObject({
-  versions: z.array(ArtifactVersionSchema).max(10),
+  versions: z.array(ArtifactVersionSchema),
 });
 
 export const ArtifactCommentSchema = z.strictObject({
   artifactCommentId: z.string(),
   name: z.string(),
   artifactVersion: z.int(),
-  body: z.string().max(8000),
+  body: z.string().max(32768),
   authorUserId: z.string(),
   authorEmail: z.string(),
   authorDevice: z.string(),
@@ -868,7 +890,7 @@ export const ArtifactCommentSchema = z.strictObject({
 
 export const ArtifactCommentAnchorSchema = z.strictObject({
   artifactCommentId: z.string(),
-  path: z.string().max(200),
+  path: z.string().max(512),
   exact: z.string().max(2000),
   prefix: z.string().max(200),
   suffix: z.string().max(200),
@@ -877,7 +899,7 @@ export const ArtifactCommentAnchorSchema = z.strictObject({
 export const ArtifactCommentReplySchema = z.strictObject({
   artifactCommentReplyId: z.string(),
   artifactCommentId: z.string(),
-  body: z.string().max(8000),
+  body: z.string().max(32768),
   authorUserId: z.string(),
   authorEmail: z.string(),
   authorDevice: z.string(),
@@ -898,7 +920,7 @@ export const ArtifactCommentReplyPageSchema = z.strictObject({
 });
 
 export const ArtifactQuoteSchema = z.strictObject({
-  path: z.string().min(1).max(200),
+  path: z.string().min(1).max(512),
   exact: z.string().min(1).max(2000),
   prefix: z.string().max(200),
   suffix: z.string().max(200),
@@ -906,12 +928,14 @@ export const ArtifactQuoteSchema = z.strictObject({
 
 export const ArtifactCommentCreateSchema = z.strictObject({
   artifactVersion: z.int().optional(),
-  body: z.string().min(1).max(8000),
+  body: z.string().min(1).max(32768),
   quote: ArtifactQuoteSchema.optional(),
+  sessionId: z.string().min(1).max(64).optional(),
 });
 
 export const ArtifactReplyCreateSchema = z.strictObject({
-  body: z.string().min(1).max(8000),
+  body: z.string().min(1).max(32768),
+  sessionId: z.string().min(1).max(64).optional(),
 });
 
 export const ArtifactCommentStatusChangeSchema = z.strictObject({
@@ -1328,11 +1352,13 @@ export const ArtifactSharesRevokedSchema = z.object({
 export const LinkShareCreateSchema = z.object({
   mode: z.literal("link"),
   replace: z.boolean().optional(),
+  expiresAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export const EmailShareCreateSchema = z.object({
   mode: z.literal("email"),
   address: z.string(),
+  expiresAt: z.string().datetime({ offset: true }).optional(),
 });
 
 export const InviteCreateSchema = z.object({
@@ -1364,6 +1390,41 @@ export const ArtifactShareExtendedSchema = z.object({
   share: z.union([LinkShareSchema, EmailShareSchema]),
   shares: z.array(z.union([LinkShareSchema, EmailShareSchema])),
   invites: z.array(ArtifactInviteSchema),
+});
+
+export const ArtifactManifestFileSchema = z.strictObject({
+  path: z.string().max(512),
+  contentType: z.string().optional(),
+  bytes: z.int(),
+});
+
+export const ArtifactKeptFileSchema = z.strictObject({
+  path: z.string().max(512),
+  keep: z.literal(true),
+});
+
+export const ArtifactManifestSchema = z.strictObject({
+  type: ArtifactTypeSchema,
+  title: z.string(),
+  description: z.string(),
+  read: z.union([z.literal("private"), z.literal("account")]),
+  write: z.union([z.literal("owner"), z.literal("account")]),
+  files: z
+    .array(z.union([ArtifactManifestFileSchema, ArtifactKeptFileSchema]))
+    .min(1)
+    .max(200),
+});
+
+export const ArtifactPublishBodySchema = z.object({
+  manifest: z.object({}),
+  files: z.array(z.object({})),
+});
+
+export const ArtifactUploadTicketSchema = z.strictObject({
+  name: z.string(),
+  uploadUrl: z.string(),
+  uploadToken: z.string(),
+  expiresAt: z.int(),
 });
 
 export const OpenStateSchema = z.strictObject({

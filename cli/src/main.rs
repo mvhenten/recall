@@ -303,12 +303,12 @@ enum Command {
         #[arg(
             value_name = "FILE",
             required = true,
-            help = "The files to publish, in track order for an audio artifact"
+            help = "The files to publish, in track order for an audio artifact, or one directory whose every file publishes at its relative path"
         )]
         files: Vec<PathBuf>,
         #[arg(
             long,
-            help = "Publish under this name, as a kebab-case slug; defaults to the first file's own name"
+            help = "Publish under this name, as a kebab-case slug; defaults to the first file's or the directory's own name"
         )]
         name: Option<String>,
         #[arg(long = "type", default_value = "site", value_parser = ["site", "document", "audio"])]

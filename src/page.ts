@@ -129,6 +129,15 @@ export const ARTIFACT_CSP =
   "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:; " +
   "form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
 
+// A file served under a view address. The page keeps the sandbox, and every source a site loads its
+// own files from is the address's base, which a host source with a path matches by URL even from
+// the opaque origin the sandbox gives the page.
+export const viewCsp = (base: string): string =>
+  "sandbox allow-scripts allow-downloads; default-src 'none'; " +
+  `script-src 'unsafe-inline' ${base}; style-src 'unsafe-inline' ${base}; img-src data: blob: ${base}; ` +
+  `font-src data: ${base}; media-src data: ${base}; connect-src ${base}; ` +
+  "form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
+
 export const artifactPage = (body: ReadableStream): Response =>
   new Response(body, {
     headers: {

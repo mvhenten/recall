@@ -557,6 +557,7 @@ describe("the tenant store", () => {
           files: [{ path: "index.md", bytes: 12, contentType: "text/markdown" }],
           at: NOW,
           writer: "someone@example.com",
+          sessionId: null,
         }),
       );
       expect(written).toMatchObject({ name, artifactId: expect.stringMatching(/^[0-9a-f]{32}$/) });
@@ -566,7 +567,7 @@ describe("the tenant store", () => {
         (row) => row.name,
       );
       expect(ranked).not.toEqual([]);
-      const found = await inStore(userId, (db) => searchArtifacts(db, userId, "", query, 50));
+      const found = await inStore(userId, (db) => searchArtifacts(db, userId, "", "", query, 50));
       expect(found.artifacts.map((artifact) => artifact.name)).toEqual(ranked);
     }
   });

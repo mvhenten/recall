@@ -1,12 +1,13 @@
 locals {
   emails = distinct(flatten([for user in var.users : [for email in user.emails : lower(email)]]))
 
-  # The two prefixes a share answers under. Access matches the most specific application — the
+  # The two prefixes a share answers under, and the view prefix that serves a site's files. Access matches the most specific application — the
   # longest path — before the hostname-wide one, so each prefix carries its own policy and the
   # application covering the host is unchanged. Neither can collide with an artifact, because every
   # artifact address begins /a/; that holds structurally and not by the name grammar.
   share_link_prefix  = "/link"
   share_email_prefix = "/email"
+  view_prefix        = "/view"
 
   # The one address of the connector that sits behind an Access login, which CONSENT_PATH in
   # src/oauth.ts names too. The endpoint itself, the two discovery documents, the registration
@@ -193,10 +194,16 @@ resource "cloudflare_zero_trust_access_application" "share_links" {
   session_duration          = "24h"
   app_launcher_visible      = false
   service_auth_401_redirect = true
+  # A view address carries its own signed token and loads a site's fonts and module scripts, which
+  # a browser fetches with no Access cookie, so /view takes no sign-in either.
   destinations = [
     {
       type = "public"
       uri  = "${var.artifact_hostname}${local.share_link_prefix}"
+    },
+    {
+      type = "public"
+      uri  = "${var.artifact_hostname}${local.view_prefix}"
     }
   ]
   policies = [

@@ -204,7 +204,7 @@ describe("versions", () => {
     expect((await fileText(alice, `/v2/artifacts/${name}/files/notes.md?artifactVersion=7`)).status).toBe(404);
   });
 
-  it("trims the oldest version with its files, comments, anchors and replies on the 11th commit", async () => {
+  it("keeps every version with its files, comments, anchors and replies past the 11th commit", async () => {
     const { account } = await world();
     const alice = await account("alice");
     const name = unique("notes");
@@ -226,54 +226,15 @@ describe("versions", () => {
     });
 
     await publishDoc(alice, name, "# v11");
-    expect(await versionsOf(alice, name)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+    expect(await versionsOf(alice, name)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
     expect(await reviewRows(alice.userId, artifactId)).toEqual({
-      artifact_versions: 9,
-      artifact_comments: 0,
-      artifact_comment_anchors: 0,
-      artifact_comment_replies: 0,
+      artifact_versions: 10,
+      artifact_comments: 1,
+      artifact_comment_anchors: 1,
+      artifact_comment_replies: 1,
     });
-    const revs = (await keysUnder(alice.userId, name)).map((key) => Number(key.split("/")[2]));
-    expect(revs.sort((left, right) => left - right)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-  });
-
-  it("holds trims back while R2 fails, refuses the 4th, and clears every one once R2 recovers", async () => {
-    const { account } = await world();
-    const alice = await account("alice");
-    const name = unique("notes");
-    for (let commit = 1; commit <= 10; commit += 1) await publishDoc(alice, name, `# v${commit}`);
-    const { artifactId } = await viewOf(alice, name);
-    const failing = failDeletes();
-    for (let commit = 11; commit <= 13; commit += 1)
-      expect((await publishDoc(alice, name, `# v${commit}`)).status).toBe(200);
-    expect(await versionsOf(alice, name)).toEqual([13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
-    expect((await reviewRows(alice.userId, artifactId)).artifact_versions).toBe(12);
-    const refused = await publishDoc(alice, name, "# v14");
-    expect(refused.status).toBe(503);
-    expect(refused.body.error).toContain("failed to delete old versions");
-    failing.mockRestore();
-
-    expect((await publishDoc(alice, name, "# v15")).status).toBe(200);
-    expect(await versionsOf(alice, name)).toEqual([15, 13, 12, 11, 10, 9, 8, 7, 6, 5]);
-    expect((await reviewRows(alice.userId, artifactId)).artifact_versions).toBe(9);
     const revs = new Set((await keysUnder(alice.userId, name)).map((key) => Number(key.split("/")[2])));
-    for (const trimmed of [1, 2, 3, 4]) expect(revs.has(trimmed)).toBe(false);
-  });
-
-  it("keeps the backlog at 3 when two replaces race with R2 failing", async () => {
-    const { account } = await world();
-    const alice = await account("alice");
-    const name = unique("notes");
-    for (let commit = 1; commit <= 10; commit += 1) await publishDoc(alice, name, `# v${commit}`);
-    const { artifactId } = await viewOf(alice, name);
-    failDeletes();
-    await publishDoc(alice, name, "# v11");
-    await publishDoc(alice, name, "# v12");
-    const raced = await Promise.all([publishDoc(alice, name, "# left"), publishDoc(alice, name, "# right")]);
-    const statuses = raced.map((one) => one.status).sort();
-    expect(statuses[0]).toBe(200);
-    expect([409, 503]).toContain(statuses[1] ?? 0);
-    expect((await reviewRows(alice.userId, artifactId)).artifact_versions - 9).toBeLessThanOrEqual(3);
+    expect([...revs].sort((left, right) => left - right)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it("makes a version for a permission change and for the connector's own-site replace", async () => {
@@ -288,7 +249,7 @@ describe("versions", () => {
     expect(await versionsOf(alice, name)).toHaveLength(3);
   });
 
-  it("gives an adopted artifact an incarnation, an invite and versions, and trims revision 0 by its bare key", async () => {
+  it("gives an adopted artifact an incarnation, an invite and versions, and keeps revision 0 by its bare key", async () => {
     const { h, account } = await world();
     const alice = await account("alice");
     const bob = await account("bob");
@@ -310,10 +271,10 @@ describe("versions", () => {
       ).toBe(200);
       if (commit === 1) expect(await versionsOf(alice, name)).toEqual([adopted.artifactVersion + 1, 0]);
     }
-    expect(await env.ARTIFACTS.head(`${alice.userId}/${name}`)).toBeNull();
+    expect(await env.ARTIFACTS.head(`${alice.userId}/${name}`)).not.toBeNull();
   });
 
-  it("reverts to a kept version's type and files, keeps the metadata, and refuses a trimmed one", async () => {
+  it("reverts to a kept version's type and files, keeps the metadata, and refuses a version it never held", async () => {
     const { account } = await world();
     const alice = await account("alice");
     const name = unique("mixed");
@@ -348,46 +309,12 @@ describe("versions", () => {
     expect((await fileText(alice, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# doc");
     expect(await versionsOf(alice, name)).toEqual([3, 2, 1]);
     for (let commit = 0; commit < 9; commit += 1) await publishDoc(alice, name, `# ${commit}`);
-    expect((await call(alice, "POST", `/v2/artifacts/${name}/versions/1/revert`)).status).toBe(404);
+    expect((await call(alice, "POST", `/v2/artifacts/${name}/versions/1/revert`)).status).toBe(200);
+    expect((await call(alice, "POST", `/v2/artifacts/${name}/versions/99/revert`)).status).toBe(404);
   });
 });
 
 describe("commits racing other writes", () => {
-  it("answers a revert with the row it wrote even when the owner republishes during its cleanup", async () => {
-    const { account } = await world();
-    const owner = await account("owner");
-    const name = unique("notes");
-    for (let commit = 1; commit <= 10; commit += 1) await publishDoc(owner, name, `# v${commit}`);
-    storeCall("dropVersions", "before", async () => {
-      await owner.client.publishArtifact(name, {
-        type: "document",
-        read: "private",
-        files: [{ path: "later.md", body: "# later" }],
-        replace: true,
-      });
-    });
-    const reverted = await call(owner, "POST", `/v2/artifacts/${name}/versions/9/revert`);
-    expect(reverted.status).toBe(200);
-    expect(ArtifactVersionSchema.parse(reverted.body)).toMatchObject({
-      artifactVersion: 11,
-      files: [{ path: "notes.md" }],
-    });
-  });
-
-  it("tries at most four revisions of trims in one commit while R2 fails", async () => {
-    const { account } = await world();
-    const owner = await account("owner");
-    const name = unique("notes");
-    for (let commit = 1; commit <= 10; commit += 1) await publishDoc(owner, name, `# v${commit}`);
-    const failing = failDeletes();
-    await publishDoc(owner, name, "# v11");
-    await publishDoc(owner, name, "# v12");
-    failing.mockClear();
-    expect((await publishDoc(owner, name, "# v13")).status).toBe(200);
-    const keys = failing.mock.calls.flatMap(([asked]) => (Array.isArray(asked) ? asked : [asked]));
-    expect(keys.length).toBeLessThanOrEqual(4);
-  });
-
   it("lets only one of two new invites racing at the cap land", async () => {
     const { account } = await world();
     const owner = await account("owner");
@@ -872,17 +799,17 @@ describe("comments", () => {
     expect(
       (
         await post({
-          body: "x".repeat(8000),
+          body: "x".repeat(32_768),
           quote: { ...quote, exact: "y".repeat(2000), prefix: "p".repeat(200), suffix: "s".repeat(200) },
         })
       ).status,
     ).toBe(201);
     for (const refused of [
-      { body: "x".repeat(8001) },
+      { body: "x".repeat(32_769) },
       { body: "x", quote: { ...quote, exact: "y".repeat(2001) } },
       { body: "x", quote: { ...quote, prefix: "p".repeat(201) } },
       { body: "x", quote: { ...quote, suffix: "s".repeat(201) } },
-      { body: "x", quote: { ...quote, path: "p".repeat(201) } },
+      { body: "x", quote: { ...quote, path: "p".repeat(513) } },
       { body: "x", quote: { ...quote, path: "other.md" } },
       { body: "" },
     ]) {
@@ -902,7 +829,7 @@ describe("comments", () => {
     expect(last.status).toBe(201);
     const over = await post({ body: "one more" });
     expect(over.status).toBe(409);
-    expect(over.body.error).toContain("1000 comments");
+    expect(over.body.error).toContain("1000 comments, the most one version takes");
 
     const id = last.body.comment.artifactCommentId;
     await tenantRows(
@@ -1068,7 +995,7 @@ describe("recall_read", () => {
     return text;
   };
 
-  it("pins the revision across a replace, restarts after a trim or a new incarnation, and reads an empty file", async () => {
+  it("pins the revision across a replace, keeps old versions readable, restarts after a new incarnation, and reads an empty file", async () => {
     const { h, account } = await world();
     const owner = await account("owner");
     const name = unique("long");
@@ -1085,9 +1012,8 @@ describe("recall_read", () => {
 
     const again = await mcp.json("recall_read", { name, artifactVersion: 1 });
     for (let commit = 0; commit < 9; commit += 1) await publishDoc(owner, name, `# ${commit}`);
-    await expect(mcp.tool("recall_read", { name, cursor: again.nextCursor })).rejects.toThrow(
-      "read it again from the start",
-    );
+    const kept = await mcp.json("recall_read", { name, cursor: again.nextCursor });
+    expect(again.text + kept.text).toBe(body);
 
     await publishDoc(owner, name, body);
     const pinned = await mcp.json("recall_read", { name });

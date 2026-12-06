@@ -32,7 +32,7 @@ export const searchReferenceTargets = async (
     : [];
   const { artifacts } =
     publishesArtifacts && acceptsReferenceKind(type, "Artifact")
-      ? await searchArtifacts(db, userId, "", `name : ${match}`, MATCHES_PER_KIND)
+      ? await searchArtifacts(db, userId, "", "", `name : ${match}`, MATCHES_PER_KIND)
       : { artifacts: [] };
   return { targets: [...items, ...artifacts.map(({ name }) => ({ kind: "Artifact" as const, name }))] };
 };

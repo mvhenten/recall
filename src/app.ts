@@ -48,6 +48,8 @@ import {
   documentPage,
   editorPage,
   editorScript,
+  FILES_VIEW,
+  filesPage,
   playerPage,
   playerScript,
   RAW_VIEW,
@@ -62,7 +64,9 @@ import {
   type ArtifactRecord,
   type ArtifactVersionRecord,
   type ArtifactView,
+  askedPath,
   contentTypeFor,
+  deleteKeys,
   deleteRevision,
   fileKey,
   headArtifactFile,
@@ -201,6 +205,7 @@ import {
   registrationResponse,
   resourceMetadataUrl,
   signInForAccessToken,
+  signInLive,
   startAuthorization,
   TOKEN_PATH,
   tokenResponse,
@@ -217,6 +222,7 @@ import {
   messagePage,
   readCookie,
   sizeText,
+  viewCsp,
 } from "./page";
 import { dot, ftsQuery, quantize, rankByScope, reciprocalRankFusion, type Scored } from "./rank";
 import {
@@ -243,6 +249,7 @@ import {
   FILE_SEGMENT,
   hashShareToken,
   MAX_EMAIL_SHARES,
+  MAX_SHARE_DAYS,
   newShareId,
   newShareToken,
   PLAYER_SEGMENT,
@@ -254,6 +261,19 @@ import {
   type ShareRecord,
   type ShareView,
 } from "./shares";
+import {
+  encodePath,
+  isSignedToken,
+  readUploadToken,
+  readViewToken,
+  signUploadToken,
+  signViewToken,
+  UPLOAD_TTL_MS,
+  VIEW_PREFIX,
+  VIEW_TTL_MS,
+  type ViewClaims,
+  viewAddress,
+} from "./site-tokens";
 import {
   type ArtifactCounts,
   type ArtifactInvite,
@@ -347,7 +367,6 @@ import {
   requestPeek,
   resolveArtifact,
   resolveReadable,
-  revisionKeys,
   revokeInvite,
   revokeShares,
   saveMemory,
@@ -361,12 +380,12 @@ import {
   shareCount,
   shareCountsFor,
   sharesFor,
-  type TrimVersion,
   tagsOfMemories,
   textCandidates,
   unreadInbox,
   usageRepos,
   vectorCandidates,
+  viewShare,
   withdrawInboxQuestion,
   writeInvite,
   writeLabels,
@@ -488,6 +507,8 @@ export interface ArtifactSurface {
   // else, so the dashboard is a second host and this is the only place its address is known.
   dashboard: string;
   sharing: boolean;
+  // The Worker secret that signs view and upload tokens.
+  siteKey: string;
 }
 
 export interface ArtifactHost extends Omit<ArtifactSurface, "sharing"> {
@@ -572,20 +593,44 @@ export interface TenantApi {
   tool(made: ToolCall, env: TenantEnv, caller: Caller, origin: string): Promise<ToolResult>;
 }
 
+// How a write treats a name that already holds an artifact. `own` replaces only the caller's own
+// artifact of the same type and keeps its permissions and shares; a null title or description
+// keeps the one the artifact holds.
+type PublishMode =
+  | { kind: "create" }
+  | { kind: "replace" }
+  | { kind: "own"; title: string | null; description: string | null };
+
 // The artifacts collection, which the Worker answers for itself. Its rows are a tenant's and
+
 // reach it through `ArtifactStore`, which is a handful of calls into that account's object; its
 // bytes are R2's and never leave the Worker, because a publish routed through the object would
 // carry sixty-four megabytes Worker to object to storage and a file read would carry them back
 // the same way. The Worker is also the only half that can hold two tenants at once, which
 // resolving a name on the artifact hostname needs.
+// One HTML page or one markdown document from the connector, which holds no shell to send files.
+export interface ContentPublish {
+  name: string;
+  type: "site" | "document";
+  bytes: Uint8Array;
+  title: string | null;
+  description: string | null;
+  sessionId: string | null;
+}
+
 export interface AccountApi {
-  publishContent(
+  publishContent(account: AccountDb, store: ArtifactStore, caller: Caller, input: ContentPublish): Promise<Response>;
+  publishTicket(caller: Caller, name: string, sessionId: string | null, origin: string): Promise<Response>;
+  publishUpload(
+    request: Request,
+    url: URL,
     account: AccountDb,
     store: ArtifactStore,
     caller: Caller,
     name: string,
-    bytes: Uint8Array,
+    sessionId: string | null,
   ): Promise<Response>;
+  unpublishOwn(account: AccountDb, store: ArtifactStore, caller: Caller, name: string): Promise<Response>;
   listArtifacts(account: AccountDb, store: ArtifactStore, caller: Caller, params: URLSearchParams): Promise<Response>;
   setArtifactRead(
     account: AccountDb,
@@ -724,15 +769,32 @@ const viewOf = (host: ArtifactSurface, record: ArtifactRecord, shares: number): 
   shareCount: shares,
 });
 
-const versionViewOf = (version: ArtifactVersionRecord) => ({
-  name: version.name,
-  artifactVersion: version.rev,
-  type: version.type,
-  files: version.files,
-  bytes: version.bytes,
-  lastWriter: version.lastWriter,
-  createdAt: version.createdAt,
-});
+// A version with a download address per file, minted for the reader asking. The address carries a
+// view token pinned to this revision, so the bytes it answers stay the ones listed.
+const versionViewOf = async (
+  host: ArtifactSurface,
+  ownerUserId: string,
+  readerUserId: string,
+  version: ArtifactVersionRecord,
+  now: number,
+) => {
+  const token = await signViewToken(host.siteKey, {
+    ownerUserId,
+    name: version.name,
+    rev: version.rev,
+    expiresAt: now + VIEW_TTL_MS,
+    lane: { kind: "account", userId: readerUserId },
+  });
+  return {
+    name: version.name,
+    artifactVersion: version.rev,
+    type: version.type,
+    files: version.files.map((file) => ({ ...file, url: viewAddress(host.hostname, token, file.path) })),
+    bytes: version.bytes,
+    lastWriter: version.lastWriter,
+    createdAt: version.createdAt,
+  };
+};
 
 const inviteViewOf = (invite: ArtifactInvite): ArtifactInvite => ({
   artifactInviteId: invite.artifactInviteId,
@@ -813,6 +875,12 @@ const decodeSegment = (segment: string): string | null => {
   }
 };
 
+// A file path as an address carries it, each segment percent-encoded.
+const decodePath = (path: string): string | null => {
+  const segments = path.split("/").map(decodeSegment);
+  return segments.every((segment) => segment !== null) ? segments.join("/") : null;
+};
+
 const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: string): DurableObjectStub<Mailbox> =>
   env.MAILBOX.get(env.MAILBOX.idFromName(userId));
 
@@ -830,6 +898,7 @@ const artifactFile = async (
   record: ArtifactRecord,
   path: string,
   lost: () => Response,
+  overrides: Record<string, string> = {},
 ): Promise<Response> => {
   const asked = parseFilePath(path);
   if (!asked.ok) return lost();
@@ -848,6 +917,7 @@ const artifactFile = async (
     "x-frame-options": "DENY",
     "referrer-policy": "no-referrer",
     "accept-ranges": "bytes",
+    ...overrides,
   };
   if (!("body" in object)) return new Response(null, { status: 304, headers });
   if (!request.headers.has("range")) return new Response(object.body, { headers });
@@ -867,13 +937,13 @@ const tenantOf = (env: Pick<AppEnv, "TENANT">, userId: string): DurableObjectStu
 const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
   artifact: (userId, name) => tenantOf(env, userId).artifact(userId, name),
   artifactPage: (userId, input, cursor) => tenantOf(env, userId).artifactPage(userId, input, cursor),
-  artifactMatches: (userId, type, match, limit) => tenantOf(env, userId).artifactMatches(userId, type, match, limit),
+  artifactMatches: (userId, type, sessionId, match, limit) =>
+    tenantOf(env, userId).artifactMatches(userId, type, sessionId, match, limit),
   artifactTally: (userId) => tenantOf(env, userId).artifactTally(userId),
   claimArtifactRevision: (userId, name) => tenantOf(env, userId).claimArtifactRevision(userId, name),
   createArtifact: (commit) => tenantOf(env, commit.userId).createArtifact(commit),
   replaceArtifact: (commit, from) => tenantOf(env, commit.userId).replaceArtifact(commit, from),
-  pendingTrims: (userId, artifactId) => tenantOf(env, userId).pendingTrims(userId, artifactId),
-  dropVersions: (userId, artifactId, revs) => tenantOf(env, userId).dropVersions(userId, artifactId, revs),
+
   beginUnpublish: (userId, name, artifactId, rev, at) =>
     tenantOf(env, userId).beginUnpublish(userId, name, artifactId, rev, at),
   pendingDeletion: (userId, name) => tenantOf(env, userId).pendingDeletion(userId, name),
@@ -944,29 +1014,34 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
   if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
-export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
-  const deliverWorkEvent = (env: TenantEnv, userId: string, seq: number): void => {
-    const pending = pendingWorkDeliveries(env.DB, userId, seq);
-    if (pending.length > 0) {
-      const now = deps.now();
-      deps.waitUntil(
-        Promise.all(
-          pending.map(({ target, delivery: { id, event, body, createdAt } }) =>
-            attemptDelivery(env, userId, target, { id, event, body, createdAt }, now),
-          ),
-        ),
-      );
-    }
-  };
+// A recorded work event, told to the open dashboards and sent to every webhook that takes it.
+export const announceWorkChange = async (
+  env: TenantEnv,
+  userId: string,
+  change: InboxChange,
+  now: number,
+  waitUntil: (promise: Promise<unknown>) => void,
+): Promise<void> => {
+  await publishInboxChange(env, userId, change);
+  const pending = pendingWorkDeliveries(env.DB, userId, change.seq);
+  if (pending.length === 0) return;
+  waitUntil(
+    Promise.all(
+      pending.map(({ target, delivery: { id, event, body, createdAt } }) =>
+        attemptDelivery(env, userId, target, { id, event, body, createdAt }, now),
+      ),
+    ),
+  );
+};
 
+export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const publishWorkEvent = async (
     env: TenantEnv,
     userId: string,
     change: InboxChange | null | undefined,
   ): Promise<void> => {
     if (!change) return;
-    await publishInboxChange(env, userId, change);
-    deliverWorkEvent(env, userId, change.seq);
+    await announceWorkChange(env, userId, change, deps.now(), deps.waitUntil);
   };
 
   const postToInbox = async (
@@ -1411,7 +1486,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         ? store.artifactPage(userId, input, cursor).then((read) => ({ ...read, cut: false }))
         : match === null
           ? Promise.resolve({ artifacts: [], nextCursor: "", cut: false })
-          : store.artifactMatches(userId, input.type, match, MAX_SEARCH_MATCHES).then((found) => ({
+          : store.artifactMatches(userId, input.type, input.sessionId, match, MAX_SEARCH_MATCHES).then((found) => ({
               ...found,
               nextCursor: "",
             })),
@@ -1419,7 +1494,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return { artifacts: page.artifacts, counts, nextCursor: page.nextCursor, cut: page.cut };
   };
 
+  const noArtifacts = (): Response =>
+    error(404, "this recall publishes no artifacts; its deployment names no artifact hostname");
+
   // What a publish for the whole account to read is refused with when another account already
+
   // publishes that name the same way. The artifact hostname has no user segment, so the name is
   // the whole of the address and two accounts cannot both answer on it.
   const nameTaken = (name: string): Response =>
@@ -1480,6 +1559,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   // reach; then one compare-and-swap moves the row forward, which is the publish. Anything that
   // fails before that statement leaves the artifact and every one of its files exactly as they
   // were.
+  // An upload token publishes in the own mode, with the session it was minted for.
   const publish = async (
     request: Request,
     url: URL,
@@ -1488,6 +1568,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     host: ArtifactSurface,
     caller: Caller,
     name: string,
+    upload: { sessionId: string | null } | null,
   ): Promise<Response> => {
     const tooLarge = (): Response =>
       error(413, `a file holds at most ${MAX_FILE_BYTES} bytes and an artifact at most ${MAX_ARTIFACT_BYTES}`);
@@ -1504,6 +1585,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (text === null) return error(400, `the manifest part holds at most ${MANIFEST_BYTES} bytes`);
     const manifest = parseManifest(jsonOrNull(text));
     if (!manifest.ok) return error(400, manifest.error);
+    const mode: PublishMode =
+      upload !== null
+        ? { kind: "own", title: manifest.value.title, description: manifest.value.description }
+        : { kind: url.searchParams.get("replace") === "true" ? "replace" : "create" };
     return publishArtifact(
       account,
       store,
@@ -1511,35 +1596,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       caller,
       name,
       manifest.value,
-      url.searchParams.get("replace") === "true" ? "replace" : "create",
+      mode,
       async (file, into) => {
         if ((await parts.nextPart()) === null) return null;
         return parts.pipe(into, file.bytes);
       },
+      upload?.sessionId ?? null,
     );
-  };
-
-  // The files of trimmed versions, then their rows. A failed R2 delete leaves the rows, which no
-  // listing or read shows, and the next commit of the name tries them again.
-  const trim = (
-    bucket: R2Bucket,
-    store: ArtifactStore,
-    owner: string,
-    name: string,
-    artifactId: string,
-    trims: TrimVersion[],
-  ): Promise<void> => {
-    if (trims.length === 0) return Promise.resolve();
-    return bucket
-      .delete(revisionKeys(owner, name, trims))
-      .then(() =>
-        store.dropVersions(
-          owner,
-          artifactId,
-          trims.map((one) => one.rev),
-        ),
-      )
-      .catch((failure: unknown) => logFailure(failure, { trimming: `${owner}/${name}` }));
   };
 
   const publishArtifact = async (
@@ -1549,14 +1612,27 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     name: string,
     manifest: Manifest,
-    mode: "create" | "replace" | "own-site",
+    mode: PublishMode,
     upload: (
       file: { path: string; bytes: number },
       into: WritableStream<Uint8Array>,
     ) => Promise<{ ok: boolean; bytes: number } | null>,
+    sessionId: string | null,
     expected?: ArtifactRecord,
   ): Promise<Response> => {
-    const saved = await commitArtifact(account, store, host, caller, name, manifest, mode, upload, expected, null);
+    const saved = await commitArtifact(
+      account,
+      store,
+      host,
+      caller,
+      name,
+      manifest,
+      mode,
+      upload,
+      expected,
+      null,
+      sessionId,
+    );
     if (saved instanceof Response) return saved;
     const shares = await sharesHeld(account, host, saved, caller.userId, deps.now());
     return json({ artifact: viewOf(host, saved, shares), ownedByAnother: saved.ownerUserId !== caller.userId });
@@ -1571,13 +1647,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     name: string,
     manifest: Manifest,
-    mode: "create" | "replace" | "own-site",
+    mode: PublishMode,
     upload: (
       file: { path: string; bytes: number },
       into: WritableStream<Uint8Array>,
     ) => Promise<{ ok: boolean; bytes: number } | null>,
     expected: ArtifactRecord | undefined,
     source: ArtifactVersionRecord | null,
+    sessionId: string | null,
   ): Promise<ArtifactRecord | Response> => {
     const tooLarge = (): Response =>
       error(413, `a file holds at most ${MAX_FILE_BYTES} bytes and an artifact at most ${MAX_ARTIFACT_BYTES}`);
@@ -1587,8 +1664,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         `${name} was written by another request while this one was publishing; read the artifact and try again`,
       );
     const declaredFiles = manifest.files;
-    const ownSite = mode === "own-site";
-    const target = await writeTarget(account, store, caller.userId, name, mode !== "create");
+    const own = mode.kind === "own";
+    const target = own
+      ? ((await store.artifact(caller.userId, name)) ?? (await resolveArtifact(account, store, caller.userId, name)))
+      : await writeTarget(account, store, caller.userId, name, mode.kind !== "create");
     if (target instanceof Response) return target;
     // A caller that authorized one record writes over that record or nothing.
     if (
@@ -1599,24 +1678,25 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     ) {
       return raced();
     }
-    if (target !== null && mode === "create") return conflict(target);
-    if (ownSite && target !== null) {
-      if (target.ownerUserId !== caller.userId)
-        return error(403, "recall_publish only replaces your own sites; choose another name");
-      if (target.type !== "site")
-        return error(409, `${name} holds a ${target.type}; recall_publish only replaces sites; choose another name`);
+    if (target !== null && mode.kind === "create") return conflict(target);
+    // A connector or an upload token replaces only the caller's own artifact of the same type, and
+    // keeps its permissions and shares.
+    if (mode.kind === "own" && target !== null) {
+      if (target.ownerUserId !== caller.userId || target.type !== manifest.type) {
+        return error(409, `${name} holds a ${target.type}; publish under another name`);
+      }
       manifest = {
         ...manifest,
-        title: target.title,
-        description: target.description,
+        title: mode.title ?? target.title,
+        description: mode.description ?? target.description,
         read: target.read,
         write: target.write,
       };
     }
     const owner = target?.ownerUserId ?? caller.userId;
     const kept = source ?? target;
-    const current = new Map((kept?.files ?? []).map((file) => [file.path, file.bytes]));
-    const sizes = declaredFiles.map((file) => ("keep" in file ? current.get(file.path) : file.bytes));
+    const current = new Map((kept?.files ?? []).map((file) => [file.path, file]));
+    const sizes = declaredFiles.map((file) => ("keep" in file ? current.get(file.path)?.bytes : file.bytes));
     const unheld = declaredFiles.find((_file, at) => sizes[at] === undefined);
     if (unheld !== undefined) {
       return error(400, `${unheld.path} is marked keep and ${name} holds no such file to keep; send its bytes instead`);
@@ -1639,7 +1719,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
           return refuse(409, `${file.path} is gone from storage; send its bytes instead of keeping it`);
         const copy = held.body.pipeThrough(new FixedLengthStream(held.size));
         await host.bucket.put(fileKey(owner, name, rev, file.path), copy);
-        files.push({ path: file.path, bytes: held.size, contentType: contentTypeFor(file.path) });
+        files.push({
+          path: file.path,
+          bytes: held.size,
+          contentType: current.get(file.path)?.contentType ?? contentTypeFor(file.path),
+        });
         continue;
       }
       // R2 takes a stream whose length is known, so the length the manifest declared is the length
@@ -1657,7 +1741,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         return refuse(400, `${file.path} holds ${written.bytes} bytes and the manifest names ${file.bytes}`);
       }
       await stored;
-      files.push({ path: file.path, bytes: file.bytes, contentType: contentTypeFor(file.path) });
+      files.push({ path: file.path, bytes: file.bytes, contentType: file.contentType ?? contentTypeFor(file.path) });
     }
     // The claim on the name, taken before the row that depends on it. A publish for the whole
     // account to read takes a name no other account publishes that way, and the primary key is
@@ -1681,25 +1765,16 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       files,
       at: deps.now(),
       writer: await emailForUser(account, caller.userId),
+      sessionId,
     };
     const lost = async (): Promise<Response> => {
       await collect(host.bucket, owner, name, rev);
       const held = await store.artifact(owner, name);
-      return held === null || ownSite ? raced() : conflict(held);
+      return held === null || own ? raced() : conflict(held);
     };
     if (target === null) return (await store.createArtifact(commit)) ?? lost();
-    // The trims already waiting are tried before the commit and the one it evicts after it, so one
-    // request touches at most four revisions.
-    const waiting = await store.pendingTrims(owner, target.artifactId);
-    await trim(host.bucket, store, owner, name, target.artifactId, waiting);
     const replaced = await store.replaceArtifact(commit, target);
-    if (replaced.kind === "backlog") {
-      return refuse(503, `recall failed to delete old versions of ${name} from storage; publish again`);
-    }
     if (replaced.kind === "raced") return lost();
-    const tried = new Set(waiting.map((one) => one.rev));
-    const evicted = replaced.trims.filter((one) => !tried.has(one.rev));
-    await trim(host.bucket, store, owner, name, target.artifactId, evicted);
     return replaced.record;
   };
 
@@ -1720,7 +1795,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     };
     return release()
       .then(() => (first === undefined ? undefined : bucket.delete(first)))
-      .then(() => (rest.length === 0 ? undefined : bucket.delete(rest)))
+      .then(() => deleteKeys(bucket, rest))
+
       .then(() => store.finishDeletion(owner, deletion.artifactId))
       .then(
         () => new Response(null, { status: 204 }),
@@ -1822,7 +1898,20 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return shareCount(account, userId, record.name, now);
   };
 
+  // When a link or email share ends: 30 days out by default, or the time the owner names, which
+  // carries an offset and lies at most 365 days out.
+  const parseShareExpiry = (value: unknown, now: number): Parsed<number> => {
+    if (value === undefined) return { ok: true, value: now + SHARE_WINDOW_MS };
+    const message = `expiresAt must be ISO 8601 with an offset, later than now and at most ${MAX_SHARE_DAYS} days out`;
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/.test(value))
+      return fail(message);
+    const at = Date.parse(value);
+    if (!Number.isFinite(at) || at <= now || at > now + MAX_SHARE_DAYS * 86_400_000) return fail(message);
+    return { ok: true, value: at };
+  };
+
   // What a `DELETE` on the collection names, which is exactly one of three. Naming none or more
+
   // than one is refused by naming the three rather than picking one.
   const revokeSelector = (url: URL): Parsed<RevokeScope | { kind: "invite"; address: string }> => {
     const asked: Array<RevokeScope | { kind: "invite"; address: string }> = [];
@@ -1904,7 +1993,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (request.method !== "POST") return error(405, "method not allowed");
     if (!isRecord(body)) return error(400, "a share names a mode of link, email or invite");
-    const expiresAt = now + SHARE_WINDOW_MS;
+    if (body.mode === "invite" && body.expiresAt !== undefined) return error(400, "an invite takes no expiresAt");
+    const asked = parseShareExpiry(body.expiresAt, now);
+    if (!asked.ok) return error(400, asked.error);
+    const expiresAt = asked.value;
     if (body.mode === "invite") {
       const address = parseShareAddress(body.address);
       if (!address.ok) return error(400, address.error);
@@ -2029,7 +2121,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (granted instanceof Response) return granted;
       const versions = await store.artifactVersions(reviewTargetOf(granted));
       if (versions === null) return error(404, `no artifact named ${name}`);
-      return json({ versions: versions.map(versionViewOf) });
+      const owner = granted.record.ownerUserId;
+      return json({
+        versions: await Promise.all(versions.map((one) => versionViewOf(host, owner, caller.userId, one, now))),
+      });
     }
     if (action !== "revert" || extra.length > 0) return error(404, "not found");
     if (request.method !== "POST") return error(405, "method not allowed");
@@ -2074,22 +2169,29 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       caller,
       name,
       manifest,
-      "replace",
+      { kind: "replace" },
       async () => null,
       record,
       version,
+      null,
     );
     if (saved instanceof Response) return saved;
     return json(
-      versionViewOf({
-        name: saved.name,
-        rev: saved.rev,
-        type: saved.type,
-        files: saved.files,
-        bytes: saved.bytes,
-        lastWriter: saved.lastWriter,
-        createdAt: saved.updatedAt,
-      }),
+      await versionViewOf(
+        host,
+        saved.ownerUserId,
+        caller.userId,
+        {
+          name: saved.name,
+          rev: saved.rev,
+          type: saved.type,
+          files: saved.files,
+          bytes: saved.bytes,
+          lastWriter: saved.lastWriter,
+          createdAt: saved.updatedAt,
+        },
+        now,
+      ),
     );
   };
 
@@ -2166,6 +2268,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
           body: parsed.data.body,
           quote: parsed.data.quote ?? null,
           author: await author(),
+          sessionId: parsed.data.sessionId ?? null,
           at: now,
         }),
         201,
@@ -2192,7 +2295,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const parsed = ArtifactReplyCreateSchema.safeParse(await readJson(request));
     if (!parsed.success) return error(400, firstIssue(parsed.error.issues));
     return reviewAnswer(
-      await store.postReply({ ...target, artifactCommentId, body: parsed.data.body, author: await author(), at: now }),
+      await store.postReply({
+        ...target,
+        artifactCommentId,
+        body: parsed.data.body,
+        author: await author(),
+        sessionId: parsed.data.sessionId ?? null,
+        at: now,
+      }),
+
       201,
     );
   };
@@ -2234,7 +2345,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (word === "files") {
       if (request.method !== "GET") return error(405, "method not allowed");
-      const subpath = tail.join("/");
+      const decoded = tail.map(decodeSegment);
+      const subpath = decoded.every((segment) => segment !== null) ? decoded.join("/") : "";
       const lost = (): Response => error(404, `no file ${subpath} in artifact ${name.value}`);
       if (subpath === "") return lost();
       const granted = await readTarget(account, store, userId, name.value, now);
@@ -2244,7 +2356,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (word === "versions") return versionRoutes(request, account, store, host, caller, name.value, tail, now);
     if (word === "comments") return commentRoutes(request, url, account, store, caller, name.value, tail, now);
     if (word !== undefined) return error(404, "not found");
-    if (request.method === "PUT") return publish(request, url, account, store, host, caller, name.value);
+    if (request.method === "PUT") return publish(request, url, account, store, host, caller, name.value, null);
     if (request.method === "DELETE") return unpublish(account, store, bucket, caller, name.value);
     if (request.method !== "GET") return error(405, "method not allowed");
     // The same artifact a read of one of its files names, so a shared artifact never answers its
@@ -3861,25 +3973,62 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   return {
     api,
     artifacts,
-    async publishContent(account, store, caller, name, bytes) {
+    async publishContent(account, store, caller, input) {
       const host = deps.artifacts;
-      if (host === null)
-        return error(404, "this recall publishes no artifacts; its deployment names no artifact hostname");
+      if (host === null) return noArtifacts();
+      const { name, type, bytes, title, description, sessionId } = input;
       const manifest = parseManifest({
-        type: "site",
-        title: name,
-        description: "",
+        type,
+        title: title ?? name,
+        description: description ?? "",
         read: "private",
         write: "owner",
-        files: [{ path: "index.html", bytes: bytes.byteLength }],
+        files: [{ path: type === "document" ? "index.md" : "index.html", bytes: bytes.byteLength }],
       });
       if (!manifest.ok) return error(400, manifest.error);
-      return publishArtifact(account, store, host, caller, name, manifest.value, "own-site", async (_file, into) => {
+      const mode: PublishMode = { kind: "own", title, description };
+      const send = async (_file: unknown, into: WritableStream<Uint8Array>) => {
         const writer = into.getWriter();
         await writer.write(bytes);
         await writer.close();
         return { ok: true, bytes: bytes.byteLength };
+      };
+      return publishArtifact(account, store, host, caller, name, manifest.value, mode, send, sessionId);
+    },
+    // A ticket names one artifact and the connector sign-in that asked for it, so the token stops
+    // working when that connector is signed out as well as when it expires.
+    async publishTicket(caller, name, sessionId, origin) {
+      const host = deps.artifacts;
+      if (host === null) return noArtifacts();
+      if (caller.via.kind !== "connector") return error(403, "only a connector session mints an upload ticket");
+      const { clientId, signInId } = caller.via;
+      const expiresAt = deps.now() + UPLOAD_TTL_MS;
+      const uploadToken = await signUploadToken(host.siteKey, {
+        userId: caller.userId,
+        clientId,
+        signInId,
+        name,
+        sessionId,
+        expiresAt,
       });
+      return json({ name, uploadUrl: `${origin}/v2/artifacts/${name}`, uploadToken, expiresAt });
+    },
+    async publishUpload(request, url, account, store, caller, name, sessionId) {
+      const host = deps.artifacts;
+      if (host === null) return noArtifacts();
+      if (request.method !== "PUT")
+        return error(405, "an upload token sends PUT /v2/artifacts/{name} and nothing else");
+      return publish(request, url, account, store, host, caller, name, { sessionId });
+    },
+    async unpublishOwn(account, store, caller, name) {
+      const host = deps.artifacts;
+      if (host === null) return noArtifacts();
+      if ((await store.artifact(caller.userId, name)) === null) {
+        const shared = await resolveArtifact(account, store, caller.userId, name);
+        if (shared !== null)
+          return error(403, `${name} belongs to another account; recall_unpublish removes only your own artifacts`);
+      }
+      return unpublish(account, store, host.bucket, caller, name);
     },
     async listArtifacts(account, store, caller, params) {
       const host = deps.artifacts;
@@ -3910,7 +4059,18 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         write: record.write,
         files: record.files.map((file) => ({ path: file.path, keep: true })),
       };
-      return publishArtifact(account, store, host, caller, name, manifest, "replace", async () => null, record);
+      return publishArtifact(
+        account,
+        store,
+        host,
+        caller,
+        name,
+        manifest,
+        { kind: "replace" },
+        async () => null,
+        null,
+        record,
+      );
     },
     tool(made: ToolCall, env: TenantEnv, caller: Caller, origin: string): Promise<ToolResult> {
       return runTool(env, caller, origin)(made);
@@ -4115,7 +4275,11 @@ export const createApp = (deps: Deps): App => {
   // The one place a record is turned into a page. The chrome says what address space the page sits
   // in and who is reading it, and every address the page draws is built from its base, which is
   // what keeps a shared page inside its share without a check anywhere.
-  const artifactView = (
+  //
+  // A site's page and files answer a redirect to a view address, signed for this reader and this
+  // revision, so a stylesheet, a module script or a font the page loads reaches its own file with no
+  // Access cookie.
+  const artifactView = async (
     request: Request,
     url: URL,
     host: ArtifactHost,
@@ -4123,14 +4287,84 @@ export const createApp = (deps: Deps): App => {
     chrome: ArtifactChrome,
     route: UnderBase,
     lost: () => Response,
-  ): Promise<Response> | Response => {
+    lane: ViewClaims["lane"],
+  ): Promise<Response> => {
     if (route.kind === "elsewhere") return lost();
     if (route.kind === "script") return playerScript();
     if (route.kind === "editor") return editorScript();
-    if (route.kind === "file") return artifactFile(request, host.bucket, record, route.path, lost);
+    if (route.kind === "page" && url.searchParams.get("view") === FILES_VIEW) return filesPage(record, chrome);
+    if (record.type === "site" && (route.kind === "page" || route.kind === "file")) {
+      const token = await signViewToken(host.siteKey, {
+        ownerUserId: record.ownerUserId,
+        name: record.name,
+        rev: record.rev,
+        expiresAt: deps.now() + VIEW_TTL_MS,
+        lane,
+      });
+      const path = route.kind === "page" ? encodePath(record.entryPath) : route.path;
+      return new Response(null, {
+        status: 302,
+        headers: { location: `${VIEW_PREFIX}/${token}/${path}`, "cache-control": "no-store" },
+      });
+    }
+    if (route.kind === "file") {
+      const path = decodePath(route.path);
+      return path === null ? lost() : artifactFile(request, host.bucket, record, path, lost);
+    }
     if (record.type === "document") return documentView(request, url, host, record, chrome);
     if (record.type === "audio") return playerView(host, record, chrome);
     return entryBody(host.bucket, record).then((object) => artifactPage(object.body));
+  };
+
+  // The artifact a view token names, or null once the lane it was minted through no longer opens it:
+  // an account that can no longer read it, a share revoked or expired, or an unpublish.
+  const viewed = async (
+    env: WorkerEnv,
+    claims: ViewClaims,
+    now: number,
+  ): Promise<{ record: ArtifactRecord; accountOnly: boolean } | null> => {
+    const store = artifactStoreFor(env);
+    const { lane, ownerUserId, name } = claims;
+    if (lane.kind === "account") {
+      const readable = await resolveReadable(env.DB, store, lane.userId, name, now);
+      if (readable.kind !== "found" || readable.record.ownerUserId !== ownerUserId) return null;
+      return { record: readable.record, accountOnly: readable.accountOnly };
+    }
+    const share = await viewShare(env.DB, lane.shareId);
+    if (share === null || share.expiresAt <= now || share.userId !== ownerUserId || share.name !== name) return null;
+    const record = await store.artifact(ownerUserId, name);
+    return record === null ? null : { record, accountOnly: false };
+  };
+
+  // One file of one revision of any artifact, outside Access. The token is the credential, and every
+  // request repeats the check of the lane that minted it.
+  const viewFile = async (request: Request, url: URL, env: WorkerEnv, host: ArtifactHost): Promise<Response> => {
+    const gone = (): Response => shareNotice({ kind: "gone" });
+    if (request.method !== "GET" && request.method !== "HEAD") return shareNotice({ kind: "method" });
+    const [token = "", ...rest] = url.pathname.slice(VIEW_PREFIX.length + 1).split("/");
+    const now = deps.now();
+    const claims = await readViewToken(host.siteKey, token, now);
+    const path = decodePath(rest.join("/"));
+    if (claims === null || path === null) return gone();
+    const found = await viewed(env, claims, now);
+    if (found === null) return gone();
+    const { record, accountOnly } = found;
+    const files =
+      record.rev === claims.rev
+        ? record.files
+        : (
+            await artifactStoreFor(env).artifactVersion(
+              { userId: record.ownerUserId, name: record.name, artifactId: record.artifactId, accountOnly },
+              claims.rev,
+            )
+          )?.files;
+    if (files === undefined) return gone();
+    const base = `https://${host.hostname}${VIEW_PREFIX}/${token}/`;
+    return artifactFile(request, host.bucket, { ...record, rev: claims.rev, files }, askedPath(path), gone, {
+      "content-security-policy": viewCsp(base),
+      "access-control-allow-origin": "*",
+      "cache-control": "private, max-age=43200, immutable",
+    });
   };
 
   // An artifact published before a row carried its type. Its bytes are at the bare key and no row
@@ -4202,9 +4436,9 @@ export const createApp = (deps: Deps): App => {
         : lost();
     }
     const audience = await audienceFor(db, host, record, userId, deps.now());
-    const editable = record.ownerUserId === userId && record.type === "document";
+    const editable = record.type === "document" && (record.ownerUserId === userId || record.write === "account");
     const chrome: ArtifactChrome = { base: artifactBase(name.value), audience, editable };
-    return artifactView(request, url, host, record, chrome, route, lost);
+    return artifactView(request, url, host, record, chrome, route, lost, { kind: "account", userId });
   };
 
   const SHARE_PREFIXES: ReadonlyArray<readonly [ShareMode, string]> = [
@@ -4296,7 +4530,7 @@ export const createApp = (deps: Deps): App => {
       editable: false,
     };
     if (route.kind === "page") await recordShareUse(db, share.shareId, now);
-    return artifactView(request, url, host, record, chrome, route, gone);
+    return artifactView(request, url, host, record, chrome, route, gone, { kind: "share", shareId: share.shareId });
   };
 
   const devicePage = async (request: Request, url: URL, db: AccountDb): Promise<Response> => {
@@ -4575,10 +4809,14 @@ export const createApp = (deps: Deps): App => {
       const tenant = tenantOf(env, caller.userId);
       const store = artifactStoreFor(env);
       return authenticatedTools(
-        (name, bytes) => account.publishContent(env.DB, store, caller, name, bytes),
-        (params) => account.listArtifacts(env.DB, store, caller, params),
-        (made, name, rest) => account.artifacts(made, new URL(made.url), env.DB, store, caller, name, rest),
-        (name, read) => account.setArtifactRead(env.DB, store, caller, name, read),
+        {
+          publish: (input) => account.publishContent(env.DB, store, caller, input),
+          ticket: (name, sessionId) => account.publishTicket(caller, name, sessionId, origin),
+          unpublish: (name) => account.unpublishOwn(env.DB, store, caller, name),
+          list: (params) => account.listArtifacts(env.DB, store, caller, params),
+          route: (made, name, rest) => account.artifacts(made, new URL(made.url), env.DB, store, caller, name, rest),
+          setRead: (name, read) => account.setArtifactRead(env.DB, store, caller, name, read),
+        },
         (made) =>
           made.name === "recall_inbox_wait"
             ? waitInbox(
@@ -4617,6 +4855,7 @@ export const createApp = (deps: Deps): App => {
             bucket: deps.artifactHost.bucket,
             dashboard: deps.artifactHost.dashboard,
             sharing: deps.artifactHost.sharing !== null,
+            siteKey: deps.artifactHost.siteKey,
           },
     now: deps.now,
     waitUntil,
@@ -4674,9 +4913,43 @@ export const createApp = (deps: Deps): App => {
       if (rawName === "token") return pollDevice(request, env.DB);
       return error(404, "not found");
     }
+    const authorization = request.headers.get("authorization") ?? "";
+    const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    if (isSignedToken(bearer)) return uploadPublish(request, url, env, collection, rawName, rest, bearer);
     const caller = await authenticate(request, env.DB);
     if (caller instanceof Response) return caller;
     return dispatchV2(request, url, env, caller, collection, rawName, rest);
+  };
+
+  // A publish under an upload token from recall_publish_ticket. The token names one artifact and the
+  // connector sign-in that minted it, and the publish runs as that connector would.
+  const uploadPublish = async (
+    request: Request,
+    url: URL,
+    env: WorkerEnv,
+    collection: string | undefined,
+    rawName: string | undefined,
+    rest: readonly string[],
+    bearer: string,
+  ): Promise<Response> => {
+    const host = deps.artifactHost;
+    if (host === null)
+      return error(404, "this recall publishes no artifacts; its deployment names no artifact hostname");
+    const claims = await readUploadToken(host.siteKey, bearer);
+    if (claims === null) {
+      return error(401, "this upload token was not minted by this recall; call recall_publish_ticket again");
+    }
+    const now = deps.now();
+    if (claims.expiresAt <= now || !(await signInLive(env.DB, claims.userId, claims.signInId, now))) {
+      return error(401, "this upload token expired or its connector was signed out; call recall_publish_ticket again");
+    }
+    const name = rawName === undefined ? null : decodeSegment(rawName);
+    if (collection !== "artifacts" || name === null || rest.length > 0) {
+      return error(403, `this upload token publishes PUT /v2/artifacts/${claims.name} and nothing else`);
+    }
+    if (name !== claims.name) return error(403, `this upload token publishes ${claims.name} and no other name`);
+    const caller = await connectorDevice(env.DB, claims, now);
+    return account.publishUpload(request, url, env.DB, artifactStoreFor(env), caller, claims.name, claims.sessionId);
   };
 
   // Every authenticated `/v2` operation, whichever credential proved the caller.
@@ -4837,6 +5110,7 @@ export const createApp = (deps: Deps): App => {
     const host = deps.artifactHost;
     if (host !== null && url.hostname === host.hostname) {
       if (url.pathname.startsWith("/v2/")) return browserPublish(request, url, env, host);
+      if (url.pathname.startsWith(`${VIEW_PREFIX}/`)) return viewFile(request, url, env, host);
       return underSharePrefix(url.pathname)
         ? sharedSite(request, url, env, host)
         : artifactSite(request, url, env, host);

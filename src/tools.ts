@@ -298,6 +298,10 @@ const INBOX_TOOLS: ToolDefinition[] = [
 
 const ARTIFACT_NAME = { type: "string", minLength: 1, maxLength: 100, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" };
 
+// Which artifact type fits which content. The connector's instructions carry the same guidance.
+export const ARTIFACT_TYPES =
+  "Prose, notes, specs and reports are a document: markdown recall renders and readers comment on. A designed or interactive page is a site: HTML with its own stylesheets, scripts, fonts and images. Recorded tracks are audio, played as one artifact.";
+
 const SHARE_RULES =
   "A share is for the owner's own artifact, and another user's artifact is refused. A page someone called confidential stays private unless its owner says otherwise. A link share opens with no sign-in for anyone holding the URL.";
 
@@ -313,7 +317,17 @@ const COMMENT_ID = {
   maxLength: 100,
   description: "The artifactCommentId a listing shows.",
 };
-const COMMENT_BODY = { type: "string", minLength: 1, maxLength: 8_000 };
+const COMMENT_BODY = { type: "string", minLength: 1, maxLength: 32_768 };
+const SESSION_ID = {
+  type: "string",
+  minLength: 1,
+  maxLength: 64,
+  description: "Your session ID.",
+};
+const COMMENTER_SESSION = {
+  ...SESSION_ID,
+  description: "Your session ID. A comment never wakes the session that wrote it.",
+};
 const COMMENT_STATUS = { type: "string", enum: ["Open", "Resolved"] };
 const REVIEW_PAGE = {
   limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
@@ -326,7 +340,7 @@ const REVIEW_TOOLS: ToolDefinition[] = [
   {
     name: "recall_read",
     description:
-      "Read one text file of an artifact: text/*, application/json or image/svg+xml, at most 65,536 bytes a call, cut on a UTF-8 character boundary. Returns {name, path, artifactVersion, contentType, bytes, offset, text, nextCursor}. Pass nextCursor alone with name to read on; an empty nextCursor ends the file. Each call checks access again, and a cursor stays on the version it started on.",
+      "Read one text file of an artifact: text/*, application/json or image/svg+xml, at most 65,536 bytes a call, cut on a UTF-8 character boundary. Each file of an artifact reads on its own path, as recall_versions lists it; download an image or a track from the url recall_versions gives it. Returns {name, path, artifactVersion, contentType, bytes, offset, text, nextCursor}. Pass nextCursor alone with name to read on; an empty nextCursor ends the file. Each call checks access again, and a cursor stays on the version it started on.",
     inputSchema: schema(
       {
         name: ARTIFACT_NAME,
@@ -340,7 +354,7 @@ const REVIEW_TOOLS: ToolDefinition[] = [
   {
     name: "recall_versions",
     description:
-      "List an artifact's current version and up to 9 previous ones, newest first, each with its files. Returns {versions}.",
+      "List every version of an artifact, newest first, the current one included. recall keeps every version until the artifact is unpublished. Each version lists its files, and each file reads on its own path. A file's url is a download address minted for you and valid 12 hours: fetch an image or a track from it with curl. Returns {versions}.",
     inputSchema: schema({ name: ARTIFACT_NAME }, ["name"]),
   },
   {
@@ -381,13 +395,14 @@ const REVIEW_TOOLS: ToolDefinition[] = [
     inputSchema: schema(
       {
         name: ARTIFACT_NAME,
-        body: { ...COMMENT_BODY, description: "The comment, at most 8,000 characters." },
+        body: { ...COMMENT_BODY, description: "The comment, at most 32,768 characters." },
         artifactVersion: ARTIFACT_VERSION,
+        session_id: COMMENTER_SESSION,
         quote: {
           type: "object",
           description: "The passage the comment is about, as a W3C TextQuoteSelector on one file.",
           properties: {
-            path: { type: "string", minLength: 1, maxLength: 200 },
+            path: { type: "string", minLength: 1, maxLength: 512 },
             exact: { type: "string", minLength: 1, maxLength: 2_000 },
             prefix: { type: "string", maxLength: 200, description: "The text just before the quote, or empty." },
             suffix: { type: "string", maxLength: 200, description: "The text just after the quote, or empty." },
@@ -403,7 +418,12 @@ const REVIEW_TOOLS: ToolDefinition[] = [
     name: "recall_comment_reply",
     description: "Reply to one comment on an artifact. A reply leaves the comment's status as it is.",
     inputSchema: schema(
-      { name: ARTIFACT_NAME, artifactCommentId: COMMENT_ID, body: { ...COMMENT_BODY, description: "The reply." } },
+      {
+        name: ARTIFACT_NAME,
+        artifactCommentId: COMMENT_ID,
+        body: { ...COMMENT_BODY, description: "The reply, at most 32,768 characters." },
+        session_id: COMMENTER_SESSION,
+      },
       ["name", "artifactCommentId", "body"],
     ),
   },
@@ -652,26 +672,53 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_publish",
-    description:
-      "Publish self-contained HTML as a private site with index.html. A new site uses its name as title. Republishing your own site replaces its HTML at the same URL, preserving title, description, permissions, shares and creation time. Refuses non-sites and other users' artifacts. Returns ArtifactView metadata, never the HTML.",
+    description: `Publish one file as an artifact. ${ARTIFACT_TYPES} This tool takes one HTML page as a site or one markdown file as a document, sent as content. Anything with several files, such as a mockup with separate images, or with binary files, such as audio, goes through recall_publish_ticket. A new artifact is private and takes its name as title unless title is given. Republishing your own artifact of the same type replaces its file at the same URL and keeps its permissions, shares and creation time; title and description change only when given. Another type under the name and other users' artifacts are refused. Returns ArtifactView metadata, never the content.`,
     inputSchema: schema(
       {
         name: ARTIFACT_NAME,
+        type: {
+          type: "string",
+          enum: ["site", "document"],
+          default: "site",
+          description: "site for HTML, stored as index.html; document for markdown, stored as index.md.",
+        },
         content: {
           type: "string",
           minLength: 1,
           maxLength: 16_777_216,
           description:
-            "Self-contained HTML, nonblank, at most 16,777,216 UTF-8 encoded bytes (inclusive). Preserved verbatim.",
+            "HTML for a site or markdown for a document, nonblank, at most 16,777,216 UTF-8 encoded bytes (inclusive). Preserved verbatim.",
         },
+        title: { type: "string", maxLength: 200, description: "The heading the artifact's page carries." },
+        description: { type: "string", maxLength: 500, description: "One line under the title." },
+        session_id: { ...SESSION_ID, description: "Your session ID. A comment on this version wakes this session." },
       },
       ["name", "content"],
     ),
   },
   {
+    name: "recall_publish_ticket",
+    description: `Mint a 15-minute upload token that publishes one artifact of several or binary files from a shell. ${ARTIFACT_TYPES} Use this for a site with its own stylesheets, scripts, fonts or images, a document with images, or audio. Entry rule: a site lists index.html first; a document lists its .md file first, with its images beside it; audio lists every track in play order, each ending .mp3, .m4a, .aac, .ogg, .opus, .wav or .flac. Write manifest.json as {"type", "title", "description", "read": "private" or "account", "write": "owner" or "account", "files": [{"path", "bytes", "contentType"}]}. A path is segments joined by /, case kept, at most 512 UTF-8 bytes, with no leading /, no empty, . or .. segment. Pages reference their other files by relative paths, such as css/site.css or img/photo-01.jpg. bytes is each file's exact size, as wc -c prints it. contentType is optional; without it the extension decides. Limits: 200 files and 64 MB in all. Send the manifest first, then one part per file in manifest order:
+curl -X PUT "$UPLOAD_URL" -H "authorization: Bearer $UPLOAD_TOKEN" -F 'manifest=<manifest.json;type=application/json' -F 'f=@index.html' -F 'f=@css/site.css' -F 'f=@img/photo-01.jpg'
+The token publishes this one name. It creates the artifact or replaces your own artifact of the same type, keeps its permissions and shares, and takes title and description from the manifest. Returns {name, uploadUrl, uploadToken, expiresAt}; the PUT answers {artifact}.`,
+    inputSchema: schema(
+      {
+        name: ARTIFACT_NAME,
+        session_id: { ...SESSION_ID, description: "Your session ID. A comment on this version wakes this session." },
+      },
+      ["name"],
+    ),
+  },
+  {
+    name: "recall_unpublish",
+    description:
+      "Unpublish one of your own artifacts. Its address stops answering, and every version, comment and share goes with it. Another account's artifact is refused. A name is the artifact's URL: to rename one, publish under the new name and unpublish the old one. Returns {unpublished: name}.",
+    inputSchema: schema({ name: ARTIFACT_NAME }, ["name"]),
+  },
+  {
     name: "recall_artifacts",
     description:
-      "List your published artifacts. Returns {artifacts: ArtifactView[], nextCursor, total, cut}. Pass nextCursor for the next page; an empty cursor ends pagination. Pass shares true to list the live shares on each of your own artifacts.",
+      "List your published artifacts. Returns {artifacts: ArtifactView[], nextCursor, total, cut}. Pass nextCursor for the next page; an empty cursor ends pagination. Pass shares true to list the live shares on each of your own artifacts, and session_id to list only the artifacts a session published.",
     inputSchema: schema({
       query: { type: "string", maxLength: 2_000, default: "" },
       type: { type: "string", enum: ["site", "document", "audio"] },
@@ -679,11 +726,12 @@ export const TOOLS: ToolDefinition[] = [
       limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
       cursor: { type: "string", maxLength: 2_048, default: "" },
       shares: { type: "boolean", default: false, description: "List each artifact's live shares." },
+      session_id: { ...SESSION_ID, description: "Only artifacts with a version this session published." },
     }),
   },
   {
     name: "recall_share",
-    description: `Share one of your own artifacts. ${SHARE_RULES} Mode account lets every invited email read it at its own address. Mode link returns an address that anyone holding it opens with no sign-in, and a second link replaces the first. Mode email lets one address open it after a one-time PIN sign-in. Mode invite lets the one account that signs in with address read and comment on it through the API and its tools for 30 days, and inviting again renews it. A link or email share expires 30 days after it is made.`,
+    description: `Share one of your own artifacts. ${SHARE_RULES} Mode account lets every invited email read it at its own address. Mode link returns an address that anyone holding it opens with no sign-in, and a second link replaces the first. Mode email lets one address open it after a one-time PIN sign-in. Mode invite lets the one account that signs in with address read and comment on it through the API and its tools for 30 days, and inviting again renews it. A link or email share expires 30 days after it is made, or at expiresAt.`,
     inputSchema: schema(
       {
         name: ARTIFACT_NAME,
@@ -691,6 +739,11 @@ export const TOOLS: ToolDefinition[] = [
         address: text(
           "The email address to share with or invite. Required for mode email and mode invite, and refused for any other mode.",
         ),
+        expiresAt: {
+          type: "string",
+          description:
+            "For mode link or email: when the share ends, ISO 8601 with an offset such as 2027-01-31T00:00:00Z, at most 365 days out. Defaults to 30 days.",
+        },
       },
       ["name", "mode"],
     ),

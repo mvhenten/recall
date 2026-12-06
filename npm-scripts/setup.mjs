@@ -10,10 +10,11 @@
 // The token is read from the environment only and never printed.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { listSecrets, siteKeySecrets } from "./site-key.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -245,6 +246,19 @@ const artifactApp =
         policies: approvers ? [{ id: approvers.id, precedence: 1 }] : [],
       });
 
+// A view address carries its own signed token and loads a site's fonts and module scripts, which a
+// browser fetches with no Access cookie, so /view takes no sign-in.
+if (artifactHostname !== "") {
+  await upsertApp(`${artifactHostname}/view`, {
+    name: `${name} artifact views`,
+    type: "self_hosted",
+    session_duration: "24h",
+    app_launcher_visible: false,
+    destinations: [{ type: "public", uri: `${artifactHostname}/view` }],
+    policies: bypass ? [{ id: bypass.id, precedence: 1 }] : [],
+  });
+}
+
 // Only the sign-in step of the connector's authorization flow sits behind Access. /mcp itself
 // answers the 401 a web MCP client discovers the flow from, and an Access application over that
 // path answers the 401 instead, without the header the whole flow turns on.
@@ -328,7 +342,19 @@ writeFileSync(
 
 run(["d1", "migrations", "apply", name, "--remote", "-c", configPath]);
 run(["d1", "execute", name, "--remote", "--yes", `--file=${principalPath}`, "-c", configPath]);
-run(["deploy", "-c", configPath]);
+const secrets =
+  artifactHostname === ""
+    ? null
+    : siteKeySecrets(
+        listSecrets(join(ROOT, "node_modules", ".bin", "wrangler"), ["-c", configPath], {
+          CLOUDFLARE_API_TOKEN: token,
+          CLOUDFLARE_ACCOUNT_ID: accountId,
+        }),
+      );
+const secretsPath = join(WORK, "secrets.json");
+if (secrets !== null) writeFileSync(secretsPath, JSON.stringify(secrets), { mode: 0o600 });
+run(["deploy", "-c", configPath, ...(secrets === null ? [] : ["--secrets-file", secretsPath])]);
+rmSync(secretsPath, { force: true });
 
 const probe = async () => {
   const deadline = Date.now() + 120_000;

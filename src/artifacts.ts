@@ -73,13 +73,12 @@ export const sharesPath = (name: string): string => `/artifacts/${encodeURICompo
 
 export const MAX_CONNECTOR_HTML_BYTES = 16_777_216;
 
-export const MAX_FILE_BYTES = 32 * 1024 * 1024;
 export const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
-export const MAX_FILES = 50;
+export const MAX_FILE_BYTES = MAX_ARTIFACT_BYTES;
+export const MAX_FILES = 200;
 export const MAX_TITLE_CHARS = 200;
 export const MAX_DESCRIPTION_CHARS = 500;
-export const MAX_PATH_CHARS = 200;
-export const MAX_PATH_SEGMENTS = 3;
+export const MAX_PATH_BYTES = 512;
 
 // How much of a document's source the raw view inlines. The page escapes what it prints and
 // concatenates it into one HTML string, so inlining a 32 MB file would hold three copies of it in
@@ -115,6 +114,12 @@ const CONTENT_TYPES: Record<string, string> = {
   ico: "image/x-icon",
   pdf: "application/pdf",
   woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  mjs: "text/javascript; charset=utf-8",
+  mp4: "video/mp4",
+  webm: "video/webm",
   mp3: "audio/mpeg",
   m4a: "audio/mp4",
   aac: "audio/aac",
@@ -126,7 +131,7 @@ const CONTENT_TYPES: Record<string, string> = {
 
 const extensionOf = (path: string): string => {
   const dot = path.lastIndexOf(".");
-  return dot === -1 ? "" : path.slice(dot + 1);
+  return dot === -1 ? "" : path.slice(dot + 1).toLowerCase();
 };
 
 export const contentTypeFor = (path: string): string => CONTENT_TYPES[extensionOf(path)] ?? "application/octet-stream";
@@ -141,11 +146,10 @@ export const artifactPrefix = (userId: string, name: string): string => `${userI
 
 export const revisionPrefix = (userId: string, name: string, rev: number): string => `${userId}/${name}/${rev}/`;
 
-const SEGMENT = /^[a-z0-9][a-z0-9._-]*$/;
-
 // A file marked keep is copied from the revision being replaced and its part is not sent, so an
-// edit sends the markdown and any new image rather than every file the artifact holds.
-export type ManifestFile = { path: string; keep: true } | { path: string; bytes: number };
+// edit sends the markdown and any new image rather than every file the artifact holds. A sent file
+// with no declared content type answers with the one its extension names.
+export type ManifestFile = { path: string; keep: true } | { path: string; bytes: number; contentType: string | null };
 
 export interface Manifest {
   type: ArtifactType;
@@ -161,28 +165,35 @@ const READ_MESSAGE = `read must be one of ${readPermissions.join(", ")}`;
 const WRITE_MESSAGE = `write must be one of ${writePermissions.join(", ")}`;
 const META_MESSAGE = `title must hold at most ${MAX_TITLE_CHARS} characters and description at most ${MAX_DESCRIPTION_CHARS}`;
 const FILES_MESSAGE = `files must name 1 to ${MAX_FILES} files`;
-const PATH_MESSAGE = `a file path holds at most ${MAX_PATH_SEGMENTS} segments of [a-z0-9][a-z0-9._-]* and at most ${MAX_PATH_CHARS} characters`;
+const PATH_MESSAGE = `a file path is segments joined by /, with no leading /, no empty, . or .. segment, no control character, and at most ${MAX_PATH_BYTES} UTF-8 bytes`;
+const CONTENT_TYPE_MESSAGE = "contentType must be a media type without parameters, such as image/png";
 const BYTES_MESSAGE = "each file must declare bytes as a whole number of zero or more, or keep: true";
 const MANIFEST_MESSAGE = "the manifest must name type, title, description, read, write and files";
-
-// A site is served inside `sandbox`, which gives it an opaque origin, so `'self'` matches nothing
-// and a page can never load a second file of its own. The sandbox is what keeps one publisher's
-// page away from another's, so the refusal names the two types that do hold several files.
-const SITE_MESSAGE =
-  "a site holds one file: it is served in a sandbox with an opaque origin and cannot load a second file of its own. Publish a document or an audio artifact to hold more than one file";
 
 export const parseArtifactType = (value: unknown): Parsed<ArtifactType> =>
   isOneOf(artifactTypes, value) ? { ok: true, value } : fail(TYPE_MESSAGE);
 
+const hasControl = (text: string): boolean =>
+  [...text].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
+const MEDIA_TYPE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
+
+export const utf8Bytes = (text: string): number => new TextEncoder().encode(text).byteLength;
+
+// A path keeps its case and is matched exactly, so the address a page's own reference resolves to
+// is the one the manifest named.
 export const parseFilePath = (value: unknown): Parsed<string> => {
-  if (typeof value !== "string" || value.length > MAX_PATH_CHARS) return fail(PATH_MESSAGE);
-  const path = value.toLowerCase();
-  const segments = path.split("/");
-  if (segments.length > MAX_PATH_SEGMENTS || !segments.every((segment) => SEGMENT.test(segment))) {
+  if (typeof value !== "string" || value === "" || hasControl(value) || utf8Bytes(value) > MAX_PATH_BYTES) {
     return fail(PATH_MESSAGE);
   }
-  return { ok: true, value: path };
+  if (value.split("/").some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return fail(PATH_MESSAGE);
+  }
+  return { ok: true, value };
 };
+
+// The file an address names. An empty path or one ending in / names the index.html under it, so a
+// site's `about/` link answers the page it means.
+export const askedPath = (path: string): string => (path === "" || path.endsWith("/") ? `${path}index.html` : path);
 
 // Every track of an audio artifact plays in a browser's audio element, so the extensions are the
 // ones it takes and the refusal names all seven rather than only the file that failed.
@@ -210,7 +221,13 @@ const parseManifestFiles = (value: unknown): Parsed<ManifestFile[]> => {
       continue;
     }
     if (!isInteger(file.bytes, 0, Number.MAX_SAFE_INTEGER)) return fail(BYTES_MESSAGE);
-    named.push({ path: path.value, bytes: file.bytes });
+    if (
+      file.contentType !== undefined &&
+      (typeof file.contentType !== "string" || !MEDIA_TYPE.test(file.contentType))
+    ) {
+      return fail(CONTENT_TYPE_MESSAGE);
+    }
+    named.push({ path: path.value, bytes: file.bytes, contentType: file.contentType ?? null });
   }
   return { ok: true, value: named };
 };
@@ -229,7 +246,6 @@ export const parseManifest = (value: unknown): Parsed<Manifest> => {
   const parsed = parseManifestFiles(value.files);
   if (!parsed.ok) return parsed;
   const files = parsed.value;
-  if (type === "site" && files.length > 1) return fail(SITE_MESSAGE);
   const paths = files.map((file) => file.path);
   if (new Set(paths).size !== paths.length) return fail("files must name each path once");
   if (type === "audio") {
@@ -251,7 +267,18 @@ export interface ArtifactListInput {
   cursor: string;
   limit: number;
   sort: string;
+  // The session that published a version, or empty for every artifact.
+  sessionId: string;
 }
+
+export const MAX_SESSION_ID_BYTES = 64;
+
+// The session a publish or a comment came from: nonblank and at most 64 UTF-8 bytes, the bound
+// an inbox session id takes, since a connector trigger matches the two the same way.
+export const parseArtifactSession = (value: unknown): Parsed<string> =>
+  typeof value === "string" && value.trim() !== "" && utf8Bytes(value) <= MAX_SESSION_ID_BYTES
+    ? { ok: true, value }
+    : fail(`a session id is nonblank and at most ${MAX_SESSION_ID_BYTES} UTF-8 bytes`);
 
 export const parseArtifactList = (params: URLSearchParams, sort: string): Parsed<ArtifactListInput> => {
   const query = params.get("q") ?? "";
@@ -261,7 +288,13 @@ export const parseArtifactList = (params: URLSearchParams, sort: string): Parsed
   if (!type.ok) return type;
   const limit = Number(params.get("limit") ?? DEFAULT_PAGE_ROWS);
   if (!isInteger(limit, 1, 100)) return fail("limit must be a whole number from 1 to 100");
-  return { ok: true, value: { query, type: type.value, cursor: params.get("cursor") ?? "", limit, sort } };
+  const sessionId = params.get("sessionId");
+  const session = sessionId === null ? ({ ok: true, value: "" } as const) : parseArtifactSession(sessionId);
+  if (!session.ok) return session;
+  return {
+    ok: true,
+    value: { query, type: type.value, cursor: params.get("cursor") ?? "", limit, sort, sessionId: session.value },
+  };
 };
 
 export const readArtifactFile = (
@@ -279,6 +312,15 @@ export const headArtifactFile = (
   rev: number,
   path: string,
 ): Promise<R2Object | null> => bucket.head(fileKey(userId, name, rev, path));
+
+// R2 deletes at most 1,000 keys a call.
+export const R2_DELETE_BATCH = 1_000;
+
+export const deleteKeys = async (bucket: R2Bucket, keys: readonly string[]): Promise<void> => {
+  for (let start = 0; start < keys.length; start += R2_DELETE_BATCH) {
+    await bucket.delete(keys.slice(start, start + R2_DELETE_BATCH));
+  }
+};
 
 const deletePrefix = async (bucket: R2Bucket, prefix: string): Promise<void> => {
   let cursor: string | undefined;

@@ -140,6 +140,7 @@ import {
   artifactDeletions,
   artifactRevisions,
   artifacts,
+  artifactVersionSessions,
   artifactVersions,
   boardMessages,
   boardPickups,
@@ -175,6 +176,7 @@ import {
   resolveParty,
   settleBinding,
   tieSession,
+  type WorkChange,
   type WorkWrite,
   writeNote,
 } from "./work";
@@ -1868,7 +1870,13 @@ export interface ArtifactMatches {
 export interface ArtifactReads {
   artifact(userId: string, name: string): Promise<ArtifactRecord | null>;
   artifactPage(userId: string, input: ArtifactListInput, cursor: Cursor): Promise<ArtifactPage>;
-  artifactMatches(userId: string, type: string, match: string, limit: number): Promise<ArtifactMatches>;
+  artifactMatches(
+    userId: string,
+    type: string,
+    sessionId: string,
+    match: string,
+    limit: number,
+  ): Promise<ArtifactMatches>;
   artifactTally(userId: string): Promise<ArtifactCounts>;
 }
 
@@ -1878,8 +1886,7 @@ export interface ArtifactStore extends ArtifactReads {
   claimArtifactRevision(userId: string, name: string): Promise<number>;
   createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null>;
   replaceArtifact(commit: ArtifactCommit, from: ArtifactRecord): Promise<ReplaceOutcome>;
-  pendingTrims(userId: string, artifactId: string): Promise<TrimVersion[]>;
-  dropVersions(userId: string, artifactId: string, revs: number[]): Promise<void>;
+
   beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<string[] | null>;
   pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null>;
   markReleased(userId: string, artifactId: string): Promise<void>;
@@ -1896,6 +1903,11 @@ export interface ArtifactStore extends ArtifactReads {
 
 const ofType = (type: string): SQL => (type === "" ? sql`1 = 1` : eq(artifacts.type, sql`${type}`));
 
+const publishedBy = (sessionId: string): SQL =>
+  sessionId === ""
+    ? sql`1 = 1`
+    : sql`${artifacts.artifactId} IN (SELECT ${artifactVersionSessions.artifactId} FROM ${artifactVersionSessions} WHERE ${artifactVersionSessions.sessionId} = ${sessionId})`;
+
 export const listArtifactPage = async (
   db: TenantDb,
   userId: string,
@@ -1906,7 +1918,14 @@ export const listArtifactPage = async (
   const results = db
     .select(ARTIFACT_FIELDS)
     .from(artifacts)
-    .where(and(eq(artifacts.userId, userId), ofType(input.type), order.keyset(cursorAt, cursorName)))
+    .where(
+      and(
+        eq(artifacts.userId, userId),
+        ofType(input.type),
+        publishedBy(input.sessionId),
+        order.keyset(cursorAt, cursorName),
+      ),
+    )
     .orderBy(...order.by)
     .limit(input.limit + 1)
     .all();
@@ -1922,6 +1941,7 @@ export const searchArtifacts = async (
   db: TenantDb,
   userId: string,
   type: string,
+  sessionId: string,
   match: string,
   limit: number,
 ): Promise<{ artifacts: ArtifactRecord[]; cut: boolean }> => {
@@ -1929,7 +1949,7 @@ export const searchArtifacts = async (
     .select(ARTIFACT_FIELDS)
     .from(artifactsFts)
     .innerJoin(artifacts, eq(artifacts.artifactSeq, artifactsFts.rowid))
-    .where(and(sql`${artifactsFts} MATCH ${match}`, eq(artifacts.userId, userId), ofType(type)))
+    .where(and(sql`${artifactsFts} MATCH ${match}`, eq(artifacts.userId, userId), ofType(type), publishedBy(sessionId)))
     .orderBy(sql`bm25(${artifactsFts}, 5.0, 2.0, 1.0)`)
     .limit(limit + 1)
     .all();
@@ -1969,7 +1989,14 @@ export interface ArtifactCommit {
   files: ArtifactFile[];
   at: number;
   writer: string;
+  // The session the publish came from, which a comment on this version wakes.
+  sessionId: string | null;
 }
+
+const recordVersionSession = (tx: TenantTx, artifactId: string, commit: ArtifactCommit): void => {
+  if (commit.sessionId === null) return;
+  tx.insert(artifactVersionSessions).values({ artifactId, rev: commit.rev, sessionId: commit.sessionId }).run();
+};
 
 // The revision the caller owns, claimed before a byte of it is written. The upsert is what makes
 // the claim exclusive: two publishes of one name read the same live revision and each is handed a
@@ -2016,22 +2043,24 @@ const artifactValues = (commit: ArtifactCommit) => ({
 // The publish of a name that held nothing when the gates ran. `UNIQUE (user_id, name)` is what
 // decides a race between two first publishes: the second writes no row and is told the name is
 // taken rather than replacing what the first one just committed.
-export const createArtifact = async (db: TenantDb, commit: ArtifactCommit): Promise<ArtifactRecord | null> => {
-  const written = db
-    .insert(artifacts)
-    .values({ ...artifactValues(commit), createdAt: commit.at, artifactId: newArtifactId() })
-    .onConflictDoNothing({ target: [artifacts.userId, artifacts.name] })
-    .returning(ARTIFACT_FIELDS)
-    .get();
-  return written === undefined ? null : toArtifact(written);
-};
+export const createArtifact = async (db: TenantDb, commit: ArtifactCommit): Promise<ArtifactRecord | null> =>
+  db.transaction((tx) => {
+    const written = tx
+      .insert(artifacts)
+      .values({ ...artifactValues(commit), createdAt: commit.at, artifactId: newArtifactId() })
+      .onConflictDoNothing({ target: [artifacts.userId, artifacts.name] })
+      .returning(ARTIFACT_FIELDS)
+      .get();
+    if (written === undefined) return null;
+    recordVersionSession(tx, written.artifactId, commit);
+    return toArtifact(written);
+  });
 
 // The publish of a name that held an artifact, as a compare-and-swap on the revision and the
 // incarnation read before the write: of two publishes racing under one name, one moves the row
 // forward and the other changes nothing and is told so. A row that has since been unpublished
-// matches nothing. The replaced revision becomes a kept version in the same transaction, and the
-// trims past the newest kept ones come back for the Worker to delete from R2. Three trims still
-// waiting on R2 refuse the commit, so a lasting R2 failure cannot grow the backlog.
+// matches nothing. The replaced revision becomes a kept version in the same transaction, and every
+// version stays until the artifact is unpublished.
 export const replaceArtifact = async (
   db: TenantDb,
   commit: ArtifactCommit,
@@ -2046,7 +2075,6 @@ export const replaceArtifact = async (
     );
     const row = tx.select(ARTIFACT_FIELDS).from(artifacts).where(matches).get();
     if (row === undefined) return { kind: "raced" };
-    if (trimsOf(tx, row.artifactId).length >= MAX_PENDING_TRIMS) return { kind: "backlog" };
     tx.insert(artifactVersions)
       .values({
         artifactId: row.artifactId,
@@ -2063,7 +2091,8 @@ export const replaceArtifact = async (
       .run();
     const written = tx.update(artifacts).set(artifactValues(commit)).where(matches).returning(ARTIFACT_FIELDS).get();
     if (written === undefined) throw new Error(`replacing ${commit.name} matched a row and updated none`);
-    return { kind: "replaced", record: toArtifact(written), trims: trimsOf(tx, row.artifactId) };
+    recordVersionSession(tx, row.artifactId, commit);
+    return { kind: "replaced", record: toArtifact(written) };
   });
 
 // What the account store holds of a name once the artifact itself is gone: every share keyed to it,
@@ -2233,7 +2262,14 @@ export const shareById = async (db: AccountDb, shareId: string): Promise<ShareRe
   return row === undefined ? null : toShare(row);
 };
 
+// A share of either mode by its id, which a view token minted through a share names.
+export const viewShare = async (db: AccountDb, shareId: string): Promise<ShareRecord | null> => {
+  const row = await db.select(SHARE_FIELDS).from(artifactShares).where(eq(artifactShares.shareId, shareId)).get();
+  return row === undefined ? null : toShare(row);
+};
+
 // One artifact's live shares, link row first. `'link'` sorts after `'email'`, so the descending
+
 // mode puts it there and artifact_shares_by_artifact supplies the order; nothing is sorted here.
 export const artifactShareList = async (
   db: AccountDb,
@@ -2494,11 +2530,7 @@ export const revokeShares = async (
   return revoked.length;
 };
 
-// How many previous versions an artifact keeps beside its current one, and how many trims may wait
-// on R2 before a commit is refused.
-export const KEPT_VERSIONS = 9;
-const MAX_PENDING_TRIMS = 3;
-
+// How many comments one version of an artifact holds.
 export const MAX_COMMENTS = 1_000;
 export const MAX_REPLIES = 100;
 export const MAX_INVITES = 20;
@@ -2506,15 +2538,12 @@ const REPLIES_PER_COMMENT = 10;
 
 export const newArtifactId = (): string => crypto.randomUUID().replaceAll("-", "");
 
-export interface TrimVersion {
+export interface RevisionFiles {
   rev: number;
   files: ArtifactFile[];
 }
 
-export type ReplaceOutcome =
-  | { kind: "replaced"; record: ArtifactRecord; trims: TrimVersion[] }
-  | { kind: "raced" }
-  | { kind: "backlog" };
+export type ReplaceOutcome = { kind: "replaced"; record: ArtifactRecord } | { kind: "raced" };
 
 export interface PendingDeletion {
   artifactId: string;
@@ -2556,6 +2585,8 @@ export interface CommentInput extends ReviewTarget {
   body: string;
   quote: ArtifactQuote | null;
   author: CommentAuthor;
+  // The commenter's own session, which a comment never wakes.
+  sessionId: string | null;
   at: number;
 }
 
@@ -2563,7 +2594,14 @@ export interface ReplyInput extends ReviewTarget {
   artifactCommentId: string;
   body: string;
   author: CommentAuthor;
+  sessionId: string | null;
   at: number;
+}
+
+// A comment or a reply, and the work event it recorded for the session that published the version.
+export interface Commented<T> {
+  posted: T;
+  change: WorkChange | null;
 }
 
 export interface StatusInput extends ReviewTarget {
@@ -2626,25 +2664,14 @@ const currentVersion = (row: ArtifactRow): ArtifactVersionRecord => ({
   createdAt: row.updatedAt,
 });
 
-// The previous versions a reader sees, newest first. Rows past these are trims waiting on R2.
+// The previous versions, newest first.
 const keptVersions = (tx: TenantTx | TenantDb, artifactId: string): VersionRow[] =>
   tx
     .select(versionColumns)
     .from(artifactVersions)
     .where(eq(artifactVersions.artifactId, artifactId))
     .orderBy(desc(artifactVersions.rev))
-    .limit(KEPT_VERSIONS)
     .all();
-
-const trimsOf = (tx: TenantTx | TenantDb, artifactId: string): TrimVersion[] =>
-  tx
-    .select({ rev: artifactVersions.rev, files: artifactVersions.files })
-    .from(artifactVersions)
-    .where(eq(artifactVersions.artifactId, artifactId))
-    .orderBy(desc(artifactVersions.rev))
-    .all()
-    .slice(KEPT_VERSIONS)
-    .map((row) => ({ rev: row.rev, files: JSON.parse(row.files) as ArtifactFile[] }));
 
 const liveRow = (tx: TenantTx | TenantDb, target: ReviewTarget): ArtifactRow | undefined =>
   tx
@@ -2665,44 +2692,9 @@ const visibleRevs = (tx: TenantTx | TenantDb, row: ArtifactRow): number[] => [
   ...keptVersions(tx, row.artifactId).map((version) => version.rev),
 ];
 
-export const pendingTrims = async (db: TenantDb, artifactId: string): Promise<TrimVersion[]> => trimsOf(db, artifactId);
-
-// The trims whose files are gone from R2, with every comment, anchor and reply on them.
-export const dropVersions = async (db: TenantDb, artifactId: string, revs: number[]): Promise<void> => {
-  if (revs.length === 0) return;
-  db.transaction((tx) => {
-    const commented = tx
-      .select({ id: artifactComments.artifactCommentId })
-      .from(artifactComments)
-      .where(and(eq(artifactComments.artifactId, artifactId), inArray(artifactComments.rev, revs)));
-    tx.delete(artifactCommentReplies)
-      .where(
-        and(
-          eq(artifactCommentReplies.artifactId, artifactId),
-          inArray(artifactCommentReplies.artifactCommentId, commented),
-        ),
-      )
-      .run();
-    tx.delete(artifactCommentAnchors)
-      .where(
-        and(
-          eq(artifactCommentAnchors.artifactId, artifactId),
-          inArray(artifactCommentAnchors.artifactCommentId, commented),
-        ),
-      )
-      .run();
-    tx.delete(artifactComments)
-      .where(and(eq(artifactComments.artifactId, artifactId), inArray(artifactComments.rev, revs)))
-      .run();
-    tx.delete(artifactVersions)
-      .where(and(eq(artifactVersions.artifactId, artifactId), inArray(artifactVersions.rev, revs)))
-      .run();
-  });
-};
-
 // The R2 keys of every revision one incarnation holds, the bare revision 0 key first: the legacy
 // fallback serves that key alone, so deleting it first leaves nothing readable after a partial run.
-export const revisionKeys = (userId: string, name: string, revisions: TrimVersion[]): string[] => {
+export const revisionKeys = (userId: string, name: string, revisions: RevisionFiles[]): string[] => {
   const keys = new Set<string>();
   const ordered = [...revisions].sort((left, right) => left.rev - right.rev);
   for (const revision of ordered) {
@@ -2743,6 +2735,7 @@ export const beginUnpublish = async (
     tx.delete(artifactCommentAnchors).where(eq(artifactCommentAnchors.artifactId, artifactId)).run();
     tx.delete(artifactComments).where(eq(artifactComments.artifactId, artifactId)).run();
     tx.delete(artifactVersions).where(eq(artifactVersions.artifactId, artifactId)).run();
+    tx.delete(artifactVersionSessions).where(eq(artifactVersionSessions.artifactId, artifactId)).run();
     tx.delete(artifacts)
       .where(and(eq(artifacts.userId, userId), eq(artifacts.name, name), eq(artifacts.artifactId, artifactId)))
       .run();
@@ -2792,7 +2785,7 @@ export const listArtifactVersions = async (
     return [currentVersion(row), ...keptVersions(tx, row.artifactId).map(toVersion)];
   });
 
-// One version of the live incarnation, current or kept. A trim waiting on R2 reads as gone.
+// One version of the live incarnation, current or kept.
 export const readArtifactVersion = async (
   db: TenantDb,
   target: ReviewTarget,
@@ -2949,8 +2942,42 @@ const visibleComment = (tx: TenantTx, row: ArtifactRow, artifactCommentId: strin
 
 const noArtifact = <T>(name: string): ReviewOutcome<T> => refusal(404, `no artifact named ${name}`);
 
-export const postComment = async (db: TenantDb, input: CommentInput): Promise<ReviewOutcome<ArtifactCommentPosted>> =>
-  db.transaction((tx): ReviewOutcome<ArtifactCommentPosted> => {
+// What a comment or a reply on a version a session published tells that session, in the
+// transaction that writes it. A commenter writing from the publishing session wakes nobody.
+const wakePublisher = (
+  tx: TenantTx,
+  row: ArtifactRow,
+  rev: number,
+  type: "comment.posted" | "comment.replied",
+  artifactCommentId: string,
+  commenter: string | null,
+  at: number,
+): WorkChange | null => {
+  const published = tx
+    .select({ sessionId: artifactVersionSessions.sessionId })
+    .from(artifactVersionSessions)
+    .where(and(eq(artifactVersionSessions.artifactId, row.artifactId), eq(artifactVersionSessions.rev, rev)))
+    .get();
+  if (published === undefined || published.sessionId === commenter) return null;
+  return recordWorkEvent(
+    tx,
+    row.userId,
+    {
+      type,
+      data: { sessionId: published.sessionId, name: row.name, artifactVersion: rev, artifactCommentId },
+      actor: commenter === null ? { partyKind: "you", partyId: "" } : { partyKind: "session", partyId: commenter },
+      change: { items: [], threads: [] },
+      sessions: [published.sessionId],
+    },
+    at,
+  );
+};
+
+export const postComment = async (
+  db: TenantDb,
+  input: CommentInput,
+): Promise<ReviewOutcome<Commented<ArtifactCommentPosted>>> =>
+  db.transaction((tx): ReviewOutcome<Commented<ArtifactCommentPosted>> => {
     const row = liveRow(tx, input);
     if (row === undefined) return noArtifact(input.name);
     const kept = keptVersions(tx, row.artifactId);
@@ -2964,15 +2991,10 @@ export const postComment = async (db: TenantDb, input: CommentInput): Promise<Re
     const held = tx
       .select({ n: count() })
       .from(artifactComments)
-      .where(
-        and(
-          eq(artifactComments.artifactId, row.artifactId),
-          inArray(artifactComments.rev, [row.rev, ...kept.map((one) => one.rev)]),
-        ),
-      )
+      .where(and(eq(artifactComments.artifactId, row.artifactId), eq(artifactComments.rev, rev)))
       .get();
     if ((held?.n ?? 0) >= MAX_COMMENTS) {
-      return refusal(409, `${input.name} holds ${MAX_COMMENTS} comments, the most one artifact takes`);
+      return refusal(409, `version ${rev} of ${input.name} holds ${MAX_COMMENTS} comments, the most one version takes`);
     }
     const comment: CommentRow = {
       artifactId: row.artifactId,
@@ -2995,11 +3017,15 @@ export const postComment = async (db: TenantDb, input: CommentInput): Promise<Re
         .run();
       anchors.push(anchor);
     }
-    return { ok: true, value: { comment: commentOf(input.name, comment, 0, ""), anchors } };
+    const change = wakePublisher(tx, row, rev, "comment.posted", comment.artifactCommentId, input.sessionId, input.at);
+    return { ok: true, value: { posted: { comment: commentOf(input.name, comment, 0, ""), anchors }, change } };
   });
 
-export const postReply = async (db: TenantDb, input: ReplyInput): Promise<ReviewOutcome<ArtifactCommentReply>> =>
-  db.transaction((tx): ReviewOutcome<ArtifactCommentReply> => {
+export const postReply = async (
+  db: TenantDb,
+  input: ReplyInput,
+): Promise<ReviewOutcome<Commented<ArtifactCommentReply>>> =>
+  db.transaction((tx): ReviewOutcome<Commented<ArtifactCommentReply>> => {
     const row = liveRow(tx, input);
     if (row === undefined) return noArtifact(input.name);
     const comment = visibleComment(tx, row, input.artifactCommentId);
@@ -3031,7 +3057,16 @@ export const postReply = async (db: TenantDb, input: ReplyInput): Promise<Review
       createdAt: input.at,
     };
     tx.insert(artifactCommentReplies).values(reply).run();
-    return { ok: true, value: replyOf(reply) };
+    const change = wakePublisher(
+      tx,
+      row,
+      comment.rev,
+      "comment.replied",
+      comment.artifactCommentId,
+      input.sessionId,
+      input.at,
+    );
+    return { ok: true, value: { posted: replyOf(reply), change } };
   });
 
 // Only the account that wrote the comment or the artifact's owner moves it between open and

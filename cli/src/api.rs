@@ -1330,6 +1330,11 @@ fn slug(text: &str) -> String {
 pub fn artifact_name(path: &Path, given: Option<&str>) -> Result<String> {
     let source = match given {
         Some(given) => given.to_string(),
+        None if path.is_dir() => path
+            .canonicalize()
+            .ok()
+            .and_then(|dir| dir.file_name().map(|name| name.to_string_lossy().into_owned()))
+            .unwrap_or_default(),
         None => path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
     };
     let name = slug(&source);
@@ -3133,7 +3138,7 @@ impl Client {
     /// A name that already holds an artifact is refused unless `replace` says otherwise, and the
     /// refusal the service sends names what is there and is printed as it stands.
     pub fn publish(&self, input: &PublishInput) -> Result<Published> {
-        let files = artifact_files(&input.files)?;
+        let files = artifact_files(&input.files, &input.kind)?;
         let manifest = serde_json::json!({
             "type": input.kind,
             "title": input.title,
@@ -3629,16 +3634,95 @@ struct PublishFile {
     body: Vec<u8>,
 }
 
-/// The path each file answers on under the artifact, taken from the file's own name so a reader
-/// finds it where the markdown or the HTML pointed at it.
-fn artifact_files(paths: &[PathBuf]) -> Result<Vec<PublishFile>> {
+/// The most files one artifact holds, which the service refuses past.
+const MAX_ARTIFACT_FILES: usize = 200;
+
+/// The files one publish sends. A single directory publishes every file under it at its path
+/// relative to the directory; files named one by one answer on their own names. Either way a path
+/// keeps its case, so a reader finds each file where the HTML or the markdown pointed at it.
+fn artifact_files(paths: &[PathBuf], kind: &str) -> Result<Vec<PublishFile>> {
+    if let [dir] = paths
+        && dir.is_dir()
+    {
+        return directory_files(dir, kind);
+    }
+
+    named_files(paths)
+}
+
+/// Every file under a directory, dotfiles skipped, with the entry first: `index.html` for a site
+/// and `index.md` for a document. An audio artifact's tracks play in name order. A directory past
+/// the file limit fails before a byte is read.
+fn directory_files(dir: &Path, kind: &str) -> Result<Vec<PublishFile>> {
+    let mut paths = Vec::new();
+    walk(dir, "", &mut paths)?;
+    paths.sort();
+    if paths.len() > MAX_ARTIFACT_FILES {
+        bail!(
+            "{} holds {} files and an artifact holds at most {MAX_ARTIFACT_FILES}",
+            dir.display(),
+            paths.len()
+        );
+    }
+    let entry = match kind {
+        "site" => Some("index.html"),
+        "document" => Some("index.md"),
+        _ => None,
+    };
+    if let Some(entry) = entry {
+        let at = paths
+            .iter()
+            .position(|path| path == entry)
+            .with_context(|| format!("{} holds no {entry}, which a {kind} serves first", dir.display()))?;
+        let first = paths.remove(at);
+        paths.insert(0, first);
+    }
+    if paths.is_empty() {
+        bail!("{} holds no file to publish", dir.display());
+    }
+    paths
+        .into_iter()
+        .map(|path| {
+            let on_disk = dir.join(&path);
+            let body = std::fs::read(&on_disk).with_context(|| format!("reading {}", on_disk.display()))?;
+            Ok(PublishFile {
+                path,
+                bytes: body.len(),
+                body,
+            })
+        })
+        .collect()
+}
+
+fn walk(dir: &Path, prefix: &str, found: &mut Vec<String>) -> Result<()> {
+    for entry in std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        if entry.file_type()?.is_dir() {
+            walk(&entry.path(), &path, found)?;
+        } else {
+            found.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn named_files(paths: &[PathBuf]) -> Result<Vec<PublishFile>> {
     if paths.is_empty() {
         bail!("name at least one file to publish");
     }
     let mut files = Vec::new();
     let mut taken = HashSet::new();
     for path in paths {
-        let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         if name.is_empty() || !name.starts_with(|first: char| first.is_ascii_alphanumeric()) {
             bail!("{} has no file name a reader could address it by", path.display());
         }
@@ -4315,16 +4399,72 @@ mod tests {
         std::fs::write(&one, "first").unwrap();
         std::fs::write(&two, "second-track").unwrap();
 
-        let files = artifact_files(&[one.clone(), two.clone()]).unwrap();
+        let files = artifact_files(&[one.clone(), two.clone()], "audio").unwrap();
         assert_eq!(
             files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-            ["track-01.mp3", "track-02.mp3"]
+            ["Track-01.MP3", "track-02.mp3"]
         );
         assert_eq!(files.iter().map(|file| file.bytes).collect::<Vec<_>>(), [5, 12]);
 
-        let twice = artifact_files(&[one.clone(), one.clone()]).unwrap_err().to_string();
+        let twice = artifact_files(&[one.clone(), one.clone()], "audio")
+            .unwrap_err()
+            .to_string();
         assert!(twice.contains("named twice"), "{twice}");
-        assert!(artifact_files(&[]).is_err());
+        assert!(artifact_files(&[], "site").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn publishes_a_directory_with_relative_paths_and_the_entry_first() {
+        let dir = std::env::temp_dir().join(format!("recall-dir-{}", std::process::id()));
+        let write = |path: &str| {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, path).unwrap();
+        };
+        for path in [
+            "css/site.css",
+            "img/Photo 01.jpg",
+            "index.html",
+            "index.md",
+            ".git/HEAD",
+            ".DS_Store",
+        ] {
+            write(path);
+        }
+        let paths = |kind: &str| -> Vec<String> {
+            artifact_files(std::slice::from_ref(&dir), kind)
+                .unwrap()
+                .into_iter()
+                .map(|file| file.path)
+                .collect()
+        };
+        assert_eq!(
+            paths("site"),
+            ["index.html", "css/site.css", "img/Photo 01.jpg", "index.md"]
+        );
+        assert_eq!(
+            paths("document"),
+            ["index.md", "css/site.css", "img/Photo 01.jpg", "index.html"]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        for path in ["02-outro.mp3", "01-intro.mp3", "10-encore.mp3"] {
+            write(path);
+        }
+        assert_eq!(paths("audio"), ["01-intro.mp3", "02-outro.mp3", "10-encore.mp3"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        for at in 0..=MAX_ARTIFACT_FILES {
+            write(&format!("img/{at:03}.jpg"));
+        }
+        let refused = artifact_files(std::slice::from_ref(&dir), "audio")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refused.contains("holds 201 files and an artifact holds at most 200"),
+            "{refused}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

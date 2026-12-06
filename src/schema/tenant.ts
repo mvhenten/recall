@@ -267,6 +267,20 @@ export const artifactVersions = sqliteTable(
   (table) => [primaryKey({ columns: [table.artifactId, table.rev] })],
 );
 
+// The session that published one version, which a comment on that version wakes.
+export const artifactVersionSessions = sqliteTable(
+  "artifact_version_sessions",
+  {
+    artifactId: text("artifact_id").notNull(),
+    rev: integer("rev").notNull(),
+    sessionId: text("session_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.artifactId, table.rev] }),
+    index("artifact_version_sessions_session").on(table.sessionId),
+  ],
+);
+
 export const artifactComments = sqliteTable(
   "artifact_comments",
   {
