@@ -37,7 +37,6 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
   const [original] = useState(() => ({ value, save }));
   const [draft, setDraft] = useState(value);
   const form = useRef<HTMLFormElement>(null);
-  const submitted = useRef<string | null>(null);
   const signedOut = useSignedOut();
   const write = useMutation({ mutationFn: original.save });
 
@@ -47,10 +46,9 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
 
   const submit = (restoreFocus: boolean) => {
     if (write.isPending || signedOut) return;
-    if (draft === original.value || (options && !draft)) {
+    if (draft === original.value) {
       close(restoreFocus);
-    } else if (draft.trim() && (restoreFocus || draft !== submitted.current)) {
-      submitted.current = draft;
+    } else if (draft.trim()) {
       write.mutate(draft, {
         onSuccess: () => close(restoreFocus && !!form.current?.contains(document.activeElement)),
       });
@@ -67,7 +65,8 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
         submit(true);
       }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) submit(false);
+        if (event.currentTarget.contains(event.relatedTarget) || (write.isError && draft === write.variables)) return;
+        submit(false);
       }}
       onKeyDown={(event) => {
         if (event.defaultPrevented || event.nativeEvent.isComposing) return;
@@ -92,11 +91,6 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
             if (!write.isPending) setDraft(event.target.value);
           }}
         >
-          {!options.some((option) => option.value === draft) && (
-            <option value={draft} disabled>
-              {draft ? "Current value" : `Choose ${label.toLowerCase()}`}
-            </option>
-          )}
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}

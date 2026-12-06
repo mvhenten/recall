@@ -10,7 +10,7 @@ import { age, moment, plural } from "../format";
 import { cardsQuery } from "./work";
 import {
   canMoveTo,
-  referenceState,
+  referenceBadge,
   rollupText,
   stallReasons,
   states,
@@ -18,12 +18,12 @@ import {
   WorkKind,
   WorkTag,
 } from "./work-card";
-
+import { AskItemButton, AssignItemButton } from "./work-item-actions";
 import { InlineEdit, type ItemEditing, ItemNote, ItemTransitions, patchItem } from "./work-item-edits";
 import { AddToProjectButton, MembershipChip, type ProjectsRead, removeProjectItem } from "./work-membership";
+import { ReferencePicker, referenceTypes } from "./work-reference-picker";
 
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
-const referenceTypes = ["Implements", "Blocks", "Reviews", "Mentions"] as const;
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const linkClass = "text-link wrap-anywhere hover:underline underline-offset-2 max-sm:py-2";
 
@@ -47,49 +47,83 @@ const SessionLink = ({ id, children }: { id: string; children: ReactNode }) => (
 );
 
 const References = ({
+  itemId,
   links,
   titleOf,
 }: {
+  itemId: string;
   links: Schemas["ReferenceView"][];
   titleOf: (id: string) => string | undefined;
-}) => (
-  <Section title="References">
-    {referenceTypes.map((type) => {
-      const group = links.filter(({ reference }) => reference.type === type);
-      if (group.length === 0) return null;
-      return (
-        <div key={type} className="grid gap-1">
-          <Eyebrow>{type}</Eyebrow>
-          <ul className="grid gap-2">
-            {group.map(({ reference, state }) => {
-              const { target } = reference;
-              const href = new URL(target.uri);
-              const github = target.target === "Issue" || target.target === "PullRequest";
-              const label = github
-                ? `${target.target === "Issue" ? "Issue" : "Pull request"} · ${target.repository} #${target.number}`
-                : target.target === "Artifact"
-                  ? target.name
-                  : href.hostname + href.pathname;
-              const status = referenceState(state);
-              return (
-                <li key={reference.referenceId} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  {target.target === "Item" ? (
-                    <ItemLink id={target.itemId}>{titleOf(target.itemId) ?? "Work item"}</ItemLink>
-                  ) : (
-                    <a href={target.uri} className={linkClass}>
-                      {label}
-                    </a>
-                  )}
-                  {status && <Badge>{status}</Badge>}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      );
-    })}
-  </Section>
-);
+}) => {
+  const remove = useMutation({
+    mutationFn: (referenceId: string) =>
+      settled(
+        api.DELETE("/dashboard/api/v2/work/items/{itemId}/references/{referenceId}", {
+          params: { path: { itemId, referenceId } },
+        }),
+      ),
+  });
+  return (
+    <Section title="References">
+      {referenceTypes.map((type) => {
+        const group = links.filter(({ reference }) => reference.type === type);
+        if (group.length === 0) return null;
+        return (
+          <div key={type} className="grid gap-1">
+            <Eyebrow>{type}</Eyebrow>
+            <ul className="grid gap-2">
+              {group.map((view) => {
+                const { reference } = view;
+                const { target } = reference;
+                const href = new URL(target.uri);
+                const label =
+                  target.target === "Item"
+                    ? (titleOf(target.itemId) ?? "Work item")
+                    : target.target === "Artifact"
+                      ? target.name
+                      : href.hostname + href.pathname;
+                const badge = referenceBadge(view);
+                return (
+                  <li key={reference.referenceId} className="grid gap-1">
+                    <div className="flex items-start gap-2">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 sm:py-1">
+                        {target.target === "Item" ? (
+                          <ItemLink id={target.itemId}>{label}</ItemLink>
+                        ) : (
+                          <a href={target.uri} className={linkClass}>
+                            {label}
+                          </a>
+                        )}
+                        {badge && <Badge>{badge}</Badge>}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="max-sm:h-11"
+                        aria-label={`Remove ${label}`}
+                        disabled={remove.isPending}
+                        onClick={() => remove.mutate(reference.referenceId)}
+                      >
+                        {remove.isPending && remove.variables === reference.referenceId ? "Removing…" : "Remove"}
+                      </Button>
+                    </div>
+                    {remove.error && remove.variables === reference.referenceId && (
+                      <div role="alert">
+                        <Note tone="bad">{remove.error.message}</Note>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
+      <ReferencePicker itemId={itemId} />
+    </Section>
+  );
+};
 
 const timelineText = (entry: Exclude<Schemas["TimelineEntry"], Schemas["NoteEntry"]>) => {
   switch (entry.entry) {
@@ -239,8 +273,10 @@ const ItemContent = ({
   projects,
   titleOf,
   editing,
+  editable,
 }: {
   editing: ItemEditing;
+  editable: boolean;
   detail: Schemas["ItemDetail"];
   columns: WorkColumn[] | undefined;
   projectId: string;
@@ -264,7 +300,6 @@ const ItemContent = ({
   const ownerLabel = item.kind === "Story" ? "Foreman" : "Owner";
   const column = columns?.find(({ columnId }) => columnId === detail.column);
   const targets = columns?.filter((target) => canMoveTo(detail, target)) ?? [];
-  const editable = item.state.state === "Open" || item.state.state === "Blocked";
   const { itemId, itemVersion } = item;
   const project = memberships.find(({ projectId: id }) => id === projectId);
   const referenceTitle = (id: string) =>
@@ -371,6 +406,7 @@ const ItemContent = ({
               "Unassigned"
             )}
             {item.kind === "Story" && item.direction.kind === "Inactive" && " · Inactive"}
+            <AssignItemButton item={item} />
           </dd>
         </div>
         {item.kind === "Epic" && (
@@ -435,7 +471,7 @@ const ItemContent = ({
         )}
         <AddToProjectButton card={detail} projects={projects} titleOf={referenceTitle} />
       </Section>
-      {links.length > 0 && <References links={links} titleOf={referenceTitle} />}
+      <References itemId={item.itemId} links={links} titleOf={referenceTitle} />
       {openQuestions > 0 && (
         <Section title="Questions">
           <p>{plural(openQuestions, "open question", "open questions")}</p>
@@ -472,7 +508,9 @@ export const WorkItemPanel = ({
   const detail = item.data;
   const [field, setField] = useState<ItemEditing["field"]>(null);
   const editing = { field, setField };
-  const state = detail && states[detail.item.state.state];
+  const itemState = detail?.item.state.state;
+  const state = itemState && states[itemState];
+  const editable = itemState === "Open" || itemState === "Blocked";
   const title = detail?.item.title ?? titleOf(itemId) ?? (item.error ? "Item unavailable" : "Loading item…");
 
   return (
@@ -505,24 +543,29 @@ export const WorkItemPanel = ({
           </Button>
         </div>
         <div className="grid gap-2 pb-3">
-          <InlineEdit
-            headingRef={headingRef}
-            editing={editing}
-            field="title"
-            label="Title"
-            value={title}
-            display={title}
-            editable={detail?.item.state.state === "Open" || detail?.item.state.state === "Blocked"}
-            maxLength={200}
-            save={
-              detail &&
-              ((title) => patchItem(itemId, { kind: detail.item.kind, itemVersion: detail.item.itemVersion, title }))
-            }
-          />
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
+            <div className="min-w-0 flex-1">
+              <InlineEdit
+                headingRef={headingRef}
+                editing={editing}
+                field="title"
+                label="Title"
+                value={title}
+                display={title}
+                editable={editable}
+                maxLength={200}
+                save={
+                  detail &&
+                  ((title) => patchItem(itemId, { kind: detail.item.kind, itemVersion: detail.item.itemVersion, title }))
+                }
+              />
+            </div>
+            {detail && <AskItemButton item={detail.item} />}
+          </div>
           {detail && <ItemTransitions item={detail.item} editing={editing} />}
         </div>
       </header>
-      <div key={itemId} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5">
         <div className="grid gap-5 pb-2">
           {item.isPending && <Loading />}
           {item.error && <Problem error={item.error} />}
@@ -534,6 +577,7 @@ export const WorkItemPanel = ({
               projects={projects}
               titleOf={titleOf}
               editing={editing}
+              editable={editable}
             />
           )}
         </div>
