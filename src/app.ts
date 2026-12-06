@@ -2589,93 +2589,64 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         return routed("GET", `/v2/inbox?${query}`);
       }
       if (call.name.startsWith("recall_work_")) {
-        const { session_id: sessionId, ...input } = args.value;
-        const pathSegment = (id: unknown) => encodeURIComponent(String(id));
-        const get = (path: string, filters: Record<string, unknown> = {}) => {
-          const query = new URLSearchParams(Object.entries(filters).map(([key, value]) => [key, String(value)]));
-          return routed("GET", path + (query.size === 0 ? "" : `?${query}`));
+        const { session_id: sessionId, itemId, projectId, referenceId, ...input } = args.value;
+        const segment = (id: unknown) => encodeURIComponent(String(id));
+        const item = `/v2/work/items/${segment(itemId)}`;
+        const project = `/v2/work/projects/${segment(projectId)}`;
+        const body = { ...input, sessionId };
+        const get = (path: string) => {
+          const query = new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]));
+          return routed("GET", `${path}?${query}`);
         };
         switch (call.name) {
           case "recall_work_projects":
-            return get("/v2/work/projects", input);
+            return get("/v2/work/projects");
           case "recall_work_items":
-            return get("/v2/work/items", input);
+            return get("/v2/work/items");
           case "recall_work_targets":
-            return get("/v2/work/reference-targets", input);
+            return get("/v2/work/reference-targets");
           case "recall_work_project_create":
-            return routed("POST", "/v2/work/projects", { ...input, sessionId });
+            return routed("POST", "/v2/work/projects", body);
           case "recall_work_project_archive":
-            return routed("POST", `/v2/work/projects/${pathSegment(input.projectId)}/archive`, { sessionId });
+            return routed("POST", `${project}/archive`, body);
           case "recall_work_project_add":
-            return routed("POST", `/v2/work/projects/${pathSegment(input.projectId)}/items`, {
-              itemIds: input.itemIds,
-              sessionId,
-            });
+            return routed("POST", `${project}/items`, body);
           case "recall_work_project_remove":
-            return routed(
-              "DELETE",
-              `/v2/work/projects/${pathSegment(input.projectId)}/items/${pathSegment(input.itemId)}`,
-              { sessionId },
-            );
+            return routed("DELETE", `${project}/items/${segment(itemId)}`, body);
           case "recall_work_item_create":
-            return routed("POST", "/v2/work/items", { ...input, sessionId });
+            return routed("POST", "/v2/work/items", body);
           case "recall_work_item":
+            return routed("GET", item);
           case "recall_work_timeline":
+            return get(`${item}/timeline`);
           case "recall_work_brief":
+            return routed("GET", `${item}/brief`);
           case "recall_work_item_edit":
+            return routed("PATCH", item, body);
           case "recall_work_transition":
+            return routed("POST", `${item}/transitions`, body);
           case "recall_work_assign":
+            return routed("PUT", `${item}/assignment`, body);
           case "recall_work_note":
+            return routed("POST", `${item}/notes`, body);
           case "recall_work_reference_add":
-          case "recall_work_reference_remove": {
-            const { itemId, ...body } = input;
-            const path = `/v2/work/items/${pathSegment(itemId)}`;
-            switch (call.name) {
-              case "recall_work_item":
-                return get(path);
-              case "recall_work_timeline":
-                return get(`${path}/timeline`, body);
-              case "recall_work_brief":
-                return get(`${path}/brief`);
-              case "recall_work_item_edit":
-                return routed("PATCH", path, { ...body, sessionId });
-              case "recall_work_transition":
-                return routed("POST", `${path}/transitions`, { ...body, sessionId });
-              case "recall_work_assign":
-                return routed("PUT", `${path}/assignment`, { ...body, sessionId });
-              case "recall_work_note":
-                return routed("POST", `${path}/notes`, { ...body, sessionId });
-              case "recall_work_reference_add":
-                return routed("POST", `${path}/references`, { ...body, sessionId });
-              case "recall_work_reference_remove":
-                return routed(
-                  "DELETE",
-                  `${path}/references/${pathSegment(body.referenceId)}`,
-                  { sessionId },
-                  { done: true },
-                );
-            }
-            break;
-          }
+            return routed("POST", `${item}/references`, body);
+          case "recall_work_reference_remove":
+            return routed("DELETE", `${item}/references/${segment(referenceId)}`, body, { done: true });
           case "recall_work_columns":
             return routed("GET", "/v2/work/columns");
           case "recall_work_column_create":
-            return routed("POST", "/v2/work/columns", { ...input, sessionId });
+            return routed("POST", "/v2/work/columns", body);
           case "recall_work_columns_reorder":
-            return routed("PUT", "/v2/work/columns/order", { ...input, sessionId });
+            return routed("PUT", "/v2/work/columns/order", body);
           case "recall_work_column_rename":
           case "recall_work_column_hide": {
-            const { columnId, ...body } = input;
+            const { columnId, ...fields } = input;
             const field = call.name === "recall_work_column_rename" ? "name" : "hidden";
-            return routed("PUT", `/v2/work/columns/${encodeURIComponent(String(columnId))}/${field}`, {
-              ...body,
-              sessionId,
-            });
+            return routed("PUT", `/v2/work/columns/${segment(columnId)}/${field}`, { ...fields, sessionId });
           }
-          case "recall_work_place": {
-            const { itemId, ...body } = input;
-            return routed("PUT", `/v2/work/items/${encodeURIComponent(String(itemId))}/column`, { ...body, sessionId });
-          }
+          case "recall_work_place":
+            return routed("PUT", `${item}/column`, body);
         }
       }
       if (call.name === "recall_search") {

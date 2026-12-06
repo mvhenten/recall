@@ -20,6 +20,7 @@ it("gives the embedder back when the call is answered", async () => {
     { name: "recall_list", arguments: {} },
     { userId, deviceId: "device-1", name: "laptop", host: "laptop", via: { kind: "device" } },
     { now: 1_700_000_000_000, embed, artifacts: null },
+    "https://recall.example",
   );
 
   expect(disposals).toBe(1);
