@@ -130,6 +130,11 @@ model SessionFocus {
   latest: FocusText;
 }
 
+@format("uri")
+@maxLength(2048)
+@pattern("^https://[^/\\s?#]+/dashboard/work/items/itm_[0-9a-f]{32}$")
+scalar ItemUri extends string;
+
 model SessionSync {
   @minLength(1)
   host: SessionText;
@@ -147,6 +152,8 @@ model SessionSync {
 
   @minValue(0)
   pid: safeint;
+
+  spineItem?: ItemUri;
 }
 
 model UsageDelta {
@@ -649,15 +656,20 @@ model InboxPostFields {
 model InboxMessagePost {
   ...InboxPostFields;
   kind?: "message";
+
+  @doc("Requires reply_to. When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.")
+  as?: "answer" | "reply";
 }
 
-@doc("A question names the session that asks it, which an answer's delivery wakes.")
+@doc("A question may name the session that an answer's delivery wakes.")
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model InboxQuestionPost {
   ...InboxPostFields;
   kind: "question";
-  session_id: InboxSessionId;
+  session_id?: InboxSessionId;
+  target?: QuestionTarget;
+  about?: ItemId;
 }
 
 union InboxPost {
@@ -718,6 +730,15 @@ model InboxMessage {
   expiresAt: safeint;
   @doc("Epoch milliseconds, null until explicitly acknowledged.")
   readAt: safeint | null;
+
+  @doc("On a question, the id of its answer, or null until answered.")
+  answerId?: InboxId | null;
+  @doc("On a question, when it was withdrawn in epoch milliseconds, or null.")
+  withdrawnAt?: safeint | null;
+  @doc("On a question, the resolved target.")
+  target?: QuestionTarget;
+  @doc("On a question, its subject item, or null.")
+  about?: ItemId | null;
 }
 
 @extension("additionalProperties", false)
@@ -740,6 +761,15 @@ model InboxThread {
 model InboxPage {
   @maxItems(20)
   messages: InboxMessage[];
+  nextCursor: InboxCursor;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model InboxThreadPage {
+  @doc("Question messages. Read a thread to get its replies.")
+  @maxItems(maxListRows)
+  threads: InboxMessage[];
   nextCursor: InboxCursor;
 }
 
@@ -2777,7 +2807,7 @@ model ReferenceRollup {
 
 interface WorkOperations<Mount = void> {
   @get
-  @route("/projects")
+  @route("/work/projects")
   op listProjects(
     @query state?: ProjectState = ProjectState.Open,
     @query level?: ItemLevel,
@@ -2785,7 +2815,7 @@ interface WorkOperations<Mount = void> {
 
   @doc("Create a project with a date range. An end before the start is refused.")
   @post
-  @route("/projects")
+  @route("/work/projects")
   op createProject(@body input: CreateProjectRequest): {
     @statusCode statusCode: 201;
     @body project: Project;
@@ -2793,17 +2823,17 @@ interface WorkOperations<Mount = void> {
 
   @doc("Archive a project. An already archived project is returned unchanged.")
   @post
-  @route("/projects/{projectId}/archive")
+  @route("/work/projects/{projectId}/archive")
   op archiveProject(@path projectId: ProjectId, @body context?: WorkWriteContext): Project | Refusal;
 
   @doc("Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.")
   @post
-  @route("/projects/{projectId}/items")
+  @route("/work/projects/{projectId}/items")
   op addProjectItems(@path projectId: ProjectId, @body input: AddProjectItemsRequest): ProjectLane | Refusal;
 
   @doc("Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals.")
   @delete
-  @route("/projects/{projectId}/items/{itemId}")
+  @route("/work/projects/{projectId}/items/{itemId}")
   op removeProjectItem(
     @path projectId: ProjectId,
     @path itemId: ItemId,
@@ -2812,7 +2842,7 @@ interface WorkOperations<Mount = void> {
 
   @doc("List item cards. With kind set, parent matches every descendant of that kind.")
   @get
-  @route("/items")
+  @route("/work/items")
   op listItems(
     @query kind?: ItemLevel,
     @query @maxLength(2000) q?: string,
@@ -2825,12 +2855,12 @@ interface WorkOperations<Mount = void> {
   ): ItemPage | Refusal;
 
   @get
-  @route("/items/{itemId}")
+  @route("/work/items/{itemId}")
   op getItem(@path itemId: ItemId): ItemDetail | Refusal;
 
   @doc("Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused.")
   @post
-  @route("/items")
+  @route("/work/items")
   op createItem(@body input: CreateItemRequest): {
     @statusCode statusCode: 201;
     @body item: Item;
@@ -2838,26 +2868,60 @@ interface WorkOperations<Mount = void> {
 
   @doc("Edit an item. Omitted fields keep their values. A mismatched kind is refused. A stale version or a Done item conflicts.")
   @patch
-  @route("/items/{itemId}")
+  @route("/work/items/{itemId}")
   op patchItem(@path itemId: ItemId, @body patch: ItemPatch): Item | Refusal;
 
   @doc("Change an item's state. An invalid transition conflicts and names the current state. A Done item cannot transition (S7).")
   @post
-  @route("/items/{itemId}/transitions")
+  @route("/work/items/{itemId}/transitions")
   op transitionItem(@path itemId: ItemId, @body transition: ItemTransition): Item | Refusal;
 
   @doc("Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7).")
   @put
-  @route("/items/{itemId}/assignment")
+  @route("/work/items/{itemId}/assignment")
   op assignItem(@path itemId: ItemId, @body input: AssignItemRequest): Item | Refusal;
+
+  @post
+  @route("/inbox")
+  op postInbox(@body post: InboxPost): {
+    @statusCode statusCode: 201;
+    @body posted: InboxPosted;
+  } | Refusal | {
+    @statusCode statusCode: 429;
+    @body problem: Problem;
+  };
+
+  @get
+  @route("/inbox/{id}")
+  op getThread(@path id: InboxId): InboxThread | Refusal;
+
+  @get
+  @route("/inbox/threads")
+  op listThreads(
+    @query box: "to-me" | "from-me" | "answered",
+    @query about?: ItemId,
+    @query target?: QuestionTarget,
+    @query cursor?: InboxCursor,
+    @query @minValue(1) @maxValue(maxListRows) limit?: int32,
+  ): InboxThreadPage | Refusal;
+
+  @doc("Withdraw an unanswered question as its sender. A repeat succeeds.")
+  @post
+  @route("/inbox/{id}/withdraw")
+  op withdrawQuestion(@path id: InboxId): InboxMessage | Refusal;
+
+  @doc("Record the sender's or target's read receipt for this thread.")
+  @post
+  @route("/inbox/{id}/read")
+  op markThreadRead(@path id: InboxId): NoContentResponse | Refusal;
 }
 
 @useAuth(BearerAuth)
-@route("/v2/work")
+@route("/v2")
 interface Work extends WorkOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/work")
+@route("/dashboard/api/v2")
 interface DashboardWork extends WorkOperations {}
 
 @@TypeSpec.OpenAPI.operationId(Work.listProjects, "listProjects");
@@ -2882,3 +2946,13 @@ interface DashboardWork extends WorkOperations {}
 @@TypeSpec.OpenAPI.operationId(DashboardWork.transitionItem, "dashboardTransitionItem");
 @@TypeSpec.OpenAPI.operationId(Work.assignItem, "assignItem");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.assignItem, "dashboardAssignItem");
+@@TypeSpec.OpenAPI.operationId(Work.postInbox, "postInbox");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.postInbox, "dashboardPostInbox");
+@@TypeSpec.OpenAPI.operationId(Work.getThread, "getThread");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.getThread, "dashboardGetThread");
+@@TypeSpec.OpenAPI.operationId(Work.listThreads, "listThreads");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listThreads, "dashboardListThreads");
+@@TypeSpec.OpenAPI.operationId(Work.withdrawQuestion, "withdrawQuestion");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.withdrawQuestion, "dashboardWithdrawQuestion");
+@@TypeSpec.OpenAPI.operationId(Work.markThreadRead, "markThreadRead");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.markThreadRead, "dashboardMarkThreadRead");

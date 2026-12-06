@@ -3716,7 +3716,7 @@ export const postInbox = async (
   const parsed = parseInboxPost(input);
   if (!parsed.ok) return parsed;
   const { reply_to, kind = "message", ...post } = parsed.value;
-  const sessionId = parsed.value.kind === "question" ? parsed.value.session_id : null;
+  const sessionId = parsed.value.kind === "question" ? (parsed.value.session_id ?? null) : null;
   return db.transaction((tx) => {
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
