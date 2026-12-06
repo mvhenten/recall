@@ -664,7 +664,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^(GET|POST) \/v2\/work\/columns$/,
   /^PUT \/v2\/work\/(columns\/(order|[^/]+\/(name|hidden))|items\/[^/]+\/column)$/,
   /^GET \/v2\/inbox\/(\d+|threads)$/,
-  /^POST \/v2\/inbox(\/\d+\/(withdraw|read))?$/,
+  /^POST \/v2\/inbox(\/(archive|delete)|\/\d+\/(withdraw|read))?$/,
   /^PUT \/v2\/inbox\/\d+\/decision$/,
   /^GET \/v2\/work\/decisions$/,
   /^GET \/v2\/work\/projects$/,

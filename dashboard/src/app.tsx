@@ -204,8 +204,10 @@ queryClient.setQueryDefaults(["pm"], {
   refetchOnReconnect: false,
 });
 
+queryClient.setQueryDefaults(["transcript"], { gcTime: 0 });
+
 // A transcript's manifest is the fixed snapshot its walk back and its follow share as a boundary.
-queryClient.setQueryDefaults(["manifest"], { staleTime: Number.POSITIVE_INFINITY });
+queryClient.setQueryDefaults(["transcript", "manifest"], { staleTime: Number.POSITIVE_INFINITY });
 
 export const App = () => (
   <QueryClientProvider client={queryClient}>
