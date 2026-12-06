@@ -32,6 +32,9 @@ pub const MAX_DELAY: Duration = Duration::from_secs(60);
 pub const MAX_JITTER: f64 = 0.25;
 pub const IDLE_CHECK: Duration = Duration::from_secs(30);
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+const SEEN_EVERY: Duration = Duration::from_secs(60);
+
+type Sent = Mutex<HashMap<String, (u64, Instant)>>;
 
 pub fn backoff(attempt: u32) -> Duration {
     BASE_DELAY
@@ -425,19 +428,31 @@ async fn reconnect_loop(endpoint: &str, url: &str, sessions_dir: &Path, seen: &m
     }
 }
 
-/// A session whose Claude process died never ran its SessionEnd hook, so its row would sit on the
-/// service reading idle until it expired a day later, indistinguishable from a session that is
-/// merely quiet, and the delta its record still carried would go with the record. The tick that
-/// unlinks it sends both, on a blocking thread so the calls cannot stall message delivery; a delta
-/// the service refuses is reported and dropped, since the record it came from is already gone.
-fn report_ended(client: &Arc<Client>, places: &Arc<Mutex<transcripts::Archive>>, ended: Vec<sessions::Ended>) {
-    if ended.is_empty() {
+/// Renew live records before taking the archive lock to report ended sessions. The lifecycle
+/// calls run on the blocking pool so they cannot stall message delivery.
+fn report_lifecycle(
+    client: &Arc<Client>,
+    places: &Arc<Mutex<transcripts::Archive>>,
+    sent: &Arc<Sent>,
+    scan: sessions::Scan,
+) {
+    if scan.live.is_empty() && scan.ended.is_empty() {
         return;
     }
     let client = Arc::clone(client);
     let held_at = Arc::clone(places);
+    let sent = Arc::clone(sent);
     tokio::task::spawn_blocking(move || {
-        for session in ended {
+        for (_, status) in scan.live {
+            let mut last = remembered(&sent);
+            if last
+                .get(&status.session_id)
+                .is_none_or(|(_, at)| at.elapsed() >= SEEN_EVERY)
+            {
+                sync_record(&client, &mut last, &status, carried(&status.record));
+            }
+        }
+        for session in scan.ended {
             let id = &session.session_id;
             if let Some(pending) = session.usage_pending.as_ref() {
                 let started = Instant::now();
@@ -561,15 +576,14 @@ fn watched(live: &[sessions::Status]) -> BTreeMap<PathBuf, watch::Depth> {
         .collect()
 }
 
-/// What the service was last told about a session, so a pass sends a record that moved and leaves
-/// the rest alone. Only a prompt moves one, and a prompt wakes the watch by writing the transcript,
-/// so the list is as fresh as the session is busy without a pass costing a write per session.
+/// The fields sent to the service, so an archive pass can carry a record as soon as it changes.
 fn carried(record: &sessions::Record) -> u64 {
     let mut hasher = DefaultHasher::new();
     record.host.hash(&mut hasher);
     record.cwd.hash(&mut hasher);
     record.repo.hash(&mut hasher);
     record.spine_item.hash(&mut hasher);
+    record.agent_name.hash(&mut hasher);
     record.branch.hash(&mut hasher);
     record.commit.hash(&mut hasher);
     record.started_at.hash(&mut hasher);
@@ -583,22 +597,30 @@ fn carried(record: &sessions::Record) -> u64 {
     hasher.finish()
 }
 
+fn sync_record(client: &Client, last: &mut HashMap<String, (u64, Instant)>, status: &sessions::Status, hash: u64) {
+    let id = &status.session_id;
+    let started = Instant::now();
+    match client.sync_record(id, &status.record) {
+        Ok(()) => {
+            last.insert(id.clone(), (hash, Instant::now()));
+            log(&format!("sessions:synced:{id}"), started.elapsed());
+        }
+        Err(error) => log(&format!("sessions:sync-failed:{id}:{error:#}"), started.elapsed()),
+    }
+}
+
 /// The document a host knows about one session, and the usage delta the hooks counted into its
 /// record. The hooks write both and send neither: a hook is a new process whose archive knows
 /// nothing of what this run already sent, so carrying lines from there probed every file of the
 /// session from its start. The record goes before the delta, and the delta before the transcript,
 /// so a file the service holds bytes of is a file whose tokens were counted.
-fn carry(client: &Client, sent: &Mutex<HashMap<String, u64>>, dir: &Path, status: &sessions::Status) {
+fn carry(client: &Client, sent: &Sent, dir: &Path, status: &sessions::Status) {
     let id = &status.session_id;
     let moved = carried(&status.record);
-    if remembered(sent).get(id).copied() != Some(moved) {
-        let started = Instant::now();
-        match client.sync_record(id, &status.record) {
-            Ok(()) => {
-                remembered(sent).insert(id.clone(), moved);
-                log(&format!("sessions:synced:{id}"), started.elapsed());
-            }
-            Err(error) => log(&format!("sessions:sync-failed:{id}:{error:#}"), started.elapsed()),
+    {
+        let mut last = remembered(sent);
+        if last.get(id).is_none_or(|(hash, _)| *hash != moved) {
+            sync_record(client, &mut last, status, moved);
         }
     }
     let Some(pending) = status.record.usage_pending.as_ref() else {
@@ -621,7 +643,7 @@ fn carry(client: &Client, sent: &Mutex<HashMap<String, u64>>, dir: &Path, status
     log(&outcome, started.elapsed());
 }
 
-fn remembered(sent: &Mutex<HashMap<String, u64>>) -> std::sync::MutexGuard<'_, HashMap<String, u64>> {
+fn remembered(sent: &Sent) -> std::sync::MutexGuard<'_, HashMap<String, (u64, Instant)>> {
     sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -637,12 +659,12 @@ fn remembered(sent: &Mutex<HashMap<String, u64>>) -> std::sync::MutexGuard<'_, H
 async fn archive_loop(
     client: Arc<Client>,
     held_at: Arc<Mutex<transcripts::Archive>>,
+    sent: Arc<Sent>,
     sessions_dir: PathBuf,
     every: Duration,
     mut watch: Option<watch::Watch>,
     mut wake: UnboundedReceiver<()>,
 ) {
-    let sent = Arc::new(Mutex::new(HashMap::new()));
     wake_loop(every, debounce(every), &mut wake, async || {
         let live = sessions::records(&sessions_dir);
         if let Some(watch) = watch.as_mut() {
@@ -658,6 +680,7 @@ async fn archive_loop(
         let sent = Arc::clone(&sent);
         let dir = sessions_dir.clone();
         let beaten = tokio::task::spawn_blocking(move || {
+            remembered(&sent).retain(|session_id, _| live.iter().any(|status| &status.session_id == session_id));
             let mut pass = held(&held_at);
             for status in &live {
                 carry(&client, &sent, &dir, status);
@@ -675,7 +698,6 @@ async fn archive_loop(
                     transcripts::Pass::Open,
                 );
             }
-            remembered(&sent).retain(|session_id, _| live.iter().any(|status| &status.session_id == session_id));
         })
         .await;
         if let Err(error) = beaten {
@@ -745,6 +767,7 @@ async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
     }
     let adopting = Arc::new(AtomicBool::new(false));
     let held_at = Arc::new(Mutex::new(transcripts::Archive::at(uploaded_dir())));
+    let sent = Arc::new(Mutex::new(HashMap::new()));
     let (wake, woken) = watch::wake();
     let watching = match watch::Watch::new(wake) {
         Ok(watch) => Some(watch),
@@ -766,9 +789,9 @@ async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
     tokio::select! {
         _ = tokio::signal::ctrl_c() => Ok(()),
         _ = terminate.recv() => Ok(()),
-        _ = archive_loop(Arc::clone(&client), Arc::clone(&held_at), sessions_dir.clone(), archive_every, watching, woken) => Ok(()),
-        _ = sessions::idle_exit(&sessions_dir, IDLE_CHECK, IDLE_TIMEOUT, |ended| {
-            report_ended(&client, &held_at, ended);
+        _ = archive_loop(Arc::clone(&client), Arc::clone(&held_at), Arc::clone(&sent), sessions_dir.clone(), archive_every, watching, woken) => Ok(()),
+        _ = sessions::idle_exit(&sessions_dir, IDLE_CHECK, IDLE_TIMEOUT, |scan| {
+            report_lifecycle(&client, &held_at, &sent, scan);
             if let Ok(scope) = scope.as_ref() {
                 adopt_running(&client, scope, &adopting);
             }
@@ -1014,6 +1037,7 @@ mod tests {
                 host: "laptop".to_string(),
                 repo: "repo:github.com/mvhenten/recall".to_string(),
                 spine_item: None,
+                agent_name: None,
                 branch: "work".to_string(),
                 commit: "feat(sessions): list every host's sessions".to_string(),
                 started_at: 1_762_000_000_000,

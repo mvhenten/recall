@@ -1875,6 +1875,7 @@ pub struct SessionBody<'a> {
     pub cwd: &'a str,
     pub repo: &'a str,
     pub spine_item: Option<&'a str>,
+    pub agent_name: Option<&'a str>,
     pub branch: &'a str,
     pub commit: &'a str,
     pub started_at: i64,
@@ -1906,6 +1907,9 @@ impl SessionBody<'_> {
         });
         if let Some(spine_item) = self.spine_item {
             body["spineItem"] = spine_item.into();
+        }
+        if let Some(agent_name) = self.agent_name {
+            body["agentName"] = agent_name.into();
         }
         Ok(body)
     }
@@ -2790,6 +2794,7 @@ impl Client {
                 cwd: &record.cwd.to_string_lossy(),
                 repo: &record.repo,
                 spine_item: record.spine_item.as_deref(),
+                agent_name: record.agent_name.as_deref(),
                 branch: &record.branch,
                 commit: &record.commit,
                 started_at: record.started_at,

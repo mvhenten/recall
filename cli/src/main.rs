@@ -650,6 +650,12 @@ pub fn sending_session() -> String {
 }
 
 pub fn host_name() -> String {
+    if let Ok(name) = std::env::var("RECALL_HOST") {
+        let name = name.trim();
+        if !name.is_empty() {
+            return name.to_string();
+        }
+    }
     let from_file = std::fs::read_to_string("/etc/hostname").ok();
     let from_command = || {
         std::process::Command::new("hostname")
