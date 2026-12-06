@@ -16,8 +16,8 @@ export interface Env {
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TENANT: DurableObjectNamespace<Tenant>;
   TRANSCRIPTS: R2Bucket;
-  // The dashboard app's built files, which the Worker serves under /dashboard.
-  ASSETS: Fetcher;
+  // The dashboard app's built files, which the Worker serves under /dashboard; bound once built.
+  ASSETS?: Fetcher;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
   // The four arrive together, or not at all: a deployment that publishes no artifacts binds none.
@@ -87,7 +87,7 @@ const appFor = (env: Env): ReturnType<typeof createApp> => {
   const keys = cachedAccessKeys(`${issuer}/cdn-cgi/access/certs`);
   app = createApp({
     verify: accessVerifier(keys, issuer, env.ACCESS_AUD),
-    dashboardAssets: env.ASSETS,
+    dashboardAssets: env.ASSETS ?? null,
     artifactHost: artifactHost(env, keys, issuer),
     mcpHost: mcpHost(env, keys, issuer),
     deviceCodeLimits: DEVICE_CODE_LIMITS,

@@ -129,8 +129,8 @@ describe("the board", () => {
     expect((await pickUp(laptop, "7e3d4a5b")).map((message) => message.body)).toEqual(["still fresh"]);
   });
 
-  // The dashboard carries no device token: it posts through the API on its Access sign-in and the
-  // token its page was served with, and what it writes is what a session picks up.
+  // The dashboard carries no device token: it posts through its own lane of the API on its Access
+  // sign-in and the token its page was served with, and what it writes is what a session picks up.
   it("takes the dashboard's own post onto the same board", async () => {
     const h = await harness();
     const userId = `user-${crypto.randomUUID()}`;
@@ -139,19 +139,21 @@ describe("the board", () => {
     const assertion = await h.assertionFor(address);
     const laptop = h.clientWithToken(await h.login(address, "laptop"));
 
+    const held = "a".repeat(43);
     const post = (token: string) =>
-      h.send("/v2/board", {
+      h.send("/dashboard/api/v2/board", {
         method: "POST",
         headers: {
           origin: ORIGIN,
-          cookie: `CF_Authorization=${assertion}; __Host-recall_csrf=csrf-token`,
+          "cf-access-jwt-assertion": assertion,
+          cookie: `__Host-recall_csrf=${held}`,
           "x-recall-csrf": token,
           "content-type": "application/json",
         },
         body: JSON.stringify({ address: { scope: "fleet" }, fromSessionId: "", body: "ship the release" }),
       });
-    expect((await post("another-token")).status).toBe(403);
-    expect((await post("csrf-token")).status).toBe(201);
+    expect((await post("b".repeat(43))).status).toBe(403);
+    expect((await post(held)).status).toBe(201);
 
     const took = await pickUp(laptop, "9f8a1b2c");
     expect(took.map((message) => [message.body, message.fromName])).toEqual([["ship the release", address]]);

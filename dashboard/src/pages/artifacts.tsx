@@ -36,7 +36,7 @@ export const ArtifactsPage = () => {
     enabled: me.data?.artifacts === true,
     queryFn: () =>
       settled(
-        api.GET("/v2/artifacts", {
+        api.GET("/dashboard/api/v2/artifacts", {
           params: {
             query: {
               q,
@@ -63,14 +63,14 @@ export const ArtifactsPage = () => {
     );
   }
   if (listed.data === undefined) return <Loading />;
-  const { artifacts, counts, nextCursor, cut } = listed.data;
+  const { artifacts, total, byType, nextCursor, cut } = listed.data;
   const now = Date.now();
   const sharing = me.data?.sharing === true;
   return (
     <>
       <PageHeader
         title="Artifacts"
-        description={`${plural(counts.total, "artifact", "artifacts")} published from this account`}
+        description={`${plural(total, "artifact", "artifacts")} published from this account`}
       />
       <div className="grid gap-5">
         <div className="flex flex-wrap items-center gap-3">
@@ -86,8 +86,8 @@ export const ArtifactsPage = () => {
           label="Filter by type"
           active={type}
           choices={[
-            { value: "", label: `All ${counts.total}` },
-            ...counts.byType.map((entry) => ({
+            { value: "", label: `All ${total}` },
+            ...byType.map((entry) => ({
               value: entry.type,
               label: `${entry.type} ${entry.count}`,
               tone: TYPE_TONE[entry.type],

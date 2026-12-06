@@ -72,7 +72,7 @@ export const StackedBars = ({
       <BarChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
         <CartesianGrid vertical={false} stroke="var(--grid)" />
         <XAxis dataKey="bucket" {...axis} tickFormatter={(value: string) => value.slice(5)} />
-        <YAxis {...axis} width={48} tickFormatter={format} />
+        <YAxis {...axis} width={72} tickFormatter={format} />
         <Tooltip {...tip} formatter={(value) => format(Number(value))} />
         {bands.map((band, index) => (
           <Bar
@@ -107,7 +107,7 @@ export const StackedArea = ({
       <AreaChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
         <CartesianGrid vertical={false} stroke="var(--grid)" />
         <XAxis dataKey="bucket" {...axis} tickFormatter={(value: string) => value.slice(5)} />
-        <YAxis {...axis} width={48} tickFormatter={format} />
+        <YAxis {...axis} width={72} tickFormatter={format} />
         <Tooltip {...tip} cursor={{ stroke: "var(--axis)" }} formatter={(value) => format(Number(value))} />
         {bands.map((band) => (
           <Area

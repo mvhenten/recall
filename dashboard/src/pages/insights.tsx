@@ -125,7 +125,7 @@ const CacheDrift = ({ months, monthly }: { months: string[]; monthly: Bucketed[]
 // The last fortnight and everything the rollups hold: which memories carry the recalls and which
 // are going stale, what the cache saved, when sessions run and where their hours went.
 export const InsightsPage = () => {
-  const read = useQuery({ queryKey: ["insights"], queryFn: () => settled(api.GET("/v2/insights")) });
+  const read = useQuery({ queryKey: ["insights"], queryFn: () => settled(api.GET("/dashboard/api/v2/insights")) });
   if (read.error) return <Problem error={read.error} />;
   if (read.data === undefined) return <Loading />;
   const insights = read.data;

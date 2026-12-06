@@ -27,7 +27,7 @@ export const CommandMenu = ({
   const searching = open && query.length >= SEARCH_FROM;
   const live = useQuery({
     queryKey: ["sessions"],
-    queryFn: () => settled(api.GET("/v2/sessions")),
+    queryFn: () => settled(api.GET("/dashboard/api/v2/sessions")),
     enabled: open,
   });
   const memories = useQuery({
@@ -35,7 +35,7 @@ export const CommandMenu = ({
     enabled: searching,
     queryFn: () =>
       settled(
-        api.POST("/v2/memories/search", {
+        api.POST("/dashboard/api/v2/memories/search", {
           body: { query, scope: [], preferScope: [], limit: 25, minScore: 0.55, mode: "Hybrid", type: [] },
         }),
       ),
@@ -43,12 +43,12 @@ export const CommandMenu = ({
   const history = useQuery({
     queryKey: ["switch-history", query],
     enabled: searching,
-    queryFn: () => settled(api.GET("/v2/history/sessions", { params: { query: { q: query } } })),
+    queryFn: () => settled(api.GET("/dashboard/api/v2/history/sessions", { params: { query: { q: query } } })),
   });
   const shelf = useQuery({
     queryKey: ["switch-artifacts", query],
     enabled: searching && artifacts,
-    queryFn: () => settled(api.GET("/v2/artifacts", { params: { query: { q: query } } })),
+    queryFn: () => settled(api.GET("/dashboard/api/v2/artifacts", { params: { query: { q: query } } })),
   });
   const words = query.toLowerCase();
   const matches = (text: string): boolean => text.toLowerCase().includes(words);

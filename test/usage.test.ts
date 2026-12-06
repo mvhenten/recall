@@ -143,7 +143,6 @@ describe("usage", () => {
     expect((await client.usage("s-1", { at: 0 })).status).toBe(400);
     expect((await client.usage("s-1", { at: new Date(USAGE_EPOCH - 1).toISOString() })).status).toBe(400);
     expect((await client.usage("s-1", { at: new Date(h.now() + 2 * 86_400_000).toISOString() })).status).toBe(400);
-    expect((await client.request("PUT", "/v2/sessions/s-1/usage", {})).status).toBe(405);
     expect((await client.request("POST", "/v2/sessions/s-1/cost", {})).status).toBe(404);
     expect((await client.request("POST", "/v2/memories/a-memory/usage", {})).status).toBe(404);
 

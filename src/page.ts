@@ -44,8 +44,17 @@ const DEVICE_STYLE = `body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;ma
 code{font-size:1.6rem;letter-spacing:.15em}button,input{font:inherit;padding:.5rem 1rem;margin:.25rem .5rem .25rem 0}
 @media (prefers-color-scheme:dark){body{color:#eee;background:#161616}}`;
 
-const BASE_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+// The dashboard's policy around the sources a page loads from: nothing by default, forms posted
+// only here, framed by nothing and no base URI.
+const dashboardCsp = (sources: string): string =>
+  `default-src 'none'; ${sources}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+
+const BASE_CSP = dashboardCsp("style-src 'unsafe-inline'");
+
+// The dashboard app: the session page's sources plus the app's own stylesheets, fonts and inline images.
+export const APP_CSP = dashboardCsp(
+  "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; script-src 'self'; connect-src 'self'",
+);
 
 // recall's own pages on the artifact hostname. They are not the publisher's bytes, so they take
 // none of the sandbox a site takes; they carry no form either, so nothing may be submitted from

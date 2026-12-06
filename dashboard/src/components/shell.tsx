@@ -31,7 +31,7 @@ const COLLAPSED_KEY = "recall-sidebar-collapsed";
 
 const mod = (event: KeyboardEvent): boolean => event.metaKey || event.ctrlKey;
 
-export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => settled(api.GET("/v2/me")) });
+export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => settled(api.GET("/dashboard/api/v2/me")) });
 
 const THEMES: Array<{ choice: ThemeChoice; label: string; icon: typeof SunIcon }> = [
   { choice: "system", label: "System", icon: MonitorIcon },
@@ -73,7 +73,7 @@ const ThemeMenu = ({ collapsed }: { collapsed: boolean }) => {
 // read again on every page opened, and never on a timer.
 const Now = () => {
   const { pathname } = useLocation();
-  const me = useQuery({ queryKey: ["me", pathname], queryFn: () => settled(api.GET("/v2/me")) });
+  const me = useQuery({ queryKey: ["me", pathname], queryFn: () => settled(api.GET("/dashboard/api/v2/me")) });
   if (me.data === undefined) return null;
   const { busy, sessions, sessionsToday, today } = me.data.live;
   return (

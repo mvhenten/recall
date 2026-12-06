@@ -14,12 +14,6 @@ export const ArtifactCommentStatusSchema = z.enum(["Open", "Resolved"]);
 
 export const ArtifactTypeSchema = z.enum(["site", "document", "audio"]);
 
-export const DashboardSignInSchema = z.object({
-  type: z.literal("apiKey"),
-  in: z.literal("cookie"),
-  name: z.literal("CF_Authorization"),
-});
-
 export const AppendRecordsSchema = z.object({
   file: z.string().min(1),
   from: z.int().min(0),
@@ -681,6 +675,18 @@ export const ArtifactInviteSchema = z.strictObject({
   expiresAt: z.int(),
 });
 
+export const DashboardSignInSchema = z.object({
+  type: z.literal("apiKey"),
+  in: z.literal("cookie"),
+  name: z.literal("CF_Authorization"),
+});
+
+export const DashboardRequestTokenSchema = z.object({
+  type: z.literal("apiKey"),
+  in: z.literal("header"),
+  name: z.literal("x-recall-csrf"),
+});
+
 export const SessionPathSchema = z.object({
   sessionId: z.string(),
 });
@@ -1030,17 +1036,12 @@ export const ArtifactTypeCountSchema = z.object({
   count: z.int(),
 });
 
-export const ArtifactCountsSchema = z.object({
-  total: z.int(),
-  byType: z.array(ArtifactTypeCountSchema),
-});
-
 export const ArtifactListingSchema = z.object({
   artifacts: z.array(ListedArtifactSchema),
   nextCursor: z.string(),
   total: z.int(),
   cut: z.boolean(),
-  counts: ArtifactCountsSchema,
+  byType: z.array(ArtifactTypeCountSchema),
 });
 
 export const ArtifactRecordSchema = z.object({

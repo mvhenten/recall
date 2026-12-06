@@ -86,6 +86,14 @@ export const listedSpans = (spans: RecordSpan[]): SpanListing => {
   };
 };
 
+// What a session holds of one transcript file. A session with nothing archived and a session
+// asked for a file it never wrote are different answers, and a reader says which rather than
+// planning a walk over no objects.
+export type TranscriptPlan =
+  | { kind: "none" }
+  | { kind: "missing"; file: string; files: string[] }
+  | { kind: "records"; file: string; files: string[]; records: number; spans: RecordSpan[] };
+
 // One window of a file: the ordinal it opens at, the one past its last record, and what the
 // records in it weigh. A window never spans a hole — the objects covering one have to
 // tile it exactly for the archive to answer it at all — so both ends sit in the same run of

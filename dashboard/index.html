@@ -6,14 +6,6 @@
     <link rel="icon" type="image/svg+xml" href="/src/favicon.svg" />
     <link rel="apple-touch-icon" href="/src/favicon.svg" />
     <title>recall</title>
-    <script>
-      // The theme the reader picked is applied before the first paint, so a dark-mode reader never
-      // sees a light flash. "system" leaves it to prefers-color-scheme.
-      (() => {
-        const theme = localStorage.getItem("recall-theme");
-        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-      })();
-    </script>
   </head>
   <body>
     <div id="root"></div>

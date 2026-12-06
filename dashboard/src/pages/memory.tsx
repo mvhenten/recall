@@ -53,7 +53,8 @@ const TagField = ({ search }: { search: Search }) => {
 const Detail = ({ name }: { name: string }) => {
   const read = useQuery({
     queryKey: ["memory", name],
-    queryFn: () => settled(api.GET("/v2/memories/{memoryName}", { params: { path: { memoryName: name } } })),
+    queryFn: () =>
+      settled(api.GET("/dashboard/api/v2/memories/{memoryName}", { params: { path: { memoryName: name } } })),
   });
   if (read.error) return <Problem error={read.error} />;
   if (read.data === undefined) return <Loading />;
@@ -99,13 +100,16 @@ export const MemoryPage = () => {
   const { memoryName } = useParams({ strict: false });
   const { q = "", tag = "", type = "", sort = "", cursor = "" } = search;
   const types = TYPES.filter((one) => one === type);
-  const counts = useQuery({ queryKey: ["memory-counts"], queryFn: () => settled(api.GET("/v2/stats/memories")) });
+  const counts = useQuery({
+    queryKey: ["memory-counts"],
+    queryFn: () => settled(api.GET("/dashboard/api/v2/stats/memories")),
+  });
   const listed = useQuery({
     queryKey: ["memories", tag, type, sort, cursor],
     enabled: q === "",
     queryFn: () =>
       settled(
-        api.GET("/v2/memories", {
+        api.GET("/dashboard/api/v2/memories", {
           params: {
             query: {
               tags: tag === "" ? [] : [tag],
@@ -122,7 +126,7 @@ export const MemoryPage = () => {
     enabled: q !== "",
     queryFn: () =>
       settled(
-        api.POST("/v2/memories/search", {
+        api.POST("/dashboard/api/v2/memories/search", {
           body: {
             query: q,
             scope: tag === "" ? [] : [tag],

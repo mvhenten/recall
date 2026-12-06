@@ -64,17 +64,23 @@ export interface TranscriptState {
 
 const readWindow = (sessionId: string, file: string, from: number, through: number): Promise<string> =>
   settled(
-    api.GET("/v2/sessions/{sessionId}/transcript", {
+    api.GET("/dashboard/api/v2/sessions/{sessionId}/transcript", {
       params: { path: { sessionId }, query: { file, records: `${from}-${through}` } },
       parseAs: "text",
     }),
   );
 
 const readManifest = (sessionId: string, file: string) =>
-  settled(api.GET("/v2/sessions/{sessionId}/manifest", { params: { path: { sessionId }, query: { file } } }));
+  settled(
+    api.GET("/dashboard/api/v2/sessions/{sessionId}/manifest", { params: { path: { sessionId }, query: { file } } }),
+  );
 
 const readReach = (sessionId: string, file: string, since: number) =>
-  settled(api.GET("/v2/sessions/{sessionId}/reach", { params: { path: { sessionId }, query: { file, since } } }));
+  settled(
+    api.GET("/dashboard/api/v2/sessions/{sessionId}/reach", {
+      params: { path: { sessionId }, query: { file, since } },
+    }),
+  );
 
 // How near the foot of the box counts as being at the foot. A reader watching the bottom is
 // carried along; a reader who has scrolled back is left exactly where they are.

@@ -2335,10 +2335,13 @@ export const replaceLinkShare = async (db: AccountDb, input: ShareInput): Promis
 
 // The window moved forward on a live link share. A row that is already gone changes nothing and
 // answers null, which the page draws as the share having been revoked by another request.
-export const extendLinkShare = async (
+// One live share's expiry moved, named by its id and scoped to the owner and the artifact, so a
+// share revoked or replaced since the caller read it is left alone and answers null.
+export const extendShare = async (
   db: AccountDb,
   userId: string,
   name: string,
+  shareId: string,
   now: number,
   expiresAt: number,
 ): Promise<ShareRecord | null> => {
@@ -2349,7 +2352,7 @@ export const extendLinkShare = async (
       and(
         eq(artifactShares.userId, userId),
         eq(artifactShares.name, name),
-        eq(artifactShares.mode, "link"),
+        eq(artifactShares.shareId, shareId),
         gt(artifactShares.expiresAt, now),
       ),
     )

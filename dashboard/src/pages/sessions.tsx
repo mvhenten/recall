@@ -10,7 +10,7 @@ import { age, plural, repoAtBranch } from "../format";
 // The live sessions of every host, newest activity first, and a line per host above them. A host
 // links to its history.
 export const SessionsPage = () => {
-  const listed = useQuery({ queryKey: ["sessions"], queryFn: () => settled(api.GET("/v2/sessions")) });
+  const listed = useQuery({ queryKey: ["sessions"], queryFn: () => settled(api.GET("/dashboard/api/v2/sessions")) });
   if (listed.error) return <Problem error={listed.error} />;
   if (listed.data === undefined) return <Loading />;
   const now = Date.now();

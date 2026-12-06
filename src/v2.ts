@@ -42,7 +42,6 @@ import {
 import type { Device } from "./device";
 import type { SendInput } from "./mailbox";
 import {
-  type DayWindow,
   DEFAULT_PAGE_ROWS,
   fail,
   type InjectInput,
@@ -464,14 +463,6 @@ type V2LabelBook = z.infer<typeof LabelBookSchema>;
 
 const priced = <T extends ModelTotals>(row: T): T & { cost: number | null } => ({ ...row, cost: costOf(row) });
 
-const windowView = (window: DayWindow): DayWindow => ({
-  from: window.from,
-  to: window.to,
-  since: window.since,
-  until: window.until,
-  days: window.days,
-});
-
 export const liveView = (live: Live): V2LiveTally => ({
   sessions: live.sessions,
   busy: live.busy,
@@ -485,12 +476,7 @@ export const memoryCountsView = (counts: MemoryCounts): V2MemoryCounts => ({
 });
 
 export const statsView = (stats: Stats): V2StatsReport => ({
-  windows: {
-    month: windowView(stats.windows.month),
-    fortnight: windowView(stats.windows.fortnight),
-    week: windowView(stats.windows.week),
-    prior: windowView(stats.windows.prior),
-  },
+  windows: stats.windows,
   usage: stats.usage.map(priced),
   splits: stats.splits.map(priced),
   sessions: stats.sessions,
@@ -498,7 +484,6 @@ export const statsView = (stats: Stats): V2StatsReport => ({
 
 export const insightsView = (insights: Insights): V2InsightsReport => ({
   ...insights,
-  fortnight: windowView(insights.fortnight),
   usage: insights.usage.map(priced),
   monthly: insights.monthly.map(priced),
 });

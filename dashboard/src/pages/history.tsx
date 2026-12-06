@@ -58,13 +58,16 @@ export const HistoryPage = () => {
     queryKey: ["history", q, host, repo, sort, cursor],
     queryFn: () =>
       settled(
-        api.GET("/v2/history/sessions", {
+        api.GET("/dashboard/api/v2/history/sessions", {
           params: { query: { q, host, repo, cursor, sort: sortOf<"newest" | "agent">(HISTORY_SORTS, sort) } },
         }),
       ),
   });
-  const filters = useQuery({ queryKey: ["history-filters"], queryFn: () => settled(api.GET("/v2/history/filters")) });
-  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/v2/labels")) });
+  const filters = useQuery({
+    queryKey: ["history-filters"],
+    queryFn: () => settled(api.GET("/dashboard/api/v2/history/filters")),
+  });
+  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/dashboard/api/v2/labels")) });
   const error = page.error ?? filters.error;
   if (error) return <Problem error={error} />;
   return (
