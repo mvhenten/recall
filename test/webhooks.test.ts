@@ -34,6 +34,7 @@ describe("/v2/webhooks", () => {
     const created = await client.request("POST", "/v2/webhooks", { url: HOOK, events: ["answer.posted"] });
     expect(created.status).toBe(201);
     const { id, secret } = (await created.json()) as Created;
+    expect(id).toMatch(/^whk_[0-9a-f]{32}$/);
     expect(Object.keys(await register(client, `${HOOK}/second`)).sort()).toEqual(["id", "secret"]);
     expect(secret).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
     const { webhooks } = (await (await client.request("GET", "/v2/webhooks")).json()) as { webhooks: Webhook[] };
@@ -56,16 +57,9 @@ describe("/v2/webhooks", () => {
 
   it("registers with the connector's OAuth access token", async () => {
     const h = await harness();
-    const email = await h.invite(`${crypto.randomUUID()}@example.com`);
+    const email = await h.invite("webhook-connector@example.com");
     const client = h.clientWithToken((await h.connect(email)).accessToken);
     expect((await client.request("POST", "/v2/webhooks", { url: HOOK, events: ["answer.posted"] })).status).toBe(201);
-  });
-
-  it("refuses an eleventh registration with 409", async () => {
-    const h = await harness();
-    const client = await h.user("owner");
-    for (let n = 0; n < 10; n++) await register(client, `${HOOK}/${n}`);
-    expect((await client.request("POST", "/v2/webhooks", { url: HOOK, events: ["answer.posted"] })).status).toBe(409);
   });
 
   it("authenticates and rejects malformed registrations", async () => {

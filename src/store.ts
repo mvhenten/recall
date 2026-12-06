@@ -166,16 +166,10 @@ import {
 import { workDecisions, workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
-import {
-  type AnswerPosted,
-  WEBHOOK_LIMIT,
-  type Webhook,
-  type WebhookCreate,
-  type WebhookDelivery,
-  type WebhookTarget,
-} from "./webhooks";
+import type { AnswerPosted, Webhook, WebhookCreate, WebhookDelivery, WebhookTarget } from "./webhooks";
 import {
   bumpWorkChangeSeq,
+  newId,
   recordWorkEvent,
   resolveParty,
   settleBinding,
@@ -4673,23 +4667,19 @@ const webhookOf = (row: typeof webhooksTable.$inferSelect): Webhook => ({
   createdAt: row.createdAt,
 });
 
-// The registration's id, or null where the account already holds `WEBHOOK_LIMIT` of them.
-export const createWebhook = async (
+export const createWebhook = (
   db: TenantDb,
   userId: string,
   input: WebhookCreate,
   secret: string,
   now: number,
-): Promise<string | null> =>
-  db.transaction((tx) => {
-    const held = tx.select({ n: count() }).from(webhooksTable).where(eq(webhooksTable.userId, userId)).get()?.n ?? 0;
-    if (held >= WEBHOOK_LIMIT) return null;
-    const id = crypto.randomUUID();
-    tx.insert(webhooksTable)
-      .values({ userId, id, url: input.url, events: JSON.stringify(input.events), secret, createdAt: now })
-      .run();
-    return id;
-  });
+): string => {
+  const id = newId("whk_");
+  db.insert(webhooksTable)
+    .values({ userId, id, url: input.url, events: JSON.stringify(input.events), secret, createdAt: now })
+    .run();
+  return id;
+};
 
 export const listWebhooks = async (db: TenantDb, userId: string): Promise<Webhook[]> =>
   (

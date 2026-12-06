@@ -1029,7 +1029,7 @@ namespace Webhooks {
     @statusCode statusCode: 201;
     @body created: WebhookCreated;
   } | {
-    @statusCode statusCode: 400 | 409;
+    @statusCode statusCode: 400;
     @body problem: Problem;
   };
 

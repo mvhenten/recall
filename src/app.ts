@@ -434,7 +434,6 @@ import {
   newWebhookSecret,
   parseWebhookCreate,
   sendDelivery,
-  WEBHOOK_LIMIT,
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
@@ -1194,9 +1193,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = parseWebhookCreate(await readJson(request));
       if (!input.ok) return error(400, input.error);
       const secret = newWebhookSecret();
-      const created = await createWebhook(db, userId, input.value, secret, deps.now());
-      if (created === null) return error(409, `an account registers at most ${WEBHOOK_LIMIT} webhooks`);
-      return json({ id: created, secret }, 201);
+      const id = createWebhook(db, userId, input.value, secret, deps.now());
+      return json({ id, secret }, 201);
     }
     const [word, deliveryId, verb, ...beyond] = rest;
     if (word === undefined) {

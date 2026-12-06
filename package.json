@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
+    "standardwebhooks": "^1.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -63,7 +64,6 @@
     "react-dom": "^19.3.1",
     "recharts": "^3.11.3",
     "sonner": "^2.0.8",
-    "standardwebhooks": "^1.4.0",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.0",

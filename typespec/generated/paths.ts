@@ -12735,15 +12735,6 @@ export interface operations {
           "application/json": components["schemas"]["Problem"];
         };
       };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
     };
   };
   deregisterWebhook: {
