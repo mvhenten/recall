@@ -1,133 +1,22 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useMatch, useParams, useSearch } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ApiFailure, api, type Schemas, settled, useSignedOut } from "../api";
+import { ApiFailure, api, settled } from "../api";
 import { one } from "../app";
-import { Composer } from "../components/composer";
-import { EmptyState, Loading, Note, PageHeader, Problem } from "../components/parts";
+import { EmptyState, Loading, PageHeader, Problem } from "../components/parts";
+import { isOpen, ThreadActions, ThreadConversation } from "../components/thread";
 import { Badge, Dot } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { age, moment } from "../format";
-import { type InboxBox, inboxList } from "../inbox-queries";
+import { age } from "../format";
+import { type InboxBox, inboxList, inboxThread } from "../inbox-queries";
 import { cn } from "../lib";
-import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
 
 const boxes = [
   { value: "to-me", label: "To me" },
   { value: "from-me", label: "From me" },
   { value: "answered", label: "Answered" },
 ] as const;
-
-type Message = Schemas["InboxMessage"];
-type Action = "answer" | "reply" | "withdraw";
-
-const targetName = (target: Message["target"]): string => {
-  switch (target?.kind) {
-    case "You":
-      return "You";
-    case "DriverSeat":
-      return "Driver seat";
-    case "ChatAgent":
-      return target.clientName;
-    case "Session":
-      return target.sessionId;
-    case "ItemOwner":
-      return "Item owner";
-    default:
-      return "Unknown target";
-  }
-};
-
-const isOpen = (message: Message) => !message.answerId && !message.withdrawnAt;
-
-const ThreadActions = ({
-  message,
-  sender,
-  participant,
-}: {
-  message: Message;
-  sender: boolean;
-  participant: boolean;
-}) => {
-  const signedOut = useSignedOut();
-  const id = message.id;
-  const target = message.target?.kind === "You";
-  const open = isOpen(message);
-  const canAnswer = open && target;
-  const write = useMutation({
-    mutationFn: async ({ action, body }: { action: Action; body: string }) => {
-      if (action === "withdraw") {
-        await settled(api.POST("/dashboard/api/v2/inbox/{id}/withdraw", { params: { path: { id } } }));
-      } else {
-        await settled(
-          api.POST("/dashboard/api/v2/inbox", {
-            body: { sender: "You", subject: message.subject, body, reply_to: id, as: action },
-          }),
-        );
-      }
-    },
-  });
-  return (
-    <div className="grid gap-3 border-t border-border pt-4">
-      {write.isError && (
-        <Note tone="bad">
-          <span role="alert">{write.error.message}</span>
-        </Note>
-      )}
-      {message.withdrawnAt ? (
-        <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>
-      ) : participant ? (
-        <>
-          {sender && open && !target && (
-            <p className="text-muted-foreground">Waiting on {targetName(message.target)}.</p>
-          )}
-          <Composer
-            label="Message"
-            placeholder="Write a message"
-            memory={`recall-thread-${id}`}
-            limit={MAX_INBOX_MESSAGE_BYTES}
-            busy={write.isPending}
-            send={(body) => write.mutateAsync({ action: canAnswer ? "answer" : "reply", body })}
-            actions={(ready, submit) => (
-              <>
-                <Button className="h-11 sm:h-8" size="sm" type="submit" disabled={!ready}>
-                  {canAnswer ? "Answer" : "Reply"}
-                </Button>
-                {canAnswer && (
-                  <Button
-                    className="h-11 sm:h-8"
-                    size="sm"
-                    variant="outline"
-                    type="button"
-                    disabled={!ready}
-                    onClick={() => submit((body) => write.mutateAsync({ action: "reply", body }))}
-                  >
-                    Reply
-                  </Button>
-                )}
-                {sender && open && (
-                  <Button
-                    className="h-11 sm:h-8"
-                    size="sm"
-                    variant="destructive"
-                    type="button"
-                    disabled={write.isPending || signedOut}
-                    onClick={() => write.mutate({ action: "withdraw", body: "" })}
-                  >
-                    Withdraw
-                  </Button>
-                )}
-              </>
-            )}
-          />
-        </>
-      ) : (
-        <p className="text-muted-foreground">Only the sender and target can post here.</p>
-      )}
-    </div>
-  );
-};
 
 const Thread = ({ id }: { id: number }) => {
   const started = useRef(false);
@@ -144,20 +33,18 @@ const Thread = ({ id }: { id: number }) => {
   }, [id]);
 
   const thread = useQuery({
-    queryKey: ["pm", "thread", id],
-    queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/inbox/{id}", { params: { path: { id } }, signal })),
+    ...inboxThread(id),
     enabled: receipt !== undefined && "participant" in receipt,
   });
   if (receipt === undefined) return <Loading />;
   if ("error" in receipt) return <Problem error={receipt.error} />;
   if (thread.isPending) return <Loading />;
   if (thread.isError && !thread.data) return <Problem error={thread.error} />;
-  const { message, replies } = thread.data;
-  const answer = replies.find((reply) => reply.id === message.answerId);
-  const messages = [message, ...(answer ? [answer] : []), ...replies.filter((reply) => reply.id !== message.answerId)];
+  const { message } = thread.data;
   const { participant } = receipt;
   const target = message.target?.kind;
-  const sender = participant && target !== undefined && target !== "You" && target !== "DriverSeat";
+  const sender = message.readerRole === "Sender";
+  const driver = target === "DriverSeat" && message.readerRole === "Target";
 
   return (
     <article aria-labelledby="thread-subject" className="grid gap-4">
@@ -173,27 +60,7 @@ const Thread = ({ id }: { id: number }) => {
           {message.subject}
         </h2>
       </header>
-      <ol className="divide-y divide-border border-y border-border">
-        {messages.map((entry) => (
-          <li key={entry.id} className="grid gap-1.5 py-3">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-pm-label wrap-anywhere">{entry.sender}</span>
-              <span className="text-muted-foreground wrap-anywhere">
-                {entry === message ? `to ${targetName(message.target)}` : entry === answer ? "Answer" : "Reply"}
-              </span>
-              <time className="ml-auto text-muted-foreground" dateTime={new Date(entry.createdAt).toISOString()}>
-                {moment(entry.createdAt)}
-              </time>
-            </div>
-            <p className="whitespace-pre-wrap wrap-anywhere">{entry.body}</p>
-            {entry.link && (
-              <a className="text-link wrap-anywhere hover:underline" href={entry.link}>
-                {entry.link}
-              </a>
-            )}
-          </li>
-        ))}
-      </ol>
+      <ThreadConversation {...thread.data} />
       {message.about && (
         <Link
           to="/work/items/$id"
@@ -203,7 +70,13 @@ const Thread = ({ id }: { id: number }) => {
           About this work item
         </Link>
       )}
-      <ThreadActions message={message} sender={sender} participant={participant} />
+      {participant || driver ? (
+        <div className="border-t border-border pt-4">
+          <ThreadActions message={message} sender={sender} participant={participant} driver={driver} />
+        </div>
+      ) : (
+        <p className="text-muted-foreground">Only the sender and target can post here.</p>
+      )}
     </article>
   );
 };

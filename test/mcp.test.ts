@@ -175,9 +175,11 @@ describe("the connector handshake", () => {
       "recall_inbox_mark_read",
       "recall_inbox_post",
       "recall_inbox_thread",
+      "recall_inbox_thread_read",
       "recall_inbox_threads",
       "recall_inbox_unread",
       "recall_inbox_wait",
+      "recall_inbox_withdraw",
       "recall_list",
       "recall_peek",
       "recall_publish",
@@ -200,7 +202,12 @@ describe("the connector handshake", () => {
       "recall_work_column_rename",
       "recall_work_columns",
       "recall_work_columns_reorder",
+      "recall_work_decide",
+      "recall_work_decisions",
       "recall_work_place",
+      "recall_work_seat",
+      "recall_work_seat_grants",
+      "recall_work_seat_transfer",
     ]);
     expect(tools.every((tool) => tool.inputSchema !== undefined)).toBe(true);
   });
@@ -1393,9 +1400,11 @@ describe("the connector inbox", () => {
       "recall_inbox_mark_read",
       "recall_inbox_post",
       "recall_inbox_thread",
+      "recall_inbox_thread_read",
       "recall_inbox_threads",
       "recall_inbox_unread",
       "recall_inbox_wait",
+      "recall_inbox_withdraw",
     ]);
     for (const tool of tools) expect(tool.inputSchema.additionalProperties).toBe(false);
     const schema = (name: string) => tools.find((t) => t.name === name)?.inputSchema;
