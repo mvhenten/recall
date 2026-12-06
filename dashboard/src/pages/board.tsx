@@ -131,7 +131,7 @@ export const BoardPage = () => {
           description="It reads as from the dashboard and your email"
           className="lg:sticky lg:top-9"
         >
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+          <div className="grid gap-3">
             <NativeSelect
               value={to}
               onChange={(event) => setTo(event.target.value)}
