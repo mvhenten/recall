@@ -132,10 +132,7 @@ const Timeline = ({ itemId, sessionName }: { itemId: string; sessionName: (id: s
                   ) : actor?.kind === "Session" ? (
                     <SessionLink id={actor.sessionId}>{sessionName(actor.sessionId)}</SessionLink>
                   ) : (
-                    <span className="font-pm-label">
-                      {actor?.kind === "ChatAgent" ? actor.clientName : "You"}
-                      {note?.asDriver && " (Driver)"}
-                    </span>
+                    <span className="font-pm-label">{actor?.kind === "ChatAgent" ? actor.clientName : "You"}</span>
                   )}
                   <Badge>{note?.kind ?? entry.entry}</Badge>
                   <time className="text-xs text-muted-foreground" dateTime={new Date(at).toISOString()}>
