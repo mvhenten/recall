@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import type { components } from "../typespec/generated/paths";
 import {
   InboxMessagePostSchema,
   type InboxMessageSchema,
@@ -25,6 +26,7 @@ const InboxPostSchema = z.union([InboxMessagePostSchema, InboxReplyPostSchema, I
 export type InboxPost = z.infer<typeof InboxPostSchema>;
 export type InboxMessage = z.infer<typeof InboxMessageSchema>;
 export type InboxRow = typeof inboxMessages.$inferSelect;
+export type InboxChange = Omit<components["schemas"]["WorkChanged"], "event">;
 
 export interface InboxQuery {
   after: number;

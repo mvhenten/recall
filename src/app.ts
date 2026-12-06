@@ -855,7 +855,8 @@ const postToInbox = async (
   const { userId } = caller;
   const posted = await postInbox(db, caller, input, now);
   if (!posted.ok) return posted;
-  const { message, question } = posted.value;
+  const { message, question, change } = posted.value;
+  if (change) await mailboxFor(env, userId).publishWorkChanged(change);
   if (question && question.sessionId !== null) {
     const payload: AnswerPosted = {
       type: "answer.posted",
@@ -1002,7 +1003,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
       if (!context.success) return error(400, context.error.message);
       const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
-      return withdrawn.ok ? json(await inboxMessageOf(env.ACCOUNT, withdrawn.value)) : inboxResponse(withdrawn);
+      if (!withdrawn.ok) return inboxResponse(withdrawn);
+      const { message, change } = withdrawn.value;
+      if (change) await mailboxFor(env, caller.userId).publishWorkChanged(change);
+      return json(await inboxMessageOf(env.ACCOUNT, message));
     }
     if (rest.length) return error(404, "not found");
     if (segment === "read") {

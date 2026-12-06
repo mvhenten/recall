@@ -58,6 +58,7 @@ import {
   INBOX_CAPACITY,
   INBOX_PAGE_BYTES,
   INBOX_RETENTION_MS,
+  type InboxChange,
   type InboxPage,
   type InboxResult,
   type InboxRow,
@@ -148,7 +149,7 @@ import {
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
-import { checkDriver, resolveParty } from "./work";
+import { bumpWorkChangeSeq, checkDriver, resolveParty } from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -3707,12 +3708,18 @@ const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxRo
 const sentBy = (row: InboxRow, party: ReturnType<typeof resolveParty>): boolean =>
   row.partyKind === party.partyKind && row.partyId === party.partyId;
 
+const inboxChange = (tx: TenantTx, userId: string, threads: InboxRow[]): InboxChange => ({
+  seq: bumpWorkChangeSeq(tx, userId),
+  items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
+  threads: threads.map((thread) => thread.id),
+});
+
 export const postInbox = async (
   db: TenantDb,
   caller: Caller,
   input: unknown,
   now: number,
-): Promise<InboxResult<{ message: InboxRow; question: InboxRow | undefined }>> => {
+): Promise<InboxResult<{ message: InboxRow; question?: InboxRow; change?: InboxChange }>> => {
   const parsed = parseInboxPost(input);
   if (!parsed.ok) return parsed;
   const post = parsed.value;
@@ -3813,7 +3820,9 @@ export const postInbox = async (
         .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, question.id)))
         .run();
     }
-    return { ok: true, value: { message, question: answers ? question : undefined } };
+    const threads = [question, message].filter((row): row is InboxRow => row?.kind === "question");
+    const change = threads.length ? inboxChange(tx, userId, threads) : undefined;
+    return { ok: true, value: { message, question: answers ? question : undefined, change } };
   });
 };
 
@@ -3823,7 +3832,7 @@ export const withdrawInboxQuestion = (
   id: number,
   sessionId: string | undefined,
   now: number,
-): InboxResult<InboxRow> =>
+): InboxResult<{ message: InboxRow; change?: InboxChange }> =>
   db.transaction((tx) => {
     const { userId } = caller;
     purgeInbox(tx, userId, now);
@@ -3833,14 +3842,14 @@ export const withdrawInboxQuestion = (
       return inboxRefusal(403, "only the question's sender may withdraw it");
     }
     if (question.answerId) return inboxRefusal(409, "this question already has an answer");
-    if (question.withdrawnAt) return { ok: true, value: question };
+    if (question.withdrawnAt) return { ok: true, value: { message: question } };
     const message = tx
       .update(inboxMessages)
       .set({ withdrawnAt: now })
       .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
       .returning()
       .get();
-    return { ok: true, value: message };
+    return { ok: true, value: { message, change: inboxChange(tx, userId, [message]) } };
   });
 
 export const inboxThread = async (
