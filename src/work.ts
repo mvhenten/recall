@@ -771,26 +771,19 @@ export const listBoardColumns = (db: TenantDb | TenantTx, userId: string): Board
   return { columns: columns.length ? columns : [...defaultColumns] };
 };
 
-export const itemColumn = (userId: string, itemId: SQL, state: SQL) => {
+export const itemColumn = (userId: string, itemId: SQL, state: SQL, columns: readonly BoardColumn[]) => {
   const holds = sql`CASE WHEN ${state} IN ('DoneMet', 'DoneDropped') THEN 'Done' ELSE 'Open' END`;
+  const open = columns.find((column) => column.holds === "Open" && !column.hidden);
+  const done = columns.find((column) => column.holds === "Done" && !column.hidden);
+  if (open === undefined || done === undefined) throw new Error("each column class needs a visible column");
   return {
-    // Placements can use the default ids before the first column edit materializes the board.
     join: sql`
       LEFT JOIN work_item_columns placement ON placement.user_id = ${userId} AND placement.item_id = ${itemId}
-      LEFT JOIN (
-        SELECT column_id, holds, hidden FROM work_board_columns WHERE user_id = ${userId}
-        UNION ALL
-        SELECT value ->> 'columnId', value ->> 'holds', 0 FROM json_each(${JSON.stringify(defaultColumns)})
-        WHERE NOT EXISTS (SELECT 1 FROM work_board_columns WHERE user_id = ${userId})
-      ) placed_column ON placed_column.column_id = placement.column_id AND placed_column.holds = ${holds}
+      LEFT JOIN json_each(${JSON.stringify(columns)}) placed_column
+        ON placed_column.value ->> 'columnId' = placement.column_id AND placed_column.value ->> 'holds' = ${holds}
     `,
-    id: (columns: readonly BoardColumn[]) => {
-      const open = columns.find((column) => column.holds === "Open" && !column.hidden);
-      const done = columns.find((column) => column.holds === "Done" && !column.hidden);
-      if (open === undefined || done === undefined) throw new Error("each column class needs a visible column");
-      return sql`COALESCE(placed_column.column_id, CASE ${holds} WHEN 'Done' THEN ${done.columnId} ELSE ${open.columnId} END)`;
-    },
-    hidden: sql`placed_column.hidden = 1`,
+    id: sql`COALESCE(placed_column.value ->> 'columnId', CASE ${holds} WHEN 'Done' THEN ${done.columnId} ELSE ${open.columnId} END)`,
+    hidden: sql`placed_column.value ->> 'hidden' = 1`,
   };
 };
 
@@ -884,9 +877,9 @@ export const placeItem = (
       const refused = applyTransition(tx, key, item, actor, { to: "DoneMet" }, now);
       if (refused) return refused;
     } else {
-      const column = itemColumn(key.userId, sql`items.item_id`, sql`items.state`);
+      const column = itemColumn(key.userId, sql`items.item_id`, sql`items.state`, columns);
       const { columnId: oldValue } = tx.get<{ columnId: string }>(sql`
-        SELECT ${column.id(columns)} AS columnId FROM work_items items
+        SELECT ${column.id} AS columnId FROM work_items items
         ${column.join}
         WHERE items.user_id = ${key.userId} AND items.item_id = ${itemId}
       `);

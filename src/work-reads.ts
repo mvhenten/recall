@@ -56,11 +56,6 @@ const ITEM_PAGE = 100;
 const STALL_MS = 60 * 60 * 1000;
 const boundOutcomes = sql`('Owner', 'Foreman', 'Bound')`;
 
-const rollupColumns = sql`
-  COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state = 'DoneMet') AS metTasks,
-  COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state <> 'DoneDropped') AS allTasks
-`;
-
 export const cardMetrics = (userId: string, now: number, metricMembers: SQL, scope?: SQL) => sql`
     open_questions AS (
       SELECT id, about_item_id, created_at, party_kind, party_id
@@ -113,7 +108,8 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
     ),
     metrics AS (
       SELECT members.root_id, MAX(items.movement) AS lastMovementAt, SUM(items.questions) AS openQuestions,
-        ${rollupColumns}
+        COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state = 'DoneMet') AS metTasks,
+        COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state <> 'DoneDropped') AS allTasks
       FROM (${metricMembers}) members JOIN facts items ON items.itemId = members.item_id
       GROUP BY members.root_id
     ),
@@ -181,8 +177,8 @@ const readCards = <Row extends ReadCard>(
     `
     }
   `;
-  const column = itemColumn(userId, sql`page.itemId`, sql`page.state`);
   const { columns } = listBoardColumns(db, userId);
+  const column = itemColumn(userId, sql`page.itemId`, sql`page.state`, columns);
 
   return db.all<Row>(sql`
     WITH RECURSIVE
@@ -214,7 +210,7 @@ const readCards = <Row extends ReadCard>(
       LIMIT ${detail === undefined ? ITEM_PAGE + 1 : 1}
     )
     SELECT page.*,
-      ${column.id(columns)} AS column,
+      ${column.id} AS column,
       (SELECT COUNT(*) FROM content JOIN stalls s ON s.itemId = content.item_id
         WHERE content.root_id = page.itemId AND content.item_id <> content.root_id AND s.stall IS NOT NULL) AS stalledDescendants
       ${detail === undefined ? sql`` : itemDetailColumns(userId, detail.targetId)}

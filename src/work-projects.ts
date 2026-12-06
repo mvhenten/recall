@@ -8,6 +8,7 @@ import { epochOf, isoOf } from "./v2";
 import {
   bumpWorkChangeSeq,
   itemColumn,
+  listBoardColumns,
   newId,
   resolveParty,
   type WorkWrite,
@@ -56,7 +57,8 @@ export const listProjects = (
     SELECT item_id, item_id FROM work_items WHERE user_id = ${userId}
   `;
   const atLevel = level === undefined ? sql`1` : sql`items.kind = ${level}`;
-  const column = itemColumn(userId, sql`items.itemId`, sql`items.state`);
+  const { columns } = listBoardColumns(db, userId);
+  const column = itemColumn(userId, sql`items.itemId`, sql`items.state`, columns);
   return db
     .all<ProjectRow & ProjectLane["rollup"] & Omit<ProjectLane, "project" | "rollup">>(sql`
       WITH RECURSIVE projects AS (
