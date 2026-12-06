@@ -184,6 +184,7 @@ export const workDriverGrants = sqliteTable(
     userId: text("user_id").notNull(),
     signInId: text("sign_in_id").notNull(),
     clientId: text("client_id").notNull(),
+    clientName: text("client_name").notNull(),
     createdAt: integer("created_at").notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.signInId] })],

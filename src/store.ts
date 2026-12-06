@@ -150,7 +150,7 @@ import { workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
-import { bumpWorkChangeSeq, checkDriver, resolveParty } from "./work";
+import { bumpWorkChangeSeq, checkDriver, recordHarnessEvidence, resolveParty } from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -541,7 +541,7 @@ export const putSession = async (
   sessionId: string,
   input: SessionInput,
   now: number,
-): Promise<void> => {
+): Promise<number | undefined> =>
   db.transaction((tx) => {
     expireSessions(tx, caller.userId, now);
     tx.insert(sessions)
@@ -597,8 +597,8 @@ export const putSession = async (
         ${sessions.focusLatest}, ${sessions.mode}, ${sessions.agentName}
       FROM ${sessions}
       WHERE ${sessions.userId} = ${caller.userId} AND ${sessions.sessionId} = ${sessionId}`);
+    return recordHarnessEvidence(tx, caller, sessionId);
   });
-};
 
 // RETURNING is what counts the rows a delete reached, which a Durable Object's SQLite does not
 // otherwise report through drizzle.

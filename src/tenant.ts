@@ -7,6 +7,7 @@ import { migrateDurableObject } from "./durable-migrate";
 import type { InboxPage, InboxResult } from "./inbox";
 import type { Env } from "./index";
 import type { ToolCall, ToolResult } from "./mcp";
+import { workDriverGrants } from "./schema/work";
 import {
   type ArtifactComment,
   type ArtifactCommentPage,
@@ -54,6 +55,7 @@ import {
   unreadInbox,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
+import { bumpWorkChangeSeq } from "./work";
 
 // The embedder comes over as a function, which RPC hands this object as a live capability back
 // into the Worker's request. Held past the answer it keeps the session open until the request that
@@ -100,6 +102,13 @@ export class Tenant extends DurableObject<Env> {
     } finally {
       release(call);
     }
+  }
+
+  async grantDriver(grant: typeof workDriverGrants.$inferInsert): Promise<number> {
+    return this.db.transaction((tx) => {
+      tx.insert(workDriverGrants).values(grant).run();
+      return bumpWorkChangeSeq(tx, grant.userId);
+    });
   }
 
   // The artifact rows, which the Worker reads rather than the object's own halves. The collection
