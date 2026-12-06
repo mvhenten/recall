@@ -30,6 +30,9 @@ import {
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
+  ThreadArchiveSchema,
+  ThreadDeleteSchema,
+  ThreadReadContextSchema,
   TimelineEntryKindSchema,
   TimelinePageSchema,
   UnblockSchema,
@@ -106,6 +109,7 @@ import {
   type InboxPage,
   type InboxResult,
   parseInboxThread,
+  parseThreadBatch,
   parseThreadList,
 } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
@@ -252,6 +256,7 @@ import {
   type ArtifactReads,
   type ArtifactStore,
   accountReadableElsewhere,
+  archiveThreads,
   artifactCursorDirection,
   artifactShareList,
   type ChunkCandidate,
@@ -272,6 +277,7 @@ import {
   deleteDeadEmailShare,
   deleteExpiredShare,
   deleteMemory,
+  deleteThreads,
   deleteWebhook,
   deliveryOf,
   describeMemories,
@@ -1109,7 +1115,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const id = parseInboxThread({ id: Number(segment) });
       if (!id.ok) return inboxResponse(id);
       if (action === "read") {
-        const marked = markThreadRead(env.DB, caller, id.value);
+        const context = ThreadReadContextSchema.safeParse(request.body === null ? {} : await readJson(request));
+        if (!context.success) return error(400, context.error.message);
+        const marked = markThreadRead(env.DB, caller, id.value, context.data.session_id);
         if (!marked.ok) return inboxResponse(marked);
         await publishInboxChange(env, caller.userId, marked.value.change);
         return new Response(null, { status: 204 });
@@ -1118,11 +1126,26 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (!context.success) return error(400, context.error.message);
       const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
       if (!withdrawn.ok) return inboxResponse(withdrawn);
-      const { message, change } = withdrawn.value;
+      const { message, archived, change } = withdrawn.value;
       await publishInboxChange(env, caller.userId, change);
-      return json(await inboxMessageOf(env.ACCOUNT, message));
+      return json(await inboxMessageOf(env.ACCOUNT, message, archived));
     }
     if (rest.length) return error(404, "not found");
+    if (segment === "archive" || segment === "delete") {
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const body = await readJson(request);
+      const changed = (() => {
+        if (segment === "archive") {
+          const input = parseThreadBatch(body, ThreadArchiveSchema);
+          return input.ok ? archiveThreads(env.DB, caller, input.value, now) : input;
+        }
+        const input = parseThreadBatch(body, ThreadDeleteSchema);
+        return input.ok ? deleteThreads(env.DB, caller, input.value) : input;
+      })();
+      if (!changed.ok) return inboxResponse(changed);
+      await publishInboxChange(env, caller.userId, changed.value.change);
+      return new Response(null, { status: 204 });
+    }
     if (segment === "threads") {
       if (request.method !== "GET") return error(405, "method not allowed");
       const query = parseThreadList(url.searchParams);
@@ -1137,7 +1160,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      return inboxResponse(await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }));
+      const sessions = url.searchParams.getAll("session_id");
+      if (sessions.length > 1) return error(400, "session_id may be given once");
+      const session = ThreadReadContextSchema.shape.session_id.safeParse(sessions[0]);
+      if (!session.success) return error(400, session.error.message);
+      return inboxResponse(await inboxThread(env.DB, env.ACCOUNT, caller, { id: Number(segment) }, session.data));
     }
     if (request.method === "POST") {
       return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
@@ -2530,7 +2557,22 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (!args.ok) return refused(args.error);
       if (call.name === "recall_inbox_post") return routed("POST", "/v2/inbox", args.value);
       if (call.name === "recall_inbox_mark_read") return routed("POST", "/v2/inbox/read", args.value);
-      if (call.name === "recall_inbox_thread") return routed("GET", `/v2/inbox/${args.value.id}`);
+      if (call.name === "recall_inbox_thread") {
+        const { id, session_id } = args.value;
+        const context = ThreadReadContextSchema.safeParse({ session_id });
+        if (!context.success) return refused(context.error.message);
+        const query =
+          context.data.session_id === undefined
+            ? ""
+            : `?${new URLSearchParams({ session_id: context.data.session_id })}`;
+        return routed("GET", `/v2/inbox/${id}${query}`);
+      }
+      if (call.name === "recall_inbox_archive") return routed("POST", "/v2/inbox/archive", args.value, { done: true });
+      if (call.name === "recall_inbox_delete") return routed("POST", "/v2/inbox/delete", args.value, { done: true });
+      if (call.name === "recall_inbox_threads") {
+        const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
+        return routed("GET", `/v2/inbox/threads?${query}`);
+      }
       if (call.name === "recall_inbox_unread") {
         const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
         return routed("GET", `/v2/inbox?${query}`);

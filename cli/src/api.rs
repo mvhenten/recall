@@ -489,8 +489,7 @@ pub struct InboxPost {
     /// A question is one an agent waits on an answer to. Defaults to message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<InboxKind>,
-    /// The asking session's id, which an answer's webhook delivery names. Required on a question
-    /// and refused on a message; a caller-supplied label like sender, at most 64 UTF-8 bytes.
+    /// The caller's session for party resolution. On a question it is also the wake address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 64))]
     pub session_id: Option<String>,
@@ -498,6 +497,10 @@ pub struct InboxPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
     pub reply_to: Option<u64>,
+    /// Up to six answer texts offered by a question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 6), inner(length(min = 1, max = 200)))]
+    pub options: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
@@ -514,6 +517,60 @@ pub struct InboxThreadQuery {
     /// The message whose thread to read.
     #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
     pub id: u64,
+    /// The caller's session for party resolution.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 64))]
+    pub session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadArchive {
+    /// Distinct question ids.
+    #[schemars(length(min = 1, max = 100), inner(range(min = 1, max = 9_007_199_254_740_991_u64)), extend("uniqueItems" = true))]
+    pub ids: Vec<u64>,
+    pub archived: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 64))]
+    pub session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadDelete {
+    /// Distinct question ids.
+    #[schemars(length(min = 1, max = 100), inner(range(min = 1, max = 9_007_199_254_740_991_u64)), extend("uniqueItems" = true))]
+    pub ids: Vec<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 64))]
+    pub session_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ThreadListQuery {
+    pub r#box: ThreadBox,
+    pub about: Option<String>,
+    pub target_kind: Option<String>,
+    pub target_id: Option<String>,
+    pub q: Option<String>,
+    pub unread: Option<bool>,
+    #[serde(rename = "session_id")]
+    #[schemars(length(min = 1, max = 64))]
+    pub session_id: Option<String>,
+    #[schemars(length(max = 2048))]
+    pub cursor: Option<String>,
+    #[schemars(range(min = 1, max = 100))]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThreadBox {
+    ToMe,
+    FromMe,
+    Answered,
+    Archived,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -592,6 +649,20 @@ pub struct InboxMessage {
     pub created_at: i64,
     pub expires_at: i64,
     pub read_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reader_role: Option<InboxReaderRole>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread: Option<bool>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum InboxReaderRole {
+    Sender,
+    Target,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1570,9 +1641,59 @@ impl Client {
             bail!("id must be a positive JSON safe integer");
         }
         let response = self
-            .authed(self.agent.get(self.url(&format!("/v2/inbox/{}", query.id))))
+            .authed(
+                self.agent
+                    .get(self.url(&format!("/v2/inbox/{}", query.id)))
+                    .query_pairs(query.session_id.as_deref().into_iter().map(|id| ("session_id", id))),
+            )
             .call()?;
         Ok(check(response, "reading an inbox thread")?.body_mut().read_json()?)
+    }
+
+    pub fn inbox_archive(&self, input: &ThreadArchive) -> Result<()> {
+        let response = self
+            .authed(self.agent.post(self.url("/v2/inbox/archive")))
+            .send_json(input)?;
+        check(response, "archiving inbox threads")?;
+        Ok(())
+    }
+
+    pub fn inbox_delete(&self, input: &ThreadDelete) -> Result<()> {
+        let response = self
+            .authed(self.agent.post(self.url("/v2/inbox/delete")))
+            .send_json(input)?;
+        check(response, "deleting inbox threads")?;
+        Ok(())
+    }
+
+    pub fn inbox_threads(&self, query: &ThreadListQuery) -> Result<serde_json::Value> {
+        let unread = query.unread.map(|value| value.to_string());
+        let limit = query.limit.map(|value| value.to_string());
+        let pairs = [
+            (
+                "box",
+                Some(match query.r#box {
+                    ThreadBox::ToMe => "to-me",
+                    ThreadBox::FromMe => "from-me",
+                    ThreadBox::Answered => "answered",
+                    ThreadBox::Archived => "archived",
+                }),
+            ),
+            ("about", query.about.as_deref()),
+            ("targetKind", query.target_kind.as_deref()),
+            ("targetId", query.target_id.as_deref()),
+            ("q", query.q.as_deref()),
+            ("unread", unread.as_deref()),
+            ("session_id", query.session_id.as_deref()),
+            ("cursor", query.cursor.as_deref()),
+            ("limit", limit.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|value| (key, value)));
+        let response = self
+            .authed(self.agent.get(self.url("/v2/inbox/threads")).query_pairs(pairs))
+            .call()?;
+        Ok(check(response, "listing inbox threads")?.body_mut().read_json()?)
     }
 
     pub fn inbox_mark_read(&self, read: &InboxRead) -> Result<InboxReadResult> {
@@ -2780,10 +2901,16 @@ mod tests {
             kind: Some(InboxKind::Question),
             session_id: Some("session-1".into()),
             reply_to: None,
+            options: None,
         };
         let posted = client.inbox_post(&post).unwrap();
         assert_eq!(serde_json::to_value(&posted.message).unwrap(), expected_message);
-        let thread = client.inbox_thread(&InboxThreadQuery { id: 1 }).unwrap();
+        let thread = client
+            .inbox_thread(&InboxThreadQuery {
+                id: 1,
+                session_id: None,
+            })
+            .unwrap();
         assert_eq!(serde_json::to_value(&thread.message).unwrap(), expected_message);
         assert!(thread.replies.is_empty());
         let page = client

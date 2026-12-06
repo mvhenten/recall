@@ -170,9 +170,12 @@ describe("the connector handshake", () => {
       "recall_devices",
       "recall_edit",
       "recall_get",
+      "recall_inbox_archive",
+      "recall_inbox_delete",
       "recall_inbox_mark_read",
       "recall_inbox_post",
       "recall_inbox_thread",
+      "recall_inbox_threads",
       "recall_inbox_unread",
       "recall_inbox_wait",
       "recall_list",
@@ -1380,14 +1383,17 @@ describe("sharing from the connector", () => {
 describe("the connector inbox", () => {
   const post = { sender: "builder", subject: "Ready", body: "Review the change" };
 
-  it("publishes all five closed schemas with byte and numeric bounds", async () => {
+  it("publishes closed inbox schemas with byte and numeric bounds", async () => {
     const { mcp } = await signedIn();
     const listed = await mcp.call("tools/list");
     const tools = (listed.result as { tools: typeof TOOLS }).tools.filter((t) => t.name.startsWith("recall_inbox_"));
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "recall_inbox_archive",
+      "recall_inbox_delete",
       "recall_inbox_mark_read",
       "recall_inbox_post",
       "recall_inbox_thread",
+      "recall_inbox_threads",
       "recall_inbox_unread",
       "recall_inbox_wait",
     ]);
@@ -1429,7 +1435,7 @@ describe("the connector inbox", () => {
     const answered = await mcp.json("recall_inbox_post", { ...post, subject: "Re: Ready", reply_to: 1 });
     expect(answered.message).toMatchObject({ id: 2, kind: "message", replyTo: 1, sessionId: null });
     expect(await mcp.json("recall_inbox_thread", { id: 1 })).toEqual({
-      message: { ...asked.message, answerId: answered.message.id },
+      message: { ...asked.message, answerId: answered.message.id, readerRole: "Sender", unread: false },
       replies: [answered.message],
     });
     for (const args of [{ id: 3 }, { id: 0 }, {}]) {

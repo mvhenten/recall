@@ -797,6 +797,38 @@ impl Recall {
     }
 
     #[tool(
+        name = "recall_inbox_archive",
+        description = "Dismiss inbox threads by archiving them for yourself and marking them read. Only a thread's sender or target can archive it. An open question waiting on you or the Driver seat you hold cannot be archived. Set archived to false to restore threads."
+    )]
+    async fn inbox_archive(&self, Parameters(params): Parameters<api::ThreadArchive>) -> Result<String, String> {
+        blocking(move || {
+            client()?.inbox_archive(&params)?;
+            Ok(r#"{"done":true}"#.to_owned())
+        })
+        .await
+    }
+
+    #[tool(
+        name = "recall_inbox_delete",
+        description = "Delete closed inbox threads for everyone. You may delete any closed thread, and other parties may delete the closed threads they sent."
+    )]
+    async fn inbox_delete(&self, Parameters(params): Parameters<api::ThreadDelete>) -> Result<String, String> {
+        blocking(move || {
+            client()?.inbox_delete(&params)?;
+            Ok(r#"{"done":true}"#.to_owned())
+        })
+        .await
+    }
+
+    #[tool(
+        name = "recall_inbox_threads",
+        description = "List inbox threads you take part in. Filter by box, subject item, target, unread status or text in the question, replies and subject item's title."
+    )]
+    async fn inbox_threads(&self, Parameters(params): Parameters<api::ThreadListQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.inbox_threads(&params)?)).await
+    }
+
+    #[tool(
         name = "recall_work_columns",
         description = "List the board's columns. Every party can read them. Column edits are the Driver's."
     )]
@@ -1295,9 +1327,12 @@ mod tests {
                 "recall_delete",
                 "recall_edit",
                 "recall_get",
+                "recall_inbox_archive",
+                "recall_inbox_delete",
                 "recall_inbox_mark_read",
                 "recall_inbox_post",
                 "recall_inbox_thread",
+                "recall_inbox_threads",
                 "recall_inbox_unread",
                 "recall_list",
                 "recall_publish",
