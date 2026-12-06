@@ -401,6 +401,143 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/dashboard/api/v2/work/items": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description List item cards. With kind set, parent matches every descendant of that kind. */
+    get: operations["dashboardListItems"];
+    put?: never;
+    /** @description Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused. */
+    post: operations["dashboardCreateItem"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/dashboard/api/v2/work/items/{itemId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["dashboardGetItem"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** @description Edit an item. Omitted fields keep their values. A mismatched kind is refused. A stale version or a Done item conflicts. */
+    patch: operations["dashboardPatchItem"];
+    trace?: never;
+  };
+  "/dashboard/api/v2/work/items/{itemId}/assignment": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7). */
+    put: operations["dashboardAssignItem"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/dashboard/api/v2/work/items/{itemId}/transitions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Change an item's state. An invalid transition conflicts and names the current state. A Done item cannot transition (S7). */
+    post: operations["dashboardTransitionItem"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/dashboard/api/v2/work/projects": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["dashboardListProjects"];
+    put?: never;
+    /** @description Create a project with a date range. An end before the start is refused. */
+    post: operations["dashboardCreateProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/dashboard/api/v2/work/projects/{projectId}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Archive a project. An already archived project is returned unchanged. */
+    post: operations["dashboardArchiveProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/dashboard/api/v2/work/projects/{projectId}/items": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions. */
+    post: operations["dashboardAddProjectItems"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/dashboard/api/v2/work/projects/{projectId}/items/{itemId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** @description Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals. */
+    delete: operations["dashboardRemoveProjectItem"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v2/artifacts": {
     parameters: {
       query?: never;
@@ -984,6 +1121,143 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v2/work/items": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description List item cards. With kind set, parent matches every descendant of that kind. */
+    get: operations["listItems"];
+    put?: never;
+    /** @description Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused. */
+    post: operations["createItem"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/work/items/{itemId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["getItem"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** @description Edit an item. Omitted fields keep their values. A mismatched kind is refused. A stale version or a Done item conflicts. */
+    patch: operations["patchItem"];
+    trace?: never;
+  };
+  "/v2/work/items/{itemId}/assignment": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7). */
+    put: operations["assignItem"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/work/items/{itemId}/transitions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Change an item's state. An invalid transition conflicts and names the current state. A Done item cannot transition (S7). */
+    post: operations["transitionItem"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/work/projects": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listProjects"];
+    put?: never;
+    /** @description Create a project with a date range. An end before the start is refused. */
+    post: operations["createProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/work/projects/{projectId}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Archive a project. An already archived project is returned unchanged. */
+    post: operations["archiveProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/work/projects/{projectId}/items": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions. */
+    post: operations["addProjectItems"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/work/projects/{projectId}/items/{itemId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** @description Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals. */
+    delete: operations["removeProjectItem"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export interface webhooks {
   "answer.posted": {
@@ -1006,6 +1280,10 @@ export interface webhooks {
 }
 export interface components {
   schemas: {
+    AddProjectItemsRequest: {
+      itemIds: components["schemas"]["ItemId"][];
+      sessionId?: string;
+    };
     /** @description The body of an answer.posted delivery, in the Standard Webhooks shape. Each delivery carries the webhook-id, webhook-timestamp and webhook-signature headers. */
     AnswerPosted: {
       /** @enum {string} */
@@ -1161,6 +1439,20 @@ export interface components {
       shares: components["schemas"]["ArtifactShare"][];
       invites: components["schemas"]["ArtifactInvite"][];
     };
+    ArtifactState: {
+      /** @enum {string} */
+      kind: "Artifact";
+      /** Format: int64 */
+      version: number;
+      /** Format: int32 */
+      openComments: number;
+    };
+    ArtifactTarget: {
+      /** @enum {string} */
+      target: "Artifact";
+      uri: components["schemas"]["InboxLink"];
+      name: string;
+    };
     /** @enum {string} */
     ArtifactType: "site" | "document" | "audio";
     ArtifactTypeCount: {
@@ -1219,6 +1511,34 @@ export interface components {
       /** Format: int32 */
       shareCount: number;
     };
+    AssignForeman: {
+      /** @enum {string} */
+      kind: "Foreman";
+      sessionId: string;
+    };
+    AssignItemRequest: {
+      assignment: components["schemas"]["ItemAssignment"];
+      sessionId?: string;
+    };
+    AssignOwner: {
+      /** @enum {string} */
+      kind: "Owner";
+      owner: components["schemas"]["YouParty"] | components["schemas"]["SessionParty"];
+    };
+    Block: {
+      /** @enum {string} */
+      to: "Blocked";
+      reason: components["schemas"]["ItemReason"];
+      sessionId?: string;
+    };
+    BlockedState: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      state: "Blocked";
+      reason: components["schemas"]["ItemReason"];
+    };
     /** @description Where a post goes. The fleet is the account, so that scope takes no target. */
     BoardAddress: {
       scope: components["schemas"]["BoardScope"];
@@ -1257,6 +1577,14 @@ export interface components {
       /** Format: int64 */
       pickedUpAt: number;
     };
+    BoundSession: {
+      sessionId: string;
+      label: components["schemas"]["SessionText"];
+      host: components["schemas"]["SessionText"];
+      live: boolean;
+      /** Format: int64 */
+      boundAt: number;
+    };
     BusMessage: {
       messageId: string;
       /** @enum {string} */
@@ -1269,6 +1597,32 @@ export interface components {
       body: string;
       /** Format: int64 */
       createdAt: number;
+    };
+    ChatAgentParty: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "ChatAgent";
+      clientId: string;
+      clientName: string;
+    };
+    ColumnId: string;
+    CreateItemRequest: {
+      item:
+        | components["schemas"]["TaskCreate"]
+        | components["schemas"]["StoryCreate"]
+        | components["schemas"]["EpicCreate"];
+      assignment?: components["schemas"]["ItemAssignment"];
+      sessionId?: string;
+    };
+    CreateProjectRequest: {
+      name: components["schemas"]["SessionText"];
+      /** Format: date-time */
+      startsAt: string;
+      /** Format: date-time */
+      endsAt: string;
+      sessionId?: string;
     };
     DaySessions: {
       /** Format: date */
@@ -1302,6 +1656,50 @@ export interface components {
     DeviceList: {
       devices: components["schemas"]["Device"][];
     };
+    DirectMembership: {
+      /** @enum {string} */
+      kind: "Direct";
+      projectId: components["schemas"]["ProjectId"];
+      name: components["schemas"]["SessionText"];
+      state: components["schemas"]["ProjectState"];
+    };
+    Direction:
+      | components["schemas"]["ForemanActive"]
+      | components["schemas"]["ForemanInactive"]
+      | components["schemas"]["NoForeman"];
+    DocTarget: {
+      /** @enum {string} */
+      target: "Doc";
+      uri: components["schemas"]["InboxLink"];
+    };
+    DoneDroppedState: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      state: "DoneDropped";
+      reason: components["schemas"]["ItemReason"];
+    };
+    DoneMetState: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      state: "DoneMet";
+    };
+    DriverSeatParty: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "DriverSeat";
+    };
+    Drop: {
+      /** @enum {string} */
+      to: "DoneDropped";
+      reason: components["schemas"]["ItemReason"];
+      sessionId?: string;
+    };
     EmailShare: {
       /** @enum {string} */
       mode: "email";
@@ -1329,11 +1727,64 @@ export interface components {
       renewed: boolean;
       invites: components["schemas"]["ArtifactInvite"][];
     };
+    EpicCreate: {
+      /** @enum {string} */
+      kind: "Epic";
+      title: components["schemas"]["ItemTitle"];
+      endCondition: components["schemas"]["ItemStatement"];
+      /** Format: date-time */
+      reviewAt: string;
+    };
+    EpicItem: {
+      /** @enum {string} */
+      kind: "Epic";
+      title: components["schemas"]["ItemTitle"];
+      endCondition: components["schemas"]["ItemStatement"];
+      /** Format: date-time */
+      reviewAt: string;
+      itemId: components["schemas"]["ItemId"];
+      owner: components["schemas"]["Ownership"];
+      state: components["schemas"]["ItemState"];
+      /** Format: int64 */
+      itemVersion: number;
+      /** Format: int64 */
+      createdAt: number;
+    };
+    EpicPatch: {
+      /** @enum {string} */
+      kind: "Epic";
+      /** Format: int64 */
+      itemVersion: number;
+      title?: components["schemas"]["ItemTitle"];
+      endCondition?: components["schemas"]["ItemStatement"];
+      /** Format: date-time */
+      reviewAt?: string;
+      sessionId?: string;
+    };
     FanoutOutcome: {
       /** @enum {string} */
       state: "fanout";
     };
+    FileState: {
+      /** @enum {string} */
+      kind: "File";
+    };
+    FileTarget: {
+      /** @enum {string} */
+      target: "File";
+      uri: components["schemas"]["InboxLink"];
+    };
     FocusText: string;
+    ForemanActive: {
+      /** @enum {string} */
+      kind: "Active";
+      sessionId: string;
+    };
+    ForemanInactive: {
+      /** @enum {string} */
+      kind: "Inactive";
+      sessionId: string;
+    };
     GoingStale: {
       entries: components["schemas"]["StaleMemory"][];
       /** Format: int64 */
@@ -1350,6 +1801,13 @@ export interface components {
       nextCursor: string;
       /** @description A search answers one page ranked by relevance; `cut` says it held more matches than it shows. */
       cut: boolean;
+    };
+    ImplementsRollup: {
+      /** Format: int32 */
+      implemented: number;
+      /** Format: int32 */
+      total: number;
+      readyToClose: boolean;
     };
     /** @description Nonblank body, at most 4096 UTF-8 bytes. */
     InboxBody: string;
@@ -1469,6 +1927,14 @@ export interface components {
        */
       timeout_seconds: number;
     };
+    InheritedMembership: {
+      /** @enum {string} */
+      kind: "Inherited";
+      projectId: components["schemas"]["ProjectId"];
+      name: components["schemas"]["SessionText"];
+      state: components["schemas"]["ProjectState"];
+      ancestorItemId: components["schemas"]["ItemId"];
+    };
     /**
      * @description What the prompt hook asks for on every prompt. It searches every memory and never filters:
      *     `preferScope` carries where the caller is, and ranks those memories above the rest.
@@ -1518,6 +1984,118 @@ export interface components {
       renewed: boolean;
       invites: components["schemas"]["ArtifactInvite"][];
     };
+    IssueState: {
+      /** @enum {string} */
+      kind: "Issue";
+      /** @enum {string} */
+      state: "Open" | "Completed" | "NotPlanned";
+      /** Format: int64 */
+      readAt: number;
+    };
+    IssueTarget: {
+      /** @enum {string} */
+      target: "Issue";
+      uri: components["schemas"]["InboxLink"];
+      repository: string;
+      /** Format: int32 */
+      number: number;
+    };
+    Item: components["schemas"]["TaskItem"] | components["schemas"]["StoryItem"] | components["schemas"]["EpicItem"];
+    ItemAssignment: components["schemas"]["AssignOwner"] | components["schemas"]["AssignForeman"];
+    /** @description An item as a card shows it. Every field but item is derived on read (S13). */
+    ItemCard: {
+      item: components["schemas"]["Item"];
+      rollup: components["schemas"]["Rollup"];
+      stall: components["schemas"]["Stall"];
+      nextStall: components["schemas"]["NextStall"];
+      needsAssignment: boolean;
+      /** Format: int32 */
+      openQuestions: number;
+      /** Format: int32 */
+      stalledDescendants: number;
+      /** Format: date-time */
+      lastMovementAt: string;
+      references: components["schemas"]["ReferenceRollup"];
+      column: components["schemas"]["ColumnId"];
+      memberships: components["schemas"]["ProjectMembership"][];
+    };
+    ItemCursor: string;
+    ItemDetail: {
+      item: components["schemas"]["Item"];
+      rollup: components["schemas"]["Rollup"];
+      stall: components["schemas"]["Stall"];
+      nextStall: components["schemas"]["NextStall"];
+      needsAssignment: boolean;
+      /** Format: int32 */
+      openQuestions: number;
+      /** Format: int32 */
+      stalledDescendants: number;
+      /** Format: date-time */
+      lastMovementAt: string;
+      references: components["schemas"]["ReferenceRollup"];
+      column: components["schemas"]["ColumnId"];
+      memberships: components["schemas"]["ProjectMembership"][];
+      /** @description Nearest ancestor first. */
+      ancestors: components["schemas"]["ItemRef"][];
+      links: components["schemas"]["ReferenceView"][];
+      waitingOn: components["schemas"]["ItemRef"][];
+      /** @description Newest bind first. */
+      sessions: components["schemas"]["BoundSession"][];
+    };
+    ItemId: string;
+    /** @enum {string} */
+    ItemLevel: "Epic" | "Story" | "Task";
+    ItemOwnerTarget: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "ItemOwner";
+      itemId: components["schemas"]["ItemId"];
+    };
+    ItemPage: {
+      items: components["schemas"]["ItemCard"][];
+      nextCursor: components["schemas"]["ItemCursor"];
+    };
+    ItemPatch:
+      | components["schemas"]["TaskPatch"]
+      | components["schemas"]["StoryPatch"]
+      | components["schemas"]["EpicPatch"];
+    ItemReason: string;
+    ItemRef: {
+      itemId: components["schemas"]["ItemId"];
+      kind: components["schemas"]["ItemLevel"];
+      title: components["schemas"]["ItemTitle"];
+    };
+    ItemState:
+      | components["schemas"]["OpenState"]
+      | components["schemas"]["BlockedState"]
+      | components["schemas"]["DoneMetState"]
+      | components["schemas"]["DoneDroppedState"];
+    ItemStatement: string;
+    ItemTarget: {
+      /** @enum {string} */
+      target: "Item";
+      uri: components["schemas"]["InboxLink"];
+      itemId: components["schemas"]["ItemId"];
+    };
+    ItemTargetState: {
+      /** @enum {string} */
+      kind: "Item";
+      state: components["schemas"]["ItemState"];
+    };
+    ItemTitle: string;
+    ItemTransition:
+      | components["schemas"]["Block"]
+      | components["schemas"]["Unblock"]
+      | components["schemas"]["Meet"]
+      | components["schemas"]["Drop"];
+    KnownTargetState:
+      | components["schemas"]["IssueState"]
+      | components["schemas"]["PullRequestState"]
+      | components["schemas"]["ArtifactState"]
+      | components["schemas"]["FileState"]
+      | components["schemas"]["ItemTargetState"];
     LabelBook: {
       hosts: components["schemas"]["LabelEntry"][];
       accounts: components["schemas"]["LabelEntry"][];
@@ -1612,6 +2190,11 @@ export interface components {
       sharing: boolean;
       live: components["schemas"]["LiveTally"];
     };
+    Meet: {
+      /** @enum {string} */
+      to: "DoneMet";
+      sessionId?: string;
+    };
     Memory: {
       memoryId: string;
       memoryName: components["schemas"]["MemoryName"];
@@ -1693,6 +2276,57 @@ export interface components {
       provider: string;
       model: string;
       cost: number | null;
+    };
+    NextStall: components["schemas"]["NoNextStall"] | components["schemas"]["StallAt"];
+    NoForeman: {
+      /** @enum {string} */
+      kind: "None";
+    };
+    NoMovementStall: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      reason: "NoMovement";
+      /** Format: date-time */
+      since: string;
+    };
+    NoNextStall: {
+      /** @enum {string} */
+      kind: "None";
+    };
+    NotStalled: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      reason: "None";
+    };
+    OpenState: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      state: "Open";
+    };
+    Owned: {
+      /** @enum {string} */
+      kind: "Owned";
+      owner: components["schemas"]["YouParty"] | components["schemas"]["SessionParty"];
+    };
+    Ownership: components["schemas"]["Owned"] | components["schemas"]["Unowned"];
+    Party:
+      | components["schemas"]["YouParty"]
+      | components["schemas"]["SessionParty"]
+      | components["schemas"]["ChatAgentParty"];
+    PastReviewStall: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      reason: "PastReviewDate";
+      /** Format: date-time */
+      since: string;
     };
     PastSession: {
       sessionId: string;
@@ -1787,8 +2421,67 @@ export interface components {
     Problem: {
       error: string;
     };
+    Project: {
+      name: components["schemas"]["SessionText"];
+      /** Format: date-time */
+      startsAt: string;
+      /** Format: date-time */
+      endsAt: string;
+      projectId: components["schemas"]["ProjectId"];
+      state: components["schemas"]["ProjectState"];
+      /** Format: int64 */
+      createdAt: number;
+    };
+    ProjectCreate: {
+      name: components["schemas"]["SessionText"];
+      /** Format: date-time */
+      startsAt: string;
+      /** Format: date-time */
+      endsAt: string;
+    };
+    ProjectId: string;
+    ProjectLane: {
+      project: components["schemas"]["Project"];
+      rollup: components["schemas"]["Rollup"];
+      /** Format: int32 */
+      stalledCards: number;
+      /** Format: int32 */
+      openQuestions: number;
+      /** Format: int32 */
+      hiddenCards: number;
+    };
+    ProjectList: {
+      projects: components["schemas"]["ProjectLane"][];
+    };
+    ProjectMembership: components["schemas"]["DirectMembership"] | components["schemas"]["InheritedMembership"];
+    /** @enum {string} */
+    ProjectState: "Open" | "Archived";
     /** Format: int32 */
     PromptCount: number;
+    PullRequestState: {
+      /** @enum {string} */
+      kind: "PullRequest";
+      /** @enum {string} */
+      state: "Draft" | "Open" | "Merged" | "Closed";
+      /** @enum {string} */
+      review: "None" | "ChangesRequested" | "Approved";
+      /** Format: int64 */
+      readAt: number;
+    };
+    PullRequestTarget: {
+      /** @enum {string} */
+      target: "PullRequest";
+      uri: components["schemas"]["InboxLink"];
+      repository: string;
+      /** Format: int32 */
+      number: number;
+    };
+    QuestionTarget:
+      | components["schemas"]["YouParty"]
+      | components["schemas"]["SessionParty"]
+      | components["schemas"]["ChatAgentParty"]
+      | components["schemas"]["DriverSeatParty"]
+      | components["schemas"]["ItemOwnerTarget"];
     RecalledMemory: {
       name: string;
       /** Format: int64 */
@@ -1831,6 +2524,34 @@ export interface components {
       /** Format: int32 */
       next: number;
     };
+    Reference: {
+      referenceId: string;
+      itemId: components["schemas"]["ItemId"];
+      type: components["schemas"]["ReferenceType"];
+      target: components["schemas"]["ReferenceTarget"];
+      createdBy: components["schemas"]["Party"];
+      /** Format: int64 */
+      createdAt: number;
+    };
+    ReferenceRollup: {
+      implements?: components["schemas"]["ImplementsRollup"];
+      /** Format: int32 */
+      blocks: number;
+      review?: string;
+    };
+    ReferenceTarget:
+      | components["schemas"]["IssueTarget"]
+      | components["schemas"]["PullRequestTarget"]
+      | components["schemas"]["ArtifactTarget"]
+      | components["schemas"]["FileTarget"]
+      | components["schemas"]["DocTarget"]
+      | components["schemas"]["ItemTarget"];
+    /** @enum {string} */
+    ReferenceType: "Implements" | "Blocks" | "Reviews" | "Mentions";
+    ReferenceView: {
+      reference: components["schemas"]["Reference"];
+      state: components["schemas"]["TargetState"];
+    };
     RepoHours: {
       repo: string;
       /** Format: int64 */
@@ -1848,6 +2569,12 @@ export interface components {
       hour: number;
       /** Format: int64 */
       sessions: number;
+    };
+    Rollup: {
+      /** Format: int32 */
+      metTasks: number;
+      /** Format: int32 */
+      allTasks: number;
     };
     SaveMemory: {
       description: components["schemas"]["MemoryDescription"];
@@ -1954,6 +2681,14 @@ export interface components {
     };
     /** @enum {string} */
     SessionMode: "Interactive" | "Headless" | "Unknown";
+    SessionParty: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "Session";
+      sessionId: string;
+    };
     SessionRecord: {
       session: components["schemas"]["PastSession"];
       /**
@@ -2034,6 +2769,19 @@ export interface components {
       /** Format: int64 */
       createdAt: number;
     };
+    Stall:
+      | components["schemas"]["NotStalled"]
+      | components["schemas"]["WaitingStall"]
+      | components["schemas"]["PastReviewStall"]
+      | components["schemas"]["NoMovementStall"];
+    StallAt: {
+      /** @enum {string} */
+      kind: "At";
+      /** Format: date-time */
+      at: string;
+      /** @enum {string} */
+      reason: "WaitingOnQuestion" | "PastReviewDate" | "NoMovement";
+    };
     /**
      * @description What the Stats tab draws: the month's usage per day and model, its split by account, host and
      *     repository, and the sessions started each day. The windows are read at the moment of the request.
@@ -2050,6 +2798,38 @@ export interface components {
       week: components["schemas"]["DayWindow"];
       prior: components["schemas"]["DayWindow"];
     };
+    StoryCreate: {
+      /** @enum {string} */
+      kind: "Story";
+      title: components["schemas"]["ItemTitle"];
+      outcome: components["schemas"]["ItemStatement"];
+      parent: components["schemas"]["StoryParent"];
+    };
+    StoryItem: {
+      /** @enum {string} */
+      kind: "Story";
+      title: components["schemas"]["ItemTitle"];
+      outcome: components["schemas"]["ItemStatement"];
+      parent: components["schemas"]["StoryParent"];
+      itemId: components["schemas"]["ItemId"];
+      direction: components["schemas"]["Direction"];
+      state: components["schemas"]["ItemState"];
+      /** Format: int64 */
+      itemVersion: number;
+      /** Format: int64 */
+      createdAt: number;
+    };
+    StoryParent: components["schemas"]["UnderEpic"] | components["schemas"]["TopLevel"];
+    StoryPatch: {
+      /** @enum {string} */
+      kind: "Story";
+      /** Format: int64 */
+      itemVersion: number;
+      title?: components["schemas"]["ItemTitle"];
+      outcome?: components["schemas"]["ItemStatement"];
+      parent?: components["schemas"]["StoryParent"];
+      sessionId?: string;
+    };
     TakenBoardEntry: {
       /** @enum {string} */
       state: "taken";
@@ -2060,6 +2840,44 @@ export interface components {
       /** @enum {string} */
       state: "taken";
       sessionId: string;
+    };
+    TargetState:
+      | components["schemas"]["IssueState"]
+      | components["schemas"]["PullRequestState"]
+      | components["schemas"]["ArtifactState"]
+      | components["schemas"]["FileState"]
+      | components["schemas"]["ItemTargetState"]
+      | components["schemas"]["UnknownState"];
+    TaskCreate: {
+      /** @enum {string} */
+      kind: "Task";
+      title: components["schemas"]["ItemTitle"];
+      definitionOfDone: components["schemas"]["ItemStatement"];
+      parentItemId: components["schemas"]["ItemId"];
+    };
+    TaskItem: {
+      /** @enum {string} */
+      kind: "Task";
+      title: components["schemas"]["ItemTitle"];
+      definitionOfDone: components["schemas"]["ItemStatement"];
+      parentItemId: components["schemas"]["ItemId"];
+      itemId: components["schemas"]["ItemId"];
+      owner: components["schemas"]["Ownership"];
+      state: components["schemas"]["ItemState"];
+      /** Format: int64 */
+      itemVersion: number;
+      /** Format: int64 */
+      createdAt: number;
+    };
+    TaskPatch: {
+      /** @enum {string} */
+      kind: "Task";
+      /** Format: int64 */
+      itemVersion: number;
+      title?: components["schemas"]["ItemTitle"];
+      definitionOfDone?: components["schemas"]["ItemStatement"];
+      parentItemId?: components["schemas"]["ItemId"];
+      sessionId?: string;
     };
     /** Format: int64 */
     TokenCount: number;
@@ -2106,6 +2924,10 @@ export interface components {
        */
       cacheHitRate: number;
     };
+    TopLevel: {
+      /** @enum {string} */
+      kind: "None";
+    };
     /**
      * @description One line of a transcript file, redacted, under the ordinal it holds in that file. A line that is
      *     not valid UTF-8 would cross as a JSON string lossily, so it is carried as the marker
@@ -2124,6 +2946,27 @@ export interface components {
       /** Format: int64 */
       records: number;
       spans: components["schemas"]["RecordSpan"][];
+    };
+    Unblock: {
+      /** @enum {string} */
+      to: "Open";
+      sessionId?: string;
+    };
+    UnderEpic: {
+      /** @enum {string} */
+      kind: "Epic";
+      epicItemId: components["schemas"]["ItemId"];
+    };
+    UnknownState: {
+      /** @enum {string} */
+      kind: "Unknown";
+      lastKnown?: components["schemas"]["KnownTargetState"];
+      /** Format: int64 */
+      readAt: number;
+    };
+    Unowned: {
+      /** @enum {string} */
+      kind: "Unowned";
     };
     UntakenOutcome: {
       /** @enum {string} */
@@ -2244,6 +3087,16 @@ export interface components {
       state: "waiting";
       message: components["schemas"]["BoardMessage"];
     };
+    WaitingStall: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      reason: "WaitingOnQuestion";
+      /** Format: date-time */
+      since: string;
+      questionId: components["schemas"]["InboxId"];
+    };
     Webhook: {
       id: string;
       url: components["schemas"]["WebhookUrl"];
@@ -2292,6 +3145,9 @@ export interface components {
     WebhookSecret: string;
     /** @description Absolute HTTPS URL, at most 2048 UTF-8 bytes. */
     WebhookUrl: string;
+    WorkWriteContext: {
+      sessionId?: string;
+    };
     WorkingSet: {
       entries: components["schemas"]["RecalledMemory"][];
       /** Format: int64 */
@@ -2311,6 +3167,13 @@ export interface components {
      */
     WritePeek: {
       digest: components["schemas"]["PeekDigest"];
+    };
+    YouParty: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "You";
     };
   };
   responses: never;
@@ -4445,6 +5308,879 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MemoryCounts"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardListItems: {
+    parameters: {
+      query?: {
+        kind?: components["schemas"]["ItemLevel"];
+        q?: string;
+        parent?: components["schemas"]["ItemId"];
+        state?: "Open" | "Blocked" | "DoneMet" | "DoneDropped";
+        stalled?: boolean;
+        questions?: boolean;
+        project?: components["schemas"]["ProjectId"];
+        cursor?: components["schemas"]["ItemCursor"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemPage"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardCreateItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateItemRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded and a new resource has been created as a result. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Item"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardGetItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemDetail"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardPatchItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ItemPatch"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Item"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardAssignItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AssignItemRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Item"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardTransitionItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ItemTransition"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Item"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardListProjects: {
+    parameters: {
+      query?: {
+        state?: components["schemas"]["ProjectState"];
+        level?: components["schemas"]["ItemLevel"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectList"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardCreateProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateProjectRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded and a new resource has been created as a result. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Project"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardArchiveProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projectId: components["schemas"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Project"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardAddProjectItems: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projectId: components["schemas"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddProjectItemsRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectLane"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardRemoveProjectItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projectId: components["schemas"]["ProjectId"];
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectLane"];
         };
       };
       /** @description The server could not understand the request due to invalid syntax. */
@@ -7359,6 +9095,879 @@ export interface operations {
       };
       /** @description The server cannot find the requested resource. */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listItems: {
+    parameters: {
+      query?: {
+        kind?: components["schemas"]["ItemLevel"];
+        q?: string;
+        parent?: components["schemas"]["ItemId"];
+        state?: "Open" | "Blocked" | "DoneMet" | "DoneDropped";
+        stalled?: boolean;
+        questions?: boolean;
+        project?: components["schemas"]["ProjectId"];
+        cursor?: components["schemas"]["ItemCursor"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemPage"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  createItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateItemRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded and a new resource has been created as a result. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Item"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemDetail"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  patchItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ItemPatch"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Item"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  assignItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AssignItemRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Item"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  transitionItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ItemTransition"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Item"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listProjects: {
+    parameters: {
+      query?: {
+        state?: components["schemas"]["ProjectState"];
+        level?: components["schemas"]["ItemLevel"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectList"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  createProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateProjectRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded and a new resource has been created as a result. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Project"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  archiveProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projectId: components["schemas"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Project"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  addProjectItems: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projectId: components["schemas"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddProjectItemsRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectLane"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  removeProjectItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projectId: components["schemas"]["ProjectId"];
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectLane"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
         headers: {
           [name: string]: unknown;
         };
