@@ -9,7 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { age } from "../format";
+import { age, plural } from "../format";
 import { cn } from "../lib";
 
 export type WorkCardData = Schemas["ItemCard"];
@@ -21,6 +21,32 @@ export const stallReasons = {
   WaitingOnQuestion: "Waiting on a question",
   PastReviewDate: "Past review date",
   NoMovement: "No movement",
+};
+
+export const states = {
+  Open: { label: "Open", color: "--pm-state-open" },
+  Blocked: { label: "Blocked", color: "--pm-state-blocked" },
+  DoneMet: { label: "Met", color: "--pm-state-met" },
+  DoneDropped: { label: "Dropped", color: "--pm-state-dropped" },
+};
+
+export const referenceState = (state: Schemas["TargetState"]): string => {
+  switch (state.kind) {
+    case "Unknown":
+      return state.lastKnown ? `Unknown · last known ${referenceState(state.lastKnown)}` : "Unknown";
+    case "Item":
+      return states[state.state.state].label;
+    case "Artifact":
+      return `Version ${state.version} · ${plural(state.openComments, "open comment", "open comments")}`;
+    case "File":
+      return "File";
+    case "Issue":
+      return state.state === "NotPlanned" ? "Not planned" : state.state;
+    case "PullRequest":
+      return state.review === "None"
+        ? state.state
+        : `${state.state} · ${state.review === "ChangesRequested" ? "Changes requested" : "Approved"}`;
+  }
 };
 
 export const rollupText = ({ metTasks, allTasks }: Schemas["Rollup"]) => `${metTasks} of ${allTasks} tasks met`;

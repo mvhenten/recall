@@ -1,26 +1,15 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { EllipsisIcon, XIcon } from "lucide-react";
-import { type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
+import { XIcon } from "lucide-react";
+import type { ReactNode, Ref } from "react";
 import { api, type Schemas, settled } from "../api";
 import { Eyebrow, Loading, PageHeader, Problem } from "../components/parts";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu";
 import { age, moment, plural } from "../format";
-import { rollupText, stallReasons, type WorkColumn, WorkKind, WorkTag } from "./work-card";
+import { cardsQuery } from "./work";
+import { referenceState, rollupText, stallReasons, states, type WorkColumn, WorkKind, WorkTag } from "./work-card";
 
-const states = {
-  Open: { label: "Open", color: "--pm-state-open" },
-  Blocked: { label: "Blocked", color: "--pm-state-blocked" },
-  DoneMet: { label: "Met", color: "--pm-state-met" },
-  DoneDropped: { label: "Dropped", color: "--pm-state-dropped" },
-};
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
 const referenceTypes = ["Implements", "Blocks", "Reviews", "Mentions"] as const;
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -44,25 +33,6 @@ const SessionLink = ({ id, children }: { id: string; children: ReactNode }) => (
     {children}
   </Link>
 );
-
-const referenceState = (state: Schemas["TargetState"]): string => {
-  switch (state.kind) {
-    case "Unknown":
-      return state.lastKnown ? `Unknown · last known ${referenceState(state.lastKnown)}` : "Unknown";
-    case "Item":
-      return states[state.state.state].label;
-    case "Artifact":
-      return `Version ${state.version} · ${plural(state.openComments, "open comment", "open comments")}`;
-    case "File":
-      return "File";
-    case "Issue":
-      return state.state === "NotPlanned" ? "Not planned" : state.state;
-    case "PullRequest":
-      return state.review === "None"
-        ? state.state
-        : `${state.state} · ${state.review === "ChangesRequested" ? "Changes requested" : "Approved"}`;
-  }
-};
 
 const References = ({
   links,
@@ -149,7 +119,7 @@ const Timeline = ({ itemId, sessionName }: { itemId: string; sessionName: (id: s
           Loading timeline…
         </p>
       )}
-      {timeline.error && <Problem error={timeline.error} retry={() => void timeline.refetch()} />}
+      {timeline.error && <Problem error={timeline.error} />}
       {timeline.isSuccess && entries.length === 0 && <p className="text-muted-foreground">No notes yet.</p>}
       {entries.length > 0 && (
         <ol className="divide-y">
@@ -208,19 +178,8 @@ const Children = ({
   rollup: Schemas["Rollup"];
   columns: WorkColumn[] | undefined;
 }) => {
-  const children = useInfiniteQuery({
-    queryKey: ["pm", "item-children", item.itemId],
-    initialPageParam: "",
-    getNextPageParam: (page: Schemas["ItemPage"]) => page.nextCursor || undefined,
-    queryFn: ({ pageParam, signal }): Promise<Schemas["ItemPage"]> =>
-      settled(
-        api.GET("/dashboard/api/v2/work/items", {
-          params: { query: { parent: item.itemId, cursor: pageParam || undefined } },
-          signal,
-        }),
-      ),
-  });
-  const cards = children.data?.pages.flatMap((page) => page.items) ?? [];
+  const children = useQuery(cardsQuery(item.kind === "Epic" ? "Story" : "Task", { parent: item.itemId }));
+  const cards = children.data ?? [];
   if (children.isSuccess && cards.length === 0) return null;
   return (
     <Section title={item.kind === "Epic" ? "Stories" : "Tasks"}>
@@ -230,7 +189,7 @@ const Children = ({
           Loading children…
         </p>
       )}
-      {children.error && <Problem error={children.error} retry={() => void children.refetch()} />}
+      {children.error && <Problem error={children.error} />}
       {cards.length > 0 && (
         <ul className="divide-y">
           {cards.map(({ item: child, column, rollup, stall }) => (
@@ -254,17 +213,6 @@ const Children = ({
             </li>
           ))}
         </ul>
-      )}
-      {children.hasNextPage && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="w-fit max-sm:h-11"
-          disabled={children.isFetching}
-          onClick={() => void children.fetchNextPage()}
-        >
-          {children.isFetchingNextPage ? "Loading…" : "More children"}
-        </Button>
       )}
     </Section>
   );
@@ -306,25 +254,7 @@ const ItemContent = ({
     <>
       {(project || ancestors.length > 0) && (
         <nav aria-label="Breadcrumb" className="flex flex-wrap items-baseline gap-2 text-sm text-muted-foreground">
-          {project && (
-            <>
-              <Link to="/work" search replace resetScroll={false} className={linkClass}>
-                {project.name}
-              </Link>
-              {memberships.length > 1 && (
-                <details>
-                  <summary className="cursor-pointer">+{plural(memberships.length - 1, "project", "projects")}</summary>
-                  <ul className="grid gap-1 pt-1">
-                    {memberships
-                      .filter(({ projectId }) => projectId !== project.projectId)
-                      .map((other) => (
-                        <li key={other.projectId}>{other.name}</li>
-                      ))}
-                  </ul>
-                </details>
-              )}
-            </>
-          )}
+          {project && <span>{project.name}</span>}
           {ancestors.toReversed().map((ancestor, index) => (
             <span key={ancestor.itemId} className="flex min-w-0 items-baseline gap-2">
               {(index > 0 || project) && <span aria-hidden="true">/</span>}
@@ -405,37 +335,33 @@ const ItemContent = ({
           </ul>
         </Section>
       )}
-      {memberships.length > 0 && (
-        <Section title="Projects">
-          <ul className="flex flex-wrap gap-2">
-            {memberships.map((membership) => (
-              <li key={membership.projectId} className="rounded-pm-sm border px-3 py-1 text-sm">
-                {membership.name}
-                {membership.state === "Archived" && " · Archived"}
-                {membership.kind === "Inherited" && (
-                  <>
-                    {" "}
-                    · via{" "}
-                    <ItemLink id={membership.ancestorItemId}>
-                      {referenceTitle(membership.ancestorItemId) ?? "Ancestor"}
-                    </ItemLink>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
+      <Section title="Projects">
+        <ul className="flex flex-wrap gap-2">
+          {memberships.map((membership) => (
+            <li key={membership.projectId} className="rounded-pm-sm border px-3 py-1 text-sm">
+              {membership.name}
+              {membership.state === "Archived" && " · Archived"}
+              {membership.kind === "Inherited" && (
+                <>
+                  {" "}
+                  · via{" "}
+                  <ItemLink id={membership.ancestorItemId}>
+                    {referenceTitle(membership.ancestorItemId) ?? "Ancestor"}
+                  </ItemLink>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Section>
       {links.length > 0 && <References links={links} titleOf={referenceTitle} />}
       {openQuestions > 0 && (
         <Section title="Questions">
           <p>{plural(openQuestions, "open question", "open questions")}</p>
         </Section>
       )}
-      <div className="work-item-phone-start grid content-start gap-5">
-        {item.kind !== "Task" && <Children item={item} rollup={rollup} columns={columns} />}
-        <Timeline itemId={item.itemId} sessionName={sessionName} />
-      </div>
+      {item.kind !== "Task" && <Children item={item} rollup={rollup} columns={columns} />}
+      <Timeline itemId={item.itemId} sessionName={sessionName} />
     </>
   );
 };
@@ -455,53 +381,17 @@ export const WorkItemPanel = ({
   headingRef: Ref<HTMLHeadingElement>;
   close: () => void;
 }) => {
-  const body = useRef<HTMLDivElement>(null);
-  const touchStart = useRef<{ x: number; y: number }>(null);
   const item = useQuery({
     queryKey: ["pm", "item", itemId],
     queryFn: ({ signal }) =>
       settled(api.GET("/dashboard/api/v2/work/items/{itemId}", { params: { path: { itemId } }, signal })),
   });
   const detail = item.data;
-  const loadedItemId = detail?.item.itemId;
-  useLayoutEffect(() => {
-    const scroll = body.current;
-    if (!scroll) return;
-    scroll.scrollTop = 0;
-    if (loadedItemId !== itemId || !window.matchMedia("(width < 640px)").matches) return;
-    const start = scroll.querySelector<HTMLElement>(".work-item-phone-start");
-    if (start) scroll.scrollTop = start.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-  }, [itemId, loadedItemId]);
   const state = detail && states[detail.item.state.state];
 
   return (
-    <section
-      id="work-item-panel"
-      aria-labelledby="work-item-title"
-      className="work-item-panel"
-      onTouchStart={(event) => {
-        const point = event.touches[0];
-        touchStart.current =
-          point &&
-          ((event.target instanceof Element && event.target.closest("header")) || body.current?.scrollTop === 0)
-            ? { x: point.clientX, y: point.clientY }
-            : null;
-      }}
-      onTouchEnd={(event) => {
-        const start = touchStart.current;
-        touchStart.current = null;
-        const point = event.changedTouches[0];
-        if (
-          start &&
-          point &&
-          point.clientY - start.y > 64 &&
-          Math.abs(point.clientX - start.x) < 48 &&
-          window.matchMedia("(width < 640px)").matches
-        )
-          close();
-      }}
-    >
-      <header className="work-item-header shrink-0 border-b px-5 pt-3 sm:px-7">
+    <section id="work-item-panel" aria-labelledby="work-item-title" className="work-item-panel">
+      <header className="shrink-0 border-b px-5 pt-3 sm:px-7">
         <div className="mb-1 flex items-start justify-between gap-2">
           <div className="flex flex-wrap gap-1.5 pt-2">
             {detail && state && (
@@ -518,29 +408,15 @@ export const WorkItemPanel = ({
               </>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" className="max-sm:size-11" aria-label="Item menu">
-                  <EllipsisIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(window.location.href)}>
-                  Copy link
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="max-sm:size-11"
-              onClick={close}
-              aria-label="Close item panel"
-            >
-              <XIcon />
-            </Button>
-          </div>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="shrink-0 max-sm:size-11"
+            onClick={close}
+            aria-label="Close item panel"
+          >
+            <XIcon />
+          </Button>
         </div>
         <PageHeader
           title={detail?.item.title ?? titleOf(itemId) ?? (item.error ? "Item unavailable" : "Loading item…")}
@@ -549,13 +425,10 @@ export const WorkItemPanel = ({
           className="mb-4"
         />
       </header>
-      <div
-        ref={body}
-        className="work-item-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5"
-      >
+      <div key={itemId} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5">
         <div className="grid gap-5 pb-2">
           {item.isPending && <Loading />}
-          {item.error && <Problem error={item.error} retry={() => void item.refetch()} />}
+          {item.error && <Problem error={item.error} />}
           {detail && <ItemContent detail={detail} columns={columns} projectId={projectId} titleOf={titleOf} />}
         </div>
       </div>

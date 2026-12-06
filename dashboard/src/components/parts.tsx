@@ -58,7 +58,7 @@ export const Note = ({ children, tone = "faint" }: { children: ReactNode; tone?:
 
 // What a page draws in place of what it could not read. A lapsed sign-in is fixed by a reload,
 // since only a fresh navigation goes back through Access.
-export const Problem = ({ error, retry }: { error: unknown; retry?: () => void }) => {
+export const Problem = ({ error }: { error: unknown }) => {
   const lapsed = useSignedOut();
   return (
     <Card role="alert" className="max-w-2xl">
@@ -70,16 +70,9 @@ export const Problem = ({ error, retry }: { error: unknown; retry?: () => void }
           {lapsed ? "Your dashboard sign-in has ended" : "This page could not be read"}
         </p>
         <p className="text-sm text-muted-foreground">{error instanceof Error ? error.message : String(error)}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={retry && !lapsed ? retry : () => window.location.reload()}>
-            {lapsed ? "Sign in again" : retry ? "Try again" : "Reload"}
-          </Button>
-          {retry && !lapsed && (
-            <Button asChild variant="ghost">
-              <a href="https://github.com/mvhenten/recall/issues/new">Report an issue</a>
-            </Button>
-          )}
-        </div>
+        <Button variant="outline" className="justify-self-start" onClick={() => window.location.reload()}>
+          {lapsed ? "Sign in again" : "Reload"}
+        </Button>
       </CardContent>
     </Card>
   );

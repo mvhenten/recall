@@ -238,16 +238,4 @@
     height: 90dvh;
     border-radius: var(--pm-radius) var(--pm-radius) 0 0;
   }
-
-  .work-item-header {
-    touch-action: pan-x pinch-zoom;
-  }
-
-  .work-item-body {
-    container-type: size;
-  }
-
-  .work-item-phone-start {
-    min-height: 100cqh;
-  }
 }

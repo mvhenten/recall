@@ -43,7 +43,7 @@ type Lane = {
 };
 type SheetAction = "new" | { archive: Schemas["Project"] } | { hidden: string };
 
-const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =>
+export const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =>
   queryOptions({
     queryKey: [...boardKey, "cards", kind, scope],
     queryFn: async ({ signal }) => {
