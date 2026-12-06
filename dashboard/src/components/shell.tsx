@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
+import { decisionQueue } from "../decision-queries";
 import { money, plural } from "../format";
 import { inboxList } from "../inbox-queries";
 import { cn } from "../lib";
@@ -21,6 +22,7 @@ import { PAGES, PM_TABS } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
 import { useWorkEvents } from "../use-work-events";
 import { CommandMenu } from "./command-menu";
+import { DriverSeatCandidates } from "./driver-seat";
 import { Logo } from "./logo";
 import { Problem } from "./parts";
 import { Shortcuts } from "./shortcuts";
@@ -217,10 +219,7 @@ export const Shell = () => {
   const lapsed = useSignedOut();
   const { disconnected, reconnect } = useWorkEvents(!lapsed);
   const inbox = useQuery(inboxList("to-me"));
-  const decisions = useQuery({
-    queryKey: ["pm", "decisions"],
-    queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/decisions", { signal })),
-  });
+  const decisions = useQuery(decisionQueue);
   const decisionsCount = decisions.data?.entries.length;
   const counts = {
     "/inbox": inbox.data?.nextCursor ? `${inbox.data.threads.length}+` : inbox.data?.threads.length,
@@ -228,13 +227,22 @@ export const Shell = () => {
   };
   const holder = decisions.data?.seat.holder;
   const driverLabel = `Driver ${holder?.kind === "ChatAgent" ? holder.clientName : holder ? "You" : decisions.isError ? "unavailable" : "…"}`;
+  const [seatOpen, setSeatOpen] = useState(false);
+  const seatTrigger = useRef<HTMLButtonElement>(null);
   const driverChip = (
-    <span
-      className="tint min-w-0 max-w-full truncate rounded-pm-sm px-2.5 py-1 text-sm [--c:var(--pm-state-open)]"
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-expanded={seatOpen}
+      className="tint h-11 min-w-0 max-w-full cursor-pointer truncate rounded-pm-sm px-2.5 text-sm hover:opacity-90 sm:h-8 [--c:var(--pm-state-open)]"
       title={driverLabel}
+      onClick={(event) => {
+        seatTrigger.current = event.currentTarget;
+        setSeatOpen(true);
+      }}
     >
       {driverLabel}
-    </span>
+    </button>
   );
   // The line on now is read again on every page opened, as every page used to draw it, and never on
   // a timer: one query, read again when the address changes.
@@ -345,6 +353,18 @@ export const Shell = () => {
           </div>
         </div>
         {pmPage && <Nav bottom counts={counts} />}
+        <Sheet open={seatOpen} onOpenChange={setSeatOpen}>
+          <SheetContent
+            title="Driver seat"
+            description="Give a Driver grant from the connector’s consent page."
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              seatTrigger.current?.focus();
+            }}
+          >
+            <DriverSeatCandidates />
+          </SheetContent>
+        </Sheet>
         <Sheet open={phoneNav} onOpenChange={setPhoneNav}>
           <SheetContent title={<Brand collapsed={false} />} side="left" className="gap-6">
             <Nav counts={counts} onGo={() => setPhoneNav(false)} />

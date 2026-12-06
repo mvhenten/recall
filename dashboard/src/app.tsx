@@ -4,6 +4,7 @@ import { PageHeader } from "./components/parts";
 import { Shell } from "./components/shell";
 import { ArtifactsPage } from "./pages/artifacts";
 import { BoardPage } from "./pages/board";
+import { DecisionsPage } from "./pages/decisions";
 import { HistoryPage } from "./pages/history";
 import { InboxPage, InboxThreadPage } from "./pages/inbox";
 import { InsightsPage } from "./pages/insights";
@@ -109,7 +110,7 @@ const inboxThreadRoute = createRoute({
 const decisionsRoute = createRoute({
   getParentRoute: () => root,
   path: "/decisions",
-  component: () => <PageHeader title="Decisions" />,
+  component: DecisionsPage,
   validateSearch: searchOf,
 });
 const boardRoute = createRoute({
