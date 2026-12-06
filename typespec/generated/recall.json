@@ -136,6 +136,9 @@
         "pid": {
           "type": "integer",
           "minimum": 0
+        },
+        "spineItem": {
+          "$ref": "ItemUri.json"
         }
       },
       "required": [
@@ -171,6 +174,14 @@
       "$id": "SessionMode.json",
       "type": "string",
       "enum": ["Interactive", "Headless", "Unknown"]
+    },
+    "ItemUri": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemUri.json",
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^https://[^/\\s?#]+/dashboard/work/items/itm_[0-9a-f]{32}$",
+      "format": "uri"
     },
     "UsageDelta": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1592,6 +1603,19 @@
         "kind": {
           "type": "string",
           "const": "message"
+        },
+        "as": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "answer"
+            },
+            {
+              "type": "string",
+              "const": "reply"
+            }
+          ],
+          "description": "Requires reply_to. When omitted, a reply to an open, unanswered question is its answer if the caller may answer it."
         }
       },
       "required": ["sender", "subject", "body"],
@@ -1624,10 +1648,16 @@
         },
         "session_id": {
           "$ref": "InboxSessionId.json"
+        },
+        "target": {
+          "$ref": "QuestionTarget.json"
+        },
+        "about": {
+          "$ref": "ItemId.json"
         }
       },
-      "required": ["sender", "subject", "body", "kind", "session_id"],
-      "description": "A question names the session that asks it, which an answer's delivery wakes.",
+      "required": ["sender", "subject", "body", "kind"],
+      "description": "A question may name the session that an answer's delivery wakes.",
       "additionalProperties": false
     },
     "InboxSessionId": {
@@ -1637,6 +1667,110 @@
       "minLength": 1,
       "maxLength": 64,
       "description": "The asking session's id. A caller-supplied label like the sender, never checked. Nonblank, at most 64 UTF-8 bytes."
+    },
+    "QuestionTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "QuestionTarget.json",
+      "anyOf": [
+        {
+          "$ref": "YouParty.json"
+        },
+        {
+          "$ref": "SessionParty.json"
+        },
+        {
+          "$ref": "ChatAgentParty.json"
+        },
+        {
+          "$ref": "DriverSeatParty.json"
+        },
+        {
+          "$ref": "ItemOwnerTarget.json"
+        }
+      ]
+    },
+    "YouParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "YouParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "You"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "SessionParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "SessionParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Session"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "sessionId"],
+      "additionalProperties": false
+    },
+    "ChatAgentParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ChatAgentParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "ChatAgent"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "clientName": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "clientId", "clientName"],
+      "additionalProperties": false
+    },
+    "DriverSeatParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DriverSeatParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "DriverSeat"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "ItemOwnerTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemOwnerTarget.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "ItemOwner"
+        },
+        "itemId": {
+          "$ref": "ItemId.json"
+        }
+      },
+      "required": ["kind", "itemId"],
+      "additionalProperties": false
+    },
+    "ItemId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemId.json",
+      "type": "string",
+      "pattern": "^itm_[0-9a-f]{32}$"
     },
     "InboxUnread": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1779,6 +1913,43 @@
             }
           ],
           "description": "Epoch milliseconds, null until explicitly acknowledged."
+        },
+        "answerId": {
+          "anyOf": [
+            {
+              "$ref": "InboxId.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "On a question, the id of its answer, or null until answered."
+        },
+        "withdrawnAt": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "On a question, when it was withdrawn in epoch milliseconds, or null."
+        },
+        "target": {
+          "$ref": "QuestionTarget.json",
+          "description": "On a question, the resolved target."
+        },
+        "about": {
+          "anyOf": [
+            {
+              "$ref": "ItemId.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "On a question, its subject item, or null."
         }
       },
       "required": [
@@ -1861,6 +2032,33 @@
       },
       "required": ["messages", "nextCursor"],
       "additionalProperties": false
+    },
+    "InboxThreadPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxThreadPage.json",
+      "type": "object",
+      "properties": {
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxMessage.json"
+          },
+          "maxItems": 100,
+          "description": "Question messages. Read a thread to get its replies."
+        },
+        "nextCursor": {
+          "$ref": "ThreadCursor.json",
+          "description": "Opaque cursor for the next page. Empty on the last page."
+        }
+      },
+      "required": ["threads", "nextCursor"],
+      "additionalProperties": false
+    },
+    "ThreadCursor": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ThreadCursor.json",
+      "type": "string",
+      "maxLength": 2048
     },
     "InboxReadResult": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4108,89 +4306,6 @@
         }
       },
       "required": ["share", "shares", "invites"]
-    },
-    "YouParty": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "YouParty.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "You"
-        }
-      },
-      "required": ["kind"],
-      "additionalProperties": false
-    },
-    "SessionParty": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "SessionParty.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Session"
-        },
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": ["kind", "sessionId"],
-      "additionalProperties": false
-    },
-    "ChatAgentParty": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ChatAgentParty.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "ChatAgent"
-        },
-        "clientId": {
-          "type": "string"
-        },
-        "clientName": {
-          "type": "string"
-        }
-      },
-      "required": ["kind", "clientId", "clientName"],
-      "additionalProperties": false
-    },
-    "DriverSeatParty": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "DriverSeatParty.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "DriverSeat"
-        }
-      },
-      "required": ["kind"],
-      "additionalProperties": false
-    },
-    "ItemOwnerTarget": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ItemOwnerTarget.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "ItemOwner"
-        },
-        "itemId": {
-          "$ref": "ItemId.json"
-        }
-      },
-      "required": ["kind", "itemId"],
-      "additionalProperties": false
-    },
-    "ItemId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ItemId.json",
-      "type": "string",
-      "pattern": "^itm_[0-9a-f]{32}$"
     },
     "OpenState": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6820,27 +6935,6 @@
         },
         {
           "$ref": "InviteMinted.json"
-        }
-      ]
-    },
-    "QuestionTarget": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "QuestionTarget.json",
-      "anyOf": [
-        {
-          "$ref": "YouParty.json"
-        },
-        {
-          "$ref": "SessionParty.json"
-        },
-        {
-          "$ref": "ChatAgentParty.json"
-        },
-        {
-          "$ref": "DriverSeatParty.json"
-        },
-        {
-          "$ref": "ItemOwnerTarget.json"
         }
       ]
     },

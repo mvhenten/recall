@@ -59,6 +59,12 @@ export const SessionSyncSchema = z.object({
   mode: SessionModeSchema,
   permissionMode: z.string().max(500),
   pid: z.int().min(0),
+  spineItem: z
+    .string()
+    .url()
+    .regex(/^https:\/\/[^/\s?#]+\/dashboard\/work\/items\/itm_[0-9a-f]{32}$/)
+    .max(2048)
+    .optional(),
 });
 
 export const UsageDeltaSchema = z.object({
@@ -458,6 +464,31 @@ export const InboxMessagePostSchema = z.strictObject({
     .optional(),
   reply_to: z.int().min(1).max(9007199254740991).optional(),
   kind: z.literal("message").optional(),
+  as: z.union([z.literal("answer"), z.literal("reply")]).optional(),
+});
+
+export const YouPartySchema = z.strictObject({
+  kind: z.literal("You"),
+});
+
+export const SessionPartySchema = z.strictObject({
+  kind: z.literal("Session"),
+  sessionId: z.string(),
+});
+
+export const ChatAgentPartySchema = z.strictObject({
+  kind: z.literal("ChatAgent"),
+  clientId: z.string(),
+  clientName: z.string(),
+});
+
+export const DriverSeatPartySchema = z.strictObject({
+  kind: z.literal("DriverSeat"),
+});
+
+export const ItemOwnerTargetSchema = z.strictObject({
+  kind: z.literal("ItemOwner"),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
 });
 
 export const InboxQuestionPostSchema = z.strictObject({
@@ -471,7 +502,20 @@ export const InboxQuestionPostSchema = z.strictObject({
     .optional(),
   reply_to: z.int().min(1).max(9007199254740991).optional(),
   kind: z.literal("question"),
-  session_id: z.string().min(1).max(64),
+  session_id: z.string().min(1).max(64).optional(),
+  target: z
+    .discriminatedUnion("kind", [
+      YouPartySchema,
+      SessionPartySchema,
+      ChatAgentPartySchema,
+      DriverSeatPartySchema,
+      ItemOwnerTargetSchema,
+    ])
+    .optional(),
+  about: z
+    .string()
+    .regex(/^itm_[0-9a-f]{32}$/)
+    .optional(),
 });
 
 export const InboxUnreadSchema = z.strictObject({
@@ -511,6 +555,18 @@ export const InboxMessageSchema = z.strictObject({
   createdAt: z.int(),
   expiresAt: z.int(),
   readAt: z.union([z.int(), z.null()]),
+  answerId: z.union([z.int().min(1).max(9007199254740991), z.null()]).optional(),
+  withdrawnAt: z.union([z.int(), z.null()]).optional(),
+  target: z
+    .discriminatedUnion("kind", [
+      YouPartySchema,
+      SessionPartySchema,
+      ChatAgentPartySchema,
+      DriverSeatPartySchema,
+      ItemOwnerTargetSchema,
+    ])
+    .optional(),
+  about: z.union([z.string().regex(/^itm_[0-9a-f]{32}$/), z.null()]).optional(),
 });
 
 export const InboxPostedSchema = z.strictObject({
@@ -525,6 +581,11 @@ export const InboxThreadSchema = z.strictObject({
 export const InboxPageSchema = z.strictObject({
   messages: z.array(InboxMessageSchema).max(20),
   nextCursor: z.int().min(0).max(9007199254740991),
+});
+
+export const InboxThreadPageSchema = z.strictObject({
+  threads: z.array(InboxMessageSchema).max(100),
+  nextCursor: z.string().max(2048),
 });
 
 export const InboxReadResultSchema = z.strictObject({
@@ -1109,30 +1170,6 @@ export const ArtifactShareExtendedSchema = z.object({
   share: z.union([LinkShareSchema, EmailShareSchema]),
   shares: z.array(z.union([LinkShareSchema, EmailShareSchema])),
   invites: z.array(ArtifactInviteSchema),
-});
-
-export const YouPartySchema = z.strictObject({
-  kind: z.literal("You"),
-});
-
-export const SessionPartySchema = z.strictObject({
-  kind: z.literal("Session"),
-  sessionId: z.string(),
-});
-
-export const ChatAgentPartySchema = z.strictObject({
-  kind: z.literal("ChatAgent"),
-  clientId: z.string(),
-  clientName: z.string(),
-});
-
-export const DriverSeatPartySchema = z.strictObject({
-  kind: z.literal("DriverSeat"),
-});
-
-export const ItemOwnerTargetSchema = z.strictObject({
-  kind: z.literal("ItemOwner"),
-  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
 });
 
 export const OpenStateSchema = z.strictObject({

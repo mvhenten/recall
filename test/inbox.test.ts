@@ -160,12 +160,11 @@ describe("/v2/inbox questions", () => {
     ).toBe(2);
   });
 
-  it("requires a session id on a question, refuses one on a message, and rejects a malformed reply target", async () => {
+  it("rejects malformed question session ids, session ids on messages, and malformed reply targets", async () => {
     const h = await harness();
     const client = await h.user("owner");
     for (const invalid of [
       { ...post, kind: "answer" },
-      { ...post, kind: "question" },
       { ...post, kind: "question", session_id: " " },
       { ...post, kind: "question", session_id: "é".repeat(33) },
       { ...post, session_id: "s" },
