@@ -33,6 +33,7 @@ const ReferenceForm = ({ itemId, close }: { itemId: string; close: () => void })
           body: { type, target },
         }),
       ),
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
   });
 
   const changeType = (next: Schemas["ReferenceType"]) => {
