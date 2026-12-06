@@ -18,7 +18,7 @@ export const PageHeader = ({
 }) => (
   <div className="mb-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
     <div className="min-w-0">
-      <h1 className="text-[1.75rem] leading-tight font-light tracking-[-.005em] wrap-anywhere">{title}</h1>
+      <h1 className="text-3xl font-pm-title leading-pm-title tracking-pm-title wrap-anywhere">{title}</h1>
       {description !== undefined && <p className="mt-1.5 text-muted-foreground">{description}</p>}
     </div>
     {actions !== undefined && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

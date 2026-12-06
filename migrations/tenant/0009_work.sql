@@ -33,6 +33,7 @@ CREATE TABLE `work_driver_grants` (
 	`user_id` text NOT NULL,
 	`sign_in_id` text NOT NULL,
 	`client_id` text NOT NULL,
+	`client_name` text NOT NULL,
 	`created_at` integer NOT NULL,
 	PRIMARY KEY(`user_id`, `sign_in_id`)
 );

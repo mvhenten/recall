@@ -4,7 +4,7 @@ import type { components, paths } from "../../typespec/generated/paths";
 
 export type Schemas = components["schemas"];
 
-const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute("content") ?? "";
+export const dashboardCsrf = document.querySelector('meta[name="recall-csrf"]')?.getAttribute("content") ?? "";
 
 // Whether the Access sign-in behind this tab has lapsed. It is set once, by the first call that
 // says so, and only a reload clears it: the reader chooses when, so nothing typed is lost to a
@@ -35,7 +35,7 @@ export const api = createClient<paths>({
   baseUrl: "",
   credentials: "same-origin",
   redirect: "manual",
-  headers: { "x-recall-csrf": meta("recall-csrf") },
+  headers: { "x-recall-csrf": dashboardCsrf },
 });
 
 export class ApiFailure extends Error {
