@@ -7,9 +7,10 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input, NativeSelect } from "../components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
+import { referenceKindLabel } from "./work-card";
 
 export const referenceTypes = ["Implements", "Blocks", "Reviews", "Mentions"] as const;
-export const urlKinds = { Issue: "Issue", PullRequest: "Pull request", Doc: "Doc", File: "File" };
+const urlKinds = ["Issue", "PullRequest", "Doc", "File"] as const;
 
 const ReferenceForm = ({ itemId, close }: { itemId: string; close: () => void }) => {
   const [type, setType] = useState<Schemas["ReferenceType"]>("Implements");
@@ -19,7 +20,7 @@ const ReferenceForm = ({ itemId, close }: { itemId: string; close: () => void })
   const [url, setUrl] = useState("");
   const q = search.trim();
   const matches = useQuery({
-    queryKey: ["reference-targets", type, q],
+    queryKey: ["pm", "reference-targets", type, q],
     enabled: q !== "",
     queryFn: ({ signal }) =>
       settled(api.GET("/dashboard/api/v2/work/reference-targets", { params: { query: { q, type } }, signal })),
@@ -41,7 +42,6 @@ const ReferenceForm = ({ itemId, close }: { itemId: string; close: () => void })
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (add.isPending || (!picked && !url.trim())) return;
     const target =
       picked?.kind === "Item" ? { kind: picked.kind, itemId: picked.itemId } : (picked ?? { kind, url: url.trim() });
     add.mutate(target, { onSuccess: close });
@@ -50,31 +50,11 @@ const ReferenceForm = ({ itemId, close }: { itemId: string; close: () => void })
   return (
     <form onSubmit={submit}>
       <fieldset disabled={add.isPending} className="grid min-w-0 gap-3 sm:gap-4">
-        <fieldset className="hidden min-w-0 sm:block">
-          <legend className="mb-1 text-sm">Type</legend>
-          <div className="grid grid-cols-4 divide-x rounded-md border border-input">
-            {referenceTypes.map((option) => (
-              <label
-                key={option}
-                className="cursor-pointer first:rounded-l-md last:rounded-r-md has-checked:bg-muted has-focus-visible:outline-2 has-focus-visible:-outline-offset-2"
-              >
-                <input
-                  type="radio"
-                  name="reference-type"
-                  className="sr-only"
-                  checked={type === option}
-                  onChange={() => changeType(option)}
-                />
-                <span className="block py-2 text-center text-sm">{option}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <label htmlFor="reference-type" className="grid gap-1 text-sm sm:hidden">
+        <label htmlFor="reference-type" className="grid gap-1 text-sm">
           Type
           <NativeSelect
             id="reference-type"
-            className="h-11"
+            className="max-sm:h-11"
             value={type}
             onChange={(event) => changeType(event.currentTarget.value as Schemas["ReferenceType"])}
           >
@@ -153,9 +133,9 @@ const ReferenceForm = ({ itemId, close }: { itemId: string; close: () => void })
               className="max-sm:h-11"
               onChange={(event) => setKind(event.currentTarget.value as Schemas["UrlPick"]["kind"])}
             >
-              {Object.entries(urlKinds).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
+              {urlKinds.map((option) => (
+                <option key={option} value={option}>
+                  {referenceKindLabel(option)}
                 </option>
               ))}
             </NativeSelect>
@@ -185,7 +165,7 @@ const ReferenceForm = ({ itemId, close }: { itemId: string; close: () => void })
           <Button type="button" variant="outline" className="max-sm:h-11" onClick={close}>
             Cancel
           </Button>
-          <Button className="max-sm:h-11 max-sm:flex-1" disabled={add.isPending || (!picked && !url.trim())}>
+          <Button className="max-sm:h-11 max-sm:flex-1" disabled={!picked && !url.trim()}>
             {add.isPending ? "Adding…" : "Add"}
           </Button>
         </div>
@@ -199,15 +179,11 @@ export const ReferencePicker = ({ itemId }: { itemId: string }) => {
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button size="sm" variant="outline" className="max-sm:h-11">
+        <Button size="sm" variant="outline" className="w-fit max-sm:h-11">
           <PlusIcon /> Add reference
         </Button>
       </SheetTrigger>
-      <SheetContent
-        title="Add a reference"
-        aria-describedby={undefined}
-        className="max-sm:inset-y-0 max-sm:max-h-none max-sm:gap-3 max-sm:rounded-none max-sm:p-4"
-      >
+      <SheetContent title="Add a reference" aria-describedby={undefined}>
         <ReferenceForm itemId={itemId} close={() => setOpen(false)} />
       </SheetContent>
     </Sheet>

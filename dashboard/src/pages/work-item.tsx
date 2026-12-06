@@ -8,9 +8,9 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { age, moment, plural } from "../format";
 import { cardsQuery } from "./work";
-import { referenceState, rollupText, stallReasons, states, type WorkColumn, WorkKind, WorkTag } from "./work-card";
+import { referenceBadge, rollupText, stallReasons, states, type WorkColumn, WorkKind, WorkTag } from "./work-card";
 import { AddToProjectButton, MembershipChip, type ProjectsRead, removeProjectItem } from "./work-membership";
-import { ReferencePicker, referenceTypes, urlKinds } from "./work-reference-picker";
+import { ReferencePicker, referenceTypes } from "./work-reference-picker";
 
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
@@ -61,17 +61,17 @@ const References = ({
           <div key={type} className="grid gap-1">
             <Eyebrow>{type}</Eyebrow>
             <ul className="grid gap-2">
-              {group.map(({ reference, state }) => {
+              {group.map((view) => {
+                const { reference } = view;
                 const { target } = reference;
                 const href = new URL(target.uri);
-                const github = target.target === "Issue" || target.target === "PullRequest";
                 const label =
                   target.target === "Item"
                     ? (titleOf(target.itemId) ?? "Work item")
                     : target.target === "Artifact"
                       ? target.name
                       : href.hostname + href.pathname;
-                const status = github ? urlKinds[target.target] : referenceState(state);
+                const badge = referenceBadge(view);
                 return (
                   <li key={reference.referenceId} className="grid gap-1">
                     <div className="flex items-start gap-2">
@@ -83,7 +83,7 @@ const References = ({
                             {label}
                           </a>
                         )}
-                        {status && <Badge>{status}</Badge>}
+                        {badge && <Badge>{badge}</Badge>}
                       </div>
                       <Button
                         type="button"
@@ -92,9 +92,7 @@ const References = ({
                         className="max-sm:h-11"
                         aria-label={`Remove ${label}`}
                         disabled={remove.isPending}
-                        onClick={() => {
-                          if (window.confirm(`Remove reference to ${label}?`)) remove.mutate(reference.referenceId);
-                        }}
+                        onClick={() => remove.mutate(reference.referenceId)}
                       >
                         {remove.isPending && remove.variables === reference.referenceId ? "Removing…" : "Remove"}
                       </Button>
@@ -111,9 +109,7 @@ const References = ({
           </div>
         );
       })}
-      <div>
-        <ReferencePicker itemId={itemId} />
-      </div>
+      <ReferencePicker itemId={itemId} />
     </Section>
   );
 };
