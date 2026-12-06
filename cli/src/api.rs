@@ -514,7 +514,7 @@ pub enum InboxKind {
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InboxThreadQuery {
-    /// The message whose thread to read.
+    /// The inbox message id.
     #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
     pub id: u64,
     /// The caller's session for party resolution.
@@ -1691,6 +1691,41 @@ impl Client {
             .authed(self.agent.get(self.url("/v2/inbox/threads")).query_pairs(pairs))
             .call()?;
         Ok(check(response, "listing inbox threads")?.body_mut().read_json()?)
+    }
+
+    pub fn inbox_withdraw(&self, input: &InboxThreadQuery) -> Result<serde_json::Value> {
+        let body = input
+            .session_id
+            .as_ref()
+            .map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "sessionId": id }));
+        let response = self
+            .authed(self.agent.post(self.url(&format!("/v2/inbox/{}/withdraw", input.id))))
+            .send_json(body)?;
+        Ok(check(response, "withdrawing an inbox question")?
+            .body_mut()
+            .read_json()?)
+    }
+
+    pub fn inbox_thread_read(&self, input: &InboxThreadQuery) -> Result<()> {
+        let body = input
+            .session_id
+            .as_ref()
+            .map_or_else(|| serde_json::json!({}), |id| serde_json::json!({ "session_id": id }));
+        let response = self
+            .authed(self.agent.post(self.url(&format!("/v2/inbox/{}/read", input.id))))
+            .send_json(body)?;
+        check(response, "marking an inbox thread read")?;
+        Ok(())
+    }
+
+    pub fn work_decisions(&self) -> Result<serde_json::Value> {
+        let response = self.authed(self.agent.get(self.url("/v2/work/decisions"))).call()?;
+        Ok(check(response, "reading the decision queue")?.body_mut().read_json()?)
+    }
+
+    pub fn work_seat(&self) -> Result<serde_json::Value> {
+        let response = self.authed(self.agent.get(self.url("/v2/work/seat"))).call()?;
+        Ok(check(response, "reading the Driver seat")?.body_mut().read_json()?)
     }
 
     pub fn inbox_mark_read(&self, read: &InboxRead) -> Result<InboxReadResult> {
