@@ -136,6 +136,7 @@ CREATE TABLE `work_references` (
 	`target_id` text NOT NULL,
 	`created_by_kind` text NOT NULL,
 	`created_by_id` text NOT NULL,
+	`client_name` text NOT NULL,
 	`created_at` integer NOT NULL,
 	PRIMARY KEY(`user_id`, `reference_id`)
 );
