@@ -154,6 +154,7 @@ model SessionSync {
   pid: safeint;
 
   spineItem?: ItemUri;
+  agentName?: SessionText;
 }
 
 model UsageDelta {
@@ -230,6 +231,7 @@ model Session {
   @minValue(0)
   pid: safeint;
 
+  seenAt: offsetDateTime;
   current: boolean;
 }
 

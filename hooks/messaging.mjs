@@ -196,6 +196,7 @@ export function record(sessionId, state, session, env = process.env, uid = proce
   chmodSync(dir, 0o700);
   const stored = readRecord(sessionId, env, uid);
   const spineItem = stored?.spineItem ?? (env.RECALL_SPINE_ITEM || undefined);
+  const agentName = stored?.agentName ?? (env.RECALL_SESSION_NAME?.trim() || undefined);
   const pid = sessionPid(env);
   const now = Date.now();
   writeRecord(
@@ -205,9 +206,10 @@ export function record(sessionId, state, session, env = process.env, uid = proce
       pid,
       cwd,
       sessionId,
-      host: hostname(),
+      host: env.RECALL_HOST?.trim() || hostname(),
       repo: repo ?? "",
       spineItem,
+      agentName,
       ...head(cwd),
       startedAt: now,
       lastActivityAt: now,
