@@ -20,6 +20,7 @@ import {
 } from "drizzle-orm";
 import { alias, type SQLiteColumn, type SQLiteTable, union, unionAll } from "drizzle-orm/sqlite-core";
 import type { z } from "zod";
+import type { components } from "../typespec/generated/paths";
 import type {
   ArtifactCommentAnchorSchema,
   ArtifactCommentPageSchema,
@@ -152,7 +153,7 @@ import {
   webhookDeliveries,
   webhooks as webhooksTable,
 } from "./schema/tenant";
-import { workForemen, workItems, workOwners } from "./schema/work";
+import { workDecisions, workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
@@ -164,6 +165,7 @@ import {
   settleBinding,
   tieSession,
   type WorkWrite,
+  writeNote,
 } from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
@@ -3709,7 +3711,7 @@ const inboxHighWater = (tx: TenantTx, userId: string): number =>
 
 type InboxThreadChange = Pick<InboxRow, "id" | "aboutItemId">;
 
-const openInboxQuestion = sql`kind = 'question' AND answer_id = 0 AND withdrawn_at = 0`;
+export const openInboxQuestion = sql`kind = 'question' AND answer_id = 0 AND withdrawn_at = 0`;
 
 // Find each question's root, then collect all its descendants. Ordinary messages
 // outside those threads keep their individual deadlines and eviction order.
@@ -3945,13 +3947,13 @@ export const postInbox = async (
     const { partyKind, partyId } = party;
     let answers = false;
     if (question) {
+      if (as === "answer" && question.targetKind === "driver_seat") return refusal(403, "answer it with Decide");
       if (question.withdrawnAt) return inboxRefusal(409, "this question was withdrawn");
       if (as === "answer" && question.answerId) return inboxRefusal(409, "this question already has an answer");
       const isTarget = question.targetKind === partyKind && question.targetId === partyId;
       const mayAnswer = isTarget || (question.targetKind === "you" && partyKind === "chat_agent");
       answers = as === "answer" || (as === undefined && post.kind !== "question" && !question.answerId && mayAnswer);
       if (answers) {
-        if (question.targetKind === "driver_seat") return inboxRefusal(403, "answer it with Decide");
         if (!mayAnswer) return inboxRefusal(403, "only the question's target may answer it");
       } else if (!takesPart(tx, caller, question, party, sessionId)) {
         return (
@@ -3968,43 +3970,129 @@ export const postInbox = async (
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
     const evicted = answers ? [] : admitInboxPost(tx, userId, post.kind ?? "message", replyTo);
     if (!evicted) return inboxRefusal(429, "inbox is full of unread messages");
-    const id = highWater + 1;
-    tx.insert(inboxCounters)
-      .values({ userId, highWater: id })
-      .onConflictDoUpdate({ target: inboxCounters.userId, set: { highWater: id } })
-      .run();
-    const message = tx
-      .insert(inboxMessages)
-      .values({
-        userId,
-        id,
-        partyKind,
-        partyId,
-        ...target?.value,
-        sender: post.sender,
-        subject: post.subject,
-        body: post.body,
-        link: post.link,
-        kind: post.kind,
-        replyTo,
-        sessionId: post.kind === "question" ? sessionId : undefined,
-        createdAt: now,
-        expiresAt: now + INBOX_RETENTION_MS,
-      })
-      .returning()
-      .get();
-    if (answers && question) {
-      extendInboxThread(tx, userId, question.id, now);
-      tx.update(inboxMessages)
-        .set({ answerId: id })
-        .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, question.id)))
-        .run();
-    }
-    const threads = [question, message].filter((row): row is InboxRow => row?.kind === "question");
-    const change = inboxChange(tx, userId, [...evicted, ...threads]);
-    return { ok: true, value: { message, question, change } };
+    return {
+      ok: true,
+      value: writeInboxPost(
+        tx,
+        {
+          userId,
+          id: highWater + 1,
+          partyKind,
+          partyId,
+          ...target?.value,
+          sender: post.sender,
+          subject: post.subject,
+          body: post.body,
+          link: post.link,
+          kind: post.kind,
+          replyTo,
+          sessionId: post.kind === "question" ? sessionId : undefined,
+          createdAt: now,
+          expiresAt: now + INBOX_RETENTION_MS,
+        },
+        question,
+        answers,
+        evicted,
+      ),
+    };
   });
 };
+
+export type InboxWake = { message: InboxRow; question?: InboxRow };
+
+const writeInboxPost = (
+  tx: TenantTx,
+  row: typeof inboxMessages.$inferInsert,
+  question: InboxRow | undefined,
+  answers: boolean,
+  evicted: InboxThreadChange[],
+): InboxWake & { change?: InboxChange } => {
+  const { userId, id, createdAt } = row;
+  tx.insert(inboxCounters)
+    .values({ userId, highWater: id })
+    .onConflictDoUpdate({ target: inboxCounters.userId, set: { highWater: id } })
+    .run();
+  const message = tx.insert(inboxMessages).values(row).returning().get();
+  if (answers && question) {
+    extendInboxThread(tx, userId, question.id, createdAt);
+    tx.update(inboxMessages)
+      .set({ answerId: id })
+      .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, question.id)))
+      .run();
+  }
+  const threads = [question, message].filter((row): row is InboxRow => row?.kind === "question");
+  const change = inboxChange(tx, userId, [...evicted, ...threads]);
+  return { message, question, change };
+};
+
+type DecisionRow = typeof workDecisions.$inferSelect;
+
+export const decideInboxQuestion = (
+  db: TenantDb,
+  caller: Caller,
+  questionId: number,
+  { text, sessionId }: components["schemas"]["DecideInput"],
+  now: number,
+): WorkWrite<{ decision: DecisionRow; wake?: InboxWake }> | { conflict: DecisionRow } =>
+  db.transaction((tx) => {
+    const { userId } = caller;
+    const denied = checkDriver(tx, caller, sessionId);
+    if (denied) {
+      const evidence = recordHarnessEvidence(tx, caller, sessionId);
+      return evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
+    }
+
+    const decision = tx
+      .select()
+      .from(workDecisions)
+      .where(and(eq(workDecisions.userId, userId), eq(workDecisions.questionId, questionId)))
+      .get();
+    if (decision) {
+      if (decision.text !== text) return { conflict: decision };
+      return { ok: true, value: { decision }, change: null };
+    }
+
+    const question = retainedInboxMessage(tx, userId, questionId);
+    if (!question) return refusal(404, "no such inbox question");
+    if (question.kind !== "question") return refusal(409, "this inbox message is not a question");
+    if (question.targetKind !== "driver_seat") return refusal(409, "this question does not target the Driver seat");
+    const { aboutItemId: itemId } = question;
+    if (!itemId) return refusal(409, "this question has no subject item");
+    if (question.withdrawnAt) return refusal(409, "this question was withdrawn");
+    if (question.answerId) return refusal(409, "this question already has an answer");
+
+    const highWater = inboxHighWater(tx, userId);
+    if (highWater === Number.MAX_SAFE_INTEGER) return refusal(409, "inbox ids exhausted");
+    const party = resolveParty(tx, caller);
+    const { partyKind: authorKind, partyId: authorId } = party;
+    const answerId = highWater + 1;
+    const { change, ...wake } = writeInboxPost(
+      tx,
+      {
+        userId,
+        id: answerId,
+        partyKind: "driver_seat",
+        authorKind,
+        authorId,
+        sender: "Driver seat",
+        subject: question.subject,
+        body: text,
+        replyTo: questionId,
+        createdAt: now,
+        expiresAt: now + INBOX_RETENTION_MS,
+      },
+      question,
+      true,
+      [],
+    );
+    const note = writeNote(tx, { userId, itemId }, { party, asDriver: true }, { kind: "Decision", text }, now);
+    const saved = tx
+      .insert(workDecisions)
+      .values({ userId, questionId, answerId, itemId, noteSeq: note.seq, text, authorKind, authorId, decidedAt: now })
+      .returning()
+      .get();
+    return { ok: true, value: { decision: saved, wake }, change: change ?? null };
+  });
 
 export const withdrawInboxQuestion = (
   db: TenantDb,

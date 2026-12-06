@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import type { components } from "../typespec/generated/paths";
 import type { TenantDb } from "./db";
 import type { Caller } from "./device";
+import { refusal } from "./refusal";
 import { workDriverGrants, workDriverSeat } from "./schema/work";
 import {
   bumpWorkChangeSeq,
@@ -49,12 +50,7 @@ export const transferDriverSeat = (
     } else {
       const { signInId } = to;
       if (!eligibleDriverGrant(tx, userId, signInId)) {
-        return {
-          ok: false,
-          status: 404,
-          error: "no eligible Driver grant for that sign-in",
-          seq: evidenceSeq,
-        } as const;
+        return { ...refusal(404, "no eligible Driver grant for that sign-in"), seq: evidenceSeq };
       }
       tx.insert(workDriverSeat)
         .values({ userId, signInId, since: now })
@@ -67,7 +63,7 @@ export const transferDriverSeat = (
 export const revokeDriverGrant = (db: TenantDb, caller: Caller, signInId: string) =>
   db.transaction((tx) => {
     if (caller.via.kind !== "dashboard") {
-      return { ok: false, status: 403, error: "only the dashboard can revoke a Driver grant (G4)" } as const;
+      return refusal(403, "only the dashboard can revoke a Driver grant (G4)");
     }
     const seq = removeDriverGrant(tx, caller.userId, signInId);
     return { ok: true, seat: readDriverSeat(tx, caller.userId), seq } as const;

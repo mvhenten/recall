@@ -15,6 +15,7 @@ import {
   ColumnVisibilitySchema,
   CreateItemRequestSchema,
   CreateProjectRequestSchema,
+  DecideInputSchema,
   DropSchema,
   EpicPatchSchema,
   ItemLevelSchema,
@@ -226,6 +227,7 @@ import {
   recordsFault,
   recordsReach,
 } from "./records";
+import { refusal } from "./refusal";
 import {
   ARTIFACT_PREFIX,
   EDITOR_SEGMENT,
@@ -265,6 +267,7 @@ import {
   createLinkShare,
   createWebhook,
   type DeliveryAttempt,
+  decideInboxQuestion,
   decodeCursor,
   deleteDeadEmailShare,
   deleteExpiredShare,
@@ -279,6 +282,7 @@ import {
   findSession,
   getMemory,
   historyCursorDirection,
+  type InboxWake,
   type IndexedChunk,
   inboxMessageOf,
   inboxThread,
@@ -441,6 +445,7 @@ import {
   transitionItem,
   type WorkWrite,
 } from "./work";
+import { readDecisionQueue, viewDecision } from "./work-decisions";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 import { getItem, listItems } from "./work-reads";
 import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
@@ -649,6 +654,8 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^PUT \/v2\/work\/(columns\/(order|[^/]+\/(name|hidden))|items\/[^/]+\/column)$/,
   /^GET \/v2\/inbox\/(\d+|threads)$/,
   /^POST \/v2\/inbox(\/\d+\/(withdraw|read))?$/,
+  /^PUT \/v2\/inbox\/\d+\/decision$/,
+  /^GET \/v2\/work\/decisions$/,
   /^GET \/v2\/work\/projects$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
@@ -942,18 +949,12 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
 
 // Every reply to a question with a wake address sends one signed delivery per registered webhook.
 // The reply commits first, so a failed delivery stays in the delivery log without failing the post.
-const postToInbox = async (
-  env: TenantEnv,
-  caller: Caller,
-  input: unknown,
+const deliverInboxAnswer = async (
+  db: TenantDb,
+  userId: string,
+  { message, question }: InboxWake,
   now: number,
-): Promise<InboxResult<{ message: InboxMessage }>> => {
-  const db = env.DB;
-  const { userId } = caller;
-  const posted = await postInbox(db, caller, input, now);
-  if (!posted.ok) return posted;
-  const { message, question, change } = posted.value;
-  await publishInboxChange(env, userId, change);
+): Promise<void> => {
   if (question && question.sessionId !== null) {
     const payload: AnswerPosted = {
       type: "answer.posted",
@@ -967,6 +968,19 @@ const postToInbox = async (
       ),
     );
   }
+};
+
+const postToInbox = async (
+  env: TenantEnv,
+  caller: Caller,
+  input: unknown,
+  now: number,
+): Promise<InboxResult<{ message: InboxMessage }>> => {
+  const posted = await postInbox(env.DB, caller, input, now);
+  if (!posted.ok) return posted;
+  const { message, change } = posted.value;
+  await publishInboxChange(env, caller.userId, change);
+  await deliverInboxAnswer(env.DB, caller.userId, posted.value, now);
   return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
 };
 
@@ -3303,13 +3317,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       await publishSeatChange(env, userId, result.seq);
       return result.ok ? json(driverSeatView(result.seat)) : error(result.status, result.error);
     }
-    if (
-      caller.via.kind === "dashboard" &&
-      resource === "grants" &&
-      path.length === 2 &&
-      rawSignInId !== undefined &&
-      method === "DELETE"
-    ) {
+    if (resource === "grants" && path.length === 2 && rawSignInId !== undefined && method === "DELETE") {
       const signInId = decodeSegment(rawSignInId);
       if (signInId === null) return error(400, "signInId is not a percent-encoded path segment");
       const result = revokeDriverGrant(env.DB, caller, signInId);
@@ -3328,11 +3336,38 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
     // A refused action can still revoke a connector grant when it names a session.
-    if (write.change !== null) {
-      await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
-    }
+    if ("change" in write) await publishInboxChange(env, caller.userId, write.change ?? undefined);
     if (!write.ok) return error(write.status, write.error);
     return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
+  };
+
+  const decide = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    segment: string | undefined,
+  ): Promise<Response> => {
+    if (request.method !== "PUT") return error(405, "method not allowed");
+    if (segment === undefined || !/^\d+$/.test(segment)) return error(404, "not found");
+    const id = parseInboxThread({ id: Number(segment) });
+    if (!id.ok) return inboxResponse(id);
+    const input = DecideInputSchema.safeParse(await readJson(request));
+    if (!input.success) return error(400, firstIssue(input.error.issues));
+    const { text } = input.data;
+    if (text.trim() === "" || new TextEncoder().encode(text).byteLength > 4096) {
+      return error(400, "text must be nonblank and at most 4096 UTF-8 bytes");
+    }
+    const now = deps.now();
+    const result = decideInboxQuestion(env.DB, caller, id.value, input.data, now);
+    if ("conflict" in result) {
+      const prior = await viewDecision(env.ACCOUNT, result.conflict);
+      const author = prior.decidedBy.kind === "ChatAgent" ? prior.decidedBy.clientName : "You";
+      return answerWork(env, caller, refusal(409, `already decided by ${author}: ${prior.text}`));
+    }
+    return answerWork(env, caller, result, 200, async ({ decision, wake }) => {
+      if (wake) await deliverInboxAnswer(env.DB, caller.userId, wake, now);
+      return viewDecision(env.ACCOUNT, decision);
+    });
   };
 
   const workColumns = async (
@@ -3564,6 +3599,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
+    if (collection === "inbox" && rest.length === 1 && rest[0] === "decision") {
+      return decide(request, env, caller, rawName);
+    }
+    if (collection === "work" && rawName === "decisions" && rest.length === 0) {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      const seat = driverSeatView(readDriverSeat(db, caller.userId));
+      return json({ seat, ...(await readDecisionQueue(db, env.ACCOUNT, caller.userId, deps.now())) });
+    }
     if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
     if (collection === "work" && rawName === "columns") return workColumns(request, env, caller, rest);

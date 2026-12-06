@@ -191,14 +191,10 @@ type NoteCreate = components["schemas"]["NoteCreate"];
 type Brief = components["schemas"]["Brief"];
 
 type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
-type WorkRefusal = Refusal & { change: WorkChange | null };
-export type WorkWrite<T> = { ok: true; value: T; change: WorkChange | null } | WorkRefusal;
-
-export const workRefusal = (
-  status: WorkRefusal["status"],
-  error: string,
-  change: WorkChange | null = null,
-): WorkRefusal => ({ ...refusal(status, error), change });
+export type WorkWrite<T> =
+  | { ok: true; value: T; change: WorkChange | null }
+  | Refusal
+  | (Refusal & { change: WorkChange });
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -510,8 +506,8 @@ const editableItem = (
   { rule, allowDone = false }: { rule?: ItemActorRule; allowDone?: boolean } = {},
 ) => {
   const item = readItem(tx, key);
-  if (item === undefined) return workRefusal(404, `no item ${key.itemId}`);
-  if (!allowDone && done(item)) return workRefusal(409, "item is done (S7)");
+  if (item === undefined) return refusal(404, `no item ${key.itemId}`);
+  if (!allowDone && done(item)) return refusal(409, "item is done (S7)");
   const party = resolveParty(tx, caller, sessionId);
   const parent =
     rule && item.kind === "Task" && item.parentItemId !== null
@@ -520,7 +516,7 @@ const editableItem = (
   const asDriver = !(rule?.allows(item, parent, party) ?? ownsOrDirects(item, party));
   const actor = { party, asDriver, sessionId };
   const denied = checkItemRule(tx, caller, actor, item.kind, rule);
-  return denied === null ? ({ ok: true, item, actor } as const) : { ...denied, change: null };
+  return denied === null ? ({ ok: true, item, actor } as const) : denied;
 };
 
 export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): WorkWrite<Item> =>
@@ -537,15 +533,15 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
           : null;
     const parent = parentId === null ? undefined : readItem(tx, { userId, itemId: parentId });
     if (kind === "Task" && parent?.kind !== "Story" && parent?.kind !== "Epic") {
-      return workRefusal(400, "a task's parent must be a story or an epic (S1)");
+      return refusal(400, "a task's parent must be a story or an epic (S1)");
     }
     if (kind === "Story" && parentId !== null && parent?.kind !== "Epic") {
-      return workRefusal(400, "a story's parent must be an epic or absent (S1)");
+      return refusal(400, "a story's parent must be an epic or absent (S1)");
     }
 
     const reviewAt = kind === "Epic" ? epochOf(item.reviewAt) : null;
     if (reviewAt !== null && !(reviewAt > now)) {
-      return workRefusal(400, "reviewAt must be in the future (K10)");
+      return refusal(400, "reviewAt must be in the future (K10)");
     }
 
     const party = resolveParty(tx, caller, sessionId);
@@ -557,7 +553,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
           : kind === "Story"
             ? "a session creates a story only under an epic it owns"
             : "a session creates a task only under an item it owns or directs";
-      return workRefusal(403, rule);
+      return refusal(403, rule);
     }
 
     const roles = { kind, owner: null, foremanId: null };
@@ -565,7 +561,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     const assignmentActor = { party, asDriver: rule !== undefined && !rule.allows(roles, parent, party), sessionId };
     if (rule) {
       const refused = checkItemRule(tx, caller, assignmentActor, kind, rule);
-      if (refused) return { ...refused, change: null };
+      if (refused) return refused;
     }
 
     const key = { userId, itemId: newId("itm_") };
@@ -630,9 +626,9 @@ export const patchItem = (
     const editable = editableItem(tx, caller, key, patch.sessionId);
     if (!editable.ok) return editable;
     const { item, actor } = editable;
-    if (patch.kind !== item.kind) return workRefusal(400, `patch kind must be ${item.kind} (K10)`);
+    if (patch.kind !== item.kind) return refusal(400, `patch kind must be ${item.kind} (K10)`);
     if (patch.itemVersion !== item.itemVersion) {
-      return workRefusal(409, `stale itemVersion: current version is ${item.itemVersion} (K10)`);
+      return refusal(409, `stale itemVersion: current version is ${item.itemVersion} (K10)`);
     }
 
     const edits: TimelineWrite[] = [];
@@ -653,7 +649,7 @@ export const patchItem = (
     if (kind === "Task" && patch.parentItemId !== undefined) {
       const parent = readItem(tx, { ...key, itemId: patch.parentItemId });
       if (parent?.kind !== "Story" && parent?.kind !== "Epic") {
-        return workRefusal(400, "a task's parent must be a story or an epic (S1)");
+        return refusal(400, "a task's parent must be a story or an epic (S1)");
       }
       edit("parentItemId", item.parentItemId, patch.parentItemId);
       if (item.parentItemId !== patch.parentItemId) setTaskParent(tx, key, patch.parentItemId);
@@ -661,14 +657,14 @@ export const patchItem = (
     if (kind === "Story" && patch.parent !== undefined) {
       const epicId = patch.parent.kind === "Epic" ? patch.parent.epicItemId : null;
       if (epicId !== null && readItem(tx, { ...key, itemId: epicId })?.kind !== "Epic") {
-        return workRefusal(400, "a story's parent must be an epic or absent (S1)");
+        return refusal(400, "a story's parent must be an epic or absent (S1)");
       }
       edit("parent", item.epicItemId, epicId);
       if (item.epicItemId !== epicId) setStoryParent(tx, key, epicId);
     }
     if (kind === "Epic" && patch.reviewAt !== undefined) {
       const reviewAt = epochOf(patch.reviewAt);
-      if (!(reviewAt > now)) return workRefusal(400, "reviewAt must be in the future (K10)");
+      if (!(reviewAt > now)) return refusal(400, "reviewAt must be in the future (K10)");
       edit("reviewAt", item.reviewAt === null ? null : isoOf(item.reviewAt), isoOf(reviewAt));
       if (item.reviewAt !== reviewAt)
         tx.update(workEpicReviews).set({ reviewAt }).where(forItem(workEpicReviews, key)).run();
@@ -695,10 +691,10 @@ const applyTransition = (
   actor: Actor,
   transition: ItemTransition,
   now: number,
-): WorkRefusal | undefined => {
+): Refusal | undefined => {
   const { to } = transition;
   if (!transitions[item.state]?.includes(to)) {
-    return workRefusal(409, `cannot transition from ${item.state} to ${to} (K11)`);
+    return refusal(409, `cannot transition from ${item.state} to ${to} (K11)`);
   }
   const reason = "reason" in transition ? transition.reason : "";
   tx.update(workItems)
@@ -780,23 +776,23 @@ export const editBoardColumns = (
 ): WorkWrite<BoardColumn | BoardColumns> =>
   db.transaction((tx): WorkWrite<BoardColumn | BoardColumns> => {
     const refused = checkDriver(tx, caller, edit.sessionId);
-    if (refused) return workRefusal(refused.status, refused.error);
+    if (refused) return refused;
     const { userId } = caller;
     let { columns } = listBoardColumns(tx, userId);
     const byId = new Map(columns.map((column) => [column.columnId, column]));
-    const unknownColumn = (columnId: string) => workRefusal(404, `no column ${columnId}`);
+    const unknownColumn = (columnId: string) => refusal(404, `no column ${columnId}`);
 
     let column: BoardColumn | undefined;
     if (edit.kind === "create") {
       const afterIndex = edit.after === undefined ? -1 : columns.findIndex((column) => column.columnId === edit.after);
       if (edit.after !== undefined && afterIndex === -1) return unknownColumn(edit.after);
-      if (columns.length >= 12) return workRefusal(409, "a board may have at most 12 columns (F4)");
+      if (columns.length >= 12) return refusal(409, "a board may have at most 12 columns (F4)");
       column = { columnId: newId("col_"), name: edit.name, holds: edit.holds, hidden: false };
       columns.splice(afterIndex + 1, 0, column);
     } else if (edit.kind === "reorder") {
       const { columnIds } = edit;
       if (columnIds.length !== columns.length || new Set(columnIds).size !== columns.length) {
-        return workRefusal(400, "columnIds must list every column exactly once (K35)");
+        return refusal(400, "columnIds must list every column exactly once (K35)");
       }
       const ordered: BoardColumn[] = [];
       for (const columnId of columnIds) {
@@ -811,13 +807,13 @@ export const editBoardColumns = (
       column = edit.kind === "rename" ? { ...current, name: edit.name } : { ...current, hidden: edit.hidden };
       columns[columns.indexOf(current)] = column;
       if (!columns.some(({ holds, hidden }) => holds === current.holds && !hidden)) {
-        return workRefusal(409, `cannot hide the last visible ${current.holds} column (F4)`);
+        return refusal(409, `cannot hide the last visible ${current.holds} column (F4)`);
       }
     }
 
     const changed = column;
     if (changed && columns.some((other) => other.columnId !== changed.columnId && other.name === changed.name)) {
-      return workRefusal(409, `column name "${changed.name}" is already in use (F4)`);
+      return refusal(409, `column name "${changed.name}" is already in use (F4)`);
     }
     tx.insert(workBoardColumns)
       .values(columns.map((value, position) => ({ ...value, userId, position, createdAt: now })))
@@ -846,16 +842,16 @@ export const placeItem = (
     if (!editable.ok) return editable;
     const { item, actor } = editable;
     if (input.itemVersion !== item.itemVersion) {
-      return workRefusal(409, `stale itemVersion: current version is ${item.itemVersion} (K10)`);
+      return refusal(409, `stale itemVersion: current version is ${item.itemVersion} (K10)`);
     }
 
     const { columns } = listBoardColumns(tx, key.userId);
     const { columnId } = input;
     const target = columns.find((column) => column.columnId === columnId);
-    if (target === undefined) return workRefusal(404, `no column ${columnId}`);
-    if (target.hidden) return workRefusal(409, "cannot place an item in a hidden column (F6)");
+    if (target === undefined) return refusal(404, `no column ${columnId}`);
+    if (target.hidden) return refusal(409, "cannot place an item in a hidden column (F6)");
     if (target.holds === "Open" && done(item)) {
-      return workRefusal(409, "item is done (S7)");
+      return refusal(409, "item is done (S7)");
     }
 
     if (target.holds !== columnClass(item.state)) {
@@ -886,6 +882,17 @@ export const placeItem = (
 
 type StoredNote = Omit<Note, "author"> & { author: ResolvedParty };
 
+export const writeNote = (
+  tx: TenantTx,
+  key: ItemKey,
+  actor: Actor,
+  { kind, text }: Pick<NoteCreate, "kind" | "text">,
+  now: number,
+): StoredNote => {
+  const seq = appendTimeline(tx, key, actor, now, [{ entry: "Note", kind, text }]);
+  return { itemId: key.itemId, seq, kind, text, author: actor.party, asDriver: actor.asDriver, createdAt: now };
+};
+
 export const appendNote = (
   db: TenantDb,
   caller: Caller,
@@ -897,15 +904,15 @@ export const appendNote = (
     const { userId } = caller;
     const key = { userId, itemId };
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const refuse = (status: WorkRefusal["status"], error: string): WorkRefusal =>
-      workRefusal(status, error, evidence === undefined ? null : { seq: evidence, items: [], threads: [] });
+    const withEvidence = (denied: Refusal) =>
+      evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
     const item = readItem(tx, key);
-    if (item === undefined) return refuse(404, `no item ${itemId}`);
+    if (item === undefined) return withEvidence(refusal(404, `no item ${itemId}`));
 
     const party = resolveParty(tx, caller, sessionId);
     const driverChoice = kind === "Choice" && item.owner?.kind === "you";
     if (kind === "Choice" && !driverChoice && !ownsOrDirects(item, party)) {
-      return refuse(403, "only the item's owner or foreman writes Choice notes (N3)");
+      return withEvidence(refusal(403, "only the item's owner or foreman writes Choice notes (N3)"));
     }
     const sessionLed = item.kind === "Story" ? item.foremanId !== null : item.owner?.kind === "session";
     const ancestorAuthority =
@@ -913,17 +920,18 @@ export const appendNote = (
       (sessionLed || party.partyKind === "session") &&
       ancestorsOf(tx, key).some((ancestor) => ownsOrDirects(ancestor, party));
     if (kind === "Supervisor" && !ancestorAuthority && !sessionLed && party.partyKind === "session") {
-      return refuse(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)");
+      return withEvidence(
+        refusal(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)"),
+      );
     }
     const asDriver = kind === "Decision" || driverChoice || (kind === "Supervisor" && sessionLed && !ancestorAuthority);
     if (asDriver) {
-      const refusal = checkDriver(tx, caller, sessionId);
-      if (refusal !== null) return refuse(refusal.status, refusal.error);
+      const denied = checkDriver(tx, caller, sessionId);
+      if (denied !== null) return withEvidence(denied);
     }
-    const seq = appendTimeline(tx, key, { party, asDriver, sessionId }, now, [{ entry: "Note", kind, text }]);
     return {
       ok: true,
-      value: { itemId, seq, kind, text, author: party, asDriver, createdAt: now },
+      value: writeNote(tx, key, { party, asDriver, sessionId }, { kind, text }, now),
       change: { seq: evidence ?? bumpWorkChangeSeq(tx, userId), items: [itemId], threads: [] },
     };
   });
