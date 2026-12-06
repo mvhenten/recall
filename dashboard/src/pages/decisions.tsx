@@ -268,7 +268,12 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
     if (typeof id === "number") setHistoryPicked(id);
     else setPicked(entries.find((entry) => entryKey(entry) === id));
   };
-  const triage = useTriageRows<QueueRow>([...entries.map(entryKey), ...historyIds], undefined, open, historyIds);
+  const triage = useTriageRows<QueueRow>(
+    [...entries.map(entryKey), ...historyIds],
+    selectedKey ?? undefined,
+    open,
+    historyIds,
+  );
   const focused = triage.focused;
   useTriageCommands([
     ...(focused === undefined ? [] : [{ label: "Open entry preview", keys: ["Enter", "o"], run: () => open(focused) }]),
