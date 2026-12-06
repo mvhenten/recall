@@ -13,7 +13,7 @@ import { putRecords, RECORDS_PREFIX } from "../src/records";
 import { SHARE_EMAIL_PREFIX, SHARE_LINK_PREFIX } from "../src/shares";
 
 const ISSUER = "https://recall-test.cloudflareaccess.com";
-const ORIGIN = "https://recall.test";
+export const ORIGIN = "https://recall.test";
 
 // The dashboard's own Access application, which every other audience here is not.
 export const DASHBOARD_AUDIENCE = "recall-test-aud";
@@ -295,7 +295,7 @@ export const harness = async ({
             hostname: ARTIFACT_HOSTNAME,
             verify: accessVerifier(source, ISSUER, ARTIFACT_AUDIENCE),
             bucket: env.ARTIFACTS,
-            dashboard: `${ORIGIN}/dashboard`,
+            dashboard: `${ORIGIN}/`,
             sharing: sharing === "off" ? null : { verify: accessVerifier(source, ISSUER, ARTIFACT_SHARE_AUDIENCE) },
           },
     mcpHost: { verify: accessVerifier(source, ISSUER, MCP_AUDIENCE) },

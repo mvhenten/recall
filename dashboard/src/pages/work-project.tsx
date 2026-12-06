@@ -9,7 +9,7 @@ export const NewProjectSheet = ({ close }: { close: () => void }) => {
   const save = useMutation({
     mutationFn: (form: FormData) =>
       settled(
-        api.POST("/dashboard/api/v2/work/projects", {
+        api.POST("/api/v2/work/projects", {
           body: {
             name: String(form.get("name")).trim(),
           },
@@ -53,7 +53,7 @@ export const ArchiveProjectSheet = ({ project, close }: { project: Schemas["Proj
   const archive = useMutation({
     mutationFn: () =>
       settled(
-        api.POST("/dashboard/api/v2/work/projects/{projectId}/archive", {
+        api.POST("/api/v2/work/projects/{projectId}/archive", {
           params: { path: { projectId: project.projectId } },
         }),
       ),

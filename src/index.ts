@@ -16,7 +16,7 @@ export interface Env {
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TENANT: DurableObjectNamespace<Tenant>;
   TRANSCRIPTS: R2Bucket;
-  // The dashboard app's built files, which the Worker serves under /dashboard; bound once built.
+  // The dashboard app's built files, which the Worker serves at /assets/; bound once built.
   ASSETS?: Fetcher;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
@@ -71,7 +71,7 @@ const artifactHost = (env: Env, keys: KeySource, issuer: string): ArtifactHost |
     hostname,
     verify: accessVerifier(keys, issuer, audience),
     bucket,
-    dashboard: `https://${dashboard}/dashboard`,
+    dashboard: `https://${dashboard}/`,
     sharing: shareAudience ? { verify: accessVerifier(keys, issuer, shareAudience) } : null,
   };
 };

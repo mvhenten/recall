@@ -38,7 +38,7 @@ export interface HeldTurn {
 
 const readWindow = (sessionId: string, file: string, from: number, through: number, signal?: AbortSignal) =>
   settled(
-    api.GET("/dashboard/api/v2/sessions/{sessionId}/transcript", {
+    api.GET("/api/v2/sessions/{sessionId}/transcript", {
       params: { path: { sessionId }, query: { file, records: `${from}.${through}` } },
       parseAs: "text",
       signal,
@@ -88,7 +88,7 @@ export const useTranscript = (
     queryKey: ["transcript", "manifest", sessionId, file],
     queryFn: ({ signal }) =>
       settled(
-        api.GET("/dashboard/api/v2/sessions/{sessionId}/manifest", {
+        api.GET("/api/v2/sessions/{sessionId}/manifest", {
           params: { path: { sessionId }, query: { file } },
           signal,
         }),
@@ -180,7 +180,7 @@ export const useTranscript = (
       const place = tailPlace.current;
       const at = place.at ?? end;
       const reach = await settled(
-        api.GET("/dashboard/api/v2/sessions/{sessionId}/reach", {
+        api.GET("/api/v2/sessions/{sessionId}/reach", {
           params: { path: { sessionId }, query: { file, since: at } },
           signal,
         }),

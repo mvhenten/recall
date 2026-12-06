@@ -132,7 +132,7 @@ model SessionFocus {
 
 @format("uri")
 @maxLength(2048)
-@pattern("^https://[^/\\s?#]+/dashboard/work/items/itm_[0-9a-f]{32}$")
+@pattern("^https://[^/\\s?#]+(/[^\\s?#]*)?/items/itm_[0-9a-f]{32}$")
 scalar ItemUri extends string;
 
 model SessionSync {
@@ -1322,7 +1322,7 @@ namespace ArtifactReview {
 
 @doc("""
   The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`
-  cookie. The dashboard app calls its operations under `/dashboard/api/v2`, inside the dashboard's
+  cookie. The dashboard app calls its operations under `/api/v2`, inside the dashboard's
   Access application, so the edge checks the sign-in on every call; `/v2` itself takes a bearer
   token alone. It goes with `DashboardRequestToken`.
   """)
@@ -1821,7 +1821,7 @@ alias Refusal = {
 };
 
 // Each set of operations is declared once and mounted twice: at `/v2` under a bearer token, and at
-// `/dashboard/api/v2` under the dashboard sign-in. The unused template parameter keeps the shared
+// `/api/v2` under the dashboard sign-in. The unused template parameter keeps the shared
 // declaration from being routed on its own.
 interface WhoamiOperations<Mount = void> {
   @get
@@ -1833,7 +1833,7 @@ interface WhoamiOperations<Mount = void> {
 interface Whoami extends WhoamiOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/me")
+@route("/api/v2/me")
 interface DashboardWhoami extends WhoamiOperations {}
 
 interface DevicesOperations<Mount = void> {
@@ -1846,7 +1846,7 @@ interface DevicesOperations<Mount = void> {
 interface Devices extends DevicesOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/devices")
+@route("/api/v2/devices")
 interface DashboardDevices extends DevicesOperations {}
 
 interface SessionsOperations<Mount = void> {
@@ -1898,7 +1898,7 @@ interface SessionsOperations<Mount = void> {
 interface Sessions extends SessionsOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/sessions")
+@route("/api/v2/sessions")
 interface DashboardSessions extends SessionsOperations {}
 
 interface MessagesOperations<Mount = void> {
@@ -1918,7 +1918,7 @@ interface MessagesOperations<Mount = void> {
 interface Messages extends MessagesOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/messages")
+@route("/api/v2/messages")
 interface DashboardMessages extends MessagesOperations {}
 
 interface BoardOperations<Mount = void> {
@@ -1942,7 +1942,7 @@ interface BoardOperations<Mount = void> {
 interface Board extends BoardOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/board")
+@route("/api/v2/board")
 interface DashboardBoard extends BoardOperations {}
 
 interface HistoryOperations<Mount = void> {
@@ -1972,7 +1972,7 @@ interface HistoryOperations<Mount = void> {
 interface History extends HistoryOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/history")
+@route("/api/v2/history")
 interface DashboardHistory extends HistoryOperations {}
 
 interface MemoriesOperations<Mount = void> {
@@ -2003,7 +2003,7 @@ interface MemoriesOperations<Mount = void> {
 interface Memories extends MemoriesOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/memories")
+@route("/api/v2/memories")
 interface DashboardMemories extends MemoriesOperations {}
 
 interface StatsOperations<Mount = void> {
@@ -2021,7 +2021,7 @@ interface StatsOperations<Mount = void> {
 interface Stats extends StatsOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/stats")
+@route("/api/v2/stats")
 interface DashboardStats extends StatsOperations {}
 
 interface InsightsOperations<Mount = void> {
@@ -2034,7 +2034,7 @@ interface InsightsOperations<Mount = void> {
 interface Insights extends InsightsOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/insights")
+@route("/api/v2/insights")
 interface DashboardInsights extends InsightsOperations {}
 
 interface LabelsOperations<Mount = void> {
@@ -2054,7 +2054,7 @@ interface LabelsOperations<Mount = void> {
 interface Labels extends LabelsOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/labels")
+@route("/api/v2/labels")
 interface DashboardLabels extends LabelsOperations {}
 
 interface ArtifactsOperations<Mount = void> {
@@ -2108,7 +2108,7 @@ interface ArtifactsOperations<Mount = void> {
 interface Artifacts extends ArtifactsOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/artifacts")
+@route("/api/v2/artifacts")
 interface DashboardArtifacts extends ArtifactsOperations {}
 
 // The same operations under a token and under the dashboard sign-in, each with its own id.
@@ -3375,7 +3375,7 @@ interface WorkOperations<Mount = void> {
 interface Work extends WorkOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2")
+@route("/api/v2")
 interface DashboardWork extends WorkOperations {
   @doc("Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie.")
   @useAuth([DashboardSignIn, DashboardSocketToken])

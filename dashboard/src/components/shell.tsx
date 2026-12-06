@@ -17,7 +17,7 @@ import { money, plural } from "../format";
 import { decisionQueue, inboxList } from "../inbox-queries";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
-import { PAGES, PM_TABS } from "../pages-list";
+import { PAGES, PM_TABS, WORK_ROUTE_ID } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
 import { useWorkEvents } from "../use-work-events";
 import { CommandMenu } from "./command-menu";
@@ -214,7 +214,7 @@ const SidebarFoot = ({
 export const Shell = () => {
   const me = useQuery({
     queryKey: ["me"],
-    queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/me", { signal })),
+    queryFn: ({ signal }) => settled(api.GET("/api/v2/me", { signal })),
   });
   const lapsed = useSignedOut();
   useWorkEvents(!lapsed);
@@ -226,7 +226,8 @@ export const Shell = () => {
     "/decisions": decisionsCount === PM_COUNT_LIMIT ? `${decisionsCount}+` : decisionsCount,
   };
   const pmPage = useMatches({
-    select: (matches) => matches.some(({ routeId }) => PM_TABS.some(({ to }) => to === routeId)),
+    select: (matches) =>
+      matches.some(({ routeId }) => routeId === WORK_ROUTE_ID || PM_TABS.some(({ to }) => to === routeId)),
   });
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [switching, setSwitching] = useState(false);
@@ -257,7 +258,7 @@ export const Shell = () => {
     localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
   };
   useEffect(() => {
-    const destinations = { i: "/inbox", d: "/decisions", w: "/work" } as const;
+    const destinations = { i: "/inbox", d: "/decisions", w: "/" } as const;
     let prefix = 0;
     const key = (event: KeyboardEvent) => {
       if (mod(event) && event.key.toLowerCase() === "k") {

@@ -72,12 +72,12 @@ const useThreadWrite = ({ id, subject }: Message) =>
   useMutation({
     mutationFn: async ({ action, body }: { action: Action; body: string }): Promise<unknown> => {
       const params = { path: { id } };
-      if (action === "withdraw") return settled(api.POST("/dashboard/api/v2/inbox/{id}/withdraw", { params }));
+      if (action === "withdraw") return settled(api.POST("/api/v2/inbox/{id}/withdraw", { params }));
       if (action === "decide") {
-        return settled(api.PUT("/dashboard/api/v2/inbox/{id}/decision", { params, body: { text: body } }));
+        return settled(api.PUT("/api/v2/inbox/{id}/decision", { params, body: { text: body } }));
       }
       return settled(
-        api.POST("/dashboard/api/v2/inbox", {
+        api.POST("/api/v2/inbox", {
           body: { sender: "You", subject, body, reply_to: id, as: action },
         }),
       );

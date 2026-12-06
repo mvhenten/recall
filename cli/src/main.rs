@@ -140,9 +140,9 @@ fn print_inbox_message(message: &api::InboxMessage) {
 enum WorkCommand {
     /// List work items as JSON with optional filters.
     Items(api::ItemListQuery),
-    /// Read an item as JSON by ID or dashboard URL.
+    /// Read an item as JSON by ID or item URL.
     Item { item: String },
-    /// Read the compiled Markdown brief by item ID or dashboard URL.
+    /// Read the compiled Markdown brief by item ID or item URL.
     Brief { item: String },
     /// Create an epic, story or task.
     Create(api::CreateItemRequest),

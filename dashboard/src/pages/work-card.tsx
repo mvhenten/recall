@@ -102,7 +102,7 @@ const CardDetail = ({
       {"reason" in item.state && <p>{item.state.reason}</p>}
       {parent && (
         <Link
-          to="/work/items/$id"
+          to="/items/$id"
           params={{ id: parent }}
           resetScroll={false}
           onClick={onOpen}
@@ -206,7 +206,7 @@ export const WorkCard = ({
         ref={face}
         data-work-item={item.itemId}
         data-work-project={projectId}
-        to="/work/items/$id"
+        to="/items/$id"
         params={{ id: item.itemId }}
         resetScroll={false}
         onClick={open}

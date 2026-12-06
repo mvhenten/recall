@@ -16,7 +16,7 @@ type MembershipKey = { itemId: string; projectId: string };
 
 const addProjectItem = ({ itemId, projectId }: MembershipKey) =>
   settled(
-    api.POST("/dashboard/api/v2/work/projects/{projectId}/items", {
+    api.POST("/api/v2/work/projects/{projectId}/items", {
       params: { path: { projectId } },
       body: { itemIds: [itemId] },
     }),
@@ -24,7 +24,7 @@ const addProjectItem = ({ itemId, projectId }: MembershipKey) =>
 
 export const removeProjectItem = ({ itemId, projectId }: MembershipKey) =>
   settled(
-    api.DELETE("/dashboard/api/v2/work/projects/{projectId}/items/{itemId}", {
+    api.DELETE("/api/v2/work/projects/{projectId}/items/{itemId}", {
       params: { path: { projectId, itemId } },
     }),
   );
@@ -39,7 +39,7 @@ const AncestorLink = ({
   onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => (
   <Link
-    to="/work/items/$id"
+    to="/items/$id"
     params={{ id: membership.ancestorItemId }}
     search={(current) => ({ ...current, project: membership.projectId })}
     resetScroll={false}
@@ -88,7 +88,7 @@ export const AddWorkSheet = ({
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
       settled(
-        api.GET("/dashboard/api/v2/work/items", {
+        api.GET("/api/v2/work/items", {
           params: { query: { q, cursor: pageParam || undefined } },
           signal,
         }),

@@ -2,8 +2,7 @@
 // tenant comes into being empty, so the first request pays for the whole of it and every request
 // after reads one row to find there is nothing to do.
 //
-// Creating schema on first touch is the only write a request path may make here. Nothing rewrites
-// rows.
+// Each migration and its bookkeeping row are committed together.
 
 export interface Migration {
   name: string;
@@ -25,7 +24,8 @@ const applied = (sql: SqlStorage): Set<string> => {
   );
 };
 
-export const migrateDurableObject = (sql: SqlStorage, migrations: readonly Migration[]): void => {
+export const migrateDurableObject = (storage: DurableObjectStorage, migrations: readonly Migration[]): void => {
+  const { sql } = storage;
   const latest = migrations.at(-1);
   if (latest === undefined) return;
   const done = applied(sql);
@@ -33,7 +33,9 @@ export const migrateDurableObject = (sql: SqlStorage, migrations: readonly Migra
   sql.exec(`CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`);
   for (const migration of migrations) {
     if (done.has(migration.name)) continue;
-    sql.exec(migration.sql);
-    sql.exec(`INSERT INTO ${MIGRATIONS_TABLE} (name, applied_at) VALUES (?, ?)`, migration.name, Date.now());
+    storage.transactionSync(() => {
+      sql.exec(migration.sql);
+      sql.exec(`INSERT INTO ${MIGRATIONS_TABLE} (name, applied_at) VALUES (?, ?)`, migration.name, Date.now());
+    });
   }
 };

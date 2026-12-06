@@ -14,6 +14,7 @@ import { SessionsPage } from "./pages/sessions";
 import { SharesPage } from "./pages/shares";
 import { StatsPage } from "./pages/stats";
 import { WorkPage } from "./pages/work";
+import { WORK_ROUTE_ID } from "./pages-list";
 
 // Every page's state lives in its address, as plain query parameters, so a filtered list or a
 // search is a link. A parameter left blank is a parameter not given, and one given more than once,
@@ -61,7 +62,7 @@ const NotFound = () => (
     <h1 className="text-[1.75rem] font-light">No such page</h1>
     <p className="text-muted-foreground">The dashboard has no page at this address.</p>
     <Link to="/" className="text-link hover:underline">
-      Back to the sessions
+      Back to the work board
     </Link>
   </div>
 );
@@ -70,7 +71,7 @@ const root = createRootRoute({ component: Shell, notFoundComponent: NotFound });
 
 const sessionsRoute = createRoute({
   getParentRoute: () => root,
-  path: "/",
+  path: "/sessions",
   component: SessionsPage,
   validateSearch: searchOf,
 });
@@ -82,9 +83,13 @@ const sessionRoute = createRoute({
 });
 const workRoute = createRoute({
   getParentRoute: () => root,
-  path: "/work",
+  id: WORK_ROUTE_ID,
   component: WorkPage,
   validateSearch: searchOf,
+});
+const workIndexRoute = createRoute({
+  getParentRoute: () => workRoute,
+  path: "/",
 });
 // Work renders its matched item route over the board.
 const workItemRoute = createRoute({
@@ -164,11 +169,10 @@ const labelsRoute = createRoute({
 });
 
 const router = createRouter({
-  basepath: "/dashboard",
   routeTree: root.addChildren([
     sessionsRoute,
     sessionRoute,
-    workRoute.addChildren([workItemRoute]),
+    workRoute.addChildren([workIndexRoute, workItemRoute]),
     inboxRoute.addChildren([inboxThreadRoute]),
     decisionsRoute,
     boardRoute,

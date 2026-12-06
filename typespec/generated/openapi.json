@@ -6,7 +6,7 @@
   },
   "tags": [],
   "paths": {
-    "/dashboard/api/v2/artifacts": {
+    "/api/v2/artifacts": {
       "get": {
         "operationId": "dashboardListArtifacts",
         "description": "The artifacts this account publishes. `q` searches name, title and description in one page.",
@@ -138,7 +138,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/artifacts/{name}": {
+    "/api/v2/artifacts/{name}": {
       "get": {
         "operationId": "dashboardReadArtifact",
         "parameters": [
@@ -231,7 +231,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/artifacts/{name}/shares": {
+    "/api/v2/artifacts/{name}/shares": {
       "get": {
         "operationId": "dashboardListArtifactShares",
         "description": "The artifact's live shares and invites. Only its owner reads them.",
@@ -555,7 +555,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/artifacts/{name}/shares/{shareId}": {
+    "/api/v2/artifacts/{name}/shares/{shareId}": {
       "patch": {
         "operationId": "dashboardExtendArtifactShare",
         "description": "Move a share's expiry 30 days out from now.",
@@ -756,7 +756,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/board": {
+    "/api/v2/board": {
       "get": {
         "operationId": "dashboardListBoard",
         "description": "The board, newest first.",
@@ -954,7 +954,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/devices": {
+    "/api/v2/devices": {
       "get": {
         "operationId": "dashboardListDevices",
         "parameters": [],
@@ -1038,7 +1038,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/history/filters": {
+    "/api/v2/history/filters": {
       "get": {
         "operationId": "dashboardReadHistoryFilters",
         "description": "The hosts and repositories the history holds, to filter it by.",
@@ -1123,7 +1123,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/history/sessions": {
+    "/api/v2/history/sessions": {
       "get": {
         "operationId": "dashboardListSessionHistory",
         "description": "Every session ever synced. Without `q` it pages newest first or by agent name on the cursor; with\n`q` it is one page of matches on the focus lines, the commit subject and the agent name.",
@@ -1267,7 +1267,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/inbox": {
+    "/api/v2/inbox": {
       "post": {
         "operationId": "dashboardPostInbox",
         "parameters": [],
@@ -1371,7 +1371,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/inbox/archive": {
+    "/api/v2/inbox/archive": {
       "post": {
         "operationId": "dashboardArchiveThreads",
         "parameters": [],
@@ -1458,7 +1458,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/inbox/delete": {
+    "/api/v2/inbox/delete": {
       "post": {
         "operationId": "dashboardDeleteThreads",
         "parameters": [],
@@ -1545,7 +1545,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/inbox/threads": {
+    "/api/v2/inbox/threads": {
       "get": {
         "operationId": "dashboardListThreads",
         "parameters": [
@@ -1716,7 +1716,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/inbox/{id}": {
+    "/api/v2/inbox/{id}": {
       "get": {
         "operationId": "dashboardGetThread",
         "parameters": [
@@ -1818,7 +1818,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/inbox/{id}/decision": {
+    "/api/v2/inbox/{id}/decision": {
       "put": {
         "operationId": "dashboardDecide",
         "description": "Answer a question to You about an item and append its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.",
@@ -1922,7 +1922,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/inbox/{id}/read": {
+    "/api/v2/inbox/{id}/read": {
       "post": {
         "operationId": "dashboardMarkThreadRead",
         "description": "Record the caller's read receipt for this thread.",
@@ -2019,7 +2019,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/inbox/{id}/withdraw": {
+    "/api/v2/inbox/{id}/withdraw": {
       "post": {
         "operationId": "dashboardWithdrawQuestion",
         "description": "Withdraw an unanswered question. A repeat succeeds.",
@@ -2123,7 +2123,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/insights": {
+    "/api/v2/insights": {
       "get": {
         "operationId": "dashboardReadInsights",
         "parameters": [],
@@ -2207,7 +2207,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/labels": {
+    "/api/v2/labels": {
       "get": {
         "operationId": "dashboardReadLabels",
         "description": "Every host and account on record, live or past, with the name each is shown under.",
@@ -2378,7 +2378,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/me": {
+    "/api/v2/me": {
       "get": {
         "operationId": "dashboardReadMe",
         "parameters": [],
@@ -2462,7 +2462,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/memories": {
+    "/api/v2/memories": {
       "get": {
         "operationId": "dashboardListMemories",
         "description": "Memories, newest created first unless `sort` says otherwise.",
@@ -2611,7 +2611,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/memories/search": {
+    "/api/v2/memories/search": {
       "post": {
         "operationId": "dashboardSearchMemories",
         "description": "The hybrid search the CLI runs.",
@@ -2706,7 +2706,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/memories/{memoryName}": {
+    "/api/v2/memories/{memoryName}": {
       "get": {
         "operationId": "dashboardReadMemory",
         "description": "One memory. Reading it does not count as recalling it.",
@@ -2795,7 +2795,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/messages": {
+    "/api/v2/messages": {
       "post": {
         "operationId": "dashboardSendMessage",
         "description": "Publish a message to a host or a session on the bus. A dashboard sign-in sends it as the dashboard and the signed-in email.",
@@ -2900,7 +2900,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/sessions": {
+    "/api/v2/sessions": {
       "get": {
         "operationId": "dashboardListSessions",
         "description": "The live sessions of every host, newest activity first.",
@@ -2985,7 +2985,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/sessions/{sessionId}/manifest": {
+    "/api/v2/sessions/{sessionId}/manifest": {
       "get": {
         "operationId": "dashboardReadTranscriptManifest",
         "description": "Where every object of one transcript file sits.",
@@ -3084,7 +3084,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/sessions/{sessionId}/reach": {
+    "/api/v2/sessions/{sessionId}/reach": {
       "get": {
         "operationId": "dashboardReadTranscriptReach",
         "description": "The follow beat: whether a host still runs the session, and the objects past `since`.",
@@ -3192,7 +3192,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/sessions/{sessionId}/transcript": {
+    "/api/v2/sessions/{sessionId}/transcript": {
       "get": {
         "operationId": "dashboardReadTranscript",
         "description": "One transcript file as JSON lines: the whole file, or the window `records` names as\n`<from>.<through>`, which opens and ends on the span boundaries the manifest lists. `through`\nis exclusive: it is the ordinal of the first record the window does not hold.",
@@ -3299,7 +3299,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/sessions/{sessionId}/usage": {
+    "/api/v2/sessions/{sessionId}/usage": {
       "get": {
         "operationId": "dashboardReadSessionSpend",
         "description": "What the session spent over its whole life, priced.",
@@ -3388,7 +3388,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/sessions/{session}": {
+    "/api/v2/sessions/{session}": {
       "get": {
         "operationId": "dashboardReadSession",
         "description": "One session, live or long over, by its id, its name or its handle. It reads no recall count.",
@@ -3482,7 +3482,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/stats": {
+    "/api/v2/stats": {
       "get": {
         "operationId": "dashboardReadStats",
         "parameters": [],
@@ -3566,7 +3566,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/stats/memories": {
+    "/api/v2/stats/memories": {
       "get": {
         "operationId": "dashboardReadMemoryCounts",
         "description": "How many memories the account holds, has recalled and saved in the last 30 days, and per type.",
@@ -3651,7 +3651,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/columns": {
+    "/api/v2/work/columns": {
       "get": {
         "operationId": "dashboardListBoardColumns",
         "description": "List columns in board order, including hidden columns.",
@@ -3828,7 +3828,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/columns/order": {
+    "/api/v2/work/columns/order": {
       "put": {
         "operationId": "dashboardReorderBoardColumns",
         "parameters": [],
@@ -3922,7 +3922,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/columns/{columnId}/hidden": {
+    "/api/v2/work/columns/{columnId}/hidden": {
       "put": {
         "operationId": "dashboardHideBoardColumn",
         "parameters": [
@@ -4025,7 +4025,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/columns/{columnId}/name": {
+    "/api/v2/work/columns/{columnId}/name": {
       "put": {
         "operationId": "dashboardRenameBoardColumn",
         "parameters": [
@@ -4128,7 +4128,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/decisions": {
+    "/api/v2/work/decisions": {
       "get": {
         "operationId": "dashboardGetDecisionQueue",
         "parameters": [],
@@ -4212,7 +4212,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/events": {
+    "/api/v2/work/events": {
       "get": {
         "operationId": "dashboardWorkEvents",
         "description": "Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie.",
@@ -4326,7 +4326,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items": {
+    "/api/v2/work/items": {
       "get": {
         "operationId": "dashboardListItems",
         "description": "List item cards. With kind set, parent matches every descendant of that kind.",
@@ -4579,7 +4579,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items/{itemId}": {
+    "/api/v2/work/items/{itemId}": {
       "get": {
         "operationId": "dashboardGetItem",
         "parameters": [
@@ -4774,7 +4774,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items/{itemId}/assignment": {
+    "/api/v2/work/items/{itemId}/assignment": {
       "put": {
         "operationId": "dashboardAssignItem",
         "description": "Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7).",
@@ -4878,7 +4878,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items/{itemId}/brief": {
+    "/api/v2/work/items/{itemId}/brief": {
       "get": {
         "operationId": "dashboardGetBrief",
         "description": "Read the compiled brief. A brief that still exceeds 32768 UTF-8 bytes after dropping Choice notes is refused.",
@@ -4982,7 +4982,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items/{itemId}/column": {
+    "/api/v2/work/items/{itemId}/column": {
       "put": {
         "operationId": "dashboardPlaceItem",
         "parameters": [
@@ -5085,7 +5085,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items/{itemId}/notes": {
+    "/api/v2/work/items/{itemId}/notes": {
       "post": {
         "operationId": "dashboardAppendNote",
         "description": "Append a note.",
@@ -5189,7 +5189,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items/{itemId}/references": {
+    "/api/v2/work/items/{itemId}/references": {
       "post": {
         "operationId": "dashboardAddReference",
         "description": "Add a typed reference. If it already exists, return the existing reference.",
@@ -5293,7 +5293,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items/{itemId}/references/{referenceId}": {
+    "/api/v2/work/items/{itemId}/references/{referenceId}": {
       "delete": {
         "operationId": "dashboardRemoveReference",
         "parameters": [
@@ -5397,7 +5397,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items/{itemId}/timeline": {
+    "/api/v2/work/items/{itemId}/timeline": {
       "get": {
         "operationId": "dashboardListTimeline",
         "description": "Read up to 50 entries, newest first by sequence. Use kind to filter notes.",
@@ -5518,7 +5518,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/items/{itemId}/transitions": {
+    "/api/v2/work/items/{itemId}/transitions": {
       "post": {
         "operationId": "dashboardTransitionItem",
         "description": "Change an item's state. An invalid transition conflicts and names the current state. A Done item cannot transition (S7).",
@@ -5622,7 +5622,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/projects": {
+    "/api/v2/work/projects": {
       "get": {
         "operationId": "dashboardListProjects",
         "parameters": [
@@ -5819,7 +5819,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/projects/{projectId}/archive": {
+    "/api/v2/work/projects/{projectId}/archive": {
       "post": {
         "operationId": "dashboardArchiveProject",
         "description": "Archive a project. An already archived project is returned unchanged.",
@@ -5923,7 +5923,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/projects/{projectId}/items": {
+    "/api/v2/work/projects/{projectId}/items": {
       "post": {
         "operationId": "dashboardAddProjectItems",
         "description": "Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.",
@@ -6027,7 +6027,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/projects/{projectId}/items/{itemId}": {
+    "/api/v2/work/projects/{projectId}/items/{itemId}": {
       "delete": {
         "operationId": "dashboardRemoveProjectItem",
         "description": "Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals.",
@@ -6139,7 +6139,7 @@
         ]
       }
     },
-    "/dashboard/api/v2/work/reference-targets": {
+    "/api/v2/work/reference-targets": {
       "get": {
         "operationId": "dashboardSearchReferenceTargets",
         "description": "Search item titles and artifact names for targets accepted by the reference type.",
@@ -16237,7 +16237,7 @@
       "ItemUri": {
         "type": "string",
         "maxLength": 2048,
-        "pattern": "^https://[^/\\s?#]+/dashboard/work/items/itm_[0-9a-f]{32}$",
+        "pattern": "^https://[^/\\s?#]+(/[^\\s?#]*)?/items/itm_[0-9a-f]{32}$",
         "format": "uri"
       },
       "LabelBook": {
@@ -19752,7 +19752,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "CF_Authorization",
-        "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. The dashboard app calls its operations under `/dashboard/api/v2`, inside the dashboard's\nAccess application, so the edge checks the sign-in on every call; `/v2` itself takes a bearer\ntoken alone. It goes with `DashboardRequestToken`."
+        "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. The dashboard app calls its operations under `/api/v2`, inside the dashboard's\nAccess application, so the edge checks the sign-in on every call; `/v2` itself takes a bearer\ntoken alone. It goes with `DashboardRequestToken`."
       },
       "DashboardRequestToken": {
         "type": "apiKey",
