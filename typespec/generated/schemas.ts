@@ -1703,7 +1703,7 @@ export const TimelinePageSchema = z.strictObject({
       ]),
     )
     .max(50),
-  nextCursor: z.int().min(1).optional(),
+  nextCursor: z.string().max(2048),
 });
 
 export const BriefSchema = z.strictObject({
@@ -1770,8 +1770,13 @@ export const DriverGrantListSchema = z.strictObject({
   grants: z.array(DriverGrantSchema),
 });
 
+export const SeatGrantTargetSchema = z.strictObject({
+  kind: z.literal("ChatAgent"),
+  signInId: z.string(),
+});
+
 export const SeatTransferSchema = z.strictObject({
-  to: z.discriminatedUnion("kind", [YouPartySchema, SeatGrantHolderSchema]),
+  to: z.union([YouPartySchema, SeatGrantTargetSchema]),
   sessionId: z.string().optional(),
 });
 
@@ -1807,10 +1812,10 @@ export const DecisionSchema = z.strictObject({
 
 export const DecisionQueueSchema = z.strictObject({
   seat: DriverSeatSchema,
-  entries: z.array(
-    z.discriminatedUnion("kind", [QuestionEntrySchema, AssignOwnerEntrySchema, AssignForemanEntrySchema]),
-  ),
-  history: z.array(DecisionSchema),
+  entries: z
+    .array(z.discriminatedUnion("kind", [QuestionEntrySchema, AssignOwnerEntrySchema, AssignForemanEntrySchema]))
+    .max(100),
+  history: z.array(DecisionSchema).max(100),
 });
 
 export const DecideInputSchema = z.strictObject({

@@ -5084,7 +5084,7 @@
     "/dashboard/api/v2/work/seat/grants/{signInId}": {
       "delete": {
         "operationId": "dashboardRevokeDriverGrant",
-        "description": "Take away a Driver grant. If it holds the seat, the seat returns to You. This action is dashboard only.",
+        "description": "Take away a Driver grant. If it holds the seat, the seat returns to You.",
         "parameters": [
           {
             "name": "signInId",
@@ -5163,16 +5163,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkWriteContext"
               }
             }
           }
@@ -9217,120 +9207,6 @@
         ]
       }
     },
-    "/v2/work/events": {
-      "get": {
-        "operationId": "workEvents",
-        "description": "Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie.",
-        "parameters": [
-          {
-            "name": "Upgrade",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": ["websocket"]
-            }
-          },
-          {
-            "name": "Origin",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "101": {
-            "description": "Informational",
-            "headers": {
-              "Sec-WebSocket-Protocol": {
-                "required": true,
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The server could not understand the request due to invalid syntax.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Access is unauthorized.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Access is forbidden.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The server cannot find the requested resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Client error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the current state of the server.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "426": {
-            "description": "Client error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "DashboardSignIn": [],
-            "DashboardSocketToken": []
-          }
-        ]
-      }
-    },
     "/v2/work/items": {
       "get": {
         "operationId": "listItems",
@@ -11296,109 +11172,6 @@
         ]
       }
     },
-    "/v2/work/seat/grants/{signInId}": {
-      "delete": {
-        "operationId": "revokeDriverGrant",
-        "description": "Take away a Driver grant. If it holds the seat, the seat returns to You. This action is dashboard only.",
-        "parameters": [
-          {
-            "name": "signInId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The request has succeeded.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DriverSeat"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The server could not understand the request due to invalid syntax.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Access is unauthorized.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Access is forbidden.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The server cannot find the requested resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Client error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the current state of the server.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkWriteContext"
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
     "/v2/work/seat/transfer": {
       "post": {
         "operationId": "transferDriverSeat",
@@ -12812,14 +12585,16 @@
             "items": {
               "$ref": "#/components/schemas/QueueEntry"
             },
-            "description": "Open entries, oldest first by time of entry."
+            "maxItems": 100,
+            "description": "Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued."
           },
           "history": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Decision"
             },
-            "description": "Decisions from the last seven days, newest first."
+            "maxItems": 100,
+            "description": "Decisions from the last seven days, newest first. Only the newest 100 are returned."
           }
         },
         "additionalProperties": false
@@ -15992,6 +15767,20 @@
         },
         "additionalProperties": false
       },
+      "SeatGrantTarget": {
+        "type": "object",
+        "required": ["kind", "signInId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["ChatAgent"]
+          },
+          "signInId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "SeatHolder": {
         "type": "object",
         "oneOf": [
@@ -16015,8 +15804,15 @@
         "required": ["to"],
         "properties": {
           "to": {
-            "$ref": "#/components/schemas/SeatHolder",
-            "description": "A ChatAgent target names its grant by signInId."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/YouParty"
+              },
+              {
+                "$ref": "#/components/schemas/SeatGrantTarget"
+              }
+            ],
+            "description": "A ChatAgent target names its grant by signInId. Recall supplies the client ID and name."
           },
           "sessionId": {
             "type": "string"
@@ -16824,9 +16620,8 @@
         "additionalProperties": false
       },
       "TimelineCursor": {
-        "type": "integer",
-        "format": "int64",
-        "minimum": 1
+        "type": "string",
+        "maxLength": 2048
       },
       "TimelineEntry": {
         "type": "object",
@@ -16868,7 +16663,7 @@
       },
       "TimelinePage": {
         "type": "object",
-        "required": ["entries"],
+        "required": ["entries", "nextCursor"],
         "properties": {
           "entries": {
             "type": "array",
@@ -16879,7 +16674,7 @@
           },
           "nextCursor": {
             "$ref": "#/components/schemas/TimelineCursor",
-            "description": "Sequence to continue before. Omitted on the last page."
+            "description": "Opaque cursor for the next page. Empty on the last page."
           }
         },
         "additionalProperties": false

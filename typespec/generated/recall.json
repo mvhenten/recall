@@ -6227,10 +6227,10 @@
         },
         "nextCursor": {
           "$ref": "TimelineCursor.json",
-          "description": "Sequence to continue before. Omitted on the last page."
+          "description": "Opaque cursor for the next page. Empty on the last page."
         }
       },
-      "required": ["entries"],
+      "required": ["entries", "nextCursor"],
       "additionalProperties": false
     },
     "TimelineEntry": {
@@ -6260,8 +6260,8 @@
     "TimelineCursor": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "TimelineCursor.json",
-      "type": "integer",
-      "minimum": 1
+      "type": "string",
+      "maxLength": 2048
     },
     "Brief": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6516,14 +6516,37 @@
       "required": ["seat", "grants"],
       "additionalProperties": false
     },
+    "SeatGrantTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "SeatGrantTarget.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "ChatAgent"
+        },
+        "signInId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "signInId"],
+      "additionalProperties": false
+    },
     "SeatTransfer": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "SeatTransfer.json",
       "type": "object",
       "properties": {
         "to": {
-          "$ref": "SeatHolder.json",
-          "description": "A ChatAgent target names its grant by signInId."
+          "anyOf": [
+            {
+              "$ref": "YouParty.json"
+            },
+            {
+              "$ref": "SeatGrantTarget.json"
+            }
+          ],
+          "description": "A ChatAgent target names its grant by signInId. Recall supplies the client ID and name."
         },
         "sessionId": {
           "type": "string"
@@ -6642,14 +6665,16 @@
           "items": {
             "$ref": "QueueEntry.json"
           },
-          "description": "Open entries, oldest first by time of entry."
+          "maxItems": 100,
+          "description": "Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued."
         },
         "history": {
           "type": "array",
           "items": {
             "$ref": "Decision.json"
           },
-          "description": "Decisions from the last seven days, newest first."
+          "maxItems": 100,
+          "description": "Decisions from the last seven days, newest first. Only the newest 100 are returned."
         }
       },
       "required": ["seat", "entries", "history"],

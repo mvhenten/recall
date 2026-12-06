@@ -2886,8 +2886,8 @@ enum TimelineEntryKind {
   Bind,
 }
 
-@minValue(1)
-scalar TimelineCursor extends safeint;
+@maxLength(2048)
+scalar TimelineCursor extends string;
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
@@ -2895,8 +2895,8 @@ model TimelinePage {
   @maxItems(50)
   entries: TimelineEntry[];
 
-  @doc("Sequence to continue before. Omitted on the last page.")
-  nextCursor?: TimelineCursor;
+  @doc("Opaque cursor for the next page. Empty on the last page.")
+  nextCursor: TimelineCursor;
 }
 
 @extension("additionalProperties", false)
@@ -3002,9 +3002,16 @@ model DriverGrantList {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
+model SeatGrantTarget {
+  kind: "ChatAgent";
+  signInId: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
 model SeatTransfer {
-  @doc("A ChatAgent target names its grant by signInId.")
-  to: SeatHolder;
+  @doc("A ChatAgent target names its grant by signInId. Recall supplies the client ID and name.")
+  to: YouParty | SeatGrantTarget;
 
   ...WorkWriteContext;
 }
@@ -3061,10 +3068,12 @@ model Decision {
 model DecisionQueue {
   seat: DriverSeat;
 
-  @doc("Open entries, oldest first by time of entry.")
+  @doc("Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued.")
+  @maxItems(maxListRows)
   entries: QueueEntry[];
 
-  @doc("Decisions from the last seven days, newest first.")
+  @doc("Decisions from the last seven days, newest first. Only the newest 100 are returned.")
+  @maxItems(maxListRows)
   history: Decision[];
 }
 
@@ -3224,14 +3233,6 @@ interface WorkOperations<Mount = void> {
   @route("/work/seat/transfer")
   op transferDriverSeat(@body input: SeatTransfer): DriverSeat | Refusal;
 
-  @doc("Take away a Driver grant. If it holds the seat, the seat returns to You. This action is dashboard only.")
-  @delete
-  @route("/work/seat/grants/{signInId}")
-  op revokeDriverGrant(
-    @path signInId: DriverGrant.signInId,
-    @body context?: WorkWriteContext,
-  ): DriverSeat | Refusal;
-
   @get
   @route("/work/decisions")
   op getDecisionQueue(): DecisionQueue | Refusal;
@@ -3240,6 +3241,19 @@ interface WorkOperations<Mount = void> {
   @put
   @route("/inbox/{id}/decision")
   op decide(@path id: InboxId, @body input: DecideInput): Decision | Refusal;
+}
+
+@useAuth(BearerAuth)
+@route("/v2")
+interface Work extends WorkOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2")
+interface DashboardWork extends WorkOperations {
+  @doc("Take away a Driver grant. If it holds the seat, the seat returns to You.")
+  @delete
+  @route("/work/seat/grants/{signInId}")
+  op revokeDriverGrant(@path signInId: DriverGrant.signInId): DriverSeat | Refusal;
 
   @doc("Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie.")
   @useAuth([DashboardSignIn, DashboardSocketToken])
@@ -3257,14 +3271,6 @@ interface WorkOperations<Mount = void> {
     @body problem: Problem;
   };
 }
-
-@useAuth(BearerAuth)
-@route("/v2")
-interface Work extends WorkOperations {}
-
-@useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2")
-interface DashboardWork extends WorkOperations {}
 
 @@TypeSpec.OpenAPI.operationId(Work.listProjects, "listProjects");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.listProjects, "dashboardListProjects");
@@ -3306,11 +3312,9 @@ interface DashboardWork extends WorkOperations {}
 @@TypeSpec.OpenAPI.operationId(DashboardWork.listDriverGrants, "dashboardListDriverGrants");
 @@TypeSpec.OpenAPI.operationId(Work.transferDriverSeat, "transferDriverSeat");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.transferDriverSeat, "dashboardTransferDriverSeat");
-@@TypeSpec.OpenAPI.operationId(Work.revokeDriverGrant, "revokeDriverGrant");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.revokeDriverGrant, "dashboardRevokeDriverGrant");
 @@TypeSpec.OpenAPI.operationId(Work.getDecisionQueue, "getDecisionQueue");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.getDecisionQueue, "dashboardGetDecisionQueue");
 @@TypeSpec.OpenAPI.operationId(Work.decide, "decide");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.decide, "dashboardDecide");
-@@TypeSpec.OpenAPI.operationId(Work.workEvents, "workEvents");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.workEvents, "dashboardWorkEvents");

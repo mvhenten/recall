@@ -732,7 +732,7 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    /** @description Take away a Driver grant. If it holds the seat, the seat returns to You. This action is dashboard only. */
+    /** @description Take away a Driver grant. If it holds the seat, the seat returns to You. */
     delete: operations["dashboardRevokeDriverGrant"];
     options?: never;
     head?: never;
@@ -1372,23 +1372,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v2/work/events": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** @description Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie. */
-    get: operations["workEvents"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/v2/work/items": {
     parameters: {
       query?: never;
@@ -1655,23 +1638,6 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v2/work/seat/grants/{signInId}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    post?: never;
-    /** @description Take away a Driver grant. If it holds the seat, the seat returns to You. This action is dashboard only. */
-    delete: operations["revokeDriverGrant"];
     options?: never;
     head?: never;
     patch?: never;
@@ -2154,9 +2120,9 @@ export interface components {
     };
     DecisionQueue: {
       seat: components["schemas"]["DriverSeat"];
-      /** @description Open entries, oldest first by time of entry. */
+      /** @description Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued. */
       entries: components["schemas"]["QueueEntry"][];
-      /** @description Decisions from the last seven days, newest first. */
+      /** @description Decisions from the last seven days, newest first. Only the newest 100 are returned. */
       history: components["schemas"]["Decision"][];
     };
     Device: {
@@ -3261,10 +3227,15 @@ export interface components {
       clientName: string;
       signInId: string;
     };
+    SeatGrantTarget: {
+      /** @enum {string} */
+      kind: "ChatAgent";
+      signInId: string;
+    };
     SeatHolder: components["schemas"]["YouParty"] | components["schemas"]["SeatGrantHolder"];
     SeatTransfer: {
-      /** @description A ChatAgent target names its grant by signInId. */
-      to: components["schemas"]["SeatHolder"];
+      /** @description A ChatAgent target names its grant by signInId. Recall supplies the client ID and name. */
+      to: components["schemas"]["YouParty"] | components["schemas"]["SeatGrantTarget"];
       sessionId?: string;
     };
     SendMessage: {
@@ -3526,8 +3497,7 @@ export interface components {
       parentItemId?: components["schemas"]["ItemId"];
       sessionId?: string;
     };
-    /** Format: int64 */
-    TimelineCursor: number;
+    TimelineCursor: string;
     TimelineEntry:
       | components["schemas"]["NoteEntry"]
       | components["schemas"]["TransitionEntry"]
@@ -3539,8 +3509,8 @@ export interface components {
     TimelineEntryKind: "Note" | "Transition" | "Edit" | "Assignment" | "Reference" | "Bind";
     TimelinePage: {
       entries: components["schemas"]["TimelineEntry"][];
-      /** @description Sequence to continue before. Omitted on the last page. */
-      nextCursor?: components["schemas"]["TimelineCursor"];
+      /** @description Opaque cursor for the next page. Empty on the last page. */
+      nextCursor: components["schemas"]["TimelineCursor"];
     };
     /** Format: int64 */
     TokenCount: number;
@@ -7807,11 +7777,7 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: {
-      content: {
-        "application/json": components["schemas"]["WorkWriteContext"];
-      };
-    };
+    requestBody?: never;
     responses: {
       /** @description The request has succeeded. */
       200: {
@@ -10975,91 +10941,6 @@ export interface operations {
       };
     };
   };
-  workEvents: {
-    parameters: {
-      query?: never;
-      header: {
-        Upgrade: "websocket";
-        Origin: string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Informational */
-      101: {
-        headers: {
-          "Sec-WebSocket-Protocol": string;
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      426: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
   listItems: {
     parameters: {
       query?: {
@@ -12504,86 +12385,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DriverGrantList"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  revokeDriverGrant: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        signInId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: {
-      content: {
-        "application/json": components["schemas"]["WorkWriteContext"];
-      };
-    };
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DriverSeat"];
         };
       };
       /** @description The server could not understand the request due to invalid syntax. */
