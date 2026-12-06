@@ -4,8 +4,6 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../../lib";
 
 export const Sheet = SheetPrimitive.Root;
-export const SheetTrigger = SheetPrimitive.Trigger;
-export const SheetClose = SheetPrimitive.Close;
 
 // A side panel on wide screens and a bottom sheet on a phone. Escape and the scrim close it.
 export const SheetContent = ({
@@ -21,11 +19,11 @@ export const SheetContent = ({
   side?: "right" | "left";
 }) => (
   <SheetPrimitive.Portal>
-    <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-[color-mix(in_srgb,var(--ink)_25%,transparent)]" />
+    <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim" />
     <SheetPrimitive.Content
       className={cn(
-        "fixed z-50 flex flex-col gap-5 overflow-y-auto bg-card p-7 shadow-float max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[88vh] max-sm:rounded-t-[24px] sm:inset-y-0 sm:w-[460px] sm:max-w-full",
-        side === "right" ? "sm:right-0 sm:rounded-l-[24px]" : "sm:left-0 sm:rounded-r-[24px]",
+        "fixed z-50 flex flex-col gap-5 overflow-y-auto bg-card p-7 shadow-float max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[88vh] max-sm:rounded-t-xl sm:inset-y-0 sm:w-[460px] sm:max-w-full",
+        side === "right" ? "sm:right-0 sm:rounded-l-xl" : "sm:left-0 sm:rounded-r-xl",
         className,
       )}
       {...props}

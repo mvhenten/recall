@@ -40,7 +40,7 @@ export const SessionCard = ({ session, now }: { session: Schemas["Session"]; now
   <Link
     to="/sessions/$sessionId"
     params={{ sessionId: session.sessionId }}
-    className="group grid content-start gap-3 rounded-[16px] bg-card p-5 shadow-soft transition hover:-translate-y-px hover:shadow-lift"
+    className="group grid content-start gap-3 rounded-lg bg-card p-5 shadow-soft transition hover:-translate-y-px hover:shadow-lift"
   >
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">

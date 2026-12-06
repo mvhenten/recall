@@ -1,14 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
+import type { ListingSort } from "../../../src/listing";
 import type { Search } from "../app";
 import { cn } from "../lib";
 import { fieldClass, NativeSelect } from "./ui/input";
-
-export interface SortChoice {
-  key: string;
-  label: string;
-}
 
 // The search box, the sort and the page link every list carries. Each writes the address and
 // nothing else, so the list a reader sees is always the one the address names.
@@ -16,33 +12,58 @@ export const SearchBox = ({
   search,
   placeholder,
   className,
+  fields = [],
 }: {
   search: Search;
   placeholder: string;
   className?: string;
+  fields?: Array<{ param: string; placeholder: string; icon: ReactNode }>;
 }) => {
   const navigate = useNavigate();
-  const [typed, setTyped] = useState(search.q ?? "");
+  const [typed, setTyped] = useState<Search>(() => ({
+    q: search.q ?? "",
+    ...Object.fromEntries(fields.map((field) => [field.param, search[field.param] ?? ""])),
+  }));
+  // One submit writes every field the form holds, so Enter in any of them sends them all.
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void navigate({ to: ".", search: { ...search, q: typed, cursor: "" } });
+    void navigate({ to: ".", search: { ...search, ...typed, cursor: "" } });
   };
   return (
-    <form onSubmit={submit} className={cn("relative", className)}>
-      <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-faint" />
-      <input
-        type="search"
-        value={typed}
-        placeholder={placeholder}
-        aria-label={placeholder}
-        onChange={(event) => setTyped(event.target.value)}
-        className={cn(fieldClass, "h-10 rounded-full pl-10")}
-      />
+    <form onSubmit={submit} className={cn("flex flex-wrap gap-2", className)}>
+      <span className="relative min-w-52 flex-1">
+        <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-faint" />
+        <input
+          type="search"
+          value={typed.q ?? ""}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          onChange={(event) => setTyped({ ...typed, q: event.target.value })}
+          className={cn(fieldClass, "h-10 rounded-full pl-10")}
+        />
+      </span>
+      {fields.map((field) => (
+        <span key={field.param} className="relative w-44">
+          <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-faint [&_svg]:size-4">
+            {field.icon}
+          </span>
+          <input
+            value={typed[field.param] ?? ""}
+            placeholder={field.placeholder}
+            aria-label={field.placeholder}
+            onChange={(event) => setTyped({ ...typed, [field.param]: event.target.value })}
+            className={cn(fieldClass, "h-10 rounded-full pl-10")}
+          />
+        </span>
+      ))}
+      <button type="submit" className="sr-only">
+        Search
+      </button>
     </form>
   );
 };
 
-export const SortPicker = ({ search, sorts }: { search: Search; sorts: SortChoice[] }) => {
+export const SortPicker = ({ search, sorts }: { search: Search; sorts: readonly ListingSort[] }) => {
   const navigate = useNavigate();
   const sort = sorts.find((one) => one.key === search.sort)?.key ?? sorts[0]?.key ?? "";
   return (
@@ -54,7 +75,7 @@ export const SortPicker = ({ search, sorts }: { search: Search; sorts: SortChoic
     >
       {sorts.map((one) => (
         <option key={one.key} value={one.key}>
-          {one.label}
+          {one.label.charAt(0).toUpperCase() + one.label.slice(1)}
         </option>
       ))}
     </NativeSelect>
@@ -85,24 +106,3 @@ export const ListEnd = ({
     </Link>
   );
 };
-
-// The sort keys each list takes, as the contract names them.
-export const HISTORY_SORTS: SortChoice[] = [
-  { key: "newest", label: "Newest first" },
-  { key: "agent", label: "By agent name" },
-];
-
-export const MEMORY_SORTS: SortChoice[] = [
-  { key: "newest", label: "Newest first" },
-  { key: "name", label: "Name A to Z" },
-  { key: "recalled", label: "Most recalled" },
-];
-
-export const ARTIFACT_SORTS: SortChoice[] = [
-  { key: "newest", label: "Newest first" },
-  { key: "name", label: "Name A to Z" },
-  { key: "largest", label: "Largest first" },
-];
-
-export const sortOf = <K extends string>(sorts: SortChoice[], asked: string | undefined): K | undefined =>
-  sorts.some((one) => one.key === asked) ? (asked as K) : undefined;

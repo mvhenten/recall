@@ -11,8 +11,8 @@ import {
   SearchIcon,
   SunIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
-import { api, settled } from "../api";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { api, type Schemas, settled } from "../api";
 import { money, plural } from "../format";
 import { cn } from "../lib";
 import { PAGES } from "../pages-list";
@@ -69,25 +69,19 @@ const ThemeMenu = ({ collapsed }: { collapsed: boolean }) => {
   );
 };
 
-// The line on now: live and busy sessions, what today cost and how many sessions it held. It is
-// read again on every page opened, and never on a timer.
-const Now = () => {
-  const { pathname } = useLocation();
-  const me = useQuery({ queryKey: ["me", pathname], queryFn: () => settled(api.GET("/dashboard/api/v2/me")) });
-  if (me.data === undefined) return null;
-  const { busy, sessions, sessionsToday, today } = me.data.live;
-  return (
-    <div className="grid gap-1 rounded-[14px] bg-card/70 px-3.5 py-3 text-[13px] shadow-xs">
-      <p className="flex items-center gap-2">
-        <Dot tone={busy > 0 ? "live" : "faint"} />
-        {busy} busy · {sessions} live
-      </p>
-      <p className="text-muted-foreground">
-        {today.cost === null ? "unpriced" : money(today.cost)} today · {plural(sessionsToday, "session", "sessions")}
-      </p>
-    </div>
-  );
-};
+// The line on now: live and busy sessions, what today cost and how many sessions it held.
+const Now = ({ live }: { live: Schemas["LiveTally"] }) => (
+  <div className="grid gap-1 rounded-md bg-card/70 px-3.5 py-3 text-[13px] shadow-xs">
+    <p className="flex items-center gap-2">
+      <Dot tone={live.busy > 0 ? "live" : "faint"} />
+      {live.busy} busy · {live.sessions} live
+    </p>
+    <p className="text-muted-foreground">
+      {live.today.cost === null ? "unpriced" : money(live.today.cost)} today ·{" "}
+      {plural(live.sessionsToday, "session", "sessions")}
+    </p>
+  </div>
+);
 
 const Nav = ({ collapsed, onGo }: { collapsed: boolean; onGo?: () => void }) => {
   const me = useMe();
@@ -130,15 +124,15 @@ const SidebarFoot = ({
   collapsed,
   onSearch,
   onKeys,
-  email,
+  me,
 }: {
   collapsed: boolean;
   onSearch: () => void;
   onKeys: () => void;
-  email: string;
+  me: Schemas["Me"] | undefined;
 }): ReactNode => (
   <div className={cn("mt-auto grid gap-1", collapsed && "justify-items-center")}>
-    {!collapsed && <Now />}
+    {!collapsed && me !== undefined && <Now live={me.live} />}
     <Tooltip label="Jump to · ⌘K" disabled={!collapsed}>
       <Button
         variant="ghost"
@@ -170,7 +164,7 @@ const SidebarFoot = ({
       </Button>
     </Tooltip>
     <ThemeMenu collapsed={collapsed} />
-    {!collapsed && email !== "" && <p className="truncate px-3 pt-2 text-xs text-faint">{email}</p>}
+    {!collapsed && me !== undefined && <p className="truncate px-3 pt-2 text-xs text-faint">{me.email}</p>}
   </div>
 );
 
@@ -178,6 +172,16 @@ const SidebarFoot = ({
 // the shortcuts on ⌘/, and on a phone a top bar opening the same navigation as a sheet.
 export const Shell = () => {
   const me = useMe();
+  // The line on now is read again on every page opened, as every page used to draw it, and never on
+  // a timer: one query, read again when the address changes.
+  const { pathname } = useLocation();
+  const { refetch } = me;
+  const shown = useRef(pathname);
+  useEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    void refetch();
+  }, [pathname, refetch]);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [switching, setSwitching] = useState(false);
   const [keys, setKeys] = useState(false);
@@ -207,7 +211,6 @@ export const Shell = () => {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  const email = me.data?.email ?? "";
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex min-h-screen">
@@ -235,7 +238,7 @@ export const Shell = () => {
             collapsed={collapsed}
             onSearch={() => setSwitching(true)}
             onKeys={() => setKeys(true)}
-            email={email}
+            me={me.data}
           />
         </aside>
         <div className="min-w-0 flex-1">
@@ -266,7 +269,7 @@ export const Shell = () => {
             collapsed={false}
             onSearch={() => setSwitching(true)}
             onKeys={() => setKeys(true)}
-            email={email}
+            me={me.data}
           />
         </SheetContent>
       </Sheet>

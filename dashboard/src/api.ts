@@ -32,44 +32,30 @@ const problemOf = (error: unknown, response: Response): string => {
     : `${response.status} ${response.statusText}`;
 };
 
-// A lapsed Access sign-in, or a page whose token no longer matches the cookie, is fixed by a fresh
-// navigation: Access renews the sign-in silently while its own session lasts and the Worker serves
-// the page with a new token. The tab reloads once for it; the marker stays until a request works
-// again, so a renewal refused again shows the refusal instead of looping. Nothing is reloaded over
-// text a reader has typed and not sent.
-const RENEWED_KEY = "recall-renewed";
+// A lapsed Access session answers with a redirect to its login, kept here as an opaque redirect;
+// a call the Worker refuses for the sign-in or the token answers 401 or 403. Each is fixed by a
+// fresh navigation, which goes back through Access and serves the page a new token, so the tab
+// reloads once per failing request: the request is held until it succeeds again, and a renewal
+// refused again shows the refusal instead of looping. Message drafts outlive the reload, kept by
+// the composer.
+const RENEWING_KEY = "recall-renewing";
 
-const unsent = (): boolean =>
-  [...document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>("[data-draft]")].some(
-    (field) => field.value.trim() !== "",
-  );
+export const signedOut = (status: number): boolean => status === 0 || status === 401 || status === 403;
 
-const renewOnce = (): void => {
-  if (sessionStorage.getItem(RENEWED_KEY) !== null || unsent()) return;
-  sessionStorage.setItem(RENEWED_KEY, "1");
+const renew = (request: string): void => {
+  if (sessionStorage.getItem(RENEWING_KEY) === request) return;
+  sessionStorage.setItem(RENEWING_KEY, request);
   window.location.reload();
 };
-
-// Status 0 is the opaque redirect a lapsed Access session answers with, and a call that reached no
-// answer at all.
-export const signedOut = (status: number, message: string): boolean =>
-  status === 0 || status === 401 || (status === 403 && message.includes("x-recall-csrf"));
 
 // Every read and write goes through here: an answer the API refused is thrown with what it said,
 // so a page draws the refusal rather than a blank.
 export const settled = async <D>(sent: Promise<{ data?: D; error?: unknown; response: Response }>): Promise<D> => {
-  const { data, error, response } = await sent.catch((failure: unknown) => {
-    renewOnce();
-    throw new ApiFailure(
-      0,
-      `The dashboard reached no answer: ${failure instanceof Error ? failure.message : String(failure)}`,
-    );
-  });
+  const { data, error, response } = await sent;
   if (!response.ok) {
-    const message = problemOf(error, response);
-    if (signedOut(response.status, message)) renewOnce();
-    throw new ApiFailure(response.status, message);
+    if (signedOut(response.status)) renew(response.url);
+    throw new ApiFailure(response.status, problemOf(error, response));
   }
-  sessionStorage.removeItem(RENEWED_KEY);
+  if (sessionStorage.getItem(RENEWING_KEY) === response.url) sessionStorage.removeItem(RENEWING_KEY);
   return data as D;
 };

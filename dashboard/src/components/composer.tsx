@@ -27,20 +27,33 @@ export const Composer = ({
   children?: ReactNode;
   memory: string;
 }) => {
-  const [body, setBody] = useState("");
+  // The draft outlives a reload, which a lapsed sign-in forces, and a page left and come back to.
+  const draftKey = `${memory}-draft`;
+  const [body, setBody] = useState(() => sessionStorage.getItem(draftKey) ?? "");
+  const write = (next: string) => {
+    setBody(next);
+    if (next === "") sessionStorage.removeItem(draftKey);
+    else sessionStorage.setItem(draftKey, next);
+  };
   const tooLong = new TextEncoder().encode(body).byteLength > limit;
   const ready = body.trim() !== "" && !tooLong && !busy && !disabled;
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!ready) return;
     // A refused send keeps the typing in the box; the page says why it was refused.
-    const sent = await send(body).then(
+    const sending = body;
+    const sent = await send(sending).then(
       () => true,
       () => false,
     );
     if (!sent) return;
-    sessionStorage.setItem(memory, body);
-    setBody("");
+    sessionStorage.setItem(memory, sending);
+    // The reader may have typed on while it was in flight; only the text that was sent is cleared.
+    setBody((now) => {
+      if (now !== sending) return now;
+      sessionStorage.removeItem(draftKey);
+      return "";
+    });
   };
   const key = (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -52,7 +65,7 @@ export const Composer = ({
       const last = sessionStorage.getItem(memory);
       if (last !== null) {
         event.preventDefault();
-        setBody(last);
+        write(last);
       }
     }
   };
@@ -62,7 +75,7 @@ export const Composer = ({
       <EmojiField
         multiline
         value={body}
-        onValue={setBody}
+        onValue={write}
         onKeyDown={key}
         rows={4}
         disabled={disabled}

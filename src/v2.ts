@@ -226,9 +226,8 @@ export const peekView = (peek: Peek): V2Peek => ({
   requestedAt: isoOf(peek.requestedAt),
 });
 
-// A memory as `/v2` answers with one. `lastRecalledAt` is off the wire: `recallCount` already says
-// whether a memory has ever been recalled, and the zero a never-recalled row carries read as an
-// instant in 1970 to every client that printed it. The column stays where it is.
+// A memory as `/v2` answers with one. A memory never recalled carries no time it was last
+// recalled, rather than the zero the column holds for it, which would read as an instant in 1970.
 export const memoryView = (memory: Memory): V2Memory => ({
   memoryId: memory.memoryId,
   memoryName: memory.name,
@@ -239,6 +238,7 @@ export const memoryView = (memory: Memory): V2Memory => ({
   createdAt: memory.createdAt,
   updatedAt: memory.updatedAt,
   recallCount: memory.recallCount,
+  lastRecalledAt: memory.recallCount === 0 ? null : memory.lastRecalledAt,
 });
 
 export const memoryHitView = (hit: MemoryHit): V2MemoryHit => ({

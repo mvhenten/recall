@@ -38,7 +38,7 @@ export const CommandGroup = ({ className, ...props }: ComponentProps<typeof Comm
 export const CommandItem = ({ className, ...props }: ComponentProps<typeof CommandPrimitive.Item>) => (
   <CommandPrimitive.Item
     className={cn(
-      "flex min-h-11 cursor-pointer items-center gap-3 rounded-[12px] px-3 text-sm data-[selected=true]:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground",
+      "flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-3 text-sm data-[selected=true]:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground",
       className,
     )}
     {...props}

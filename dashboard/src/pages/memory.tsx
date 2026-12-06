@@ -1,14 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Link, useLocation, useParams, useSearch } from "@tanstack/react-router";
 import { ArrowLeftIcon, TagIcon } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { MEMORY_SORTS, sortKey } from "../../../src/listing";
 import { api, type Schemas, settled } from "../api";
 import type { Search } from "../app";
-import { ListEnd, MEMORY_SORTS, SearchBox, SortPicker, sortOf } from "../components/listing";
+import { ListEnd, SearchBox, SortPicker } from "../components/listing";
 import { EmptyState, Eyebrow, Loading, PageHeader, Problem, Toggles } from "../components/parts";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
-import { fieldClass } from "../components/ui/input";
 import { EmojiText } from "../emoji";
 import { age, plural } from "../format";
 import { cn, type Tone } from "../lib";
@@ -24,31 +23,31 @@ const TYPE_TONE: Record<MemoryType, Tone> = {
   Reference: "t-reference",
 };
 
+// What a Memory address asks for, read off the address itself. The page has always taken repeated
+// `tag` and `type` values, lowercase type names, `since` in epoch milliseconds and a `limit`, so a
+// link made then still names the same list: each is translated here into what `/v2` takes.
+const memoryAsk = (searchStr: string) => {
+  const params = new URLSearchParams(searchStr);
+  const given = (name: string): string[] => params.getAll(name).filter((value) => value !== "");
+  const since = params.get("since") ?? "";
+  const limit = Number(params.get("limit") ?? "");
+  return {
+    q: params.get("q") ?? "",
+    tags: [...given("tag"), ...given("tags")],
+    types: given("type")
+      .map((value) => TYPES.find((one) => one.toLowerCase() === value.toLowerCase()))
+      .filter((one): one is MemoryType => one !== undefined),
+    since: /^\d+$/.test(since) ? new Date(Number(since)).toISOString() : since === "" ? undefined : since,
+    limit: Number.isInteger(limit) && limit >= 1 && limit <= 100 ? limit : undefined,
+    sort: params.get("sort") ?? "",
+    cursor: params.get("cursor") ?? "",
+  };
+};
+
 // What the search runs at: the CLI's own defaults, the most the contract takes at its floor score.
 const SEARCH_LIMIT = 25;
 const MIN_SCORE = 0.55;
 const FRESH_DAYS = 30;
-
-const TagField = ({ search }: { search: Search }) => {
-  const navigate = useNavigate();
-  const [typed, setTyped] = useState(search.tag ?? "");
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    void navigate({ to: ".", search: { ...search, tag: typed.trim(), cursor: "" } });
-  };
-  return (
-    <form onSubmit={submit} className="relative w-44">
-      <TagIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-faint" />
-      <input
-        value={typed}
-        placeholder="tag"
-        aria-label="Filter by tag"
-        onChange={(event) => setTyped(event.target.value)}
-        className={cn(fieldClass, "h-10 rounded-full pl-10")}
-      />
-    </form>
-  );
-};
 
 const Detail = ({ name }: { name: string }) => {
   const read = useQuery({
@@ -86,8 +85,10 @@ const Detail = ({ name }: { name: string }) => {
       </div>
       <p className="text-xs text-faint">
         Saved {age(memory.createdAt, now)} ago · updated {age(memory.updatedAt, now)} ago ·{" "}
-        {memory.recallCount === 0 ? "never recalled" : `recalled ${plural(memory.recallCount, "time", "times")}`}.
-        Reading it here does not count as a recall.
+        {memory.lastRecalledAt === null
+          ? "never recalled"
+          : `recalled ${plural(memory.recallCount, "time", "times")}, last ${age(memory.lastRecalledAt, now)} ago`}
+        . Reading it here does not count as a recall.
       </p>
     </article>
   );
@@ -98,38 +99,35 @@ const Detail = ({ name }: { name: string }) => {
 export const MemoryPage = () => {
   const search: Search = useSearch({ strict: false });
   const { memoryName } = useParams({ strict: false });
-  const { q = "", tag = "", type = "", sort = "", cursor = "" } = search;
-  const types = TYPES.filter((one) => one === type);
+  const ask = memoryAsk(useLocation().searchStr);
+  const { q, tags, types, since, limit, sort, cursor } = ask;
+  const tag = tags[0] ?? "";
+  const type = types.length === 1 ? (types[0] ?? "") : "";
   const counts = useQuery({
     queryKey: ["memory-counts"],
     queryFn: () => settled(api.GET("/dashboard/api/v2/stats/memories")),
   });
   const listed = useQuery({
-    queryKey: ["memories", tag, type, sort, cursor],
+    queryKey: ["memories", tags, types, since, limit, sort, cursor],
     enabled: q === "",
     queryFn: () =>
       settled(
         api.GET("/dashboard/api/v2/memories", {
           params: {
-            query: {
-              tags: tag === "" ? [] : [tag],
-              type: types,
-              cursor,
-              sort: sortOf<"newest" | "name" | "recalled">(MEMORY_SORTS, sort),
-            },
+            query: { tags, type: types, since, limit, cursor, sort: sortKey(MEMORY_SORTS, sort) },
           },
         }),
       ),
   });
   const found = useQuery({
-    queryKey: ["memory-search", q, tag, type],
+    queryKey: ["memory-search", q, tags, types],
     enabled: q !== "",
     queryFn: () =>
       settled(
         api.POST("/dashboard/api/v2/memories/search", {
           body: {
             query: q,
-            scope: tag === "" ? [] : [tag],
+            scope: tags,
             preferScope: [],
             limit: SEARCH_LIMIT,
             minScore: MIN_SCORE,
@@ -161,8 +159,13 @@ export const MemoryPage = () => {
       <div className={cn("grid gap-8 lg:grid-cols-[minmax(340px,440px)_minmax(0,1fr)] lg:items-start")}>
         <div className={cn("grid gap-4", memoryName !== undefined && "max-lg:hidden")}>
           <div className="flex flex-wrap gap-2">
-            <SearchBox key={q} search={search} placeholder="Search memories…" className="min-w-52 flex-1" />
-            <TagField key={tag} search={search} />
+            <SearchBox
+              key={`${q} ${tag}`}
+              search={{ ...search, tag }}
+              placeholder="Search memories…"
+              className="flex-1"
+              fields={[{ param: "tag", placeholder: "tag", icon: <TagIcon /> }]}
+            />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Toggles
@@ -199,7 +202,7 @@ export const MemoryPage = () => {
                     params={{ memoryName: memory.memoryName }}
                     search={search}
                     className={cn(
-                      "grid gap-1 rounded-[18px] px-4 py-3.5 hover:bg-card/70",
+                      "grid gap-1 rounded-lg px-4 py-3.5 hover:bg-card/70",
                       memory.memoryName === memoryName && "bg-card shadow-soft",
                     )}
                   >
@@ -210,7 +213,11 @@ export const MemoryPage = () => {
                       />
                       <span className="truncate">{memory.memoryName}</span>
                       <span className="ml-auto shrink-0 text-xs text-faint">
-                        {score === null ? age(memory.createdAt, now) : `score ${score.toFixed(2)}`}
+                        {score !== null
+                          ? `score ${score.toFixed(2)}`
+                          : memory.lastRecalledAt === null
+                            ? "never recalled"
+                            : `recalled ${age(memory.lastRecalledAt, now)} ago`}
                       </span>
                     </span>
                     <span className="line-clamp-2 text-sm text-muted-foreground">

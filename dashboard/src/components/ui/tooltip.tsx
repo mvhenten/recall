@@ -23,7 +23,7 @@ export const Tooltip = ({
         <TooltipPrimitive.Content
           side={side}
           sideOffset={8}
-          className="z-50 rounded-[10px] bg-foreground px-2.5 py-1 text-xs text-background shadow-float"
+          className="z-50 rounded-sm bg-foreground px-2.5 py-1 text-xs text-background shadow-float"
         >
           {label}
         </TooltipPrimitive.Content>

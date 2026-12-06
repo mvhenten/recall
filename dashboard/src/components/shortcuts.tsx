@@ -20,7 +20,7 @@ export const Shortcuts = ({ open, onOpenChange }: { open: boolean; onOpenChange:
             <dt className="text-muted-foreground">{key.does}</dt>
             <dd className="flex shrink-0 gap-1">
               {key.keys.map((one) => (
-                <kbd key={one} className="min-w-7 rounded-[8px] bg-muted px-2 py-0.5 text-center text-xs">
+                <kbd key={one} className="min-w-7 rounded-sm bg-muted px-2 py-0.5 text-center text-xs">
                   {one}
                 </kbd>
               ))}

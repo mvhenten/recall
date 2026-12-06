@@ -1,25 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { repoLabel, STALE_AFTER_DAYS } from "../../../src/model";
-import { priceOf } from "../../../src/usage";
+import { monthsBetween, repoLabel, STALE_AFTER_DAYS } from "../../../src/model";
+import { cacheHit, countedTokens, priceOf, totalled } from "../../../src/usage";
 import { api, type Schemas, settled } from "../api";
 import { Heatmap, HorizontalBars, Legend, StackedBars } from "../components/charts";
 import { EmptyState, Facts, Loading, Note, PageHeader, Panel, Problem } from "../components/parts";
 import { money, percent, plural, tokens } from "../format";
-import {
-  bandsOf,
-  byModel,
-  cacheHit,
-  costRows,
-  counted,
-  inBucket,
-  monthsBetween,
-  type Priced,
-  pricedSum,
-  spent,
-  totalled,
-  within,
-} from "../usage";
+import { bandsOf, byModel, costRows, inBucket, type Priced, pricedSum, spent, within } from "../usage";
 
 const MILLION = 1_000_000;
 const DAY_MS = 86_400_000;
@@ -82,7 +69,7 @@ const MonthByMonth = ({ months, monthly }: { months: string[]; monthly: Bucketed
         label="Cost by month, stacked by model"
       />
       <p className="text-sm text-muted-foreground">
-        {pricedSum(monthly)} and {tokens(counted(totalled(monthly)))} tokens over{" "}
+        {pricedSum(monthly)} and {tokens(countedTokens(totalled(monthly)))} tokens over{" "}
         {plural(months.length, "month", "months")}, the most in {peak.month} at {pricedSum(peak.rows)}.
       </p>
     </>

@@ -224,6 +224,7 @@ import {
   commitRecords,
   countedFiles,
   createEmailShare,
+  createLinkShare,
   createWebhook,
   type DeliveryAttempt,
   decodeCursor,
@@ -1746,14 +1747,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (body.mode === "link") {
       const shares = await artifactShareList(db, userId, name, now);
       const token = newShareToken();
-      const share = await replaceLinkShare(db, {
-        shareId: newShareId(),
-        userId,
-        name,
-        subject: await hashShareToken(token),
-        at: now,
-        expiresAt,
-      });
+      const input = { shareId: newShareId(), userId, name, subject: await hashShareToken(token), at: now, expiresAt };
+      // `replace: false` asks for the first link only, so a page drawn before another tab minted one
+      // never retires it unasked: a live link refuses the create and the owner chooses.
+      const share = body.replace === false ? await createLinkShare(db, input) : await replaceLinkShare(db, input);
+      if (share === null) return error(409, `${name} already has a live link share; replace it to mint another`);
       return json({
         share: shareViewOf(share),
         address: shareAddress(host, "link", token),

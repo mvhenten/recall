@@ -3,7 +3,7 @@ import { cn } from "../../lib";
 
 // A surface: rounded, borderless, lifted by a soft shadow rather than outlined.
 export const Card = ({ className, ...props }: ComponentProps<"section">) => (
-  <section className={cn("rounded-[18px] bg-card text-card-foreground shadow-soft", className)} {...props} />
+  <section className={cn("rounded-lg bg-card text-card-foreground shadow-soft", className)} {...props} />
 );
 
 export const CardHeader = ({ className, ...props }: ComponentProps<"div">) => (

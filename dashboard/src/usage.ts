@@ -1,6 +1,8 @@
 // How the Stats and Insights pages read the priced rows /v2 answers with: by model, by bucket and in
-// bands. Every row carries its own cost, and null where the price table names no such model.
+// bands. Every row carries its own cost, and null where the price table names no such model. The
+// token arithmetic is src/usage's, the same the connector's usage tools run.
 
+import { countedTokens, totalled } from "../../src/usage";
 import type { Schemas } from "./api";
 import { type Band, type Row, SERIES } from "./components/charts";
 import { cost } from "./format";
@@ -9,34 +11,6 @@ export type Priced = Pick<
   Schemas["PricedBucket"],
   "provider" | "model" | "prompts" | "inputTokens" | "outputTokens" | "cacheWriteTokens" | "cacheReadTokens" | "cost"
 >;
-
-export interface Totals {
-  prompts: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheWriteTokens: number;
-  cacheReadTokens: number;
-}
-
-export const totalled = (rows: readonly Totals[]): Totals =>
-  rows.reduce(
-    (sum, row) => ({
-      prompts: sum.prompts + row.prompts,
-      inputTokens: sum.inputTokens + row.inputTokens,
-      outputTokens: sum.outputTokens + row.outputTokens,
-      cacheWriteTokens: sum.cacheWriteTokens + row.cacheWriteTokens,
-      cacheReadTokens: sum.cacheReadTokens + row.cacheReadTokens,
-    }),
-    { prompts: 0, inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 },
-  );
-
-export const counted = (row: Totals): number =>
-  row.inputTokens + row.outputTokens + row.cacheWriteTokens + row.cacheReadTokens;
-
-export const cacheHit = (row: Totals): number => {
-  const read = row.inputTokens + row.cacheReadTokens;
-  return read === 0 ? 0 : row.cacheReadTokens / read;
-};
 
 export const spent = (rows: readonly Priced[]): number => rows.reduce((sum, row) => sum + (row.cost ?? 0), 0);
 
@@ -66,7 +40,7 @@ export const byModel = (rows: readonly Priced[]): Priced[] => {
     );
   }
   return [...grouped.values()].sort(
-    (left, right) => (right.cost ?? 0) - (left.cost ?? 0) || counted(right) - counted(left),
+    (left, right) => (right.cost ?? 0) - (left.cost ?? 0) || countedTokens(right) - countedTokens(left),
   );
 };
 
@@ -111,17 +85,3 @@ export const costRows = (rows: readonly Bucketed[], buckets: string[], bands: Ba
     bucket,
     ...Object.fromEntries(bands.map((band) => [band.key, bandCost(band, bands, inBucket(rows, bucket))])),
   }));
-
-// The months between the first a rollup holds and this one, so a month with nothing in it still
-// takes its place on the axis.
-export const monthsBetween = (first: string, last: string): string[] => {
-  if (first === "" || first > last) return [];
-  const months: string[] = [];
-  const at = new Date(`${first}-01T00:00:00Z`);
-  for (;;) {
-    const month = at.toISOString().slice(0, 7);
-    months.push(month);
-    if (month >= last) return months;
-    at.setUTCMonth(at.getUTCMonth() + 1);
-  }
-};

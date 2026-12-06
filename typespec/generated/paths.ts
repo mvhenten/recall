@@ -1544,6 +1544,11 @@ export interface components {
     LinkShareCreate: {
       /** @enum {string} */
       mode: "link";
+      /**
+       * @description Retire a live link to mint this one. False refuses with 409 where a live link is held.
+       * @default true
+       */
+      replace: boolean;
     };
     /** @description A new link share, which replaces the one held. `address` is the link, which no later read returns. */
     LinkShareMinted: {
@@ -1620,6 +1625,8 @@ export interface components {
       updatedAt: number;
       /** Format: int32 */
       recallCount: number;
+      /** @description When a session last recalled it, or null where none ever has. */
+      lastRecalledAt: number | null;
     };
     MemoryBody: string;
     MemoryCounts: {

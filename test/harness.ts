@@ -284,7 +284,10 @@ export const harness = async ({
   const source = keys === "up" ? localKeys([{ kid: "test", kty: "RSA", n, e }]) : unavailable;
   const app = createApp({
     verify: accessVerifier(source, ISSUER, DASHBOARD_AUDIENCE),
-    dashboardAssets: null,
+    // A build of one page, so a test reads the token and cookie the Worker serves the app with.
+    dashboardAssets: {
+      fetch: async () => new Response("<!doctype html><html><head></head><body></body></html>"),
+    } as unknown as Fetcher,
     artifactHost:
       artifacts === "off"
         ? null

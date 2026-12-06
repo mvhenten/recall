@@ -2,8 +2,26 @@ import { createContext, type ReactNode, useContext, useEffect, useState, useSync
 
 export type ThemeChoice = "system" | "light" | "dark";
 
+// The reader's pick is kept in this browser; "system" is kept as no pick at all.
 const KEY = "recall-theme";
 const DARK = "(prefers-color-scheme: dark)";
+
+const saved = (): ThemeChoice => {
+  const kept = localStorage.getItem(KEY);
+  return kept === "light" || kept === "dark" ? kept : "system";
+};
+
+const resolve = (choice: ThemeChoice, systemDark: boolean): "light" | "dark" =>
+  choice === "system" ? (systemDark ? "dark" : "light") : choice;
+
+// The palette reads data-theme on <html>, always set to light or dark, so the stylesheet has one
+// dark rule and never asks the system itself.
+const apply = (theme: "light" | "dark"): void => {
+  document.documentElement.dataset.theme = theme;
+};
+
+// Called before the first render, so a dark page never paints light first.
+export const applySavedTheme = (): void => apply(resolve(saved(), window.matchMedia(DARK).matches));
 
 const subscribe = (change: () => void): (() => void) => {
   const media = window.matchMedia(DARK);
@@ -17,24 +35,16 @@ const ThemeContext = createContext<{
   choose: (choice: ThemeChoice) => void;
 } | null>(null);
 
-// Light and dark follow the system until the reader picks one; the pick is kept in this browser
-// and written onto <html> as data-theme, which the palette reads.
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
-  const [choice, choose] = useState<ThemeChoice>(() => {
-    const kept = localStorage.getItem(KEY);
-    return kept === "light" || kept === "dark" ? kept : "system";
-  });
+  const [choice, setChoice] = useState<ThemeChoice>(saved);
   const systemDark = useSyncExternalStore(subscribe, () => window.matchMedia(DARK).matches);
-  useEffect(() => {
-    if (choice === "system") {
-      localStorage.removeItem(KEY);
-      delete document.documentElement.dataset.theme;
-      return;
-    }
-    localStorage.setItem(KEY, choice);
-    document.documentElement.dataset.theme = choice;
-  }, [choice]);
-  const resolved = choice === "system" ? (systemDark ? "dark" : "light") : choice;
+  const resolved = resolve(choice, systemDark);
+  useEffect(() => apply(resolved), [resolved]);
+  const choose = (next: ThemeChoice) => {
+    if (next === "system") localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, next);
+    setChoice(next);
+  };
   return <ThemeContext value={{ choice, resolved, choose }}>{children}</ThemeContext>;
 };
 

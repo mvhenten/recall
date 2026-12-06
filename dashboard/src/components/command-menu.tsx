@@ -1,17 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { BookmarkIcon, ClockIcon, DiscIcon, FileTextIcon } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { useState } from "react";
 import { api, settled } from "../api";
 import { PAGES } from "../pages-list";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Dialog, DialogContent } from "./ui/dialog";
 
-const SEARCH_FROM = 2;
+// The quick switcher: every page and every live session, filtered as the reader types, and the
+// typed text handed to the page that searches it. It runs no search of its own, so a search is
+// always the page's, with the page's defaults, and its address is a link.
+const searches = [
+  { to: "/memory", label: "Search memories", icon: BookmarkIcon },
+  { to: "/history", label: "Search past sessions", icon: ClockIcon },
+  { to: "/artifacts", label: "Search artifacts", icon: FileTextIcon },
+] as const;
 
-// The quick switcher: every page, every live session, and, once something is typed, the memories,
-// past sessions and artifacts that answer it. Each group is read off the API as the reader types,
-// and the list filters nothing itself, so what the API ranks is what the reader sees.
 export const CommandMenu = ({
   open,
   onOpenChange,
@@ -23,32 +27,11 @@ export const CommandMenu = ({
 }) => {
   const navigate = useNavigate();
   const [typed, setTyped] = useState("");
-  const query = useDeferredValue(typed.trim());
-  const searching = open && query.length >= SEARCH_FROM;
+  const query = typed.trim();
   const live = useQuery({
     queryKey: ["sessions"],
     queryFn: () => settled(api.GET("/dashboard/api/v2/sessions")),
     enabled: open,
-  });
-  const memories = useQuery({
-    queryKey: ["switch-memories", query],
-    enabled: searching,
-    queryFn: () =>
-      settled(
-        api.POST("/dashboard/api/v2/memories/search", {
-          body: { query, scope: [], preferScope: [], limit: 25, minScore: 0.55, mode: "Hybrid", type: [] },
-        }),
-      ),
-  });
-  const history = useQuery({
-    queryKey: ["switch-history", query],
-    enabled: searching,
-    queryFn: () => settled(api.GET("/dashboard/api/v2/history/sessions", { params: { query: { q: query } } })),
-  });
-  const shelf = useQuery({
-    queryKey: ["switch-artifacts", query],
-    enabled: searching && artifacts,
-    queryFn: () => settled(api.GET("/dashboard/api/v2/artifacts", { params: { query: { q: query } } })),
   });
   const words = query.toLowerCase();
   const matches = (text: string): boolean => text.toLowerCase().includes(words);
@@ -68,10 +51,10 @@ export const CommandMenu = ({
           <CommandInput
             value={typed}
             onValueChange={setTyped}
-            placeholder="Jump to a page, session, memory or artifact…"
+            placeholder="Jump to a page or a live session, or search…"
           />
           <CommandList>
-            <CommandEmpty>Nothing answers that.</CommandEmpty>
+            <CommandEmpty>No page or live session is called that.</CommandEmpty>
             {pages.length > 0 && (
               <CommandGroup heading="Pages">
                 {pages.map((page) => (
@@ -103,55 +86,22 @@ export const CommandMenu = ({
                 ))}
               </CommandGroup>
             )}
-            {(memories.data?.results.length ?? 0) > 0 && (
-              <CommandGroup heading="Memories">
-                {memories.data?.results.map((hit) => (
-                  <CommandItem
-                    key={hit.memory.memoryId}
-                    value={`memory ${hit.memory.memoryName}`}
-                    onSelect={() =>
-                      go(() => navigate({ to: "/memory/$memoryName", params: { memoryName: hit.memory.memoryName } }))
-                    }
-                  >
-                    <BookmarkIcon />
-                    <span className="flex-1 truncate">{hit.memory.memoryName}</span>
-                    <span className="truncate text-xs text-faint">{hit.memory.description}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            )}
-            {(history.data?.sessions.length ?? 0) > 0 && (
-              <CommandGroup heading="Past sessions">
-                {history.data?.sessions.map((session) => (
-                  <CommandItem
-                    key={session.sessionId}
-                    value={`past ${session.sessionId}`}
-                    onSelect={() =>
-                      go(() => navigate({ to: "/sessions/$sessionId", params: { sessionId: session.sessionId } }))
-                    }
-                  >
-                    <ClockIcon />
-                    <span className="flex-1 truncate">{session.label}</span>
-                    <span className="text-xs text-faint">{session.lastActivityAt.slice(0, 10)}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            )}
-            {(shelf.data?.artifacts.length ?? 0) > 0 && (
-              <CommandGroup heading="Artifacts">
-                {shelf.data?.artifacts.map((artifact) => (
-                  <CommandItem
-                    key={artifact.artifactId}
-                    value={`artifact ${artifact.name}`}
-                    onSelect={() =>
-                      go(() => navigate({ to: "/artifacts/$name/shares", params: { name: artifact.name } }))
-                    }
-                  >
-                    <FileTextIcon />
-                    <span className="flex-1 truncate">{artifact.name}</span>
-                    <span className="text-xs text-faint">{artifact.type}</span>
-                  </CommandItem>
-                ))}
+            {query !== "" && (
+              <CommandGroup heading="Search">
+                {searches
+                  .filter((search) => search.to !== "/artifacts" || artifacts)
+                  .map((search) => (
+                    <CommandItem
+                      key={search.to}
+                      value={`search ${search.to}`}
+                      onSelect={() => go(() => navigate({ to: search.to, search: { q: query } }))}
+                    >
+                      <search.icon />
+                      <span className="flex-1 truncate">
+                        {search.label} for “{query}”
+                      </span>
+                    </CommandItem>
+                  ))}
               </CommandGroup>
             )}
           </CommandList>

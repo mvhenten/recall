@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { ExternalLinkIcon, Share2Icon } from "lucide-react";
+import { ARTIFACT_SORTS, sortKey } from "../../../src/listing";
 import { api, type Schemas, settled } from "../api";
 import type { Search } from "../app";
-import { ARTIFACT_SORTS, ListEnd, SearchBox, SortPicker, sortOf } from "../components/listing";
+import { ListEnd, SearchBox, SortPicker } from "../components/listing";
 import { EmptyState, Loading, PageHeader, Problem, Toggles } from "../components/parts";
 import { useMe } from "../components/shell";
 import { Badge } from "../components/ui/badge";
@@ -42,7 +43,7 @@ export const ArtifactsPage = () => {
               q,
               cursor,
               type: TYPES.find((one) => one === type),
-              sort: sortOf<"newest" | "name" | "largest">(ARTIFACT_SORTS, sort),
+              sort: sortKey(ARTIFACT_SORTS, sort),
             },
           },
         }),

@@ -118,7 +118,6 @@ export const EmojiField = ({
     onChange: change,
     onKeyDown: key,
     onBlur: () => setAsked(null),
-    "data-draft": "",
     role: "combobox",
     "aria-expanded": found.length > 0,
     "aria-controls": list,
@@ -136,7 +135,7 @@ export const EmojiField = ({
         <div
           id={list}
           role="listbox"
-          className="absolute bottom-full left-0 z-40 mb-2 max-h-64 w-72 overflow-y-auto rounded-[16px] bg-popover p-1.5 shadow-float"
+          className="absolute bottom-full left-0 z-40 mb-2 max-h-64 w-72 overflow-y-auto rounded-lg bg-popover p-1.5 shadow-float"
         >
           {found.map((code, index) => (
             <div
@@ -149,7 +148,7 @@ export const EmojiField = ({
                 take(code);
               }}
               className={cn(
-                "flex h-9 cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-sm",
+                "flex h-9 cursor-pointer items-center gap-2.5 rounded-sm px-2.5 text-sm",
                 index === pick && "bg-muted",
               )}
             >

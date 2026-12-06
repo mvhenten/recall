@@ -2325,6 +2325,15 @@ const linkUpsert = (db: AccountDb, input: ShareInput, setWhere: SQL | undefined)
     })
     .returning(SHARE_FIELDS);
 
+// The first link share on an artifact. artifact_shares_one_link is what makes a second one
+// impossible even under a race: a live row refuses the update and no row comes back, which is the
+// answer that asks the owner whether to replace the address already in use. A dead row is
+// overwritten, because it opens nothing.
+export const createLinkShare = async (db: AccountDb, input: ShareInput): Promise<ShareRecord | null> => {
+  const row = await linkUpsert(db, input, sql`${artifactShares.expiresAt} <= excluded.created_at`).get();
+  return row === undefined ? null : toShare(row);
+};
+
 // The replacement the owner asked for. It retires the old token the moment the new hash lands,
 // because one row holds both and the hash is the credential.
 export const replaceLinkShare = async (db: AccountDb, input: ShareInput): Promise<ShareRecord> => {

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { cacheHit, countedTokens, totalled } from "../../../src/usage";
 import { api, type Schemas, settled } from "../api";
 import { Donut, Legend, MiniBars, StackedArea, StackedBars } from "../components/charts";
 import { EmptyState, Facts, Loading, Note, PageHeader, Panel, Problem } from "../components/parts";
@@ -11,15 +12,12 @@ import {
   bandOf,
   bandsOf,
   byModel,
-  cacheHit,
   costRows,
-  counted,
   inBucket,
   modelLabel,
   type Priced,
   pricedSum,
   spent,
-  totalled,
   within,
 } from "../usage";
 
@@ -70,7 +68,7 @@ const SplitTable = ({
   }
   const rows = [...grouped.entries()]
     .map(([value, entries]) => ({ value, entries, all: totalled(entries) }))
-    .sort((left, right) => counted(right.all) - counted(left.all));
+    .sort((left, right) => countedTokens(right.all) - countedTokens(left.all));
   return (
     <Table>
       <TableHeader>
@@ -84,7 +82,7 @@ const SplitTable = ({
         {rows.map((row) => (
           <TableRow key={row.value}>
             <TableCell className="wrap-anywhere">{row.value === "" ? "global" : labelled(names, row.value)}</TableCell>
-            <TableCell className="text-right tabular-nums">{tokens(counted(row.all))}</TableCell>
+            <TableCell className="text-right tabular-nums">{tokens(countedTokens(row.all))}</TableCell>
             <TableCell className="text-right tabular-nums">{pricedSum(row.entries)}</TableCell>
           </TableRow>
         ))}
@@ -99,7 +97,7 @@ const Unpriced = ({ models }: { models: Priced[] }) => {
   const one = missing.length === 1;
   return (
     <Note tone="warn">
-      {tokens(missing.reduce((sum, model) => sum + counted(model), 0))} tokens carry no price:{" "}
+      {tokens(missing.reduce((sum, model) => sum + countedTokens(model), 0))} tokens carry no price:{" "}
       {missing.map((model) => model.model).join(", ")} {one ? "has" : "have"} no entry in the price table, so{" "}
       {one ? "its" : "their"} tokens are counted and {one ? "its" : "their"} cost is left out rather than guessed.
     </Note>
@@ -252,7 +250,7 @@ export const StatsPage = () => {
                       />
                       {modelLabel(model.model)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{tokens(counted(model))}</TableCell>
+                    <TableCell className="text-right tabular-nums">{tokens(countedTokens(model))}</TableCell>
                     <TableCell className="text-right tabular-nums">
                       {model.cost === null ? "unpriced" : dollars(model.cost)}
                     </TableCell>

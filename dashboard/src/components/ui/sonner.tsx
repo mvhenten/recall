@@ -8,7 +8,7 @@ export const Toaster = () => {
       theme={resolved}
       position="bottom-right"
       toastOptions={{
-        classNames: { toast: "!rounded-[14px] !bg-foreground !text-background !border-0 !shadow-float" },
+        classNames: { toast: "!rounded-md !bg-foreground !text-background !border-0 !shadow-float" },
       }}
     />
   );

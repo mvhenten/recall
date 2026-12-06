@@ -22,7 +22,8 @@ const MAIN = "main";
 
 const Transcript = ({ sessionId, file, running }: { sessionId: string; file: string; running: boolean }) => {
   const box = useRef<HTMLElement>(null);
-  const { state, loadEarlier, seenFoot } = useTranscript(sessionId, file, running, box);
+  const state = useTranscript(sessionId, file, running, box);
+  const { loadEarlier, seenFoot } = state;
   const listing = state.listing;
   const gaps = listing === null ? { records: 0, places: 0 } : gapsInSpans(listing);
   return (
@@ -45,7 +46,7 @@ const Transcript = ({ sessionId, file, running }: { sessionId: string; file: str
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the transcript scrolls on its own
         tabIndex={0}
         aria-label="Transcript"
-        className="max-h-[72vh] overflow-y-auto rounded-[18px] bg-card p-5 shadow-soft sm:p-7"
+        className="max-h-[72vh] overflow-y-auto rounded-lg bg-card p-5 shadow-soft sm:p-7"
         onScroll={(event) => {
           if (event.currentTarget.scrollTop < 240 && !state.through) void loadEarlier();
           seenFoot();
@@ -62,10 +63,7 @@ const Transcript = ({ sessionId, file, running }: { sessionId: string; file: str
           {state.turns.map(({ key, turn }) => (
             <li
               key={key}
-              className={cn(
-                "grid gap-1.5",
-                turn.speaker === "user" && "tint rounded-[16px] px-4 py-3 [--c:var(--accent)]",
-              )}
+              className={cn("grid gap-1.5", turn.speaker === "user" && "tint rounded-lg px-4 py-3 [--c:var(--accent)]")}
             >
               <p className="text-xs text-faint">
                 {turn.speaker === "user" ? "you" : "claude"}
@@ -81,7 +79,7 @@ const Transcript = ({ sessionId, file, running }: { sessionId: string; file: str
       {state.failure !== "" ? (
         <Note tone="bad">
           {state.failure}{" "}
-          <Button variant="link" size="sm" onClick={() => void loadEarlier()}>
+          <Button variant="link" size="sm" onClick={state.retry}>
             Try again
           </Button>
         </Note>

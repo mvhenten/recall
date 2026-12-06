@@ -29,7 +29,6 @@ const Fields = ({
           value={entry.label}
           placeholder={entry.value}
           aria-label={`Name for ${entry.value}`}
-          data-draft=""
           onChange={(event) => edit(kind, entry.value, event.target.value)}
         />
       </div>

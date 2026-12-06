@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
+import { HISTORY_SORTS, sortKey } from "../../../src/listing";
 import { api, type Schemas, settled } from "../api";
 import type { Search } from "../app";
-import { HISTORY_SORTS, ListEnd, SearchBox, SortPicker, sortOf } from "../components/listing";
+import { ListEnd, SearchBox, SortPicker } from "../components/listing";
 import { EmptyState, Eyebrow, Loading, PageHeader, Problem, Toggles } from "../components/parts";
 import { Focus } from "../components/session-card";
 import { Badge } from "../components/ui/badge";
@@ -59,7 +60,7 @@ export const HistoryPage = () => {
     queryFn: () =>
       settled(
         api.GET("/dashboard/api/v2/history/sessions", {
-          params: { query: { q, host, repo, cursor, sort: sortOf<"newest" | "agent">(HISTORY_SORTS, sort) } },
+          params: { query: { q, host, repo, cursor, sort: sortKey(HISTORY_SORTS, sort) } },
         }),
       ),
   });
@@ -129,7 +130,7 @@ export const HistoryPage = () => {
                       <Link
                         to="/sessions/$sessionId"
                         params={{ sessionId: session.sessionId }}
-                        className="grid gap-1 rounded-[14px] px-4 py-3.5 hover:bg-muted/60 md:grid-cols-[110px_minmax(0,1fr)_auto] md:gap-5"
+                        className="grid gap-1 rounded-md px-4 py-3.5 hover:bg-muted/60 md:grid-cols-[110px_minmax(0,1fr)_auto] md:gap-5"
                       >
                         <span className="text-sm text-faint tabular-nums">
                           {clock(session.startedAt)}–{clock(session.lastActivityAt)}

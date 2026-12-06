@@ -38,7 +38,7 @@ export const EmptyState = ({ headline, hint, action }: { headline: string; hint:
 );
 
 export const Note = ({ children, tone = "faint" }: { children: ReactNode; tone?: Tone }) => (
-  <p className="tint rounded-[12px] px-3.5 py-2.5 text-sm" style={{ "--c": `var(--${tone})` } as React.CSSProperties}>
+  <p className="tint rounded-md px-3.5 py-2.5 text-sm" style={{ "--c": `var(--${tone})` } as React.CSSProperties}>
     {children}
   </p>
 );
@@ -47,7 +47,7 @@ export const Note = ({ children, tone = "faint" }: { children: ReactNode; tone?:
 // since only a fresh navigation goes back through Access.
 export const Problem = ({ error }: { error: unknown }) => {
   const failure = error instanceof ApiFailure ? error : null;
-  const lapsed = failure !== null && signedOut(failure.status, failure.message);
+  const lapsed = failure !== null && signedOut(failure.status);
   return (
     <Card role="alert" className="max-w-2xl">
       <CardContent className="pt-6">
@@ -69,8 +69,8 @@ export const Problem = ({ error }: { error: unknown }) => {
 export const Loading = () => (
   <div className="grid gap-4" aria-busy="true">
     <Skeleton className="h-9 w-64" />
-    <Skeleton className="h-32 w-full rounded-[18px]" />
-    <Skeleton className="h-32 w-full rounded-[18px]" />
+    <Skeleton className="h-32 w-full rounded-lg" />
+    <Skeleton className="h-32 w-full rounded-lg" />
   </div>
 );
 

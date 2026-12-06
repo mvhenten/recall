@@ -5,6 +5,7 @@ import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { ApiFailure, api, type Schemas, settled } from "../api";
 import { EmptyState, Eyebrow, Loading, Note, PageHeader, Panel, Problem } from "../components/parts";
+import { useMe } from "../components/shell";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
@@ -14,7 +15,7 @@ import { TYPE_TONE } from "./artifacts";
 
 type Share = Schemas["ArtifactShare"];
 
-type Minted = { address: string; recipient: string | null; expiresAt: number };
+type Minted = { shareId: string; address: string; recipient: string | null; expiresAt: number };
 
 // A share's address exists on the one answer that mints it: storage keeps a link's hash and
 // nothing else. The page shows it until the reader leaves, and says so.
@@ -26,7 +27,7 @@ const MintedAddress = ({ minted }: { minted: Minted }) => (
       {day(minted.expiresAt)}. This page cannot show the link again.
     </p>
     <div className="flex flex-wrap items-center gap-2">
-      <code className="min-w-0 flex-1 rounded-[12px] bg-card px-3 py-2 font-mono text-xs break-all text-foreground select-all">
+      <code className="min-w-0 flex-1 rounded-md bg-card px-3 py-2 font-mono text-xs break-all text-foreground select-all">
         {minted.address}
       </code>
       <Button
@@ -43,7 +44,9 @@ const MintedAddress = ({ minted }: { minted: Minted }) => (
 
 const who = (share: Share): string => (share.mode === "link" ? "Anyone with the link" : share.address);
 
-const Manage = ({ name, held }: { name: string; held: Schemas["ArtifactShares"] }) => {
+// A link is created only where none is live, so a page drawn before another tab minted one never
+// retires it unasked; replacing one is a second, explicit step.
+const Manage = ({ name, held, sharing }: { name: string; held: Schemas["ArtifactShares"]; sharing: boolean }) => {
   const client = useQueryClient();
   const [minted, setMinted] = useState<Minted | null>(null);
   const [email, setEmail] = useState("");
@@ -59,7 +62,9 @@ const Manage = ({ name, held }: { name: string; held: Schemas["ArtifactShares"] 
       settled(api.POST("/dashboard/api/v2/artifacts/{name}/shares", { params: { path: { name } }, body })),
     onSuccess: (made) => {
       if ("share" in made) {
+        setAsking(null);
         setMinted({
+          shareId: made.share.shareId,
           address: made.address,
           recipient: made.share.mode === "email" ? made.share.address : null,
           expiresAt: made.share.expiresAt,
@@ -70,7 +75,14 @@ const Manage = ({ name, held }: { name: string; held: Schemas["ArtifactShares"] 
         "renewed" in made && made.renewed ? "That address already held a share, so its expiry moved instead." : "",
       );
     },
-    onError: refused,
+    onError: (error, body) => {
+      // Another tab minted the link this page did not draw: the owner says whether to replace it.
+      if (error instanceof ApiFailure && error.status === 409 && body.mode === "link") {
+        setAsking("relink");
+        return client.invalidateQueries({ queryKey: ["shares", name] });
+      }
+      refused(error);
+    },
   });
   const extend = useMutation({
     mutationFn: (one: Share) =>
@@ -98,7 +110,10 @@ const Manage = ({ name, held }: { name: string; held: Schemas["ArtifactShares"] 
       settled(
         api.DELETE("/dashboard/api/v2/artifacts/{name}/shares", { params: { path: { name }, query: { all: true } } }),
       ),
-    onSuccess: () => refresh(`Every share on ${name} is revoked.`),
+    onSuccess: () => {
+      setMinted(null);
+      return refresh(`Every share on ${name} is revoked.`);
+    },
     onError: refused,
   });
   const uninvite = useMutation({
@@ -204,59 +219,66 @@ const Manage = ({ name, held }: { name: string; held: Schemas["ArtifactShares"] 
           </Panel>
         )}
       </div>
-      <aside className="grid gap-5 lg:sticky lg:top-9">
-        <Panel title="Share by link" description="Anyone holding the address opens it, with no sign-in">
-          {link === undefined ? (
-            <Button
-              className="justify-self-start"
-              onClick={() => share.mutate({ mode: "link" })}
-              disabled={share.isPending}
-            >
-              <LinkIcon />
-              Create a link
-            </Button>
-          ) : asking === "relink" ? (
-            <div className="grid gap-3">
-              <Note tone="warn">A new link retires the one in use: whoever holds the old address loses it.</Note>
-              <div className="flex gap-2">
-                <Button onClick={() => share.mutate({ mode: "link" })} disabled={share.isPending}>
-                  Replace the link
-                </Button>
-                <Button variant="ghost" onClick={() => setAsking(null)}>
-                  Keep it
-                </Button>
+      {sharing ? (
+        <aside className="grid gap-5 lg:sticky lg:top-9">
+          <Panel title="Share by link" description="Anyone holding the address opens it, with no sign-in">
+            {link === undefined ? (
+              <Button
+                className="justify-self-start"
+                onClick={() => share.mutate({ mode: "link", replace: false })}
+                disabled={share.isPending}
+              >
+                <LinkIcon />
+                Create a link
+              </Button>
+            ) : asking === "relink" ? (
+              <div className="grid gap-3">
+                <Note tone="warn">A new link retires the one in use: whoever holds the old address loses it.</Note>
+                <div className="flex gap-2">
+                  <Button onClick={() => share.mutate({ mode: "link", replace: true })} disabled={share.isPending}>
+                    Replace the link
+                  </Button>
+                  <Button variant="ghost" onClick={() => setAsking(null)}>
+                    Keep it
+                  </Button>
+                </div>
               </div>
-            </div>
-          ) : (
-            <Button variant="outline" className="justify-self-start" onClick={() => setAsking("relink")}>
-              Make a new link
-            </Button>
-          )}
-        </Panel>
-        <Panel title="Share with an email" description="Only that address opens it, after a one-time PIN">
-          <form onSubmit={submitEmail} className="flex flex-wrap gap-2">
-            <Input
-              type="email"
-              required
-              className="min-w-0 flex-1"
-              value={email}
-              placeholder="name@example.com"
-              aria-label="Email address"
-              data-draft=""
-              onChange={(event) => setEmail(event.target.value)}
-            />
-            <Button type="submit" disabled={share.isPending}>
-              Share
-            </Button>
-          </form>
-        </Panel>
-      </aside>
+            ) : (
+              <Button variant="outline" className="justify-self-start" onClick={() => setAsking("relink")}>
+                Make a new link
+              </Button>
+            )}
+          </Panel>
+          <Panel title="Share with an email" description="Only that address opens it, after a one-time PIN">
+            <form onSubmit={submitEmail} className="flex flex-wrap gap-2">
+              <Input
+                type="email"
+                required
+                className="min-w-0 flex-1"
+                value={email}
+                placeholder="name@example.com"
+                aria-label="Email address"
+                onChange={(event) => setEmail(event.target.value)}
+              />
+              <Button type="submit" disabled={share.isPending}>
+                Share
+              </Button>
+            </form>
+          </Panel>
+        </aside>
+      ) : (
+        <Note>
+          This recall shares no artifacts: its deployment binds no share audience, so no link or email share can be
+          made. Invites still work through the API, the CLI and the tools.
+        </Note>
+      )}
     </div>
   );
 };
 
 export const SharesPage = () => {
   const { name = "" } = useParams({ strict: false });
+  const me = useMe();
   const artifact = useQuery({
     queryKey: ["artifact", name],
     queryFn: () => settled(api.GET("/dashboard/api/v2/artifacts/{name}", { params: { path: { name } } })),
@@ -305,7 +327,7 @@ export const SharesPage = () => {
       ) : listed.data === undefined ? (
         <Loading />
       ) : (
-        <Manage name={name} held={listed.data} />
+        <Manage key={name} name={name} held={listed.data} sharing={me.data?.sharing === true} />
       )}
     </>
   );
