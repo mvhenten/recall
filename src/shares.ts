@@ -9,6 +9,8 @@ export type ShareMode = (typeof shareModes)[number];
 // FILE_SEGMENT, so a name occupies no position a route occupies and a file path occupies none
 // either: the guarantee is the addressing's, not the name grammar's.
 export const ARTIFACT_PREFIX = "/a";
+
+export const artifactBase = (name: string): string => `${ARTIFACT_PREFIX}/${encodeURIComponent(name)}`;
 export const SHARE_LINK_PREFIX = "/link";
 export const SHARE_EMAIL_PREFIX = "/email";
 export const FILE_SEGMENT = "f";
