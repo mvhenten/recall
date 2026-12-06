@@ -29,7 +29,13 @@ const storeOf = (userId: string) => env.TENANT.get(env.TENANT.idFromName(userId)
 const inStore = <T>(userId: string, read: (db: TenantDb) => Promise<T>): Promise<T> =>
   runInDurableObject(storeOf(userId), (_instance, state) => read(tenantStoreOf(state.storage)));
 
-const caller = (userId: string) => ({ userId, deviceId: "device-1", name: "laptop", host: "laptop" });
+const caller = (userId: string) => ({
+  userId,
+  deviceId: "device-1",
+  name: "laptop",
+  host: "laptop",
+  via: { kind: "device" as const },
+});
 
 const session = {
   host: "laptop",
