@@ -106,6 +106,8 @@ describe("usage tools", () => {
       costIsFloor: true,
       unpricedModels: ["glm-5.3"],
       turns: 4,
+      estimatedTurnMs: 0,
+      openMs: DAY_TWO - DAY_ONE - 1_000,
     });
     expect(report.buckets.map((bucket) => [bucket.bucket, bucket.cost, bucket.turns])).toEqual([
       ["2026-11-01", 10.75, 2],

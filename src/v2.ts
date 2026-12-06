@@ -205,6 +205,8 @@ export const pastSessionView = (session: PastSession, labels: Labels): V2PastSes
   branch: session.branch,
   startedAt: isoOf(session.startedAt),
   lastActivityAt: isoOf(session.lastActivityAt),
+  estimatedTurnMs: session.estimatedTurnMs,
+  openMs: session.openMs,
   prompts: session.prompts,
   focus: session.focus,
   running: session.running,

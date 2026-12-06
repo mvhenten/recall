@@ -14,7 +14,7 @@ import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { EmojiText } from "../emoji";
-import { age, cost, labelled, moment, plural, repoAtBranch, sizeText, tokens } from "../format";
+import { age, cost, labelled, moment, plural, repoAtBranch, sessionDuration, sizeText, tokens } from "../format";
 import { cn } from "../lib";
 import { MAX_MESSAGE_BYTES } from "../limits";
 import { useTranscript } from "../transcript";
@@ -164,6 +164,9 @@ export const SessionPage = () => {
     { name: "Scope", value: repoAtBranch(session.repo, session.branch) },
     { name: "Directory", value: <span className="font-mono text-xs">{session.cwd}</span> },
     { name: "Started", value: `${moment(started)}, ${age(started, now)} ago` },
+    session.openMs === null
+      ? { name: "Estimated time in turns", value: `~${sessionDuration(session.estimatedTurnMs ?? 0)}` }
+      : { name: "Open time", value: sessionDuration(session.openMs) },
     { name: "Prompts", value: String(session.prompts) },
     { name: "Session id", value: <span className="font-mono text-xs">{session.sessionId}</span> },
   ];

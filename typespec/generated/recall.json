@@ -387,11 +387,63 @@
         "current"
       ]
     },
+    "SessionTime": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "SessionTime.json",
+      "type": "object",
+      "properties": {
+        "estimatedTurnMs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Estimated time in turns, in milliseconds. Null when there is no archived transcript."
+        },
+        "openMs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Open time: no archived transcript. In milliseconds, or null when the transcript is archived."
+        }
+      },
+      "required": ["estimatedTurnMs", "openMs"]
+    },
     "PastSession": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "PastSession.json",
       "type": "object",
       "properties": {
+        "estimatedTurnMs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Estimated time in turns, in milliseconds. Null when there is no archived transcript."
+        },
+        "openMs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Open time: no archived transcript. In milliseconds, or null when the transcript is archived."
+        },
         "sessionId": {
           "type": "string",
           "minLength": 1
@@ -439,6 +491,8 @@
         }
       },
       "required": [
+        "estimatedTurnMs",
+        "openMs",
         "sessionId",
         "name",
         "agentName",
@@ -638,6 +692,22 @@
       ],
       "description": "A reading over several models. `cost` is null where none of them carries a price,\n`costIsFloor` marks a mix of priced and unpriced models, and `unpricedModels` names the ones\nleft out of the money."
     },
+    "UsageTime": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "UsageTime.json",
+      "type": "object",
+      "properties": {
+        "estimatedTurnMs": {
+          "type": "integer",
+          "description": "Estimated time in turns, in milliseconds."
+        },
+        "openMs": {
+          "type": "integer",
+          "description": "Open time: no archived transcript. In milliseconds."
+        }
+      },
+      "required": ["estimatedTurnMs", "openMs"]
+    },
     "UsageTotals": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "UsageTotals.json",
@@ -681,6 +751,14 @@
             "type": "string"
           }
         },
+        "estimatedTurnMs": {
+          "type": "integer",
+          "description": "Estimated time in turns, in milliseconds."
+        },
+        "openMs": {
+          "type": "integer",
+          "description": "Open time: no archived transcript. In milliseconds."
+        },
         "turns": {
           "type": "integer"
         }
@@ -695,6 +773,8 @@
         "cost",
         "costIsFloor",
         "unpricedModels",
+        "estimatedTurnMs",
+        "openMs",
         "turns"
       ]
     },
@@ -806,6 +886,14 @@
             "type": "string"
           }
         },
+        "estimatedTurnMs": {
+          "type": "integer",
+          "description": "Estimated time in turns, in milliseconds."
+        },
+        "openMs": {
+          "type": "integer",
+          "description": "Open time: no archived transcript. In milliseconds."
+        },
         "turns": {
           "type": "integer"
         },
@@ -823,6 +911,8 @@
         "cost",
         "costIsFloor",
         "unpricedModels",
+        "estimatedTurnMs",
+        "openMs",
         "turns",
         "repo"
       ]
@@ -930,6 +1020,28 @@
             "type": "string"
           }
         },
+        "estimatedTurnMs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Estimated time in turns, in milliseconds. Null when there is no archived transcript."
+        },
+        "openMs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Open time: no archived transcript. In milliseconds, or null when the transcript is archived."
+        },
         "sessionId": {
           "type": "string"
         },
@@ -985,6 +1097,8 @@
         "cost",
         "costIsFloor",
         "unpricedModels",
+        "estimatedTurnMs",
+        "openMs",
         "sessionId",
         "name",
         "agentName",
@@ -3747,22 +3861,46 @@
       },
       "required": ["entries", "atRisk", "total"]
     },
-    "RepoHours": {
+    "SessionHours": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "RepoHours.json",
+      "$id": "SessionHours.json",
       "type": "object",
       "properties": {
-        "repo": {
-          "type": "string"
+        "estimatedTurnMs": {
+          "type": "integer",
+          "description": "Estimated time in turns, in milliseconds."
         },
-        "ms": {
-          "type": "integer"
+        "openMs": {
+          "type": "integer",
+          "description": "Open time: no archived transcript. In milliseconds."
         },
         "sessions": {
           "type": "integer"
         }
       },
-      "required": ["repo", "ms", "sessions"]
+      "required": ["estimatedTurnMs", "openMs", "sessions"]
+    },
+    "RepoHours": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "RepoHours.json",
+      "type": "object",
+      "properties": {
+        "estimatedTurnMs": {
+          "type": "integer",
+          "description": "Estimated time in turns, in milliseconds."
+        },
+        "openMs": {
+          "type": "integer",
+          "description": "Open time: no archived transcript. In milliseconds."
+        },
+        "sessions": {
+          "type": "integer"
+        },
+        "repo": {
+          "type": "string"
+        }
+      },
+      "required": ["estimatedTurnMs", "openMs", "sessions", "repo"]
     },
     "RhythmCell": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3824,6 +3962,12 @@
             "$ref": "RepoHours.json"
           }
         },
+        "fortnightTotal": {
+          "$ref": "SessionHours.json"
+        },
+        "allTimeTotal": {
+          "$ref": "SessionHours.json"
+        },
         "rhythm": {
           "type": "array",
           "items": {
@@ -3831,7 +3975,18 @@
           }
         }
       },
-      "required": ["fortnight", "usage", "monthly", "working", "stale", "repos", "allTime", "rhythm"],
+      "required": [
+        "fortnight",
+        "usage",
+        "monthly",
+        "working",
+        "stale",
+        "repos",
+        "allTime",
+        "fortnightTotal",
+        "allTimeTotal",
+        "rhythm"
+      ],
       "description": "What the Insights tab draws: the fortnight by day, every month on record, and the memory and repository readings."
     },
     "LiveTally": {

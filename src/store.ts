@@ -100,11 +100,14 @@ import {
   type PastSession,
   PEEK_HISTORY,
   type Peek,
+  type RepoHours,
   type SaveInput,
   SESSION_TTL_MS,
   type Session,
+  type SessionHours,
   type SessionInput,
   type SessionSpend,
+  type SessionTime,
   type SessionUsage,
   type SessionUsageQuery,
   STALE_AFTER_DAYS,
@@ -112,12 +115,13 @@ import {
   type StatsWindows,
   sessionHandle,
   type TokenCounts,
+  TURN_GAP_MS,
   USAGE_MONTH_DAYS,
   USAGE_RETENTION_MS,
   type UsageInput,
   type UsagePeriod,
   type UsageQuery,
-  type UsageRow,
+  type UsageReading,
   type UsageSplitField,
   usageDay,
   usageDayStart,
@@ -791,7 +795,7 @@ interface PastSessionRow {
   running: number;
 }
 
-const toPastSession = (row: PastSessionRow): PastSession => ({
+const toPastSession = (row: PastSessionRow, { estimatedTurnMs, openMs }: SessionTime): PastSession => ({
   sessionId: row.sessionId,
   name: sessionHandle(row.deviceName, row.sessionId),
   agentName: row.agentName,
@@ -804,7 +808,21 @@ const toPastSession = (row: PastSessionRow): PastSession => ({
   prompts: row.prompts,
   focus: { first: row.focusFirst, latest: row.focusLatest },
   running: row.running === 1,
+  estimatedTurnMs,
+  openMs,
 });
+
+const timedSessions = (db: TenantDb, userId: string, rows: PastSessionRow[], window: TimeWindow): PastSession[] => {
+  if (rows.length === 0) return [];
+  const time = new Map(
+    sessionTime(db, userId, { ids: rows.map((row) => row.sessionId) }, [window]).map((row) => [row.sessionId, row]),
+  );
+  return rows.map((row) => {
+    const measured = time.get(row.sessionId);
+    if (measured === undefined) throw new Error(`session ${row.sessionId} has no time row`);
+    return toPastSession(row, measured);
+  });
+};
 
 // session_history_by_activity and session_history_by_agent_name in that order.
 const HISTORY_ORDERS: Record<string, Order<PastSession>> = {
@@ -847,7 +865,7 @@ export const listSessionHistory = async (
     .orderBy(...order.by)
     .limit(input.limit + 1)
     .all();
-  const found = results.slice(0, input.limit).map(toPastSession);
+  const found = timedSessions(db, userId, results.slice(0, input.limit), { since: 0, until: now });
   const last = found.at(-1);
   const nextCursor = results.length > input.limit && last ? encodeCursor(...order.cursorOf(last)) : "";
   return { sessions: found, nextCursor };
@@ -876,7 +894,10 @@ export const searchSessionHistory = async (
     .orderBy(sql`bm25(${sessionHistoryFts})`)
     .limit(limit + 1)
     .all();
-  return { sessions: results.slice(0, limit).map(toPastSession), cut: results.length > limit };
+  return {
+    sessions: timedSessions(db, userId, results.slice(0, limit), { since: 0, until: now }),
+    cut: results.length > limit,
+  };
 };
 
 const SESSION_IDS_PAGE = 100;
@@ -927,12 +948,12 @@ const HANDLE_SCAN = 500;
 
 // One session, by any of the three things that name it: its Claude Code session id, the name the
 // harness gave it, or the handle `recall send` addresses it by.
-export const findSession = async (
+export const findSessionRow = (
   db: TenantDb,
   userId: string,
   target: string,
   now: number,
-): Promise<FoundSession | null> => {
+): { row: PastSessionRow; matches: number } | null => {
   const gone = now - SESSION_TTL_MS;
   const found = pastSessionsFrom(db, gone)
     .where(
@@ -963,7 +984,7 @@ export const findSession = async (
     .orderBy(desc(found.lastActivityAt), desc(found.sessionId))
     .limit(1)
     .get();
-  if (named !== undefined) return { session: toPastSession(named), matches: named.matches };
+  if (named !== undefined) return { row: named, matches: named.matches };
   // A handle is a device name, a dash and the head of a session id, and the device name may hold
   // dashes of its own; the last dash is the one that splits them.
   const dash = target.lastIndexOf("-");
@@ -975,7 +996,20 @@ export const findSession = async (
     .all();
   const matched = results.filter((row) => sessionHandle(row.deviceName, row.sessionId) === target);
   const row = matched[0];
-  return row ? { session: toPastSession(row), matches: matched.length } : null;
+  return row ? { row, matches: matched.length } : null;
+};
+
+export const findSession = async (
+  db: TenantDb,
+  userId: string,
+  target: string,
+  now: number,
+): Promise<FoundSession | null> => {
+  const found = findSessionRow(db, userId, target, now);
+  if (found === null) return null;
+  const [session] = timedSessions(db, userId, [found.row], { since: 0, until: now });
+  if (session === undefined) throw new Error(`session ${found.row.sessionId} has no history row`);
+  return { session, matches: found.matches };
 };
 
 export const describeSessions = async (
@@ -987,7 +1021,9 @@ export const describeSessions = async (
   const results = pastSessionsFrom(db, now - SESSION_TTL_MS)
     .where(and(eq(sessionHistory.userId, userId), sql`${sessionHistory.sessionId} IN ${jsonEach(sessionIds)}`))
     .all();
-  return new Map(results.map((row) => [row.sessionId, toPastSession(row)]));
+  return new Map(
+    timedSessions(db, userId, results, { since: 0, until: now }).map((session) => [session.sessionId, session]),
+  );
 };
 
 // The name the harness gave a session, learned from the head of its own transcript. It is written
@@ -1186,28 +1222,100 @@ const sessionsPerDay = (db: TenantTx, userId: string, since: number) => {
     .orderBy(day);
 };
 
-// A session that opened before the window or runs past its end only lends the stretch that falls
-// inside it, so a months-old session touching a repo yesterday cannot donate its whole life to the
-// fortnight. Overlapping sessions still each count their own stretch: this is session time, not
-// wall-clock time, and the page says so. The all-time ranking passes since 0, which leaves the clip
-// at now and nothing else.
-const repoHours = (db: TenantTx, userId: string, since: number, until: number, limit: number) => {
-  const ms = sql<number>`SUM(MAX(MIN(${sessionHistory.lastActivityAt}, ${until})
-    - MAX(${sessionHistory.startedAt}, ${since}), 0))`;
-  return db
-    .select({ repo: sessionHistory.repo, ms, sessions: count() })
-    .from(sessionHistory)
-    .where(
-      and(
-        eq(sessionHistory.userId, userId),
-        gte(sessionHistory.lastActivityAt, since),
-        lte(sessionHistory.startedAt, until),
-      ),
+type TimeWindow = Pick<DayBounds, "since" | "until">;
+
+const timeWindow = (window: DayBounds | null, now: number): TimeWindow =>
+  window === null
+    ? { since: 0, until: now }
+    : { since: window.since, until: window.to === usageDay(now) ? now : window.until };
+
+type TimeSessions = { ids: string[] } | { repo: string | null };
+type SessionTimeRow = SessionTime & { sessionId: string; repo: string; window: number; inWindow: number };
+
+const timeOverlap = (since: number, until: number) =>
+  sql`${sessionHistory.lastActivityAt} >= ${since - TURN_GAP_MS}
+    AND ${sessionHistory.startedAt} <= ${until + TURN_GAP_MS}`;
+
+// Both chunk tables are probed once per selected session. The outer bounds keep every step
+// that could overlap any window, and the sums share the resulting order of moments.
+const sessionTime = (tx: TenantDb | TenantTx, userId: string, sessions: TimeSessions, windows: TimeWindow[]) => {
+  const since = Math.min(...windows.map((window) => window.since));
+  const until = Math.max(...windows.map((window) => window.until));
+  const range = sql`${since - TURN_GAP_MS} AND ${until + TURN_GAP_MS}`;
+  const byId = "ids" in sessions;
+  const bounds = sql.join(
+    windows.map((window, index) => sql`(${index}, ${window.since}, ${window.until})`),
+    sql`, `,
+  );
+  return tx.all<SessionTimeRow>(sql`
+    WITH windows (id, since, until) AS (VALUES ${bounds}),
+    chosen AS MATERIALIZED (
+      SELECT h.user_id, h.session_id, h.repo, h.started_at, h.last_activity_at,
+             EXISTS (SELECT 1 FROM session_records AS r
+                     WHERE r.user_id = h.user_id AND r.session_id = h.session_id
+                       AND r.file = 'main' AND r.next_ordinal > 0) AS archived
+      FROM session_history AS h ${byId ? sql`` : sql`INDEXED BY session_history_by_activity`}
+      WHERE h.user_id = ${userId}
+        AND ${
+          byId
+            ? sql`h.session_id IN ${jsonEach(sessions.ids)}`
+            : sql`h.last_activity_at >= ${since - TURN_GAP_MS} AND h.started_at <= ${until + TURN_GAP_MS}
+                 ${sessions.repo === null ? sql`` : sql`AND h.repo = ${sessions.repo}`}`
+        }
+    ),
+    moments AS (
+      SELECT c.session_id, c.at, c.speaker
+      FROM chosen AS h CROSS JOIN session_chunks AS c INDEXED BY session_chunks_by_time
+      WHERE h.archived AND c.user_id = h.user_id AND c.session_id = h.session_id AND c.at BETWEEN ${range}
+      UNION ALL
+      SELECT c.session_id, c.at, c.speaker
+      FROM chosen AS h CROSS JOIN session_open_chunks AS c
+      WHERE h.archived AND c.user_id = h.user_id AND c.session_id = h.session_id AND c.at BETWEEN ${range}
+    ),
+    steps AS (
+      SELECT session_id, at, speaker,
+             LAG(at) OVER (PARTITION BY session_id ORDER BY at, speaker = 'model') AS prev
+      FROM moments
+    ),
+    turn_time AS (
+      SELECT s.session_id, w.id, SUM(MAX(MIN(s.at, w.until) - MAX(s.prev, w.since), 0)) AS ms
+      FROM steps AS s CROSS JOIN windows AS w
+      WHERE s.speaker = 'model' AND s.at - s.prev <= ${TURN_GAP_MS}
+      GROUP BY s.session_id, w.id
     )
-    .groupBy(sessionHistory.repo)
-    .orderBy(desc(ms), asc(sessionHistory.repo))
-    .limit(limit);
+    SELECT h.session_id AS sessionId, h.repo, w.id AS window,
+           CASE WHEN h.archived THEN COALESCE(t.ms, 0) END AS estimatedTurnMs,
+           CASE WHEN NOT h.archived THEN MAX(MIN(h.last_activity_at, w.until) - MAX(h.started_at, w.since), 0)
+           END AS openMs,
+           CASE WHEN h.archived THEN
+             h.last_activity_at >= w.since - ${TURN_GAP_MS} AND h.started_at <= w.until + ${TURN_GAP_MS}
+           ELSE h.last_activity_at >= w.since AND h.started_at <= w.until END AS inWindow
+    FROM chosen AS h CROSS JOIN windows AS w
+    LEFT JOIN turn_time AS t ON t.session_id = h.session_id AND t.id = w.id
+  `);
 };
+
+const repoHours = (rows: SessionTimeRow[], window: number) => {
+  const repos = new Map<string, RepoHours>();
+  const total: SessionHours = { estimatedTurnMs: 0, openMs: 0, sessions: 0 };
+  for (const row of rows) {
+    if (row.window !== window || !row.inWindow) continue;
+    const repo = repos.get(row.repo) ?? { repo: row.repo, estimatedTurnMs: 0, openMs: 0, sessions: 0 };
+    const estimated = row.estimatedTurnMs ?? 0;
+    const open = row.openMs ?? 0;
+    repo.estimatedTurnMs += estimated;
+    repo.openMs += open;
+    repo.sessions++;
+    repos.set(row.repo, repo);
+    total.estimatedTurnMs += estimated;
+    total.openMs += open;
+    total.sessions++;
+  }
+  return { repos: [...repos.values()], total };
+};
+
+const topRepos = (repos: RepoHours[]): RepoHours[] =>
+  repos.sort((a, b) => b.estimatedTurnMs - a.estimatedTurnMs || (a.repo < b.repo ? -1 : 1)).slice(0, REPO_BAR_COUNT);
 
 const rhythm = (db: TenantTx, userId: string, since: number) => {
   const weekday = sql<number>`CAST(strftime('%w', ${sessionHistory.startedAt} / 1000, 'unixepoch') AS INTEGER)`;
@@ -1303,44 +1411,47 @@ export const readStats = async (db: TenantDb, userId: string, windows: StatsWind
     };
   });
 
-// Every repository the rollup holds a reading for, which is what a repo filter is resolved
-// against: the connector is told a name a person uses and has to find the tag it was recorded as.
+// A repo can have transcript or open time without a token rollup.
 export const usageRepos = async (db: TenantDb, userId: string): Promise<string[]> =>
-  db
-    .selectDistinct({ repo: usageDaily.repo })
-    .from(usageDaily)
-    .where(eq(usageDaily.userId, userId))
-    .orderBy(asc(usageDaily.repo))
+  union(
+    db.select({ repo: usageDaily.repo }).from(usageDaily).where(eq(usageDaily.userId, userId)),
+    db.select({ repo: sessionHistory.repo }).from(sessionHistory).where(eq(sessionHistory.userId, userId)),
+  )
+    .orderBy(sql`repo`)
     .all()
     .map((row) => row.repo);
 
 // The usage tools read the same rollup the stats page draws, under a window, a grain and a repo
 // the caller names rather than the fixed windows the page holds. The rows come back per bucket,
 // repo and model, and the caller folds them into whichever breakdown it is answering.
-export const readUsage = async (db: TenantDb, userId: string, query: UsageQuery): Promise<UsageRow[]> => {
-  const bucket = BUCKETS[query.period];
-  const results = db
-    .select({
-      bucket,
-      repo: usageDaily.repo,
-      provider: usageDaily.provider,
-      model: usageDaily.model,
-      ...countSums(usageDaily),
-    })
-    .from(usageDaily)
-    .where(
-      and(
-        eq(usageDaily.userId, userId),
-        gte(usageDaily.day, query.window.from),
-        lte(usageDaily.day, query.window.to),
-        query.repo === null ? undefined : eq(usageDaily.repo, query.repo),
-      ),
-    )
-    .groupBy(bucket, usageDaily.repo, usageDaily.provider, usageDaily.model)
-    .orderBy(bucket, asc(usageDaily.repo), asc(usageDaily.provider), asc(usageDaily.model))
-    .all();
-  return results.map((row) => ({ bucket: row.bucket, repo: row.repo, ...toModelTotals(row) }));
-};
+export const readUsage = async (db: TenantDb, userId: string, query: UsageQuery, now: number): Promise<UsageReading> =>
+  db.transaction((tx) => {
+    const bucket = BUCKETS[query.period];
+    const results = tx
+      .select({
+        bucket,
+        repo: usageDaily.repo,
+        provider: usageDaily.provider,
+        model: usageDaily.model,
+        ...countSums(usageDaily),
+      })
+      .from(usageDaily)
+      .where(
+        and(
+          eq(usageDaily.userId, userId),
+          gte(usageDaily.day, query.window.from),
+          lte(usageDaily.day, query.window.to),
+          query.repo === null ? undefined : eq(usageDaily.repo, query.repo),
+        ),
+      )
+      .groupBy(bucket, usageDaily.repo, usageDaily.provider, usageDaily.model)
+      .orderBy(bucket, asc(usageDaily.repo), asc(usageDaily.provider), asc(usageDaily.model))
+      .all();
+    return {
+      rows: results.map((row) => ({ bucket: row.bucket, repo: row.repo, ...toModelTotals(row) })),
+      ...repoHours(sessionTime(tx, userId, { repo: query.repo }, [timeWindow(query.window, now)]), 0),
+    };
+  });
 
 // What each session in a window spent. The sessions are read the way the history tab reads them
 // and the spend off the raw events; a session whose events have been swept comes back with no
@@ -1352,20 +1463,20 @@ export const readSessionUsage = async (
   query: SessionUsageQuery,
   now: number,
 ): Promise<SessionUsage[]> => {
-  const found = await pastSessionsFrom(db, now - SESSION_TTL_MS)
+  const window = timeWindow(query.window, now);
+  const found = pastSessionsFrom(db, now - SESSION_TTL_MS)
     .where(
       and(
         eq(sessionHistory.userId, userId),
         query.repo === null ? undefined : eq(sessionHistory.repo, query.repo),
         query.sessionId === "" ? undefined : eq(sessionHistory.sessionId, query.sessionId),
-        gte(sessionHistory.lastActivityAt, query.window.since),
-        lte(sessionHistory.startedAt, query.window.until),
+        query.window === null ? undefined : timeOverlap(window.since, window.until),
       ),
     )
     .orderBy(desc(sessionHistory.lastActivityAt), desc(sessionHistory.sessionId))
     .limit(query.limit)
     .all();
-  const sessions = found.map(toPastSession);
+  const sessions = timedSessions(db, userId, found, window);
   if (sessions.length === 0) return [];
   const spend = await sessionSpend(
     db,
@@ -1388,8 +1499,7 @@ export const readInsights = async (
   const read = db.transaction((tx) => ({
     usage: usageDays(tx, userId, fortnight.from).all(),
     monthly: usageMonths(tx, userId).all(),
-    repos: repoHours(tx, userId, fortnight.since, fortnight.until, REPO_BAR_COUNT).all(),
-    allTime: repoHours(tx, userId, 0, now, REPO_BAR_COUNT).all(),
+    time: sessionTime(tx, userId, { repo: null }, [fortnight, { since: 0, until: now }]),
     rhythm: rhythm(tx, userId, fortnight.since).all(),
     recalls: workingSet(tx, userId, usageDayStart(now) - (USAGE_MONTH_DAYS - 1) * DAY_MS, WORKING_SET_SIZE).all(),
     stale: staleMemories(
@@ -1401,6 +1511,8 @@ export const readInsights = async (
     ).all(),
     total: tx.select({ memories: count() }).from(memories).where(eq(memories.userId, userId)).all(),
   }));
+  const recent = repoHours(read.time, 0);
+  const all = repoHours(read.time, 1);
   return {
     fortnight,
     usage: read.usage.map((row) => ({ bucket: row.bucket, ...toModelTotals(row) })),
@@ -1419,8 +1531,10 @@ export const readInsights = async (
       atRisk: read.stale[0]?.atRisk ?? 0,
       total: read.total[0]?.memories ?? 0,
     },
-    repos: read.repos.map((row) => ({ repo: row.repo, ms: row.ms, sessions: row.sessions })),
-    allTime: read.allTime.map((row) => ({ repo: row.repo, ms: row.ms, sessions: row.sessions })),
+    repos: topRepos(recent.repos),
+    allTime: topRepos(all.repos),
+    fortnightTotal: recent.total,
+    allTimeTotal: all.total,
     rhythm: read.rhythm.map((row) => ({ weekday: row.weekday, hour: row.hour, sessions: row.sessions })),
   };
 };
@@ -1483,7 +1597,7 @@ export const sessionSpend = async (
     .where(
       and(
         eq(usageEvents.userId, userId),
-        inArray(usageEvents.sessionId, sessionIds),
+        sql`${usageEvents.sessionId} IN ${jsonEach(sessionIds)}`,
         window === null ? undefined : gte(usageEvents.at, window.since),
         window === null ? undefined : lte(usageEvents.at, window.until),
       ),

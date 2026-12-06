@@ -71,6 +71,13 @@
       "when": 1796525607332,
       "tag": "0010_inbox_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796553704300,
+      "tag": "0011_session_chunks_by_time",
+      "breakpoints": true
     }
   ]
 }
