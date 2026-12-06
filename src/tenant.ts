@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { createTenant, type TenantApi, type TenantCall, type TenantEnv } from "./app";
+import { createTenant, publishInboxChange, type TenantApi, type TenantCall, type TenantEnv } from "./app";
 import type { ArtifactListInput, ArtifactRecord, ArtifactVersionRecord } from "./artifacts";
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "./db";
 import type { Caller } from "./device";
@@ -195,16 +195,16 @@ export class Tenant extends DurableObject<Env> {
     return adoptArtifacts(this.db, bucket, userId);
   }
 
-  inboxPost(userId: string, input: unknown, now: number): Promise<InboxResult<{ message: InboxMessage }>> {
-    return postInbox(this.db, userId, input, now);
+  async inboxPost(userId: string, input: unknown, now: number): Promise<InboxResult<{ message: InboxMessage }>> {
+    return publishInboxChange(this.store(), { userId }, await postInbox(this.db, userId, input, now));
   }
 
-  inboxUnread(userId: string, input: unknown, now: number): Promise<InboxResult<InboxPage>> {
-    return unreadInbox(this.db, userId, input, now);
+  async inboxUnread(userId: string, input: unknown, now: number): Promise<InboxResult<InboxPage>> {
+    return publishInboxChange(this.store(), { userId }, await unreadInbox(this.db, userId, input, now));
   }
 
-  inboxMarkRead(userId: string, input: unknown, now: number): Promise<InboxResult<{ updated: number }>> {
-    return markInboxRead(this.db, userId, input, now);
+  async inboxMarkRead(userId: string, input: unknown, now: number): Promise<InboxResult<{ updated: number }>> {
+    return publishInboxChange(this.store(), { userId }, await markInboxRead(this.db, userId, input, now));
   }
 
   private store(): TenantEnv {

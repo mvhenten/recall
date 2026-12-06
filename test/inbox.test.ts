@@ -148,9 +148,7 @@ describe("/v2/inbox questions", () => {
     const h = await harness();
     const client = await h.user("owner");
     expect((await client.request("POST", "/v2/inbox", { ...post, reply_to: 1 })).status).toBe(404);
-    expect((await client.request("POST", "/v2/inbox", { ...post, kind: "question", session_id: "s" })).status).toBe(
-      201,
-    );
+    expect((await client.request("POST", "/v2/inbox", post)).status).toBe(201);
     h.tick(INBOX_RETENTION_MS);
     expect((await client.request("POST", "/v2/inbox", { ...post, reply_to: 1 })).status).toBe(404);
     expect((await client.request("GET", "/v2/inbox/1")).status).toBe(404);
@@ -176,7 +174,7 @@ describe("/v2/inbox questions", () => {
     }
   });
 
-  it("never evicts the question a reply answers to make room for the reply", async () => {
+  it("answers at capacity without evicting any messages", async () => {
     const h = await harness();
     const client = await h.user("owner");
     const userId = client.userId;
@@ -196,6 +194,6 @@ describe("/v2/inbox questions", () => {
     const answer = await posted(client, { ...post, reply_to: 1 });
     const thread = (await (await client.request("GET", "/v2/inbox/1")).json()) as { replies: InboxMessage[] };
     expect(thread.replies).toEqual([answer]);
-    expect((await client.request("GET", "/v2/inbox/2")).status).toBe(404);
+    expect((await client.request("GET", "/v2/inbox/2")).status).toBe(200);
   });
 });

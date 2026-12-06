@@ -252,6 +252,7 @@ import {
   findSession,
   getMemory,
   historyCursorDirection,
+  type InboxWriteResult,
   type IndexedChunk,
   inboxThread,
   labelTargets,
@@ -734,6 +735,15 @@ const decodeSegment = (segment: string): string | null => {
 const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: string): DurableObjectStub<Mailbox> =>
   env.MAILBOX.get(env.MAILBOX.idFromName(userId));
 
+export const publishInboxChange = async <T>(
+  env: TenantEnv,
+  caller: Pick<Caller, "userId">,
+  result: InboxWriteResult<T>,
+): Promise<InboxResult<T>> => {
+  if (result.change) await mailboxFor(env, caller.userId).publishWorkChanged(result.change);
+  return result;
+};
+
 // One file of one artifact, streamed. The request's own headers are handed to R2, so the slice is
 // R2's to compute and a seek in a long track never waits for the bytes before it. The manifest
 // names the content type, and a path the manifest does not name is a 404 whoever asks.
@@ -858,12 +868,14 @@ const attemptDelivery = async (
 // answers. The answer is committed before anything is sent, so a delivery that fails leaves it in
 // the inbox and in the delivery log, and never turns the post into an error a poster retries.
 const postToInbox = async (
-  db: TenantDb,
-  userId: string,
+  env: TenantEnv,
+  caller: Caller,
   input: unknown,
   now: number,
 ): Promise<InboxResult<{ message: InboxMessage }>> => {
-  const posted = await postInbox(db, userId, input, now);
+  const { DB: db } = env;
+  const { userId } = caller;
+  const posted = await publishInboxChange(env, caller, await postInbox(db, userId, input, now));
   if (!posted.ok) return posted;
   const { message, question } = posted.value;
   if (question !== null && question.sessionId !== null) {
@@ -1006,16 +1018,23 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const now = deps.now();
     if (segment === "read") {
       return request.method === "POST"
-        ? inboxResponse(await markInboxRead(env.DB, caller.userId, await readJson(request), now))
+        ? inboxResponse(
+            await publishInboxChange(
+              env,
+              caller,
+              await markInboxRead(env.DB, caller.userId, await readJson(request), now),
+            ),
+          )
         : error(405, "method not allowed");
     }
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      return inboxResponse(await inboxThread(env.DB, caller.userId, { id: Number(segment) }, now));
+      const thread = await inboxThread(env.DB, caller.userId, { id: Number(segment) }, now);
+      return inboxResponse(await publishInboxChange(env, caller, thread));
     }
     if (request.method === "POST") {
-      return inboxResponse(await postToInbox(env.DB, caller.userId, await readJson(request), now), 201);
+      return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
     }
     if (request.method !== "GET") return error(405, "method not allowed");
     const query: Record<string, unknown> = {};
@@ -1025,7 +1044,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       query[key] = Number(raw);
     }
-    return inboxResponse(await unreadInbox(env.DB, caller.userId, query, now));
+    return inboxResponse(await publishInboxChange(env, caller, await unreadInbox(env.DB, caller.userId, query, now)));
   };
 
   // Where a client registers to be told of an answer, reads what was sent and sends a failed
@@ -2411,12 +2430,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       ) {
         const result =
           call.name === "recall_inbox_post"
-            ? await postToInbox(db, userId, args.value, deps.now())
+            ? await postToInbox(env, caller, args.value, deps.now())
             : call.name === "recall_inbox_unread"
               ? await unreadInbox(db, userId, args.value, deps.now())
               : call.name === "recall_inbox_thread"
                 ? await inboxThread(db, userId, args.value, deps.now())
                 : await markInboxRead(db, userId, args.value, deps.now());
+        if ("change" in result) await publishInboxChange(env, caller, result);
         return result.ok ? document(result.value) : refused(result.error);
       }
       if (call.name === "recall_search") {
