@@ -129,6 +129,8 @@ export const readDriverSeat = (tx: TenantDb | TenantTx, userId: string) =>
     .where(eq(workDriverSeat.userId, userId))
     .get();
 
+export type DriverSeatRow = ReturnType<typeof readDriverSeat>;
+
 export const eligibleDriverGrant = (tx: TenantTx, userId: string, signInId: string) =>
   tx
     .select({ clientId: workDriverGrants.clientId })
@@ -209,8 +211,14 @@ export type WorkWrite<T> =
   | Refusal
   | (Refusal & { change: WorkChange });
 
-const withEvidence = (denied: Refusal, evidence: number | undefined) =>
-  evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
+export const withEvidence = <T = never>(
+  result: Refusal | { ok: true; value: T },
+  evidence: number | undefined,
+): WorkWrite<T> => {
+  const change = evidence === undefined ? null : { seq: evidence, items: [], threads: [] };
+  if (result.ok) return { ...result, change };
+  return change === null ? result : { ...result, change };
+};
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -915,6 +923,17 @@ export const placeItem = (
 
 type StoredNote = Omit<Note, "author"> & { author: ResolvedParty };
 
+export const writeNote = (
+  tx: TenantTx,
+  key: ItemKey,
+  actor: Actor,
+  { kind, text }: Pick<NoteCreate, "kind" | "text">,
+  now: number,
+): StoredNote => {
+  const seq = appendTimeline(tx, key, actor, now, [{ entry: "Note", kind, text }]);
+  return { itemId: key.itemId, seq, kind, text, author: actor.party, asDriver: actor.asDriver, createdAt: now };
+};
+
 export const appendNote = (
   db: TenantDb,
   caller: Caller,
@@ -950,10 +969,9 @@ export const appendNote = (
       const denied = checkDriver(tx, caller, sessionId);
       if (denied !== null) return withEvidence(denied, evidence);
     }
-    const seq = appendTimeline(tx, key, { party, asDriver, sessionId }, now, [{ entry: "Note", kind, text }]);
     return {
       ok: true,
-      value: { itemId, seq, kind, text, author: party, asDriver, createdAt: now },
+      value: writeNote(tx, key, { party, asDriver, sessionId }, { kind, text }, now),
       change: { seq: evidence ?? bumpWorkChangeSeq(tx, userId), items: [itemId], threads: [] },
     };
   });
@@ -1470,13 +1488,7 @@ export const addReference = async (
       return withEvidence(refusal(404, `no artifact named ${target.name} in this account (K27)`), evidence);
     }
     const existing = readReference(tx, key, referenceId);
-    if (existing !== undefined) {
-      return {
-        ok: true,
-        value: existing,
-        change: evidence === undefined ? null : { seq: evidence, items: [], threads: [] },
-      };
-    }
+    if (existing !== undefined) return withEvidence({ ok: true, value: existing }, evidence);
     const targetKey = and(eq(workReferenceTargets.userId, key.userId), eq(workReferenceTargets.targetId, targetId));
     const stored = tx.select({ target: workReferenceTargets.target }).from(workReferenceTargets).where(targetKey).get();
     if (stored !== undefined && targetOf(stored.target).target !== target.target) {
