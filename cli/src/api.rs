@@ -879,7 +879,7 @@ pub struct ItemDetailQuery {
     #[arg(skip)]
     #[serde(rename = "session_id", default, skip_serializing)]
     #[schemars(with = "String")]
-    session_id: Option<String>,
+    _session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
