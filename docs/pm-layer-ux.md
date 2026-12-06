@@ -8,7 +8,7 @@
 
 ## Summary
 
-The Work board is the main view of the dashboard's project-management layer. It is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards for epics, stories or tasks by project or by epic. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on the Driver. Each control's intent is listed in the appendix.
+The Work board is the main view of the dashboard's project-management layer. It is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards for epics, stories or tasks by project or by epic. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on you. Each control's intent is listed in the appendix.
 
 The views are pages of recall's existing dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The dashboard already has a Board tab, for [the session message board](../README.md#the-board), which this layer leaves alone. So the project board is called Work everywhere: in the tab, the URL and the operation names.
 

@@ -12,7 +12,6 @@ import {
   InboxWaitSchema,
   type ThreadArchiveSchema,
   type ThreadDeleteSchema,
-  ThreadReadContextSchema,
 } from "../typespec/generated/schemas";
 import { DAY_MS } from "./model";
 
@@ -43,7 +42,7 @@ export const inboxTargetKinds = Object.fromEntries(
 ) as Record<TargetName, StoredTargetKind>;
 
 export const threadBoxes = ["to-me", "from-me", "answered", "archived"] as const;
-const threadListSchema = z.strictObject({
+export const ThreadListQuerySchema = z.strictObject({
   box: z.enum(threadBoxes),
   about: InboxQuestionPostSchema.shape.about,
   targetKind: z
@@ -58,7 +57,7 @@ const threadListSchema = z.strictObject({
   limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(1).max(100)).optional(),
 });
 
-export type ThreadListQuery = z.infer<typeof threadListSchema>;
+export type ThreadListQuery = z.infer<typeof ThreadListQuerySchema>;
 
 export interface InboxQuery {
   after: number;
@@ -128,17 +127,10 @@ export const parseInboxQuery = (input: unknown): InboxResult<InboxQuery> => {
   return { ok: true, value: { after, limit } };
 };
 
-export const parseThreadList = (params: URLSearchParams): InboxResult<ThreadListQuery> => {
+export const parseQuery = <T>(params: URLSearchParams, schema: z.ZodType<T>): InboxResult<T> => {
   const query = Object.fromEntries(params);
-  if ([...params].length !== Object.keys(query).length) return inboxRefusal(400, "thread filters may be given once");
-  const parsed = threadListSchema.safeParse(query);
-  return parsed.success ? { ok: true, value: parsed.data } : inboxRefusal(400, parsed.error.message);
-};
-
-export const parseThreadRead = (params: URLSearchParams): InboxResult<z.infer<typeof ThreadReadContextSchema>> => {
-  const query = Object.fromEntries(params);
-  if ([...params].length !== Object.keys(query).length) return inboxRefusal(400, "session_id may be given once");
-  const parsed = ThreadReadContextSchema.safeParse(query);
+  if (params.size !== Object.keys(query).length) return inboxRefusal(400, "query parameters may be given once");
+  const parsed = schema.safeParse(query);
   return parsed.success ? { ok: true, value: parsed.data } : inboxRefusal(400, parsed.error.message);
 };
 

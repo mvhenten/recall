@@ -82,7 +82,7 @@ S2: A task and an epic each have at most one owner: you or a session. A story ha
 
 S3: Every item starts Open. Creating an item requires its statement, and an epic also requires a review date in the future. An item created without an owner, or a story created without a foreman, is Open and shows needs an owner or needs a director. It enters the decision queue (D6).
 
-S4: A story whose foreman session has left recall's live sessions (it ended, or saw no activity for 24 hours) shows needs a director and enters the decision queue. It keeps naming that foreman, marked inactive. The badge clears when that session is live again or the Driver assigns another foreman.
+S4: A story whose foreman session has left recall's live sessions (it ended, or saw no activity for 24 hours) shows needs a director and enters the decision queue. It keeps naming that foreman, marked inactive. The badge clears when that session is live again or another foreman is assigned.
 
 ### Who creates and transfers
 
@@ -172,7 +172,7 @@ F1: The board is a left-to-right Kanban overview of where things stand. Its rows
 
 F2: The account has one column set, shared by every row of the board, so the columns line up across projects and epics. The default set is To do, Planned, In progress, Review and Done. Until the set is first edited, the board shows the defaults.
 
-F3: Each column holds one class of state. An Open column holds Open and Blocked items, and a Done column holds Done, Met and Done, Dropped items. Among the defaults, To do, Planned, In progress and Review hold Open, and Done holds Done. A column's class never changes; the Driver adds a new column instead.
+F3: Each column holds one class of state. An Open column holds Open and Blocked items, and a Done column holds Done, Met and Done, Dropped items. Among the defaults, To do, Planned, In progress and Review hold Open, and Done holds Done. A column's class never changes; a new column is added instead.
 
 F4: Any caller adds, renames, reorders and hides columns, and shows a hidden one again (A2). Names are unique and 1 to 40 characters long, and a set holds at most 12 columns. Recall refuses to hide the last visible Open column or the last visible Done column, so every state always has a visible column.
 
