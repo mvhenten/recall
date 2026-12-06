@@ -6,12 +6,14 @@ import type { Caller } from "./device";
 import { SESSION_TTL_MS } from "./model";
 import { sessions } from "./schema/tenant";
 import {
+  workBoardColumns,
   workChangeSeq,
   workDriverGrants,
   workDriverSeat,
   workEpicReviews,
   workForemen,
   workHarnessSignIns,
+  workItemColumns,
   workItems,
   workOwners,
   workSessionCredentials,
@@ -354,10 +356,10 @@ export const newId = (prefix: string): string => {
 
 const done = (item: ItemRow): boolean => item.state === "DoneMet" || item.state === "DoneDropped";
 
-const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: string) => {
+const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: string, allowDone = false) => {
   const item = readItem(tx, key);
   if (item === undefined) return workRefusal(404, `no item ${key.itemId}`);
-  if (done(item)) return workRefusal(409, "item is done (S7)");
+  if (!allowDone && done(item)) return workRefusal(409, "item is done (S7)");
   const party = resolveParty(tx, caller, sessionId);
   const asDriver = !ownsOrDirects(item, party);
   if (asDriver) {
@@ -530,6 +532,28 @@ const transitions: Partial<Record<ItemState["state"], readonly ItemTransition["t
   Blocked: ["Open", "DoneDropped"],
 };
 
+const applyTransition = (
+  tx: TenantTx,
+  key: ItemKey,
+  item: ItemRow,
+  actor: Actor,
+  transition: ItemTransition,
+  now: number,
+): WorkRefusal | undefined => {
+  const { to } = transition;
+  if (!transitions[item.state]?.includes(to)) {
+    return workRefusal(409, `cannot transition from ${item.state} to ${to} (K11)`);
+  }
+  const reason = "reason" in transition ? transition.reason : "";
+  tx.update(workItems)
+    .set({ state: to, reason, itemVersion: item.itemVersion + 1, lastMovementAt: now })
+    .where(forItem(workItems, key))
+    .run();
+  appendTimeline(tx, key, actor, now, [
+    { entry: "Transition", detail: { from: stateOf(item), to: stateOf({ state: to, reason }) } },
+  ]);
+};
+
 export const transitionItem = (
   db: TenantDb,
   caller: Caller,
@@ -541,19 +565,166 @@ export const transitionItem = (
     const key = { userId: caller.userId, itemId };
     const editable = editableItem(tx, caller, key, transition.sessionId);
     if (!editable.ok) return editable;
-    const { item, actor } = editable;
-    const { to } = transition;
-    if (!transitions[item.state]?.includes(to)) {
-      return workRefusal(409, `cannot transition from ${item.state} to ${to} (K11)`);
+    const refused = applyTransition(tx, key, editable.item, editable.actor, transition, now);
+    if (refused) return refused;
+    if (transition.to === "DoneMet" || transition.to === "DoneDropped") {
+      tx.delete(workItemColumns).where(forItem(workItemColumns, key)).run();
     }
-    const reason = "reason" in transition ? transition.reason : "";
-    tx.update(workItems)
-      .set({ state: to, reason, itemVersion: item.itemVersion + 1, lastMovementAt: now })
-      .where(forItem(workItems, key))
+    return writtenItem(tx, key, now);
+  });
+
+type BoardColumn = components["schemas"]["BoardColumn"];
+type BoardColumns = components["schemas"]["BoardColumns"];
+type ColumnEdit =
+  | ({ kind: "create" } & components["schemas"]["ColumnCreate"])
+  | ({ kind: "rename"; columnId: string } & components["schemas"]["ColumnRename"])
+  | ({ kind: "reorder" } & components["schemas"]["ColumnOrder"])
+  | ({ kind: "hide"; columnId: string } & components["schemas"]["ColumnVisibility"]);
+
+const defaultColumns: readonly BoardColumn[] = [
+  { columnId: "todo", name: "To do", holds: "Open", hidden: false },
+  { columnId: "planned", name: "Planned", holds: "Open", hidden: false },
+  { columnId: "in-progress", name: "In progress", holds: "Open", hidden: false },
+  { columnId: "review", name: "Review", holds: "Open", hidden: false },
+  { columnId: "done", name: "Done", holds: "Done", hidden: false },
+];
+
+export const listBoardColumns = (db: TenantDb | TenantTx, userId: string): BoardColumns => {
+  const { columnId, name, holds, hidden, position } = workBoardColumns;
+  const columns = db
+    .select({ columnId, name, holds, hidden })
+    .from(workBoardColumns)
+    .where(eq(workBoardColumns.userId, userId))
+    .orderBy(position)
+    .all();
+  return { columns: columns.length ? columns : [...defaultColumns] };
+};
+
+const columnClass = (state: ItemState["state"]): BoardColumn["holds"] =>
+  state === "DoneMet" || state === "DoneDropped" ? "Done" : "Open";
+
+export const columnOf = (
+  columns: readonly BoardColumn[],
+  state: ItemState["state"],
+  placement: string | null | undefined,
+): BoardColumn => {
+  const holds = columnClass(state);
+  const column =
+    columns.find((column) => column.holds === holds && column.columnId === placement) ??
+    columns.find((column) => column.holds === holds && !column.hidden);
+  if (column === undefined) throw new Error(`no visible ${holds} column`);
+  return column;
+};
+
+export const editBoardColumns = (
+  db: TenantDb,
+  caller: Caller,
+  edit: ColumnEdit,
+  now: number,
+): WorkWrite<BoardColumn | BoardColumns> =>
+  db.transaction((tx): WorkWrite<BoardColumn | BoardColumns> => {
+    const refused = checkDriver(tx, caller, edit.sessionId);
+    if (refused) return workRefusal(refused.status, refused.error);
+    const { userId } = caller;
+    let { columns } = listBoardColumns(tx, userId);
+    const byId = new Map(columns.map((column) => [column.columnId, column]));
+    const unknownColumn = (columnId: string) => workRefusal(404, `no column ${columnId}`);
+
+    let column: BoardColumn | undefined;
+    if (edit.kind === "create") {
+      const afterIndex = edit.after === undefined ? -1 : columns.findIndex((column) => column.columnId === edit.after);
+      if (edit.after !== undefined && afterIndex === -1) return unknownColumn(edit.after);
+      if (columns.length >= 12) return workRefusal(409, "a board may have at most 12 columns (F4)");
+      column = { columnId: newId("col_"), name: edit.name, holds: edit.holds, hidden: false };
+      columns.splice(afterIndex + 1, 0, column);
+    } else if (edit.kind === "reorder") {
+      const { columnIds } = edit;
+      if (columnIds.length !== columns.length || new Set(columnIds).size !== columns.length) {
+        return workRefusal(400, "columnIds must list every column exactly once (K35)");
+      }
+      const ordered: BoardColumn[] = [];
+      for (const columnId of columnIds) {
+        const found = byId.get(columnId);
+        if (found === undefined) return unknownColumn(columnId);
+        ordered.push(found);
+      }
+      columns = ordered;
+    } else {
+      const current = byId.get(edit.columnId);
+      if (current === undefined) return unknownColumn(edit.columnId);
+      column = edit.kind === "rename" ? { ...current, name: edit.name } : { ...current, hidden: edit.hidden };
+      columns[columns.indexOf(current)] = column;
+      if (!columns.some(({ holds, hidden }) => holds === current.holds && !hidden)) {
+        return workRefusal(409, `cannot hide the last visible ${current.holds} column (F4)`);
+      }
+    }
+
+    const changed = column;
+    if (changed && columns.some((other) => other.columnId !== changed.columnId && other.name === changed.name)) {
+      return workRefusal(409, `column name "${changed.name}" is already in use (F4)`);
+    }
+    tx.insert(workBoardColumns)
+      .values(columns.map((value, position) => ({ ...value, userId, position, createdAt: now })))
+      .onConflictDoUpdate({
+        target: [workBoardColumns.userId, workBoardColumns.columnId],
+        set: { name: sql`excluded.name`, position: sql`excluded.position`, hidden: sql`excluded.hidden` },
+      })
       .run();
-    appendTimeline(tx, key, actor, now, [
-      { entry: "Transition", detail: { from: stateOf(item), to: stateOf({ state: to, reason }) } },
-    ]);
+    return {
+      ok: true,
+      value: column ?? { columns },
+      change: { seq: bumpWorkChangeSeq(tx, userId), items: [], threads: [] },
+    };
+  });
+
+export const placeItem = (
+  db: TenantDb,
+  caller: Caller,
+  itemId: string,
+  input: components["schemas"]["ItemPlacement"],
+  now: number,
+): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
+    const key = { userId: caller.userId, itemId };
+    const editable = editableItem(tx, caller, key, input.sessionId, true);
+    if (!editable.ok) return editable;
+    const { item, actor } = editable;
+    if (input.itemVersion !== item.itemVersion) {
+      return workRefusal(409, `stale itemVersion: current version is ${item.itemVersion} (K10)`);
+    }
+
+    const { columns } = listBoardColumns(tx, key.userId);
+    const { columnId } = input;
+    const target = columns.find((column) => column.columnId === columnId);
+    if (target === undefined) return workRefusal(404, `no column ${columnId}`);
+    if (target.hidden) return workRefusal(409, "cannot place an item in a hidden column (F6)");
+    if (target.holds === "Open" && done(item)) {
+      return workRefusal(409, "item is done (S7)");
+    }
+
+    if (target.holds !== columnClass(item.state)) {
+      const refused = applyTransition(tx, key, item, actor, { to: "DoneMet" }, now);
+      if (refused) return refused;
+    } else {
+      const placement = tx
+        .select({ columnId: workItemColumns.columnId })
+        .from(workItemColumns)
+        .where(forItem(workItemColumns, key))
+        .get();
+      const oldValue = columnOf(columns, item.state, placement?.columnId).columnId;
+      tx.update(workItems)
+        .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
+        .where(forItem(workItems, key))
+        .run();
+      appendTimeline(tx, key, actor, now, [
+        { entry: "Edit", detail: { field: "column", oldValue, newValue: columnId } },
+      ]);
+    }
+
+    tx.insert(workItemColumns)
+      .values({ ...key, columnId })
+      .onConflictDoUpdate({ target: [workItemColumns.userId, workItemColumns.itemId], set: { columnId } })
+      .run();
     return writtenItem(tx, key, now);
   });
 

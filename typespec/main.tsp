@@ -2499,6 +2499,69 @@ model WorkWriteContext {
   sessionId?: string;
 }
 
+@minLength(1)
+@maxLength(40)
+scalar ColumnName extends string;
+
+enum ColumnHolds {
+  Open,
+  Done,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BoardColumn {
+  columnId: ColumnId;
+  name: ColumnName;
+  holds: ColumnHolds;
+  hidden: boolean;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BoardColumns {
+  columns: BoardColumn[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ColumnCreate {
+  name: ColumnName;
+  holds: ColumnHolds;
+  @doc("Insert after this column. Omit to insert first.")
+  after?: ColumnId;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ColumnRename {
+  name: ColumnName;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ColumnOrder {
+  columnIds: ColumnId[];
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ColumnVisibility {
+  hidden: boolean;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemPlacement {
+  columnId: ColumnId;
+  itemVersion: safeint;
+  ...WorkWriteContext;
+}
+
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model Block {
@@ -3143,6 +3206,30 @@ model WorkChanged {
 }
 
 interface WorkOperations<Mount = void> {
+  @doc("List columns in board order, including hidden columns.")
+  @get
+  @route("/work/columns")
+  op listBoardColumns(): BoardColumns | Refusal;
+
+  @post
+  @route("/work/columns")
+  op createBoardColumn(@body input: ColumnCreate): {
+    @statusCode statusCode: 201;
+    @body column: BoardColumn;
+  } | Refusal;
+
+  @put
+  @route("/work/columns/{columnId}/name")
+  op renameBoardColumn(@path columnId: ColumnId, @body input: ColumnRename): BoardColumn | Refusal;
+
+  @put
+  @route("/work/columns/order")
+  op reorderBoardColumns(@body input: ColumnOrder): BoardColumns | Refusal;
+
+  @put
+  @route("/work/columns/{columnId}/hidden")
+  op hideBoardColumn(@path columnId: ColumnId, @body input: ColumnVisibility): BoardColumn | Refusal;
+
   @get
   @route("/work/projects")
   op listProjects(
@@ -3212,6 +3299,10 @@ interface WorkOperations<Mount = void> {
   @post
   @route("/work/items/{itemId}/transitions")
   op transitionItem(@path itemId: ItemId, @body transition: ItemTransition): Item | Refusal;
+
+  @put
+  @route("/work/items/{itemId}/column")
+  op placeItem(@path itemId: ItemId, @body input: ItemPlacement): Item | Refusal;
 
   @doc("Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7).")
   @put
@@ -3352,6 +3443,18 @@ interface DashboardWork extends WorkOperations {
   };
 }
 
+@@TypeSpec.OpenAPI.operationId(Work.listBoardColumns, "listBoardColumns");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listBoardColumns, "dashboardListBoardColumns");
+@@TypeSpec.OpenAPI.operationId(Work.createBoardColumn, "createBoardColumn");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.createBoardColumn, "dashboardCreateBoardColumn");
+@@TypeSpec.OpenAPI.operationId(Work.renameBoardColumn, "renameBoardColumn");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.renameBoardColumn, "dashboardRenameBoardColumn");
+@@TypeSpec.OpenAPI.operationId(Work.reorderBoardColumns, "reorderBoardColumns");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.reorderBoardColumns, "dashboardReorderBoardColumns");
+@@TypeSpec.OpenAPI.operationId(Work.hideBoardColumn, "hideBoardColumn");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.hideBoardColumn, "dashboardHideBoardColumn");
+@@TypeSpec.OpenAPI.operationId(Work.placeItem, "placeItem");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.placeItem, "dashboardPlaceItem");
 @@TypeSpec.OpenAPI.operationId(Work.listProjects, "listProjects");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.listProjects, "dashboardListProjects");
 @@TypeSpec.OpenAPI.operationId(Work.createProject, "createProject");
