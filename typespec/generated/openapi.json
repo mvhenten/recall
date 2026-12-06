@@ -1811,15 +1811,6 @@
             "schema": {
               "$ref": "#/components/schemas/InboxId"
             }
-          },
-          {
-            "name": "session_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/InboxSessionId"
-            },
-            "explode": false
           }
         ],
         "responses": {
@@ -1890,6 +1881,16 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
               }
             }
           }
@@ -8252,15 +8253,6 @@
             "schema": {
               "$ref": "#/components/schemas/InboxId"
             }
-          },
-          {
-            "name": "session_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/InboxSessionId"
-            },
-            "explode": false
           }
         ],
         "responses": {
@@ -8331,6 +8323,16 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
               }
             }
           }

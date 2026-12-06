@@ -81,17 +81,6 @@ export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
   return { ok: true, value: post };
 };
 
-export const parseInboxSession = (values: string[]): InboxResult<string | undefined> => {
-  if (values.length === 0) return { ok: true, value: undefined };
-  const parsed = InboxQuestionPostSchema.shape.session_id.safeParse(values[0]);
-  return values.length === 1 &&
-    parsed.success &&
-    parsed.data?.trim() &&
-    new TextEncoder().encode(parsed.data).length <= 64
-    ? { ok: true, value: parsed.data }
-    : inboxRefusal(400, "session_id must be nonblank and at most 64 UTF-8 bytes, given once");
-};
-
 export const resolveInboxTarget = (
   tx: TenantTx,
   userId: string,

@@ -5394,16 +5394,18 @@ export interface operations {
   };
   dashboardWithdrawQuestion: {
     parameters: {
-      query?: {
-        session_id?: components["schemas"]["InboxSessionId"];
-      };
+      query?: never;
       header?: never;
       path: {
         id: components["schemas"]["InboxId"];
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
     responses: {
       /** @description The request has succeeded. */
       200: {
@@ -10312,16 +10314,18 @@ export interface operations {
   };
   withdrawQuestion: {
     parameters: {
-      query?: {
-        session_id?: components["schemas"]["InboxSessionId"];
-      };
+      query?: never;
       header?: never;
       path: {
         id: components["schemas"]["InboxId"];
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
     responses: {
       /** @description The request has succeeded. */
       200: {

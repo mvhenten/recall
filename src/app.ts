@@ -4,6 +4,7 @@ import {
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
@@ -69,7 +70,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import { type InboxMessage, type InboxResult, inboxMessageOf, parseInboxSession, parseInboxThread } from "./inbox";
+import { type InboxMessage, type InboxResult, inboxMessageOf, parseInboxThread } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -996,9 +997,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (request.method !== "POST") return error(405, "method not allowed");
       const id = parseInboxThread({ id: Number(segment) });
       if (!id.ok) return inboxResponse(id);
-      const session = parseInboxSession(url.searchParams.getAll("session_id"));
-      if (!session.ok) return inboxResponse(session);
-      const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, session.value, now);
+      const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
+      if (!context.success) return error(400, context.error.message);
+      const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
       return withdrawn.ok ? json(await inboxMessageOf(env.ACCOUNT, withdrawn.value)) : inboxResponse(withdrawn);
     }
     if (rest.length) return error(404, "not found");

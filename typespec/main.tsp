@@ -3314,7 +3314,7 @@ interface WorkOperations<Mount = void> {
   @doc("Withdraw an unanswered question as its sender. A repeat succeeds.")
   @post
   @route("/inbox/{id}/withdraw")
-  op withdrawQuestion(@path id: InboxId, @query session_id?: InboxSessionId): InboxMessage | Refusal;
+  op withdrawQuestion(@path id: InboxId, @body context?: WorkWriteContext): InboxMessage | Refusal;
 
   @doc("Record the sender's or target's read receipt for this thread.")
   @post
