@@ -9,9 +9,11 @@ import { workEvents, workOwners, workSessionBindings, workSessionCredentials } f
 import {
   chunkMatches,
   createArtifact,
+  decideInboxQuestion,
   endSession,
   getMemory,
   listPeeks,
+  postInbox,
   purgeInbox,
   putSession,
   requestPeek,
@@ -24,7 +26,7 @@ import {
   writePeek,
 } from "../src/store";
 import { TENANT_MIGRATIONS } from "../src/tenant-migrations";
-import { recordWorkEvent, resolveParty, writeNote } from "../src/work";
+import { createItem, recordWorkEvent, resolveParty, writeNote } from "../src/work";
 import { tenantRows } from "./harness";
 
 const storeOf = (userId: string) => env.TENANT.get(env.TENANT.idFromName(userId));
@@ -438,6 +440,59 @@ describe("the user inbox", () => {
     if (!result.ok) throw new Error(result.error);
     return result.value;
   };
+
+  it("routes a reply to an answer to the nearest question's asker and session target", async () => {
+    const userId = "work-event-reply";
+    await inStore(userId, async (db) => {
+      const send = async (input: Record<string, unknown>) =>
+        value(await postInbox(db, caller(userId), { ...post, ...input }, NOW));
+      const outer = await send({ kind: "question", target: { kind: "Session", sessionId: "outer-target" } });
+      const question = await send({
+        kind: "question",
+        reply_to: outer.message.id,
+        session_id: "asker",
+        target: { kind: "Session", sessionId: "target" },
+      });
+      const answer = await send({ reply_to: question.message.id, as: "answer" });
+      await send({ reply_to: answer.message.id });
+
+      const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
+      expect(events.map(({ type, sessions }) => ({ type, sessions }))).toEqual([
+        { type: "question.asked", sessions: [{ sessionId: "outer-target" }] },
+        { type: "question.asked", sessions: [{ sessionId: "target" }] },
+        { type: "answer.posted", sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
+        { type: "reply.posted", sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
+      ]);
+    });
+  });
+
+  it("records one event for a decision with or without a wake", async () => {
+    const userId = "work-event-decision";
+    const author = caller(userId);
+    await inStore(userId, async (db) => {
+      const item = value(createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW));
+      for (const session_id of [undefined, "asker"]) {
+        const { message } = value(
+          await postInbox(db, author, { ...post, kind: "question", about: item.itemId, session_id }, NOW),
+        );
+        const { decision } = value(decideInboxQuestion(db, author, message.id, { text: "Approved" }, "", NOW));
+        const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
+        expect(events.at(-1)?.data).toEqual(
+          session_id === undefined
+            ? { seq: events.length }
+            : { sessionId: session_id, questionId: message.id, answerId: decision.answerId },
+        );
+      }
+      const events = db.select({ type: workEvents.type }).from(workEvents).orderBy(workEvents.seq).all();
+      expect(events.map(({ type }) => type)).toEqual([
+        "item.created",
+        "question.asked",
+        "item.decided",
+        "question.asked",
+        "answer.posted",
+      ]);
+    });
+  });
 
   it("orders pages, shares acknowledgements, and keeps newer messages unread", async () => {
     const userId = crypto.randomUUID();

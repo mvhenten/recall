@@ -183,14 +183,20 @@ describe("an answer.posted delivery", () => {
     expect(delivered).toEqual([]);
     const answer = await posted(client, { ...post, body: "SQLite", reply_to: question.id });
     expect(delivered.map(({ url }) => url).sort()).toEqual([HOOK, `${HOOK}/second`]);
+    const [event] = await tenantRows<{ seq: number }>(
+      client.userId,
+      "SELECT seq FROM work_events WHERE user_id = ? AND type = 'answer.posted'",
+      client.userId,
+    );
     for (const { url, headers, body } of delivered) {
-      const secret = hooks[url === HOOK ? 0 : 1]?.secret ?? "";
+      const hook = hooks[url === HOOK ? 0 : 1];
+      const secret = hook?.secret ?? "";
       expect(new StandardWebhook(secret).verify(body, headers)).toEqual({
         type: "answer.posted",
         timestamp: new Date(answer.createdAt).toISOString(),
         data: { sessionId: "session-7", questionId: question.id, answerId: answer.id },
       });
-      expect(headers["webhook-id"]).toMatch(/^msg_[0-9a-f]{32}$/);
+      expect(headers["webhook-id"]).toBe(`msg_${hook?.id}_${event?.seq}`);
       expect(() => new StandardWebhook(secret).verify(body.replace("session-7", "session-8"), headers)).toThrow();
       expect(() =>
         new StandardWebhook(secret).verify(body, { ...headers, "webhook-timestamp": String(h.now() / 1000 + 1) }),

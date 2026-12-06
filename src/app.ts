@@ -292,7 +292,6 @@ import {
   findSessionRow,
   getMemory,
   historyCursorDirection,
-  type InboxWake,
   type IndexedChunk,
   inboxMessageOf,
   inboxThread,
@@ -317,6 +316,7 @@ import {
   nameSession,
   openChunks,
   type PendingDeletion,
+  pendingWorkDeliveries,
   postBoardMessage,
   postInbox,
   purgeInbox,
@@ -361,7 +361,6 @@ import {
   unreadInbox,
   usageRepos,
   vectorCandidates,
-  webhookTargets,
   withdrawInboxQuestion,
   writeInvite,
   writeLabels,
@@ -431,8 +430,6 @@ import {
   type V2Session,
 } from "./v2";
 import {
-  type AnswerPosted,
-  newDeliveryId,
   newWebhookSecret,
   parseWebhookCreate,
   sendDelivery,
@@ -943,23 +940,15 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
 const deliverInboxAnswer = async (
   env: TenantEnv,
   userId: string,
-  message: Pick<InboxMessage, "id" | "createdAt">,
-  wake: InboxWake | undefined,
+  seq: number | undefined,
   now: number,
 ): Promise<void> => {
-  if (wake) {
-    const payload: AnswerPosted = {
-      type: "answer.posted",
-      timestamp: new Date(message.createdAt).toISOString(),
-      data: { ...wake, answerId: message.id },
-    };
-    const body = JSON.stringify(payload);
-    await Promise.all(
-      webhookTargets(env.DB, userId, payload.type).map((target) =>
-        attemptDelivery(env, userId, target, { id: newDeliveryId(), event: payload.type, body, createdAt: now }, now),
-      ),
-    );
-  }
+  if (seq === undefined) return;
+  await Promise.all(
+    pendingWorkDeliveries(env.DB, userId, seq).map(({ target, delivery: { id, event, body, createdAt } }) =>
+      attemptDelivery(env, userId, target, { id, event, body, createdAt }, now),
+    ),
+  );
 };
 
 const postToInbox = async (
@@ -970,9 +959,9 @@ const postToInbox = async (
 ): Promise<InboxResult<{ message: InboxMessage }>> => {
   const posted = await postInbox(env.DB, caller, input, now);
   if (!posted.ok) return posted;
-  const { message, wake, change } = posted.value;
+  const { message, answerEventSeq, change } = posted.value;
   await publishInboxChange(env, caller.userId, change);
-  await deliverInboxAnswer(env, caller.userId, message, wake, now);
+  await deliverInboxAnswer(env, caller.userId, answerEventSeq, now);
   return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
 };
 
@@ -3432,8 +3421,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
     const response = await answerWork(env, caller, result, 200, ({ decision }) => viewDecision(env.ACCOUNT, decision));
     if (result.ok && result.value.posted) {
-      const { message, wake } = result.value.posted;
-      await deliverInboxAnswer(env, caller.userId, message, wake, now);
+      await deliverInboxAnswer(env, caller.userId, result.value.posted.answerEventSeq, now);
     }
     return response;
   };

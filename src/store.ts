@@ -3988,14 +3988,38 @@ const isThreadArchived = (tx: TenantTx, userId: string, id: number, party: Retur
     .where(archiveKey(userId, inboxRootId(id), party))
     .get() !== undefined;
 
+const inboxChangeFields = (threads: InboxThreadChange[]) => ({
+  items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
+  threads: [...new Set(threads.map((thread) => thread.id))],
+});
+
 const inboxChange = (tx: TenantTx, userId: string, threads: InboxThreadChange[]): InboxChange | undefined =>
-  threads.length
-    ? {
-        seq: bumpWorkChangeSeq(tx, userId),
-        items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
-        threads: [...new Set(threads.map((thread) => thread.id))],
-      }
-    : undefined;
+  threads.length ? { seq: bumpWorkChangeSeq(tx, userId), ...inboxChangeFields(threads) } : undefined;
+
+type QuestionRoute = Pick<InboxRow, "sessionId" | "targetKind" | "targetId">;
+
+const targetSessions = ({ targetKind, targetId }: QuestionRoute): string[] =>
+  targetKind === "session" ? [targetId] : [];
+
+const questionSessions = (question: QuestionRoute): string[] => [
+  ...(question.sessionId === null ? [] : [question.sessionId]),
+  ...targetSessions(question),
+];
+
+const nearestInboxQuestion = (tx: TenantTx, userId: string, parentId: number): QuestionRoute | undefined =>
+  tx.get<QuestionRoute | undefined>(sql`
+    WITH RECURSIVE ancestors(kind, reply_to, session_id, target_kind, target_id) AS (
+      SELECT kind, reply_to, session_id, target_kind, target_id
+      FROM inbox_messages WHERE user_id = ${userId} AND id = ${parentId}
+      UNION ALL
+      SELECT parent.kind, parent.reply_to, parent.session_id, parent.target_kind, parent.target_id
+      FROM ancestors
+      JOIN inbox_messages AS parent ON parent.user_id = ${userId} AND parent.id = ancestors.reply_to
+      WHERE ancestors.kind <> 'question'
+    )
+    SELECT session_id AS sessionId, target_kind AS targetKind, target_id AS targetId
+    FROM ancestors WHERE kind = 'question'
+  `);
 
 export const postInbox = async (
   db: TenantDb,
@@ -4015,7 +4039,6 @@ export const postInbox = async (
     if (replyTo !== undefined && parent === undefined) return inboxRefusal(404, "no such inbox message to reply to");
     const question = parent?.kind === "question" ? parent : undefined;
     const party = resolveParty(tx, caller, sessionId);
-    const { partyKind, partyId } = party;
     let answers = false;
     if (question) {
       if (question.withdrawnAt) return inboxRefusal(409, "this question was withdrawn");
@@ -4042,8 +4065,6 @@ export const postInbox = async (
         {
           userId,
           id: highWater + 1,
-          partyKind,
-          partyId,
           ...target?.value,
           sender: post.sender,
           subject: post.subject,
@@ -4055,23 +4076,26 @@ export const postInbox = async (
           sessionId: post.kind === "question" ? sessionId : undefined,
           createdAt: now,
         },
+        party,
         question,
         answers,
         evicted,
+        "reply.posted",
       ),
     };
   });
 };
 
-export type InboxWake = { sessionId: string; questionId: number };
-type InboxPostWrite = { message: InboxRow; wake?: InboxWake; change?: InboxChange };
+type InboxPostWrite = { message: InboxRow; answerEventSeq?: number; change?: InboxChange };
 
 const writeInboxPost = (
   tx: TenantTx,
-  row: Omit<typeof inboxMessages.$inferInsert, "expiresAt">,
+  row: Omit<typeof inboxMessages.$inferInsert, "expiresAt" | "partyKind" | "partyId">,
+  actor: ReturnType<typeof resolveParty>,
   question: InboxRow | undefined,
   answers: boolean,
   evicted: InboxThreadChange[],
+  otherwise: "reply.posted" | "item.decided",
 ): InboxPostWrite => {
   const { userId, id, createdAt } = row;
   tx.insert(inboxCounters)
@@ -4080,7 +4104,7 @@ const writeInboxPost = (
     .run();
   const message = tx
     .insert(inboxMessages)
-    .values({ ...row, expiresAt: createdAt + INBOX_RETENTION_MS })
+    .values({ ...row, ...actor, expiresAt: createdAt + INBOX_RETENTION_MS })
     .returning()
     .get();
   if (answers && question) {
@@ -4114,13 +4138,34 @@ const writeInboxPost = (
   const threads = [root, question, message.kind === "question" ? message : undefined].filter(
     (row): row is InboxThreadChange => row !== undefined,
   );
-  const change = inboxChange(tx, userId, [...evicted, ...threads]);
-  const selfReply = !answers && row.partyKind === "session" && row.partyId === question?.sessionId;
+  const selfReply = !answers && actor.partyKind === "session" && actor.partyId === question?.sessionId;
   const wake =
     question && question.sessionId !== null && !selfReply
       ? { sessionId: question.sessionId, questionId: question.id }
       : undefined;
-  return { message, wake, change };
+  if (message.kind !== "question" && replyTo === undefined) {
+    return { message, change: inboxChange(tx, userId, evicted) };
+  }
+
+  const event = wake
+    ? { type: "answer.posted" as const, data: { ...wake, answerId: id } }
+    : { type: message.kind === "question" ? ("question.asked" as const) : otherwise };
+  const ancestor =
+    event.type === "question.asked" || replyTo === undefined
+      ? undefined
+      : (question ?? nearestInboxQuestion(tx, userId, replyTo));
+  const change = recordWorkEvent(
+    tx,
+    userId,
+    {
+      ...event,
+      actor,
+      change: inboxChangeFields([...evicted, ...threads]),
+      sessions: event.type === "question.asked" ? targetSessions(message) : ancestor ? questionSessions(ancestor) : [],
+    },
+    createdAt,
+  );
+  return { message, change, answerEventSeq: wake ? change.seq : undefined };
 };
 
 type DecisionRow = typeof workDecisions.$inferSelect;
@@ -4163,17 +4208,17 @@ export const decideInboxQuestion = (
       {
         userId,
         id: answerId,
-        partyKind: authorKind,
-        partyId: authorId,
         sender: authorKind === "session" ? authorId : authorKind === "chat_agent" ? clientName : "You",
         subject: question.subject,
         body: text,
         replyTo: questionId,
         createdAt: now,
       },
+      party,
       question,
       true,
       [],
+      "item.decided",
     );
     const note = writeNote(tx, { userId, itemId }, { party, sessionId }, { kind: "Decision", text }, now);
     const saved = tx
@@ -4738,6 +4783,32 @@ export const listDeliveries = async (
       .all();
   });
 
+const deliveryRows = (db: TenantDb | TenantTx) =>
+  db
+    .select({
+      target: { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret },
+      delivery: webhookDeliveries,
+    })
+    .from(webhookDeliveries)
+    .innerJoin(
+      webhooksTable,
+      and(eq(webhooksTable.userId, webhookDeliveries.userId), eq(webhooksTable.id, webhookDeliveries.webhookId)),
+    );
+
+export const workDeliveryId = (webhookId: string | typeof webhooksTable.id, seq: number) =>
+  sql<string>`'msg_' || ${webhookId} || '_' || CAST(${seq} AS INTEGER)`;
+
+export const pendingWorkDeliveries = (db: TenantDb, userId: string, seq: number) =>
+  deliveryRows(db)
+    .where(
+      and(
+        eq(webhooksTable.userId, userId),
+        eq(webhookDeliveries.id, workDeliveryId(webhooksTable.id, seq)),
+        eq(webhookDeliveries.status, "pending"),
+      ),
+    )
+    .all();
+
 // What a redelivery sends: the webhook it goes to and the delivery as it was first sent.
 export const deliveryOf = async (
   db: TenantDb,
@@ -4748,16 +4819,7 @@ export const deliveryOf = async (
 ): Promise<{ target: WebhookTarget; delivery: typeof webhookDeliveries.$inferSelect } | null> =>
   db.transaction((tx) => {
     purgeDeliveries(tx, userId, now);
-    const row = tx
-      .select({
-        target: { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret },
-        delivery: webhookDeliveries,
-      })
-      .from(webhookDeliveries)
-      .innerJoin(
-        webhooksTable,
-        and(eq(webhooksTable.userId, webhookDeliveries.userId), eq(webhooksTable.id, webhookDeliveries.webhookId)),
-      )
+    const row = deliveryRows(tx)
       .where(
         and(
           eq(webhookDeliveries.userId, userId),
