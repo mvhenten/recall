@@ -102,6 +102,7 @@ impl Past {
             host: &self.host,
             cwd: &self.cwd,
             repo: &self.repo,
+            spine_item: None,
             branch: &self.branch,
             commit: "",
             started_at: self.started_at,

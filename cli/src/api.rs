@@ -1330,6 +1330,7 @@ pub struct SessionBody<'a> {
     pub host: &'a str,
     pub cwd: &'a str,
     pub repo: &'a str,
+    pub spine_item: Option<&'a str>,
     pub branch: &'a str,
     pub commit: &'a str,
     pub started_at: i64,
@@ -1345,7 +1346,7 @@ impl SessionBody<'_> {
     /// The record as `/v2` takes one: the two dates carrying their offsets, and a mode that names
     /// the reading the host could not make rather than leaving the field blank.
     fn sent(&self, focus: &crate::sessions::Focus) -> Result<serde_json::Value> {
-        Ok(serde_json::json!({
+        let mut body = serde_json::json!({
             "host": self.host,
             "cwd": self.cwd,
             "repo": self.repo,
@@ -1358,7 +1359,11 @@ impl SessionBody<'_> {
             "mode": mode_out(self.mode),
             "permissionMode": self.permission_mode,
             "pid": self.pid,
-        }))
+        });
+        if let Some(spine_item) = self.spine_item {
+            body["spineItem"] = spine_item.into();
+        }
+        Ok(body)
     }
 }
 
@@ -2002,6 +2007,7 @@ impl Client {
                 host: &record.host,
                 cwd: &record.cwd.to_string_lossy(),
                 repo: &record.repo,
+                spine_item: record.spine_item.as_deref(),
                 branch: &record.branch,
                 commit: &record.commit,
                 started_at: record.started_at,

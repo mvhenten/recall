@@ -206,6 +206,7 @@ export function record(sessionId, state, session, env = process.env, uid = proce
       sessionId,
       host: hostname(),
       repo: repo ?? "",
+      spineItem: stored?.spineItem ?? (env.RECALL_SPINE_ITEM || undefined),
       ...head(cwd),
       startedAt: now,
       lastActivityAt: now,

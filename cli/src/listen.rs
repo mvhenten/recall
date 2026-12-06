@@ -569,6 +569,7 @@ fn carried(record: &sessions::Record) -> u64 {
     record.host.hash(&mut hasher);
     record.cwd.hash(&mut hasher);
     record.repo.hash(&mut hasher);
+    record.spine_item.hash(&mut hasher);
     record.branch.hash(&mut hasher);
     record.commit.hash(&mut hasher);
     record.started_at.hash(&mut hasher);
@@ -1012,6 +1013,7 @@ mod tests {
                 session_id: session_id.to_string(),
                 host: "laptop".to_string(),
                 repo: "repo:github.com/mvhenten/recall".to_string(),
+                spine_item: None,
                 branch: "work".to_string(),
                 commit: "feat(sessions): list every host's sessions".to_string(),
                 started_at: 1_762_000_000_000,

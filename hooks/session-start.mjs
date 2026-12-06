@@ -1,7 +1,9 @@
+import { StringDecoder } from "node:string_decoder";
 import { emit, firstLine, logRun, readInput, recall } from "./lib.mjs";
-import { messagingEnabled, record, register } from "./messaging.mjs";
+import { messagingEnabled, readRecord, record, register } from "./messaging.mjs";
 
 const TIMEOUT_MS = 3000;
+const PICKUP_BYTES = 32_768;
 const INSTALL_HINT = "recall CLI not found; install it from https://github.com/mvhenten/recall#install";
 
 const CRIB = [
@@ -86,7 +88,7 @@ function registerSession(input, repoTag) {
 // `recall sessions` prints.
 //
 // This is also where a session picks up its board messages: the injected context is the only hook
-// that runs at start, so what the pickup took leads the context and the memory crib follows it. A
+// that runs at start, so the brief and what the pickup took lead the memory crib. A
 // pickup that never reached the service takes nothing, and the next session's start reads the board
 // again. One that timed out after the service wrote the claim is read back by this same session,
 // since `SessionStart` fires again on resume and on compact and a pickup hands a session what it
@@ -96,12 +98,15 @@ async function run(input) {
   const repoTag = repo.ok ? repo.stdout.trim() : "";
   const messaging = registerSession(input, repoTag);
   const listening = messaging === "registered";
+  const spineItem = input.session_id && readRecord(input.session_id)?.spineItem;
+  const options = { cwd: input.cwd, timeout: TIMEOUT_MS };
   const work = [
-    recall(["config", "get", "mode"], { cwd: input.cwd, timeout: TIMEOUT_MS }),
-    listening ? recall(["pickup", "--session", input.session_id], { cwd: input.cwd, timeout: TIMEOUT_MS }) : null,
-    recall(["listen", "--ensure"], { cwd: input.cwd, timeout: TIMEOUT_MS }),
+    recall(["config", "get", "mode"], options),
+    listening ? recall(["pickup", "--session", input.session_id], options) : null,
+    spineItem ? recall(["work", "brief", spineItem], options) : null,
+    recall(["listen", "--ensure"], options),
   ];
-  const [config, picked] = await Promise.all(work);
+  const [config, picked, brief] = await Promise.all(work);
   if (!config.ok && config.error.includes("recall CLI not found")) {
     sessionContext(INSTALL_HINT);
     return "not-installed";
@@ -112,7 +117,11 @@ async function run(input) {
     return `error:${firstLine(error)}`;
   }
   const board = picked?.ok ? picked.stdout.trim() : "";
-  sessionContext(board === "" ? context(mode, repoTag) : `${board}\n\n${context(mode, repoTag)}`);
+  const spine = brief?.ok ? brief.stdout.trim() : "";
+  const pickup = spine
+    ? new StringDecoder("utf8").write(Buffer.from(board).subarray(0, Math.max(0, PICKUP_BYTES - Buffer.byteLength(spine) - 2)))
+    : board;
+  sessionContext([spine, pickup, context(mode, repoTag)].filter(Boolean).join("\n\n"));
   const took = board === "" ? "" : ":board";
   return `crib:${mode}:${repoTag ? "repo" : "global"}:messaging:${messaging}${took}`;
 }
