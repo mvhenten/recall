@@ -10574,7 +10574,7 @@
     "/v2/usage/sessions": {
       "get": {
         "operationId": "readSessionUsage",
-        "description": "What each session spent, as the recall_session_usage tool reports it.",
+        "description": "What each session spent, as the recall_session_usage tool reports it. Omit both dates to count the whole life of each session.",
         "parameters": [
           {
             "$ref": "#/components/parameters/UsageWindow.from"
@@ -15748,7 +15748,18 @@
       },
       "InsightsReport": {
         "type": "object",
-        "required": ["fortnight", "usage", "monthly", "working", "stale", "repos", "allTime", "rhythm"],
+        "required": [
+          "fortnight",
+          "usage",
+          "monthly",
+          "working",
+          "stale",
+          "repos",
+          "allTime",
+          "fortnightTotal",
+          "allTimeTotal",
+          "rhythm"
+        ],
         "properties": {
           "fortnight": {
             "$ref": "#/components/schemas/DayWindow"
@@ -15782,6 +15793,12 @@
             "items": {
               "$ref": "#/components/schemas/RepoHours"
             }
+          },
+          "fortnightTotal": {
+            "$ref": "#/components/schemas/SessionHours"
+          },
+          "allTimeTotal": {
+            "$ref": "#/components/schemas/SessionHours"
           },
           "rhythm": {
             "type": "array",
@@ -16929,6 +16946,8 @@
       "PastSession": {
         "type": "object",
         "required": [
+          "estimatedTurnMs",
+          "openMs",
           "sessionId",
           "name",
           "agentName",
@@ -16945,6 +16964,30 @@
           "running"
         ],
         "properties": {
+          "estimatedTurnMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Estimated time in turns, in milliseconds. Null when there is no archived transcript."
+          },
+          "openMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open time: no archived transcript. In milliseconds, or null when the transcript is archived."
+          },
           "sessionId": {
             "type": "string",
             "minLength": 1
@@ -17654,18 +17697,24 @@
       },
       "RepoHours": {
         "type": "object",
-        "required": ["repo", "ms", "sessions"],
+        "required": ["estimatedTurnMs", "openMs", "sessions", "repo"],
         "properties": {
-          "repo": {
-            "type": "string"
-          },
-          "ms": {
+          "estimatedTurnMs": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Estimated time in turns, in milliseconds."
+          },
+          "openMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open time: no archived transcript. In milliseconds."
           },
           "sessions": {
             "type": "integer",
             "format": "int64"
+          },
+          "repo": {
+            "type": "string"
           }
         }
       },
@@ -18004,6 +18053,26 @@
           }
         }
       },
+      "SessionHours": {
+        "type": "object",
+        "required": ["estimatedTurnMs", "openMs", "sessions"],
+        "properties": {
+          "estimatedTurnMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Estimated time in turns, in milliseconds."
+          },
+          "openMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open time: no archived transcript. In milliseconds."
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "SessionList": {
         "type": "object",
         "required": ["sessions"],
@@ -18130,6 +18199,36 @@
         "type": "string",
         "maxLength": 500
       },
+      "SessionTime": {
+        "type": "object",
+        "required": ["estimatedTurnMs", "openMs"],
+        "properties": {
+          "estimatedTurnMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Estimated time in turns, in milliseconds. Null when there is no archived transcript."
+          },
+          "openMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open time: no archived transcript. In milliseconds, or null when the transcript is archived."
+          }
+        }
+      },
       "SessionUsage": {
         "type": "object",
         "required": [
@@ -18142,6 +18241,8 @@
           "cost",
           "costIsFloor",
           "unpricedModels",
+          "estimatedTurnMs",
+          "openMs",
           "sessionId",
           "name",
           "agentName",
@@ -18200,6 +18301,30 @@
             "items": {
               "type": "string"
             }
+          },
+          "estimatedTurnMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Estimated time in turns, in milliseconds. Null when there is no archived transcript."
+          },
+          "openMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open time: no archived transcript. In milliseconds, or null when the transcript is archived."
           },
           "sessionId": {
             "type": "string"
@@ -19151,6 +19276,8 @@
           "cost",
           "costIsFloor",
           "unpricedModels",
+          "estimatedTurnMs",
+          "openMs",
           "turns",
           "repo"
         ],
@@ -19199,6 +19326,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "estimatedTurnMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Estimated time in turns, in milliseconds."
+          },
+          "openMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open time: no archived transcript. In milliseconds."
           },
           "turns": {
             "type": "integer",
@@ -19261,6 +19398,22 @@
         },
         "description": "What the account's sessions spent over one window, by bucket, by repository and by model."
       },
+      "UsageTime": {
+        "type": "object",
+        "required": ["estimatedTurnMs", "openMs"],
+        "properties": {
+          "estimatedTurnMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Estimated time in turns, in milliseconds."
+          },
+          "openMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open time: no archived transcript. In milliseconds."
+          }
+        }
+      },
       "UsageTotals": {
         "type": "object",
         "required": [
@@ -19273,6 +19426,8 @@
           "cost",
           "costIsFloor",
           "unpricedModels",
+          "estimatedTurnMs",
+          "openMs",
           "turns"
         ],
         "properties": {
@@ -19320,6 +19475,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "estimatedTurnMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Estimated time in turns, in milliseconds."
+          },
+          "openMs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open time: no archived transcript. In milliseconds."
           },
           "turns": {
             "type": "integer",

@@ -8,17 +8,11 @@ import { EmptyState, Eyebrow, Loading, PageHeader, Problem, Toggles } from "../c
 import { Focus } from "../components/session-card";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
-import { labelled, plural, repoAtBranch } from "../format";
+import { labelled, plural, repoAtBranch, sessionDuration } from "../format";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
 const clock = (at: string): string => new Date(at).toISOString().slice(11, 16);
-
-const span = (ms: number): string => {
-  const minutes = Math.max(0, Math.round(ms / 60_000));
-  const hours = Math.floor(minutes / 60);
-  return hours === 0 ? `${minutes}m` : `${hours}h ${String(minutes % 60).padStart(2, "0")}m`;
-};
 
 const byDay = (sessions: Schemas["PastSession"][]) => {
   const groups: Array<{ day: string; sessions: Schemas["PastSession"][] }> = [];
@@ -151,7 +145,15 @@ export const HistoryPage = () => {
                         </span>
                         <span className="flex gap-3 text-xs text-faint md:justify-end">
                           <span className="truncate">{repoAtBranch(session.repo, session.branch)}</span>
-                          <span>{span(Date.parse(session.lastActivityAt) - Date.parse(session.startedAt))}</span>
+                          <span
+                            title={
+                              session.openMs === null ? "Estimated time in turns" : "Open time: no archived transcript"
+                            }
+                          >
+                            {session.openMs === null
+                              ? `~${sessionDuration(session.estimatedTurnMs ?? 0)}`
+                              : `${sessionDuration(session.openMs)} open`}
+                          </span>
                           <span>{plural(session.prompts, "prompt", "prompts")}</span>
                         </span>
                       </Link>

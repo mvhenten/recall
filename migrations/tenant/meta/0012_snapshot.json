@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1390a60b-e92a-4c3c-a178-41f764dd5221",
+  "id": "798ebd6a-6860-4d27-9e99-33f070c00300",
   "prevId": "81561d88-fc96-4054-acc3-87bf93003d7b",
   "tables": {
     "artifact_comment_anchors": {
@@ -1244,6 +1244,11 @@
         }
       },
       "indexes": {
+        "session_chunks_by_time": {
+          "name": "session_chunks_by_time",
+          "columns": ["user_id", "session_id", "at", "speaker"],
+          "isUnique": false
+        },
         "session_chunks_user_id_session_id_ordinal_unique": {
           "name": "session_chunks_user_id_session_id_ordinal_unique",
           "columns": ["user_id", "session_id", "ordinal"],
@@ -2265,6 +2270,42 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "work_epic_reviews": {
+      "name": "work_epic_reviews",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "item_id": {
+          "name": "item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "review_at": {
+          "name": "review_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "work_epic_reviews_user_id_item_id_pk": {
+          "columns": ["user_id", "item_id"],
+          "name": "work_epic_reviews_user_id_item_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "work_foremen": {
       "name": "work_foremen",
       "columns": {
@@ -2551,6 +2592,20 @@
           "notNull": true,
           "autoincrement": false
         },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -2575,7 +2630,12 @@
         }
       },
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "work_projects_dates": {
+          "name": "work_projects_dates",
+          "value": "\"work_projects\".\"ends_at\" >= \"work_projects\".\"starts_at\""
+        }
+      }
     },
     "work_reference_targets": {
       "name": "work_reference_targets",

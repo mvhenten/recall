@@ -20,6 +20,8 @@ const roundHours = (ms: number): string => {
   return minutes < 60 ? `${minutes}m` : `${Math.round(minutes / 60)}h`;
 };
 
+const openTime = (ms: number): string => (ms > 0 ? ` (${roundHours(ms)} open time)` : "");
+
 type Bucketed = Schemas["PricedBucket"];
 
 const graded = (rows: Bucketed[], buckets: string[]) =>
@@ -34,8 +36,8 @@ const RepoBars = ({ repos, label }: { repos: Schemas["RepoHours"][]; label: stri
     rows={repos.map((repo) => ({
       label: repoLabel(repo.repo),
       title: repo.repo === "" ? "global" : repo.repo,
-      value: repo.ms,
-      text: roundHours(repo.ms),
+      value: repo.estimatedTurnMs,
+      text: `~${roundHours(repo.estimatedTurnMs)}${openTime(repo.openMs)}`,
     }))}
   />
 );
@@ -131,12 +133,10 @@ export const InsightsPage = () => {
     hour: 0,
     sessions: 0,
   });
-  const fortnightMs = insights.repos.reduce((sum, repo) => sum + repo.ms, 0);
+  const { fortnightTotal, allTimeTotal } = insights;
   const leader = insights.repos[0];
   const months = monthsBetween(insights.monthly[0]?.bucket ?? "", new Date(now).toISOString().slice(0, 7));
   const monthly = within(insights.monthly, months[0] ?? "", months.at(-1) ?? "");
-  const allMs = insights.allTime.reduce((sum, repo) => sum + repo.ms, 0);
-  const allSessions = insights.allTime.reduce((sum, repo) => sum + repo.sessions, 0);
   const allLeader = insights.allTime[0];
   const days = insights.fortnight.days.length;
   return (
@@ -238,14 +238,16 @@ export const InsightsPage = () => {
               </>
             )}
           </Panel>
-          <Panel title="Where the hours went" description={`session time by repo · ${days} days`}>
+          <Panel title="Where the hours went" description={`estimated time in turns by repo · ${days} days`}>
             {leader === undefined ? (
               <EmptyState headline="No session ran in this window." hint="A session's span lands here once it syncs." />
             ) : (
               <>
-                <RepoBars repos={insights.repos} label="Session time by repo" />
+                <RepoBars repos={insights.repos} label="Estimated time in turns by repo" />
                 <p className="text-sm text-muted-foreground">
-                  {repoLabel(leader.repo)} took {roundHours(leader.ms)} of {roundHours(fortnightMs)}.
+                  {repoLabel(leader.repo)} took ~{roundHours(leader.estimatedTurnMs)} of ~
+                  {roundHours(fortnightTotal.estimatedTurnMs)}
+                  {openTime(fortnightTotal.openMs)}.
                 </p>
               </>
             )}
@@ -255,7 +257,7 @@ export const InsightsPage = () => {
           <Panel title="Month by month" description="cost by model · every month on record">
             <MonthByMonth months={months} monthly={monthly} />
           </Panel>
-          <Panel title="Busiest repos" description="session time · every session on record">
+          <Panel title="Busiest repos" description="estimated time in turns · every session on record">
             {allLeader === undefined ? (
               <EmptyState
                 headline="No session has ever synced."
@@ -263,10 +265,11 @@ export const InsightsPage = () => {
               />
             ) : (
               <>
-                <RepoBars repos={insights.allTime} label="Session time by repo, all time" />
+                <RepoBars repos={insights.allTime} label="Estimated time in turns by repo, all time" />
                 <p className="text-sm text-muted-foreground">
-                  {repoLabel(allLeader.repo)} took {roundHours(allLeader.ms)} of {roundHours(allMs)}, over{" "}
-                  {plural(allSessions, "session", "sessions")}.
+                  {repoLabel(allLeader.repo)} took ~{roundHours(allLeader.estimatedTurnMs)} of ~
+                  {roundHours(allTimeTotal.estimatedTurnMs)}
+                  {openTime(allTimeTotal.openMs)}, over {plural(allTimeTotal.sessions, "session", "sessions")}.
                 </p>
               </>
             )}

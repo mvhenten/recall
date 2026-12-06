@@ -1,6 +1,6 @@
 use crate::api::{
     self, Artifact, Audience, BoardEntry, BoardMessage, HeldFile, Hit, Injected, Memory, PastSession, Peek, PeekState,
-    ScopeCount, Session, SessionHit, SessionUsageList, Share, TokenSplit, UsageReport, UsageTotals,
+    ScopeCount, Session, SessionHit, SessionUsageList, Share, TokenSplit, UsageCounts, UsageReport, UsageTotals,
 };
 use crate::sessions;
 use jiff::Timestamp;
@@ -577,13 +577,47 @@ fn tokens(split: &TokenSplit) -> String {
     )
 }
 
-fn spent(totals: &UsageTotals) -> String {
+fn spent(totals: &UsageCounts) -> String {
     let report = &totals.report;
     format!(
         "{}, {} turns, {}",
         dollars(report.cost, report.cost_is_floor),
         totals.turns,
         tokens(&report.split)
+    )
+}
+
+fn duration(ms: i64) -> String {
+    let minutes = ms / 60_000;
+    let hours = minutes / 60;
+    if hours >= 24 {
+        format!("{}d {}h", hours / 24, hours % 24)
+    } else if hours > 0 {
+        format!("{hours}h {}m", minutes % 60)
+    } else {
+        format!("{minutes}m")
+    }
+}
+
+fn usage_time(estimated: Option<i64>, open: Option<i64>) -> String {
+    [
+        estimated.map(|ms| format!("~{} in turns (est.)", duration(ms))),
+        open.map(|ms| format!("{} open", duration(ms))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+fn spent_with_time(totals: &UsageTotals) -> String {
+    format!(
+        "{}, {}",
+        spent(&totals.counts),
+        usage_time(
+            Some(totals.estimated_turn_ms),
+            (totals.open_ms > 0).then_some(totals.open_ms)
+        )
     )
 }
 
@@ -610,12 +644,12 @@ pub fn render_usage(report: &UsageReport) -> String {
     let buckets: String = report
         .buckets
         .iter()
-        .map(|bucket| format!("- {}: {}\n", bucket.bucket, spent(&bucket.totals)))
+        .map(|bucket| format!("- {}: {}\n", bucket.bucket, spent(&bucket.counts)))
         .collect();
     let repos: String = report
         .repos
         .iter()
-        .map(|repo| format!("- {}: {}\n", repo_name(&repo.repo), spent(&repo.totals)))
+        .map(|repo| format!("- {}: {}\n", repo_name(&repo.repo), spent_with_time(&repo.totals)))
         .collect();
     let models: String = report
         .models
@@ -632,9 +666,9 @@ pub fn render_usage(report: &UsageReport) -> String {
     format!(
         "## Usage {}\n\n{}\n\n### By {}\n\n{buckets}\n### By repository\n\n{repos}\n### By model\n\n{models}{}",
         window(&report.from, &report.to, &report.repo),
-        spent(&report.totals),
+        spent_with_time(&report.totals),
         report.period,
-        unpriced(&report.totals.report.unpriced_models)
+        unpriced(&report.totals.counts.report.unpriced_models)
     )
 }
 
@@ -645,7 +679,7 @@ pub fn render_session_usage(list: &SessionUsageList) -> String {
         .map(|session| {
             let report = &session.report;
             format!(
-                "- **{}** ({}) {}, {} turns, {}\n  {} · {} · {} to {}{}\n",
+                "- **{}** ({}) {}, {} turns, {}, {}\n  {} · {} · {} to {}{}\n",
                 if session.name.is_empty() {
                     &session.session_id
                 } else {
@@ -655,6 +689,7 @@ pub fn render_session_usage(list: &SessionUsageList) -> String {
                 dollars(report.cost, report.cost_is_floor),
                 session.turns,
                 tokens(&report.split),
+                usage_time(session.estimated_turn_ms, session.open_ms),
                 session.host,
                 if session.repo.is_empty() {
                     &session.cwd
@@ -710,7 +745,7 @@ mod tests {
             r#"{"from": "2026-11-01", "to": "2026-11-30", "period": "week", "repo": null,
                 "totals": {"inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 90, "cacheWriteTokens": 5,
                            "totalTokens": 125, "cacheHitRate": 0.9, "cost": 1.2345, "costIsFloor": true,
-                           "unpricedModels": ["gpt-x"], "turns": 3},
+                           "unpricedModels": ["gpt-x"], "turns": 3, "estimatedTurnMs": 4800000, "openMs": 273600000},
                 "buckets": [], "repos": [],
                 "models": [{"model": "gpt-x", "inputTokens": 10, "outputTokens": 20, "cacheReadTokens": 90,
                             "cacheWriteTokens": 5, "totalTokens": 125, "cacheHitRate": 0.9, "cost": null}]}"#,
@@ -719,7 +754,7 @@ mod tests {
         assert_eq!(
             render_usage(&report),
             "## Usage 2026-11-01 to 2026-11-30\n\n\
-             at least $1.2345, 3 turns, 125 tokens (10 input, 20 output, 90 cache read, 5 cache write, 90% cache hit)\n\n\
+             at least $1.2345, 3 turns, 125 tokens (10 input, 20 output, 90 cache read, 5 cache write, 90% cache hit), ~1h 20m in turns (est.), 3d 4h open\n\n\
              ### By week\n\n\n### By repository\n\n\n### By model\n\n\
              - gpt-x: unpriced, 125 tokens (10 input, 20 output, 90 cache read, 5 cache write, 90% cache hit)\n\n\
              No price for gpt-x.\n"
@@ -962,6 +997,8 @@ mod tests {
             branch: "work".into(),
             started_at: 1_762_000_000_000,
             last_activity_at: 1_762_000_060_000,
+            estimated_turn_ms: Some(60_000),
+            open_ms: None,
             prompts: 2,
             focus: sessions::Focus {
                 first: "list the sessions".into(),

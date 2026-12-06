@@ -169,6 +169,7 @@ import {
   USAGE_EPOCH,
   USAGE_MONTH_DAYS,
   USAGE_WEEK_DAYS,
+  usageDay,
   type Verify,
 } from "./model";
 import { boundaryOf, readMultipart } from "./multipart";
@@ -289,6 +290,7 @@ import {
   endSession,
   extendShare,
   findSession,
+  findSessionRow,
   getMemory,
   historyCursorDirection,
   type InboxWake,
@@ -2503,21 +2505,27 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     userId: string,
     args: Record<string, unknown>,
   ): Promise<Parsed<{ from: string; to: string; repo: string | null; sessions: SessionUsageReport[] }>> => {
-    const asked = parseSessionUsageArgs(args, deps.now());
+    const now = deps.now();
+    const asked = parseSessionUsageArgs(args, now);
     if (!asked.ok) return asked;
     const repo = await forRepo(db, userId, asked.value.repo);
     if (!repo.ok) return repo;
     const { window, session, limit } = asked.value;
     // A session is named by its id, by the name its harness gave it or by the handle every
     // listing shows, live or long over, which is what findSession resolves for the CLI.
-    const found = session === "" ? null : await findSession(db, userId, session, deps.now());
+    const found = session === "" ? null : findSessionRow(db, userId, session, now);
     if (session !== "" && found === null) return { ok: false, error: `no session named ${session}` };
-    const query = { window, sessionId: found === null ? "" : found.session.sessionId, repo: repo.value, limit };
-    const sessions = await readSessionUsage(db, userId, query, deps.now());
+    const query = { window, sessionId: found === null ? "" : found.row.sessionId, repo: repo.value, limit };
+    const sessions = await readSessionUsage(db, userId, query, now);
     if (session !== "" && sessions.length === 0) return { ok: false, error: `${session} spent nothing in this window` };
     return {
       ok: true,
-      value: { from: window.from, to: window.to, repo: query.repo, sessions: sessions.map(sessionUsageReport) },
+      value: {
+        from: window?.from ?? usageDay(0),
+        to: window?.to ?? usageDay(now),
+        repo: query.repo,
+        sessions: sessions.map(sessionUsageReport),
+      },
     };
   };
 

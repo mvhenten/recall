@@ -40,12 +40,14 @@ import {
   REPO_TAG,
   repoLabel,
   type Session,
+  type SessionTime,
   type SessionUsage,
   type SessionUsageQuery,
+  type TimeTotals,
   USAGE_MONTH_DAYS,
   type UsagePeriod,
   type UsageQuery,
-  type UsageRow,
+  type UsageReading,
   usageDay,
   usagePeriods,
 } from "./model";
@@ -868,7 +870,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "recall_usage",
     description:
-      "What the user's Claude Code sessions have spent, off the same rollup the dashboard's stats page draws. Input, output, cache-read and cache-write tokens are each kept apart — a cache read costs a tenth of fresh input, so the mix is the whole of a price comparison — alongside a total, the cache-hit rate, the turn count and the cost at Anthropic's list prices. One window at day, week or month grain, optionally narrowed to one repository, returned broken down three ways over the same rows: by bucket, by repository and by model. A model with no entry in the price table reports cost null and is named in unpricedModels, never counted as free; a breakdown mixing priced and unpriced models marks costIsFloor. Figures cover what the hosts have flushed: a session's subagent transcripts are counted alongside its main one from recall v0.9.0 (issue #58), so a host still on an older release reports only its main thread and reads low. Read-only.",
+      "What the user's Claude Code sessions have spent, off the same rollup the dashboard's stats page draws. Input, output, cache-read and cache-write tokens are each kept apart — a cache read costs a tenth of fresh input, so the mix is the whole of a price comparison — alongside a total, the cache-hit rate, the turn count and the cost at Anthropic's list prices. One window at day, week or month grain, optionally narrowed to one repository, returned broken down three ways over the same rows: by bucket, by repository and by model. The total and each repository also include estimated time in turns and open time for sessions with no archived transcript. A model with no entry in the price table reports cost null and is named in unpricedModels, never counted as free; a breakdown mixing priced and unpriced models marks costIsFloor. Figures cover what the hosts have flushed: a session's subagent transcripts are counted alongside its main one from recall v0.9.0 (issue #58), so a host still on an older release reports only its main thread and reads low. Read-only.",
     inputSchema: schema({
       from: text("First UTC day to count, as an ISO 8601 date or time, or epoch ms. Defaults to 30 days back."),
       to: text("Last UTC day to count, inclusive. Defaults to today."),
@@ -885,13 +887,13 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: "recall_session_usage",
     description:
-      "What each session spent, newest activity first: the same four token classes and cost as recall_usage, plus the turn count, the models that answered, the accounts billed, the start and end time, the repository, the working directory and the host. Name one session by the name or the handle a listing shows it under, or by its session id, or take every session whose life overlaps the window, narrowed by repository. What a session spent is bounded by the window too, so the two tools reconcile over the same days. Per-session detail comes from the raw events, which are swept after two weeks unless the reading was taken from a transcript, so an older session can report less than it spent and one whose events are gone reports zero rather than dropping out of the list. Same price table and the same subagent caveat as recall_usage. Read-only.",
+      "What each session spent, newest activity first: the same four token classes and cost as recall_usage, plus the turn count, the models that answered, the accounts billed, the start and end time, the repository, the working directory and the host. Name one session by the name or the handle a listing shows it under, or by its session id, or list sessions, narrowed by repository. Each session includes estimated time in turns or open time when it has no archived transcript. Omit both dates to count the whole life of each session. What a session spent is bounded by the window too, so the two tools reconcile over the same days. Per-session detail comes from the raw events, which are swept after two weeks unless the reading was taken from a transcript, so an older session can report less than it spent and one whose events are gone reports zero rather than dropping out of the list. Same price table and the same subagent caveat as recall_usage. Read-only.",
     inputSchema: schema({
       session: text(
         "One session, by the name or the handle a listing shows it under, or by its session id. Omit to take every session.",
       ),
       from: text(
-        "Count sessions active at or after this ISO 8601 date or time, or epoch ms. Defaults to 30 days back.",
+        "First UTC day to count, as an ISO 8601 date or time, or epoch ms. Defaults to 30 days back when only to is given.",
       ),
       to: text("Count sessions that opened on or before this UTC day, inclusive. Defaults to today."),
       repo: text("Only sessions in this repository, named the way recall_usage takes it."),
@@ -1128,7 +1130,8 @@ export const parseUsageArgs = (args: Record<string, unknown>, now: number): Pars
 };
 
 export const parseSessionUsageArgs = (args: Record<string, unknown>, now: number): Parsed<SessionUsageArgs> => {
-  const window = usageWindow(args, now);
+  const window: Parsed<DayBounds | null> =
+    args.from === undefined && args.to === undefined ? { ok: true, value: null } : usageWindow(args, now);
   if (!window.ok) return window;
   const repo = askedRepo(args);
   if (!repo.ok) return repo;
@@ -1172,13 +1175,15 @@ export const matchRepo = (repos: string[], wanted: string): Parsed<string> => {
 // A reading at one grain: the four token classes, the cost, and the turns that bought them. Turns
 // are counted at this grain alone and never per model — a delta carries the whole stretch's prompt
 // count on the first model that answered in it, so splitting it by model would invent a number.
-export interface UsageTotals extends TokenReport {
+interface UsageCounts extends TokenReport {
   turns: number;
 }
 
-const usageTotals = (rows: ModelTotals[]): UsageTotals => ({ ...tokenReport(rows), turns: turnsIn(rows) });
+const usageCounts = (rows: ModelTotals[]): UsageCounts => ({ ...tokenReport(rows), turns: turnsIn(rows) });
 
-export interface UsageBucketReport extends UsageTotals {
+export type UsageTotals = UsageCounts & TimeTotals;
+
+export interface UsageBucketReport extends UsageCounts {
   bucket: string;
 }
 
@@ -1197,22 +1202,34 @@ export interface UsageReport {
   models: ModelReport[];
 }
 
-export const usageReport = (query: UsageQuery, rows: UsageRow[]): UsageReport => ({
-  from: query.window.from,
-  to: query.window.to,
-  period: query.period,
-  repo: query.repo,
-  totals: usageTotals(rows),
-  buckets: groupBy(rows, (row) => row.bucket)
-    .map(([bucket, found]) => ({ bucket, ...usageTotals(found) }))
-    .sort((left, right) => (left.bucket < right.bucket ? -1 : 1)),
-  repos: groupBy(rows, (row) => row.repo)
-    .map(([repo, found]) => ({ repo, ...usageTotals(found) }))
-    .sort((left, right) => right.totalTokens - left.totalTokens),
-  models: modelReports(rows),
-});
+export const usageReport = (query: UsageQuery, { rows, repos: time, total }: UsageReading): UsageReport => {
+  const byRepo = new Map(groupBy(rows, (row) => row.repo));
+  const times = new Map(time.map((row) => [row.repo, row]));
+  const repos = [...new Set([...byRepo.keys(), ...times.keys()])].map((repo) => ({
+    repo,
+    ...usageCounts(byRepo.get(repo) ?? []),
+    estimatedTurnMs: times.get(repo)?.estimatedTurnMs ?? 0,
+    openMs: times.get(repo)?.openMs ?? 0,
+  }));
+  return {
+    from: query.window.from,
+    to: query.window.to,
+    period: query.period,
+    repo: query.repo,
+    totals: {
+      ...usageCounts(rows),
+      estimatedTurnMs: total.estimatedTurnMs,
+      openMs: total.openMs,
+    },
+    buckets: groupBy(rows, (row) => row.bucket)
+      .map(([bucket, found]) => ({ bucket, ...usageCounts(found) }))
+      .sort((left, right) => (left.bucket < right.bucket ? -1 : 1)),
+    repos: repos.sort((left, right) => right.totalTokens - left.totalTokens),
+    models: modelReports(rows),
+  };
+};
 
-export interface SessionUsageReport extends TokenReport {
+export interface SessionUsageReport extends TokenReport, SessionTime {
   sessionId: string;
   name: string;
   agentName: string;
@@ -1241,6 +1258,8 @@ export const sessionUsageReport = (usage: SessionUsage): SessionUsageReport => {
     startedAt: new Date(session.startedAt).toISOString(),
     lastActivityAt: new Date(session.lastActivityAt).toISOString(),
     running: session.running,
+    estimatedTurnMs: session.estimatedTurnMs,
+    openMs: session.openMs,
     turns: session.prompts,
     accounts: [...new Set(spend.map((row) => row.account))].filter((account) => account !== "").sort(),
     models: modelReports(spend),

@@ -82,8 +82,15 @@
     {
       "idx": 12,
       "version": "6",
-      "when": 1796555655243,
-      "tag": "0012_work_no_dates",
+      "when": 1796555598686,
+      "tag": "0012_session_chunks_by_time",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796556306623,
+      "tag": "0013_work_no_dates",
       "breakpoints": true
     }
   ]

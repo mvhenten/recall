@@ -1,0 +1,1 @@
+CREATE INDEX `session_chunks_by_time` ON `session_chunks` (`user_id`,`session_id`,`at`,`speaker`);

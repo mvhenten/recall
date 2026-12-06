@@ -179,7 +179,12 @@ export interface Live {
   today: ModelTotals[];
 }
 
-export interface PastSession {
+export interface SessionTime {
+  estimatedTurnMs: number | null;
+  openMs: number | null;
+}
+
+export interface PastSession extends SessionTime {
   sessionId: string;
   name: string;
   agentName: string;
@@ -276,6 +281,7 @@ export interface UsageInput {
 }
 
 export const DAY_MS = 86_400_000;
+export const TURN_GAP_MS = 3_600_000;
 
 export const usageDay = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
@@ -394,11 +400,9 @@ export interface UsageRow extends ModelBucket {
   repo: string;
 }
 
-// Which sessions a per-session read covers. A session counts when its life overlaps the window,
-// the same test the repo ranking applies, so one that opened last week and ran into today answers
-// for today; what it spent is still bounded by the window, so the two usage reads reconcile.
+// A per-session read can cover the whole life of the sessions or a named window.
 export interface SessionUsageQuery {
-  window: DayBounds;
+  window: DayBounds | null;
   sessionId: string;
   repo: string | null;
   limit: number;
@@ -416,10 +420,23 @@ export interface DaySessions {
   sessions: number;
 }
 
-export interface RepoHours {
-  repo: string;
-  ms: number;
+export interface TimeTotals {
+  estimatedTurnMs: number;
+  openMs: number;
+}
+
+export interface SessionHours extends TimeTotals {
   sessions: number;
+}
+
+export interface RepoHours extends SessionHours {
+  repo: string;
+}
+
+export interface UsageReading {
+  rows: UsageRow[];
+  repos: RepoHours[];
+  total: SessionHours;
 }
 
 export interface RhythmCell {
@@ -473,6 +490,8 @@ export interface Insights {
   stale: GoingStale;
   repos: RepoHours[];
   allTime: RepoHours[];
+  fortnightTotal: SessionHours;
+  allTimeTotal: SessionHours;
   rhythm: RhythmCell[];
 }
 

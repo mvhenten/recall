@@ -99,7 +99,10 @@ export const sessionChunks = sqliteTable(
     embedding: vector("embedding").notNull(),
     at: integer("at").notNull(),
   },
-  (table) => [unique().on(table.userId, table.sessionId, table.ordinal)],
+  (table) => [
+    unique().on(table.userId, table.sessionId, table.ordinal),
+    index("session_chunks_by_time").on(table.userId, table.sessionId, table.at, table.speaker),
+  ],
 );
 
 // WITHOUT ROWID in `migrations/tenant/0001_tenant.sql`, which drizzle's schema cannot say.
