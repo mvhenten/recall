@@ -1,12 +1,12 @@
 import { and, desc, eq, getTableColumns, inArray, max, ne, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { components } from "../typespec/generated/paths";
-import { getArtifact } from "./artifact-store";
+import { artifactReviewFields, getArtifact } from "./artifact-store";
 import type { TenantDb, TenantTx } from "./db";
 import { type Caller, sha256Hex } from "./device";
 import { parseName, SESSION_TTL_MS } from "./model";
 import { type Refusal, refusal } from "./refusal";
-import { sessionHistory, sessions } from "./schema/tenant";
+import { artifacts, sessionHistory, sessions } from "./schema/tenant";
 import {
   workBoardColumns,
   workChangeSeq,
@@ -200,6 +200,10 @@ type ReferenceAdd = components["schemas"]["ReferenceAdd"];
 type ReferencePick = ReferenceAdd["target"];
 type ReferenceTarget = Reference["target"];
 type ReferenceType = Reference["type"];
+type ReferenceView = components["schemas"]["ReferenceView"];
+type TargetState = ReferenceView["state"];
+type KnownTargetState = Exclude<TargetState, { kind: "Unknown" }>;
+type GitHubTarget = Extract<ReferenceTarget, { target: "Issue" | "PullRequest" }>;
 
 type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
 export type WorkWrite<T> =
@@ -207,8 +211,14 @@ export type WorkWrite<T> =
   | Refusal
   | (Refusal & { change: WorkChange });
 
-export const withEvidence = (denied: Refusal, evidence: number | undefined) =>
-  evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
+export const withEvidence = <T = never>(
+  result: Refusal | { ok: true; value: T },
+  evidence: number | undefined,
+): WorkWrite<T> => {
+  const change = evidence === undefined ? null : { seq: evidence, items: [], threads: [] };
+  if (result.ok) return { ...result, change };
+  return change === null ? result : { ...result, change };
+};
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -1008,8 +1018,81 @@ const bytes = (text: string): number => utf8.encode(text).byteLength;
 const noteMarkdown = (kind: string, text: string): string => `**${kind}**\n\n${text}\n\n`;
 const omittedNotice = (count: number): string => (count === 0 ? "" : `Choice notes omitted: ${count}.\n\n`);
 
-export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: number) =>
-  db.transaction((tx): { ok: true; value: Brief } | { ok: false; status: 404 | 413; error: string } => {
+const reviewLabel = ({ state, review }: components["schemas"]["PullRequestState"]): string =>
+  state === "Open" && review !== "None" ? review : state;
+
+const targetLabel = (state: TargetState): string => {
+  switch (state.kind) {
+    case "Unknown":
+      return state.lastKnown === undefined ? "Unknown" : `Unknown (last known: ${targetLabel(state.lastKnown)})`;
+    case "PullRequest":
+      return reviewLabel(state);
+    case "Issue":
+      return state.state;
+    case "Item":
+      return "reason" in state.state ? `${state.state.state} (${state.state.reason})` : state.state.state;
+    case "Artifact":
+      return `version ${state.version}, ${state.openComments} open comments`;
+    case "File":
+      return "File";
+  }
+};
+
+const briefReferences = (links: readonly ReferenceView[]): string =>
+  links.length === 0
+    ? ""
+    : `References\n\n${links
+        .map(({ reference, state }) => {
+          const uri = reference.target.uri.replace(/[<>\s]/g, (char) => encodeURIComponent(char));
+          const read = "readAt" in state && state.readAt !== 0 ? ` (read ${isoOf(state.readAt)})` : "";
+          return `- ${reference.type}: <${uri}> — ${targetLabel(state)}${read}\n`;
+        })
+        .join("")}\n`;
+
+export const referenceRollup = (links: readonly ReferenceView[], itemState: ItemState["state"]) => {
+  const done = itemState === "DoneMet" || itemState === "DoneDropped";
+  let total = 0;
+  let implemented = 0;
+  let blocks = 0;
+  const reviews: string[] = [];
+  for (const { reference, state } of links) {
+    switch (reference.type) {
+      case "Implements":
+        total++;
+        if (
+          (state.kind === "Issue" && state.state === "Completed") ||
+          (state.kind === "PullRequest" && state.state === "Merged") ||
+          (state.kind === "Item" && state.state.state === "DoneMet")
+        )
+          implemented++;
+        break;
+      case "Blocks":
+        if (
+          !done &&
+          (state.kind === "Unknown" ||
+            (state.kind === "Issue" && state.state === "Open") ||
+            (state.kind === "PullRequest" && (state.state === "Open" || state.state === "Draft")) ||
+            (state.kind === "Item" && (state.state.state === "Open" || state.state.state === "Blocked")))
+        )
+          blocks++;
+        break;
+      case "Reviews":
+        reviews.push(targetLabel(state));
+        break;
+    }
+  }
+  return {
+    implements:
+      total === 0 ? undefined : { total, implemented, readyToClose: itemState === "Open" && total === implemented },
+    blocks,
+    review: reviews.length === 0 ? undefined : reviews.join(", "),
+  };
+};
+
+export const buildBrief = async (db: TenantDb, userId: string, itemId: string, now: number) => {
+  const links = (await resolveTargets(db, userId, [itemId], now)).get(itemId) ?? [];
+
+  return db.transaction((tx): { ok: true; value: Brief } | { ok: false; status: 404 | 413; error: string } => {
     const key = { userId, itemId };
     const row = readItem(tx, key);
     if (row === undefined) return { ok: false, status: 404, error: `no item ${itemId}` };
@@ -1023,7 +1106,7 @@ export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: nu
     const sections = [
       {
         id: itemId,
-        heading: `# ${row.kind}: ${row.title}\n\n${row.statement}\n\nState: ${state}\n\n${assignment}\n\n`,
+        heading: `# ${row.kind}: ${row.title}\n\n${row.statement}\n\nState: ${state}\n\n${assignment}\n\n${briefReferences(links)}`,
       },
       ...ancestorsOf(tx, key).map((ancestor) => ({
         id: ancestor.itemId,
@@ -1092,6 +1175,7 @@ export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: nu
       .join("");
     return { ok: true, value: { itemId, text, omittedChoiceNotes } };
   });
+};
 
 type TargetRead<T> = { ok: true; value: T } | Refusal;
 
@@ -1102,9 +1186,12 @@ export const acceptsReferenceKind = (type: ReferenceType | undefined, kind: Refe
 };
 
 type ReferenceSite = {
-  origin: string;
+  hostname: string;
   artifactHostname: string | undefined;
 };
+
+export const itemUri = (hostname: string, itemId: string): string =>
+  `https://${hostname}/dashboard/work/items/${itemId}`;
 
 const referenceTarget = (
   type: ReferenceType,
@@ -1116,7 +1203,7 @@ const referenceTarget = (
   if (kind === "Item") {
     return {
       ok: true,
-      value: { target: kind, itemId: pick.itemId, uri: `${site.origin}/dashboard/work/items/${pick.itemId}` },
+      value: { target: kind, itemId: pick.itemId, uri: itemUri(site.hostname, pick.itemId) },
     };
   }
   if (kind === "Artifact") {
@@ -1142,7 +1229,7 @@ const referenceTarget = (
   if (url === null || url.protocol !== "https:") return refusal(400, "a reference URL must use https (K27)");
   const hostname = url.hostname.replace(/\.$/, "");
   if (
-    hostname === new URL(site.origin).hostname.replace(/\.$/, "") ||
+    hostname === site.hostname.replace(/\.$/, "") ||
     hostname === site.artifactHostname?.toLowerCase().replace(/\.$/, "")
   ) {
     return refusal(400, "a Doc or File cannot point at recall or its artifact hostname (K27)");
@@ -1224,6 +1311,142 @@ const readReference = (tx: TenantTx, key: ItemKey, referenceId: string): Referen
   return row === undefined ? undefined : referenceView(row.reference, targetOf(row.target));
 };
 
+const GITHUB_FRESH_MS = 5 * 60 * 1000;
+const GITHUB_READ_LIMIT = 20;
+
+const readGitHub = async (target: GitHubTarget, readAt: number): Promise<KnownTargetState | undefined> => {
+  const resource = target.target === "Issue" ? "issues" : "pulls";
+  const response = await fetch(`https://api.github.com/repos/${target.repository}/${resource}/${target.number}`, {
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "recall" },
+  }).catch(() => undefined);
+  if (!response?.ok) return undefined;
+  const data = await response.json<{
+    state: "open" | "closed";
+    state_reason?: string | null;
+    draft?: boolean;
+    merged?: boolean;
+  }>();
+  if (target.target === "Issue") {
+    const state = data.state === "open" ? "Open" : data.state_reason === "completed" ? "Completed" : "NotPlanned";
+    return { kind: "Issue", state, readAt };
+  }
+  const state = data.merged ? "Merged" : data.state === "closed" ? "Closed" : data.draft ? "Draft" : "Open";
+  return { kind: "PullRequest", state, review: "None", readAt };
+};
+
+const unknownTargetState = (state: TargetState, readAt: number): TargetState => ({
+  kind: "Unknown",
+  readAt,
+  lastKnown: state.kind === "Unknown" ? state.lastKnown : state,
+});
+
+type ResolvedTarget = { target: ReferenceTarget; state: TargetState };
+
+export const resolveTargets = async (
+  db: TenantDb,
+  userId: string,
+  itemIds: readonly string[],
+  now: number,
+): Promise<Map<string, ReferenceView[]>> => {
+  const views = new Map<string, ReferenceView[]>();
+  if (itemIds.length === 0) return views;
+  const { targetId, target, readAt, readable, state } = workReferenceTargets;
+  const targetKind = sql`json_extract(${target}, '$.target')`;
+  const rows = db
+    .select({
+      reference: getTableColumns(workReferences),
+      target,
+      readAt,
+      readable,
+      state,
+      item: { state: workItems.state, reason: workItems.reason },
+      ...artifactReviewFields,
+    })
+    .from(workReferences)
+    .innerJoin(
+      workReferenceTargets,
+      and(eq(workReferenceTargets.userId, workReferences.userId), eq(targetId, workReferences.targetId)),
+    )
+    .leftJoin(
+      workItems,
+      and(
+        eq(workItems.userId, workReferenceTargets.userId),
+        sql`${targetKind} = 'Item' AND ${workItems.itemId} = json_extract(${target}, '$.itemId')`,
+      ),
+    )
+    .leftJoin(
+      artifacts,
+      and(
+        eq(artifacts.userId, workReferenceTargets.userId),
+        sql`${targetKind} = 'Artifact' AND ${artifacts.name} = json_extract(${target}, '$.name')`,
+      ),
+    )
+    .where(and(eq(workReferences.userId, userId), sql`${workReferences.itemId} IN ${jsonEach(itemIds)}`))
+    .orderBy(workReferences.createdAt, workReferences.referenceId)
+    .all();
+
+  const targets = new Map<string, ResolvedTarget>();
+  const stale: { id: string; target: GitHubTarget; readAt: number; resolved: ResolvedTarget }[] = [];
+  const links = rows.map((row) => {
+    const { targetId: id } = row.reference;
+    const existing = targets.get(id);
+    if (existing !== undefined) return { reference: row.reference, resolved: existing };
+
+    const target = targetOf(row.target);
+    const resolved: ResolvedTarget = { target, state: { kind: "Unknown", readAt: now } };
+    switch (target.target) {
+      case "Item":
+        if (row.item !== null) resolved.state = { kind: "Item", state: stateOf(row.item) };
+        break;
+      case "Artifact":
+        if (row.rev !== null) {
+          resolved.state = { kind: "Artifact", version: row.rev, openComments: row.artifactOpenComments };
+        }
+        break;
+      case "Doc":
+      case "File":
+        resolved.state = { kind: "File" };
+        break;
+      case "Issue":
+      case "PullRequest": {
+        const stored: TargetState = JSON.parse(row.state);
+        resolved.state = row.readable ? stored : unknownTargetState(stored, row.readAt);
+        if (now - row.readAt >= GITHUB_FRESH_MS) stale.push({ id, target, readAt: row.readAt, resolved });
+        break;
+      }
+    }
+    targets.set(id, resolved);
+    return { reference: row.reference, resolved };
+  });
+
+  await Promise.all(
+    stale
+      .sort((a, b) => a.readAt - b.readAt)
+      .slice(0, GITHUB_READ_LIMIT)
+      .map(async ({ id, target, resolved }) => {
+        const state = await readGitHub(target, now);
+        const key = and(eq(workReferenceTargets.userId, userId), eq(targetId, id));
+        db.update(workReferenceTargets)
+          .set({
+            state: state === undefined ? undefined : JSON.stringify(state),
+            readAt: now,
+            readable: state !== undefined,
+          })
+          .where(key)
+          .run();
+        resolved.state = state ?? unknownTargetState(resolved.state, now);
+      }),
+  );
+
+  for (const { reference, resolved } of links) {
+    const link = { reference: referenceView(reference, resolved.target), state: resolved.state };
+    const links = views.get(reference.itemId);
+    if (links === undefined) views.set(reference.itemId, [link]);
+    else links.push(link);
+  }
+  return views;
+};
+
 const prepareReference = async (
   itemId: string,
   { type, target: pick }: ReferenceAdd,
@@ -1254,26 +1477,25 @@ export const addReference = async (
   const key = { userId: caller.userId, itemId };
   return db.transaction((tx): WorkWrite<Reference> => {
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const refusalChange = evidence === undefined ? {} : { change: { seq: evidence, items: [], threads: [] } };
-    if (!prepared.ok) return { ...prepared, ...refusalChange };
+    if (!prepared.ok) return withEvidence(prepared, evidence);
     const { referenceId, targetId, target } = prepared.value;
     const allowed = referenceActor(tx, caller, key, sessionId);
-    if (!allowed.ok) return { ...allowed, ...refusalChange };
+    if (!allowed.ok) return withEvidence(allowed, evidence);
     if (target.target === "Item" && readItem(tx, { userId: key.userId, itemId: target.itemId }) === undefined) {
-      return { ...refusal(404, `no target item ${target.itemId} (K27)`), ...refusalChange };
+      return withEvidence(refusal(404, `no target item ${target.itemId} (K27)`), evidence);
     }
     if (target.target === "Artifact" && getArtifact(tx, key.userId, target.name) === null) {
-      return { ...refusal(404, `no artifact named ${target.name} in this account (K27)`), ...refusalChange };
+      return withEvidence(refusal(404, `no artifact named ${target.name} in this account (K27)`), evidence);
     }
     const existing = readReference(tx, key, referenceId);
-    if (existing !== undefined) return { ok: true, value: existing, change: refusalChange.change ?? null };
+    if (existing !== undefined) return withEvidence({ ok: true, value: existing }, evidence);
     const targetKey = and(eq(workReferenceTargets.userId, key.userId), eq(workReferenceTargets.targetId, targetId));
     const stored = tx.select({ target: workReferenceTargets.target }).from(workReferenceTargets).where(targetKey).get();
     if (stored !== undefined && targetOf(stored.target).target !== target.target) {
-      return {
-        ...refusal(409, "this URI already has a reference target of another kind in this account"),
-        ...refusalChange,
-      };
+      return withEvidence(
+        refusal(409, "this URI already has a reference target of another kind in this account"),
+        evidence,
+      );
     }
     const full = tx
       .select({ id: workReferences.referenceId })
@@ -1282,7 +1504,7 @@ export const addReference = async (
       .limit(1)
       .offset(99)
       .get();
-    if (full !== undefined) return { ...refusal(409, "an item holds at most 100 references (K27)"), ...refusalChange };
+    if (full !== undefined) return withEvidence(refusal(409, "an item holds at most 100 references (K27)"), evidence);
 
     if (stored === undefined) {
       tx.insert(workReferenceTargets)
@@ -1329,12 +1551,11 @@ export const removeReference = (
   db.transaction((tx) => {
     const key = { userId: caller.userId, itemId };
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const refusalChange = evidence === undefined ? {} : { change: { seq: evidence, items: [], threads: [] } };
     const allowed = referenceActor(tx, caller, key, sessionId);
-    if (!allowed.ok) return { ...allowed, ...refusalChange };
+    if (!allowed.ok) return withEvidence(allowed, evidence);
     const reference = readReference(tx, key, referenceId);
     if (reference === undefined) {
-      return { ...refusal(404, `no reference ${referenceId} on item ${itemId}`), ...refusalChange };
+      return withEvidence(refusal(404, `no reference ${referenceId} on item ${itemId}`), evidence);
     }
     tx.delete(workReferences).where(referenceKey(key, referenceId)).run();
     return {
