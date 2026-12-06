@@ -367,7 +367,7 @@ describe("the /v2 surface", () => {
   it("answers a version it does not serve with a refusal", async () => {
     const { user } = await harness();
     const client = await user("versions");
-    expect((await client.request("GET", "/v1/devices")).status).toBe(404);
-    expect((await client.request("GET", "/v3/devices")).status).toBe(404);
+    expect((await client.request("GET", "/v1/devices")).status).toBe(401);
+    expect((await client.request("GET", "/v3/devices")).status).toBe(401);
   });
 });

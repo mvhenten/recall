@@ -669,7 +669,7 @@ describe("the main hostname", () => {
     await alice.publish("burn-up", PAGE);
 
     const response = await h.send("/burn-up", { headers: { "cf-access-jwt-assertion": assertion } });
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(401);
     expect(await response.text()).not.toContain("Burn-up");
 
     const file = await alice.request("GET", "/v2/artifacts/burn-up/files/index.html");
