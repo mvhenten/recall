@@ -10,13 +10,16 @@ import { fileURLToPath } from "node:url";
 const file = join(dirname(fileURLToPath(import.meta.url)), "..", "typespec", "generated", "openapi.json");
 const document = JSON.parse(readFileSync(file, "utf8"));
 
-const EVENTS = { "answer.posted": { schema: "AnswerPosted", operationId: "answerPosted" } };
+const { WorkEventBellType, AnswerPosted } = document.components.schemas;
+const [answerPosted] = AnswerPosted.properties.type.enum;
+const events = [...WorkEventBellType.enum, answerPosted];
 
 const header = (name, description) => ({ name, in: "header", required: true, description, schema: { type: "string" } });
 
 document.webhooks = Object.fromEntries(
-  Object.entries(EVENTS).map(([event, { schema, operationId }]) => {
-    if (!document.components.schemas[schema]) throw new Error(`the OpenAPI defines no ${schema} for ${event}`);
+  events.map((event) => {
+    const schema = event === answerPosted ? "AnswerPosted" : "WorkEventBell";
+    const operationId = event.replace(/\.(\w)/, (_, letter) => letter.toUpperCase());
     return [
       event,
       {

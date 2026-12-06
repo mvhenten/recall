@@ -1598,6 +1598,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v2/webhooks/{id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Stored events subscribed to by this webhook, in sequence order. */
+    get: operations["listWebhookEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v2/work/columns": {
     parameters: {
       query?: never;
@@ -1935,6 +1952,295 @@ export interface paths {
   };
 }
 export interface webhooks {
+  "item.created": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One item.created delivery, signed per Standard Webhooks. */
+    post: operations["itemCreated"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "item.assigned": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One item.assigned delivery, signed per Standard Webhooks. */
+    post: operations["itemAssigned"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "item.edited": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One item.edited delivery, signed per Standard Webhooks. */
+    post: operations["itemEdited"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "item.transitioned": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One item.transitioned delivery, signed per Standard Webhooks. */
+    post: operations["itemTransitioned"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "item.placed": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One item.placed delivery, signed per Standard Webhooks. */
+    post: operations["itemPlaced"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "item.noted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One item.noted delivery, signed per Standard Webhooks. */
+    post: operations["itemNoted"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "item.referenced": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One item.referenced delivery, signed per Standard Webhooks. */
+    post: operations["itemReferenced"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "item.unreferenced": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One item.unreferenced delivery, signed per Standard Webhooks. */
+    post: operations["itemUnreferenced"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "column.changed": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One column.changed delivery, signed per Standard Webhooks. */
+    post: operations["columnChanged"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "project.changed": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One project.changed delivery, signed per Standard Webhooks. */
+    post: operations["projectChanged"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "session.bound": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One session.bound delivery, signed per Standard Webhooks. */
+    post: operations["sessionBound"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "question.asked": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One question.asked delivery, signed per Standard Webhooks. */
+    post: operations["questionAsked"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "reply.posted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One reply.posted delivery, signed per Standard Webhooks. */
+    post: operations["replyPosted"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "item.decided": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One item.decided delivery, signed per Standard Webhooks. */
+    post: operations["itemDecided"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "thread.withdrawn": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One thread.withdrawn delivery, signed per Standard Webhooks. */
+    post: operations["threadWithdrawn"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "thread.archived": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One thread.archived delivery, signed per Standard Webhooks. */
+    post: operations["threadArchived"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "thread.deleted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One thread.deleted delivery, signed per Standard Webhooks. */
+    post: operations["threadDeleted"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "answer.posted": {
     parameters: {
       query?: never;
@@ -3007,6 +3313,7 @@ export interface components {
     };
     /** @description Who is signed in, what this deployment serves, and the line on now every dashboard page carries. */
     Me: {
+      accountId: string;
       /** @description The signed-in email, or the account's first address for a token. */
       email: string;
       /** @description Whether this deployment publishes artifacts. */
@@ -3609,6 +3916,7 @@ export interface components {
       /** Format: int64 */
       pid: number;
       spineItem?: components["schemas"]["ItemUri"];
+      providerSessionId?: string;
       agentName?: components["schemas"]["SessionText"];
     };
     SessionText: string;
@@ -4102,23 +4410,20 @@ export interface components {
       id: string;
       event: components["schemas"]["WebhookEvent"];
       /** @enum {string} */
-      status: "delivered" | "failed";
+      status: "pending" | "delivered" | "failed";
       /** @description The receiver's HTTP status, null where it answered none. */
       responseCode: number | null;
       /**
        * Format: int64
-       * @description Epoch milliseconds of the latest attempt.
+       * @description Epoch milliseconds of the latest attempt, or of creation while pending.
        */
       attemptedAt: number;
     };
     WebhookDeliveryList: {
       deliveries: components["schemas"]["WebhookDelivery"][];
     };
-    /**
-     * @description What a webhook is told of. An answer is a reply to an inbox question.
-     * @enum {string}
-     */
-    WebhookEvent: "answer.posted";
+    /** @description What a webhook is told of. */
+    WebhookEvent: components["schemas"]["WorkEventBellType"] | "answer.posted";
     WebhookList: {
       webhooks: components["schemas"]["Webhook"][];
     };
@@ -4134,6 +4439,57 @@ export interface components {
       seq: number;
       items: components["schemas"]["ItemId"][];
       threads: components["schemas"]["InboxId"][];
+    };
+    WorkEvent: {
+      /** Format: int64 */
+      seq: number;
+      type: components["schemas"]["WebhookEvent"];
+      actor: components["schemas"]["WorkEventActor"];
+      items: components["schemas"]["ItemId"][];
+      threads: components["schemas"]["InboxId"][];
+      projectId?: components["schemas"]["ProjectId"];
+      sessions: components["schemas"]["WorkEventSession"][];
+    };
+    WorkEventActor: {
+      /** @enum {string} */
+      kind: "you" | "session" | "chat_agent";
+      id: string;
+    };
+    WorkEventBell: {
+      type: components["schemas"]["WorkEventBellType"];
+      /** Format: date-time */
+      timestamp: string;
+      data: components["schemas"]["WorkEventBellData"];
+    };
+    WorkEventBellData: {
+      /** Format: int64 */
+      seq: number;
+    };
+    /** @enum {string} */
+    WorkEventBellType:
+      | "item.created"
+      | "item.assigned"
+      | "item.edited"
+      | "item.transitioned"
+      | "item.placed"
+      | "item.noted"
+      | "item.referenced"
+      | "item.unreferenced"
+      | "column.changed"
+      | "project.changed"
+      | "session.bound"
+      | "question.asked"
+      | "reply.posted"
+      | "item.decided"
+      | "thread.withdrawn"
+      | "thread.archived"
+      | "thread.deleted";
+    WorkEventList: {
+      events: components["schemas"]["WorkEvent"][];
+    };
+    WorkEventSession: {
+      sessionId: string;
+      providerSessionId?: string;
     };
     WorkWriteContext: {
       sessionId?: string;
@@ -12482,6 +12838,48 @@ export interface operations {
       };
     };
   };
+  listWebhookEvents: {
+    parameters: {
+      query: {
+        after: number;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WorkEventList"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   listBoardColumns: {
     parameters: {
       query?: never;
@@ -14377,6 +14775,499 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["Problem"];
         };
+      };
+    };
+  };
+  itemCreated: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  itemAssigned: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  itemEdited: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  itemTransitioned: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  itemPlaced: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  itemNoted: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  itemReferenced: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  itemUnreferenced: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  columnChanged: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  projectChanged: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  sessionBound: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  questionAsked: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  replyPosted: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  itemDecided: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  threadWithdrawn: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  threadArchived: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  threadDeleted: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WorkEventBell"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

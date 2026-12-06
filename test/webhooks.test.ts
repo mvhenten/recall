@@ -228,9 +228,19 @@ describe("/openapi.json", () => {
       webhooks: Record<string, { post: { requestBody: { content: Record<string, { schema: { $ref: string } }> } } }>;
       "x-cde-webhooks": { register: string; deregister: string };
       paths: Record<string, Record<string, { operationId: string }>>;
-      components: { schemas: Record<string, { required: string[]; properties: Record<string, { $ref?: string }> }> };
+      components: {
+        schemas: Record<string, { enum?: string[]; required: string[]; properties: Record<string, { $ref?: string }> }>;
+      };
     };
     expect(document.openapi).toBe("3.1.0");
+    const events = document.components.schemas.WorkEventBellType?.enum ?? [];
+    expect(events).toHaveLength(17);
+    expect(Object.keys(document.webhooks).sort()).toEqual([...events, "answer.posted"].sort());
+    for (const event of events) {
+      expect(document.webhooks[event]?.post.requestBody.content["application/json"]?.schema.$ref).toBe(
+        "#/components/schemas/WorkEventBell",
+      );
+    }
     const ref = document.webhooks["answer.posted"]?.post.requestBody.content["application/json"]?.schema.$ref ?? "";
     const schemaOf = (pointer: string) => document.components.schemas[pointer.split("/").at(-1) ?? ""];
     const payload = schemaOf(ref);

@@ -10843,6 +10843,70 @@
         ]
       }
     },
+    "/v2/webhooks/{id}/events": {
+      "get": {
+        "operationId": "listWebhookEvents",
+        "description": "Stored events subscribed to by this webhook, in sequence order.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkEventList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v2/work/columns": {
       "get": {
         "operationId": "listBoardColumns",
@@ -16478,8 +16542,11 @@
       },
       "Me": {
         "type": "object",
-        "required": ["email", "artifacts", "sharing", "live"],
+        "required": ["accountId", "email", "artifacts", "sharing", "live"],
         "properties": {
+          "accountId": {
+            "type": "string"
+          },
           "email": {
             "type": "string",
             "description": "The signed-in email, or the account's first address for a token."
@@ -18190,6 +18257,9 @@
           "spineItem": {
             "$ref": "#/components/schemas/ItemUri"
           },
+          "providerSessionId": {
+            "type": "string"
+          },
           "agentName": {
             "$ref": "#/components/schemas/SessionText"
           }
@@ -19559,8 +19629,7 @@
             "items": {
               "$ref": "#/components/schemas/WebhookEvent"
             },
-            "minItems": 1,
-            "maxItems": 1
+            "minItems": 1
           }
         },
         "additionalProperties": false
@@ -19591,7 +19660,7 @@
           },
           "status": {
             "type": "string",
-            "enum": ["delivered", "failed"]
+            "enum": ["pending", "delivered", "failed"]
           },
           "responseCode": {
             "anyOf": [
@@ -19608,7 +19677,7 @@
           "attemptedAt": {
             "type": "integer",
             "format": "int64",
-            "description": "Epoch milliseconds of the latest attempt."
+            "description": "Epoch milliseconds of the latest attempt, or of creation while pending."
           }
         },
         "description": "One delivery and the outcome of its latest attempt. The id is the webhook-id it is sent with.",
@@ -19629,9 +19698,16 @@
         "additionalProperties": false
       },
       "WebhookEvent": {
-        "type": "string",
-        "enum": ["answer.posted"],
-        "description": "What a webhook is told of. An answer is a reply to an inbox question."
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkEventBellType"
+          },
+          {
+            "type": "string",
+            "enum": ["answer.posted"]
+          }
+        ],
+        "description": "What a webhook is told of."
       },
       "WebhookList": {
         "type": "object",
@@ -19683,6 +19759,134 @@
           }
         },
         "description": "A text frame sent to the dashboard WebSocket after a work change commits.",
+        "additionalProperties": false
+      },
+      "WorkEvent": {
+        "type": "object",
+        "required": ["seq", "type", "actor", "items", "threads", "sessions"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "type": {
+            "$ref": "#/components/schemas/WebhookEvent"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/WorkEventActor"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxId"
+            }
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/ProjectId"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkEventSession"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkEventActor": {
+        "type": "object",
+        "required": ["kind", "id"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["you", "session", "chat_agent"]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkEventBell": {
+        "type": "object",
+        "required": ["type", "timestamp", "data"],
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/WorkEventBellType"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "$ref": "#/components/schemas/WorkEventBellData"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkEventBellData": {
+        "type": "object",
+        "required": ["seq"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkEventBellType": {
+        "type": "string",
+        "enum": [
+          "item.created",
+          "item.assigned",
+          "item.edited",
+          "item.transitioned",
+          "item.placed",
+          "item.noted",
+          "item.referenced",
+          "item.unreferenced",
+          "column.changed",
+          "project.changed",
+          "session.bound",
+          "question.asked",
+          "reply.posted",
+          "item.decided",
+          "thread.withdrawn",
+          "thread.archived",
+          "thread.deleted"
+        ]
+      },
+      "WorkEventList": {
+        "type": "object",
+        "required": ["events"],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkEvent"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "WorkEventSession": {
+        "type": "object",
+        "required": ["sessionId"],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "providerSessionId": {
+            "type": "string"
+          }
+        },
         "additionalProperties": false
       },
       "WorkWriteContext": {
@@ -19773,6 +19977,856 @@
     "deregister": "deregisterWebhook"
   },
   "webhooks": {
+    "item.created": {
+      "post": {
+        "operationId": "itemCreated",
+        "description": "One item.created delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "item.assigned": {
+      "post": {
+        "operationId": "itemAssigned",
+        "description": "One item.assigned delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "item.edited": {
+      "post": {
+        "operationId": "itemEdited",
+        "description": "One item.edited delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "item.transitioned": {
+      "post": {
+        "operationId": "itemTransitioned",
+        "description": "One item.transitioned delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "item.placed": {
+      "post": {
+        "operationId": "itemPlaced",
+        "description": "One item.placed delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "item.noted": {
+      "post": {
+        "operationId": "itemNoted",
+        "description": "One item.noted delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "item.referenced": {
+      "post": {
+        "operationId": "itemReferenced",
+        "description": "One item.referenced delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "item.unreferenced": {
+      "post": {
+        "operationId": "itemUnreferenced",
+        "description": "One item.unreferenced delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "column.changed": {
+      "post": {
+        "operationId": "columnChanged",
+        "description": "One column.changed delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "project.changed": {
+      "post": {
+        "operationId": "projectChanged",
+        "description": "One project.changed delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "session.bound": {
+      "post": {
+        "operationId": "sessionBound",
+        "description": "One session.bound delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "question.asked": {
+      "post": {
+        "operationId": "questionAsked",
+        "description": "One question.asked delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "reply.posted": {
+      "post": {
+        "operationId": "replyPosted",
+        "description": "One reply.posted delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "item.decided": {
+      "post": {
+        "operationId": "itemDecided",
+        "description": "One item.decided delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "thread.withdrawn": {
+      "post": {
+        "operationId": "threadWithdrawn",
+        "description": "One thread.withdrawn delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "thread.archived": {
+      "post": {
+        "operationId": "threadArchived",
+        "description": "One thread.archived delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "thread.deleted": {
+      "post": {
+        "operationId": "threadDeleted",
+        "description": "One thread.deleted delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkEventBell"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
     "answer.posted": {
       "post": {
         "operationId": "answerPosted",

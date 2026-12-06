@@ -154,6 +154,7 @@ model SessionSync {
   pid: safeint;
 
   spineItem?: ItemUri;
+  providerSessionId?: string;
   agentName?: SessionText;
 }
 
@@ -860,8 +861,29 @@ model InboxReadResult {
   updated: int32;
 }
 
-@doc("What a webhook is told of. An answer is a reply to an inbox question.")
+union WorkEventBellType {
+  "item.created",
+  "item.assigned",
+  "item.edited",
+  "item.transitioned",
+  "item.placed",
+  "item.noted",
+  "item.referenced",
+  "item.unreferenced",
+  "column.changed",
+  "project.changed",
+  "session.bound",
+  "question.asked",
+  "reply.posted",
+  "item.decided",
+  "thread.withdrawn",
+  "thread.archived",
+  "thread.deleted",
+}
+
+@doc("What a webhook is told of.")
 union WebhookEvent {
+  WorkEventBellType,
   "answer.posted",
 }
 
@@ -879,7 +901,6 @@ scalar WebhookSecret extends string;
 model WebhookCreate {
   url: WebhookUrl;
   @minItems(1)
-  @maxItems(1)
   events: WebhookEvent[];
 }
 
@@ -913,10 +934,10 @@ model WebhookList {
 model WebhookDelivery {
   id: string;
   event: WebhookEvent;
-  status: "delivered" | "failed";
+  status: "pending" | "delivered" | "failed";
   @doc("The receiver's HTTP status, null where it answered none.")
   responseCode: int32 | null;
-  @doc("Epoch milliseconds of the latest attempt.")
+  @doc("Epoch milliseconds of the latest attempt, or of creation while pending.")
   attemptedAt: safeint;
 }
 
@@ -948,6 +969,52 @@ model AnswerPosted {
   data: AnswerPostedData;
 }
 
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WorkEventBellData {
+  seq: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WorkEventBell {
+  type: WorkEventBellType;
+  timestamp: utcDateTime;
+  data: WorkEventBellData;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WorkEventActor {
+  kind: "you" | "session" | "chat_agent";
+  id: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WorkEventSession {
+  sessionId: string;
+  providerSessionId?: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WorkEvent {
+  seq: safeint;
+  type: WebhookEvent;
+  actor: WorkEventActor;
+  items: ItemId[];
+  threads: InboxId[];
+  projectId?: ProjectId;
+  sessions: WorkEventSession[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WorkEventList {
+  events: WorkEvent[];
+}
+
 model Problem {
   error: string;
 }
@@ -969,6 +1036,15 @@ namespace Webhooks {
   @TypeSpec.OpenAPI.operationId("listWebhooks")
   @get
   op list(): WebhookList;
+
+  @doc("Stored events subscribed to by this webhook, in sequence order.")
+  @TypeSpec.OpenAPI.operationId("listWebhookEvents")
+  @get
+  @route("/{id}/events")
+  op events(@path id: string, @query @minValue(0) after: safeint): WorkEventList | {
+    @statusCode statusCode: 400 | 404;
+    @body problem: Problem;
+  };
 
   @TypeSpec.OpenAPI.operationId("deregisterWebhook")
   @delete
@@ -1652,6 +1728,8 @@ model LiveTally {
 
 @doc("Who is signed in, what this deployment serves, and the line on now every dashboard page carries.")
 model Me {
+  accountId: string;
+
   @doc("The signed-in email, or the account's first address for a token.")
   email: string;
 

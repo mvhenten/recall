@@ -4627,7 +4627,7 @@ const deliveryColumns = {
 export interface DeliveryAttempt {
   id: string;
   webhookId: string;
-  event: WebhookDelivery["event"];
+  event: (typeof webhookDeliveries.$inferInsert)["event"];
   body: string;
   responseCode: number | null;
   createdAt: number;
