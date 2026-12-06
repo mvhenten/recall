@@ -16,7 +16,7 @@ import { decisionQueue, inboxThread } from "../inbox-queries";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
 import { sessionList } from "../session-queries";
-import { referenceState } from "./work-card";
+import { referenceBadge } from "./work-card";
 
 type Entry = Schemas["QueueEntry"];
 type Assignment = Exclude<Entry, { kind: "Question" }>;
@@ -68,8 +68,9 @@ const QuestionPreview = ({
         <section aria-label="References" className="grid gap-1.5">
           <h3 className="font-pm-label">References</h3>
           <ul className="divide-y divide-border">
-            {entry.links.map(({ reference, state }) => {
-              const status = referenceState(state);
+            {entry.links.map((view) => {
+              const { reference } = view;
+              const badge = referenceBadge(view);
               return (
                 <li key={reference.referenceId} className="flex flex-wrap items-baseline gap-x-2 py-1.5">
                   <span className="text-muted-foreground">{reference.type}</span>
@@ -86,7 +87,7 @@ const QuestionPreview = ({
                       {reference.target.uri}
                     </a>
                   )}
-                  {status && <Badge>{status}</Badge>}
+                  {badge && <Badge>{badge}</Badge>}
                 </li>
               );
             })}
