@@ -1429,7 +1429,7 @@ describe("the connector inbox", () => {
     const answered = await mcp.json("recall_inbox_post", { ...post, subject: "Re: Ready", reply_to: 1 });
     expect(answered.message).toMatchObject({ id: 2, kind: "message", replyTo: 1, sessionId: null });
     expect(await mcp.json("recall_inbox_thread", { id: 1 })).toEqual({
-      message: { ...asked.message, answerId: answered.message.id },
+      message: { ...asked.message, answerId: answered.message.id, readerRole: "Sender", unread: false },
       replies: [answered.message],
     });
     for (const args of [{ id: 3 }, { id: 0 }, {}]) {

@@ -584,6 +584,8 @@ export const InboxMessageSchema = z.strictObject({
   about: z.union([z.string().regex(/^itm_[0-9a-f]{32}$/), z.null()]).optional(),
   options: z.array(z.string().min(1).max(200)).max(6).optional(),
   archived: z.boolean().optional(),
+  readerRole: z.union([z.literal("Sender"), z.literal("Target"), z.null()]).optional(),
+  unread: z.boolean().optional(),
 });
 
 export const InboxPostedSchema = z.strictObject({

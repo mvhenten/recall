@@ -2000,6 +2000,26 @@
         "archived": {
           "type": "boolean",
           "description": "On a question, whether the calling reader archived its thread."
+        },
+        "readerRole": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "Sender"
+            },
+            {
+              "type": "string",
+              "const": "Target"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "On a thread read, the caller's role. Sender takes precedence when the caller is both. Null for a reader who does not take part."
+        },
+        "unread": {
+          "type": "boolean",
+          "description": "On a thread read, whether the caller has an unread question or replies from another party."
         }
       },
       "required": [

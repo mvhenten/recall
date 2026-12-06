@@ -626,6 +626,16 @@ pub struct InboxMessage {
     pub options: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reader_role: Option<InboxReaderRole>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unread: Option<bool>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum InboxReaderRole {
+    Sender,
+    Target,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

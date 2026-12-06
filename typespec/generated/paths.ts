@@ -2791,6 +2791,10 @@ export interface components {
       options?: components["schemas"]["InboxOption"][];
       /** @description On a question, whether the calling reader archived its thread. */
       archived?: boolean;
+      /** @description On a thread read, the caller's role. Sender takes precedence when the caller is both. Null for a reader who does not take part. */
+      readerRole?: ("Sender" | "Target") | null;
+      /** @description On a thread read, whether the caller has an unread question or replies from another party. */
+      unread?: boolean;
     };
     InboxMessagePost: {
       sender: components["schemas"]["InboxSender"];

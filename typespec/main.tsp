@@ -760,6 +760,10 @@ model InboxMessage {
   options?: InboxOption[];
   @doc("On a question, whether the calling reader archived its thread.")
   archived?: boolean;
+  @doc("On a thread read, the caller's role. Sender takes precedence when the caller is both. Null for a reader who does not take part.")
+  readerRole?: "Sender" | "Target" | null;
+  @doc("On a thread read, whether the caller has an unread question or replies from another party.")
+  unread?: boolean;
 }
 
 @extension("additionalProperties", false)
