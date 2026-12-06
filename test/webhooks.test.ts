@@ -24,8 +24,8 @@ interface Delivered {
 const posted = async (client: Client, body: unknown): Promise<InboxMessage> =>
   ((await (await client.request("POST", "/v2/inbox", body)).json()) as { message: InboxMessage }).message;
 
-const register = async (client: Client, url = HOOK): Promise<Created> =>
-  (await (await client.request("POST", "/v2/webhooks", { url, events: ["answer.posted"] })).json()) as Created;
+const register = async (client: Client, url = HOOK, events: Webhook["events"] = ["answer.posted"]): Promise<Created> =>
+  (await (await client.request("POST", "/v2/webhooks", { url, events })).json()) as Created;
 
 describe("/v2/webhooks", () => {
   it("answers {id, secret} once, lists registrations without the secret, and deletes one", async () => {
@@ -312,25 +312,42 @@ describe("an answer.posted delivery", () => {
     ).toEqual([]);
   });
 
-  it("neither lists nor redelivers a delivery past the inbox's retention", async () => {
+  it("rebuilds a purged delivery only for a webhook subscribed when the event occurred", async () => {
     const h = await harness();
     const client = await h.user("owner");
     const { id } = await register(client, `${HOOK}/down`);
-    const { delivered } = hooked(h.now());
+    const unsubscribed = await register(client, HOOK, ["item.created"]);
+    const { delivered, state } = hooked(h.now());
     const settle = await watchDeliveries(client);
     await posted(client, { ...post, kind: "question", session_id: "session-7" });
     await posted(client, { ...post, reply_to: 1 });
     await settle();
+    const [first] = delivered;
+    const deliveryId = first?.headers["webhook-id"];
     const deliveries = `/v2/webhooks/${id}/deliveries`;
-    const [failed] = ((await (await client.request("GET", deliveries)).json()) as { deliveries: WebhookDelivery[] })
-      .deliveries;
-    expect(failed).toMatchObject({ status: "failed" });
+    expect(deliveryId).toBeDefined();
 
     h.tick(INBOX_RETENTION_MS);
     vi.setSystemTime(h.now());
-    expect((await (await client.request("GET", deliveries)).json()) as unknown).toEqual({ deliveries: [] });
-    expect((await client.request("POST", `${deliveries}/${failed?.id}/redeliver`)).status).toBe(404);
-    expect(delivered).toHaveLength(1);
+    const later = await register(client);
+    expect(await (await client.request("GET", deliveries)).json()).toEqual({ deliveries: [] });
+
+    state.down = false;
+    const retried = await client.request("POST", `${deliveries}/${deliveryId}/redeliver`);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toMatchObject({ id: deliveryId, status: "delivered" });
+    expect(delivered[1]?.headers["webhook-id"]).toBe(deliveryId);
+    expect(delivered[1]?.body).toBe(first?.body);
+
+    for (const webhookId of [unsubscribed.id, later.id]) {
+      const otherId = deliveryId?.replace(id, webhookId);
+      expect((await client.request("POST", `/v2/webhooks/${webhookId}/deliveries/${otherId}/redeliver`)).status).toBe(
+        404,
+      );
+    }
+    const noncanonical = deliveryId?.replace(`msg_${id}_`, `msg_${id}_0`);
+    expect((await client.request("POST", `${deliveries}/${noncanonical}/redeliver`)).status).toBe(404);
+    expect(delivered).toHaveLength(2);
   });
 });
 

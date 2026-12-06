@@ -24,7 +24,7 @@ import {
   workTimeline,
 } from "./schema/work";
 import { artifactBase } from "./shares";
-import { type Cursor, encodeCursor, jsonEach, webhookTargets, workDeliveryId } from "./store";
+import { type Cursor, encodeCursor, jsonEach, webhookTargets, workDeliveryBody, workDeliveryId } from "./store";
 
 type ResolvedParty =
   | { partyKind: "session"; partyId: string }
@@ -150,7 +150,7 @@ export const recordWorkEvent = (tx: TenantTx, userId: string, event: WorkEventIn
     })
     .run();
 
-  const body = JSON.stringify({ type, timestamp: new Date(now).toISOString(), data });
+  const body = workDeliveryBody(type, now, data);
   for (const { id: webhookId } of webhookTargets(tx, userId, type)) {
     tx.insert(webhookDeliveries)
       .values({

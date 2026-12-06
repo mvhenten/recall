@@ -163,7 +163,7 @@ import {
   webhookDeliveries,
   webhooks as webhooksTable,
 } from "./schema/tenant";
-import { workDecisions, workForemen, workItems, workOwners } from "./schema/work";
+import { workDecisions, workEvents, workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import type { AnswerPosted, Webhook, WebhookCreate, WebhookDelivery, WebhookTarget } from "./webhooks";
@@ -4701,20 +4701,20 @@ export const deleteWebhook = async (db: TenantDb, userId: string, id: string): P
     );
   });
 
+const webhookTargetColumns = { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret };
+
+const webhookSubscribesTo = (event: WebhookDelivery["event"] | typeof workEvents.type) =>
+  sql`EXISTS (SELECT 1 FROM json_each(${webhooksTable.events}) WHERE value = ${event})`;
+
 export const webhookTargets = (
   db: TenantDb | TenantTx,
   userId: string,
   event: WebhookDelivery["event"],
 ): WebhookTarget[] =>
   db
-    .select({ id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret })
+    .select(webhookTargetColumns)
     .from(webhooksTable)
-    .where(
-      and(
-        eq(webhooksTable.userId, userId),
-        sql`EXISTS (SELECT 1 FROM json_each(${webhooksTable.events}) WHERE value = ${event})`,
-      ),
-    )
+    .where(and(eq(webhooksTable.userId, userId), webhookSubscribesTo(event)))
     .all();
 
 const deliveryColumns = {
@@ -4817,7 +4817,7 @@ export const listDeliveries = async (
 const deliveryRows = (db: TenantDb | TenantTx) =>
   db
     .select({
-      target: { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret },
+      target: webhookTargetColumns,
       delivery: webhookDeliveries,
     })
     .from(webhookDeliveries)
@@ -4828,6 +4828,12 @@ const deliveryRows = (db: TenantDb | TenantTx) =>
 
 export const workDeliveryId = (webhookId: string | typeof webhooksTable.id, seq: number) =>
   sql<string>`'msg_' || ${webhookId} || '_' || CAST(${seq} AS INTEGER)`;
+
+export const workDeliveryBody = (
+  type: WebhookDelivery["event"],
+  createdAt: number,
+  data: (typeof workEvents.$inferSelect)["data"],
+): string => JSON.stringify({ type, timestamp: new Date(createdAt).toISOString(), data });
 
 export const pendingWorkDeliveries = (db: TenantDb, userId: string, seq: number) =>
   deliveryRows(db)
@@ -4847,7 +4853,7 @@ export const deliveryOf = async (
   webhookId: string,
   deliveryId: string,
   now: number,
-): Promise<{ target: WebhookTarget; delivery: typeof webhookDeliveries.$inferSelect } | null> =>
+): Promise<{ target: WebhookTarget; delivery: Pick<DeliveryAttempt, "event" | "body" | "createdAt"> } | null> =>
   db.transaction((tx) => {
     purgeDeliveries(tx, userId, now);
     const row = deliveryRows(tx)
@@ -4859,5 +4865,30 @@ export const deliveryOf = async (
         ),
       )
       .get();
-    return row ?? null;
+    if (row !== undefined) return row;
+
+    const prefix = `msg_${webhookId}_`;
+    const seq = Number(deliveryId.slice(prefix.length));
+    if (!Number.isSafeInteger(seq) || seq < 1 || deliveryId !== `${prefix}${seq}`) return null;
+    const stored = tx
+      .select({
+        target: webhookTargetColumns,
+        event: workEvents.type,
+        createdAt: workEvents.createdAt,
+        data: workEvents.data,
+      })
+      .from(webhooksTable)
+      .innerJoin(workEvents, and(eq(workEvents.userId, webhooksTable.userId), eq(workEvents.seq, seq)))
+      .where(
+        and(
+          eq(webhooksTable.userId, userId),
+          eq(webhooksTable.id, webhookId),
+          gte(workEvents.createdAt, webhooksTable.createdAt),
+          webhookSubscribesTo(workEvents.type),
+        ),
+      )
+      .get();
+    if (stored === undefined) return null;
+    const { target, event, createdAt, data } = stored;
+    return { target, delivery: { event, createdAt, body: workDeliveryBody(event, createdAt, data) } };
   });
