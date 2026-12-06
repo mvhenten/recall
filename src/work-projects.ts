@@ -2,10 +2,19 @@ import { and, eq, sql } from "drizzle-orm";
 import type { components } from "../typespec/generated/paths";
 import type { TenantDb, TenantTx } from "./db";
 import type { Caller } from "./device";
-import { workProjectItems, workProjects } from "./schema/work";
+import { workItems, workProjectItems, workProjects } from "./schema/work";
 import { jsonEach } from "./store";
 import { epochOf, isoOf } from "./v2";
-import { bumpWorkChangeSeq, itemColumn, newId, resolveParty, type WorkWrite, workAncestry, workContent } from "./work";
+import {
+  bumpWorkChangeSeq,
+  itemColumn,
+  newId,
+  resolveParty,
+  type WorkWrite,
+  workAncestry,
+  workContent,
+  workRefusal,
+} from "./work";
 import { cardMetrics } from "./work-reads";
 
 type Project = components["schemas"]["Project"];
@@ -91,8 +100,7 @@ const projectKey = (userId: string, projectId: string) =>
 const memberKey = (userId: string, projectId: string) =>
   and(eq(workProjectItems.userId, userId), eq(workProjectItems.projectId, projectId));
 
-const sessionRefusal = (action: string) =>
-  ({ ok: false, status: 403, error: `only You or a chat agent may ${action} (W1–W4)` }) as const;
+const sessionRefusal = (action: string) => workRefusal(403, `only You or a chat agent may ${action} (W1–W4)`);
 
 export const createProject = (
   db: TenantDb,
@@ -105,9 +113,9 @@ export const createProject = (
     const startsAt = epochOf(input.startsAt);
     const endsAt = epochOf(input.endsAt);
     if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) {
-      return { ok: false, status: 400, error: "invalid project dates" };
+      return workRefusal(400, "invalid project dates");
     }
-    if (endsAt < startsAt) return { ok: false, status: 400, error: "project endsAt must be on or after startsAt" };
+    if (endsAt < startsAt) return workRefusal(400, "project endsAt must be on or after startsAt");
 
     const { userId } = caller;
     const project = tx
@@ -141,7 +149,7 @@ export const archiveProject = (
     const { userId } = caller;
     const key = projectKey(userId, projectId);
     const project = tx.select().from(workProjects).where(key).get();
-    if (project === undefined) return { ok: false, status: 404, error: `no project ${projectId}` };
+    if (project === undefined) return workRefusal(404, `no project ${projectId}`);
     if (project.state === "Archived") return { ok: true, value: projectView(project), change: null };
 
     const archived = tx.update(workProjects).set({ state: "Archived" }).where(key).returning().get();
@@ -162,13 +170,13 @@ export const archiveProject = (
     };
   });
 
-const ancestryOf = (db: TenantDb, { userId, projectId }: ProjectRow, itemIds: string[]) =>
+const ancestryOf = (db: TenantTx, { userId, projectId }: ProjectRow, itemIds: string[]) =>
   db.all<{ itemId: string; ancestorId: string; title: string; direct: 0 | 1 }>(sql`
     WITH RECURSIVE ${workAncestry(userId, itemIds)}
     SELECT ancestors.item_id AS itemId, ancestors.ancestor_id AS ancestorId, items.title,
       members.item_id IS NOT NULL AS direct
     FROM ancestors
-    JOIN work_items AS items ON items.user_id = ${userId} AND items.item_id = ancestors.ancestor_id
+    JOIN ${workItems} AS items ON items.user_id = ${userId} AND items.item_id = ancestors.ancestor_id
     LEFT JOIN ${workProjectItems} AS members ON members.user_id = ${userId}
       AND members.project_id = ${projectId} AND members.item_id = ancestors.ancestor_id
     ORDER BY ancestors.depth
@@ -188,8 +196,8 @@ export const editProjectItems = (
     if (resolveParty(tx, caller, sessionId).partyKind === "session") return sessionRefusal("edit project membership");
     const { userId } = caller;
     const project = tx.select().from(workProjects).where(projectKey(userId, projectId)).get();
-    if (project === undefined) return { ok: false, status: 404, error: `no project ${projectId}` };
-    if (project.state === "Archived") return { ok: false, status: 409, error: "project is archived" };
+    if (project === undefined) return workRefusal(404, `no project ${projectId}`);
+    if (project.state === "Archived") return workRefusal(409, "project is archived");
 
     const key = memberKey(userId, projectId);
     let editedIds: string[];
@@ -198,7 +206,7 @@ export const editProjectItems = (
       const ancestors = ancestryOf(tx, project, edit.add);
       const found = new Set(ancestors.map((row) => row.itemId));
       const missing = [...requested].find((itemId) => !found.has(itemId));
-      if (missing !== undefined) return { ok: false, status: 404, error: `no item ${missing}` };
+      if (missing !== undefined) return workRefusal(404, `no item ${missing}`);
 
       const covered = new Set(
         ancestors
@@ -211,7 +219,7 @@ export const editProjectItems = (
           sql`SELECT COUNT(*) AS direct FROM ${workProjectItems} WHERE ${key}`,
         );
         if (direct + additions.length > 200) {
-          return { ok: false, status: 409, error: "a project can have at most 200 direct members" };
+          return workRefusal(409, "a project can have at most 200 direct members");
         }
         tx.run(sql`
           INSERT INTO ${workProjectItems} (user_id, project_id, item_id)
@@ -221,9 +229,9 @@ export const editProjectItems = (
       editedIds = additions;
     } else {
       const held = ancestryOf(tx, project, [edit.remove]).find((row) => row.direct);
-      if (held === undefined) return { ok: false, status: 404, error: `no project member ${edit.remove}` };
+      if (held === undefined) return workRefusal(404, `no project member ${edit.remove}`);
       if (held.ancestorId !== edit.remove) {
-        return { ok: false, status: 409, error: `item is held through ancestor "${held.title}"` };
+        return workRefusal(409, `item is held through ancestor "${held.title}"`);
       }
       tx.delete(workProjectItems)
         .where(and(key, eq(workProjectItems.itemId, edit.remove)))

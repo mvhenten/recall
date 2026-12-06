@@ -614,7 +614,7 @@ export const mcpEndpoint = async (request: Request, authorize: Authorize): Promi
 // read again after every await rather than carried over as TenantCall.now.
 export const waitInbox = async (
   input: unknown,
-  read: (query: InboxQuery) => Promise<InboxResult<InboxPage>>,
+  read: (query: InboxQuery) => Promise<InboxResult<InboxPage, number>>,
   signal: AbortSignal,
   now: () => number,
 ): Promise<ToolResult> => {
