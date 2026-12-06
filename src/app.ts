@@ -570,6 +570,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/sessions\/[^/]+(\/(usage|manifest|reach|transcript))?$/,
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
+  /^GET \/v2\/work\/events$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^PUT \/v2\/labels$/,
@@ -4036,10 +4037,7 @@ export const createApp = (deps: Deps): App => {
   const dashboardApi = async (request: Request, url: URL, env: WorkerEnv): Promise<Response> => {
     const path = url.pathname.slice(DASHBOARD_API_PATH.length);
     const workEvents = path === "/v2/work/events";
-    if (workEvents) {
-      if (request.method !== "GET") return error(405, "method not allowed");
-      if (request.headers.has("authorization")) return error(403, "work events require a dashboard sign-in");
-    } else if (!DASHBOARD_OPERATIONS.some((operation) => operation.test(`${request.method} ${path}`))) {
+    if (!DASHBOARD_OPERATIONS.some((operation) => operation.test(`${request.method} ${path}`))) {
       return error(404, "the dashboard calls no such operation");
     }
     const refuse = (status: number, _title: string, text: string): Response => error(status, text);

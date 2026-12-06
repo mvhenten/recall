@@ -242,29 +242,25 @@ export class Mailbox extends DurableObject {
   // A socket attaching is handed nothing. A message is a ping that was relevant when it was sent,
   // and this socket was not there for it.
   async fetch(request: Request): Promise<Response> {
-    const deviceId = request.headers.get(DEVICE_HEADER) ?? "";
     const protocol = request.headers.get(SOCKET_PROTOCOL_HEADER);
-    if (deviceId === "" && protocol === null) {
-      return new Response("the mailbox only answers the listen upgrade", { status: 400 });
+    if (protocol !== null) {
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1], [WORK_TAG]);
+      return new Response(null, { status: 101, webSocket: pair[0], headers: { [SOCKET_PROTOCOL_HEADER]: protocol } });
     }
+    const deviceId = request.headers.get(DEVICE_HEADER) ?? "";
+    if (deviceId === "") return new Response("the mailbox only answers the listen upgrade", { status: 400 });
+    const orders = request.headers.get(ORDERS_HEADER) === ORDERS;
     const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1], protocol === null ? [] : [WORK_TAG]);
-    if (protocol === null) {
-      const orders = request.headers.get(ORDERS_HEADER) === ORDERS;
-      pair[1].serializeAttachment({ deviceId, orders } satisfies Attachment);
-    }
-    return new Response(null, {
-      status: 101,
-      webSocket: pair[0],
-      headers: protocol === null ? undefined : { [SOCKET_PROTOCOL_HEADER]: protocol },
-    });
+    this.ctx.acceptWebSocket(pair[1]);
+    pair[1].serializeAttachment({ deviceId, orders } satisfies Attachment);
+    return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
   // Only a receipt is read, and only by the send it quotes. A frame that is not one is ignored
   // exactly as one quoting a claim no send is waiting on is: a daemon from before orders answers
   // news with an ack, and a socket closed over that would reconnect into the same ack forever.
-  async webSocketMessage(socket: WebSocket, received: string | ArrayBuffer): Promise<void> {
-    if (attached(socket) === null) return;
+  async webSocketMessage(_socket: WebSocket, received: string | ArrayBuffer): Promise<void> {
     const receipt = typeof received === "string" ? parseReceipt(received) : null;
     if (receipt === null) return;
     this.settle(receipt);
