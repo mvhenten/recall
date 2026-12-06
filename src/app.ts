@@ -2586,11 +2586,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       if (call.name === "recall_inbox_withdraw") {
         const { id, session_id: sessionId } = args.value;
-        return routed("POST", `/v2/inbox/${encodeURIComponent(String(id))}/withdraw`, { sessionId });
+        return routed("POST", `/v2/inbox/${id}/withdraw`, { sessionId });
       }
       if (call.name === "recall_inbox_thread_read") {
         const { id, ...context } = args.value;
-        return routed("POST", `/v2/inbox/${encodeURIComponent(String(id))}/read`, context, { done: true });
+        return routed("POST", `/v2/inbox/${id}/read`, context, { done: true });
       }
       if (call.name === "recall_inbox_unread") {
         const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
@@ -2607,10 +2607,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
             return routed("GET", "/v2/work/seat/grants");
           case "recall_work_decide": {
             const { id, ...body } = input;
-            return routed("PUT", `/v2/inbox/${encodeURIComponent(String(id))}/decision`, { ...body, sessionId });
+            return routed("PUT", `/v2/inbox/${id}/decision`, body);
           }
           case "recall_work_seat_transfer":
-            return routed("POST", "/v2/work/seat/transfer", { ...input, sessionId });
+            return routed("POST", "/v2/work/seat/transfer", input);
           case "recall_work_columns":
             return routed("GET", "/v2/work/columns");
           case "recall_work_column_create":

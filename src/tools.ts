@@ -475,7 +475,6 @@ export const TOOLS: ToolDefinition[] = [
       {
         id: inboxCursor("The question id.", 1),
         text: { ...text("The decision text, at most 4,096 UTF-8 bytes."), minLength: 1, maxLength: 4096 },
-        session_id: workSession,
       },
       ["id", "text"],
     ),
@@ -495,7 +494,6 @@ export const TOOLS: ToolDefinition[] = [
             ]),
           ],
         },
-        session_id: workSession,
       },
       ["to"],
     ),

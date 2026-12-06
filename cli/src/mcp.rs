@@ -849,7 +849,7 @@ impl Recall {
         description = "Withdraw an unanswered question as its sender. A repeat succeeds."
     )]
     async fn inbox_withdraw(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.inbox_withdraw(params.id, params.session_id)?)).await
+        blocking(move || to_json(&client()?.inbox_withdraw(&params)?)).await
     }
 
     #[tool(
@@ -878,14 +878,6 @@ impl Recall {
     )]
     async fn work_seat(&self) -> Result<String, String> {
         blocking(move || to_json(&client()?.work_seat()?)).await
-    }
-
-    #[tool(
-        name = "recall_work_seat_grants",
-        description = "List Driver seat grants. The route permits only the current Driver or the dashboard."
-    )]
-    async fn work_seat_grants(&self) -> Result<String, String> {
-        blocking(move || to_json(&client()?.work_seat_grants()?)).await
     }
 
     #[tool(
@@ -1391,8 +1383,7 @@ mod tests {
                 "recall_work_columns",
                 "recall_work_decisions",
                 "recall_work_place",
-                "recall_work_seat",
-                "recall_work_seat_grants"
+                "recall_work_seat"
             ]
         );
     }
