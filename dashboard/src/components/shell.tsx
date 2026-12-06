@@ -13,9 +13,8 @@ import {
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
-import { decisionQueue } from "../decision-queries";
 import { money, plural } from "../format";
-import { inboxList } from "../inbox-queries";
+import { decisionQueue, inboxList } from "../inbox-queries";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
 import { PAGES, PM_TABS } from "../pages-list";
@@ -218,7 +217,7 @@ export const Shell = () => {
   });
   const lapsed = useSignedOut();
   const { disconnected, reconnect } = useWorkEvents(!lapsed);
-  const inbox = useQuery(inboxList("to-me"));
+  const inbox = useQuery(inboxList({ box: "to-me" }));
   const decisions = useQuery(decisionQueue);
   const decisionsCount = decisions.data?.entries.length;
   const counts = {
