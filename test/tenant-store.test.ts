@@ -2,7 +2,9 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import retireInbox from "../migrations/tenant/pending/0016_retire_inbox.sql";
 import { type TenantDb, tenantStoreOf } from "../src/db";
+import { migrateDurableObject } from "../src/durable-migrate";
 import { type HistoryInput, PEEK_HISTORY } from "../src/model";
 import { labels, webhookDeliveries, webhooks } from "../src/schema/tenant";
 import { workEvents, workOwners, workSessionBindings, workSessionCredentials } from "../src/schema/work";
@@ -265,6 +267,102 @@ describe("the tenant store", () => {
     );
     expect(second).toEqual(first);
     expect(await tenantRows(userId, "SELECT value FROM labels")).toEqual([{ value: "a" }]);
+  });
+
+  it("keeps item questions and their named answers when retiring the inbox", async () => {
+    await runInDurableObject(storeOf("retire-inbox"), (_instance, { storage }) => {
+      const read = (query: string) => storage.sql.exec(query).toArray();
+      storage.sql.exec(`
+        INSERT INTO inbox_messages
+          (user_id, id, kind, about_item_id, answer_id, withdrawn_at, reply_to,
+           sender, subject, body, created_at, expires_at)
+        VALUES
+          ('retire-inbox', 1, 'question', 'item', 0, 0, NULL, 'Asker', 'Work', 'Open?', 1, 100),
+          ('retire-inbox', 2, 'question', 'item', 3, 0, NULL, 'Asker', 'Work', 'Answered?', 1, 100),
+          ('retire-inbox', 3, 'message', '', 0, 0, 2, 'You', 'Work', 'Answer', 1, 100),
+          ('retire-inbox', 4, 'message', '', 0, 0, 2, 'You', 'Work', 'Ordinary reply', 1, 100),
+          ('retire-inbox', 5, 'question', 'item', 0, 2, NULL, 'Asker', 'Work', 'Withdrawn?', 1, 100),
+          ('retire-inbox', 6, 'question', '', 7, 0, NULL, 'Asker', 'Work', 'No item?', 1, 100),
+          ('retire-inbox', 7, 'message', '', 0, 0, 6, 'You', 'Work', 'Answer without item', 1, 100),
+          ('retire-inbox', 8, 'message', '', 0, 0, NULL, 'Asker', 'Work', 'Plain message', 1, 100),
+          ('other', 4, 'question', 'item', 0, 0, NULL, 'Asker', 'Work', 'Other open?', 1, 100);
+
+        INSERT INTO inbox_counters (user_id, high_water) VALUES ('retire-inbox', 8), ('other', 4);
+        INSERT INTO work_change_seq (user_id, seq) VALUES ('retire-inbox', 12), ('other', 8);
+
+        WITH seed(user_id, seq, type, data) AS (VALUES
+          ('retire-inbox', 2, 'answer.posted', '{"sessionId":"asker","questionId":2,"answerId":3}'),
+          ('retire-inbox', 4, 'answer.posted', '{"sessionId":"asker","questionId":2,"answerId":4}'),
+          ('retire-inbox', 6, 'answer.posted', '{"sessionId":"asker","questionId":6,"answerId":7}'),
+          ('retire-inbox', 7, 'reply.posted', '{"seq":7}'),
+          ('retire-inbox', 8, 'thread.archived', '{"seq":8}'),
+          ('retire-inbox', 9, 'question.asked', '{"seq":9}'),
+          ('retire-inbox', 12, 'thread.deleted', '{"seq":12}'),
+          ('other', 7, 'question.asked', '{"seq":7}'),
+          ('other', 8, 'answer.posted', '{"sessionId":"asker","questionId":2,"answerId":3}')
+        )
+        INSERT INTO work_events
+          (user_id, seq, type, data, actor_kind, actor_id, items, threads, sessions, created_at)
+        SELECT user_id, seq, type, json(data), 'you', '', '[]', '[]', '[]', 1
+        FROM seed;
+
+        INSERT INTO webhooks (user_id, id, events, url, secret, created_at) VALUES
+          ('retire-inbox', 'mixed', '["answer.posted","reply.posted"]', 'https://example.com', 'secret', 1),
+          ('retire-inbox', 'emptied', '["thread.deleted"]', 'https://example.com', 'secret', 1),
+          ('other', 'emptied', '["question.asked"]', 'https://example.com', 'secret', 1);
+
+        INSERT INTO webhook_deliveries
+          (user_id, id, webhook_id, event, body, status, response_code, created_at, attempted_at)
+        SELECT user_id, 'msg_' || webhook_id || '_' || seq, webhook_id, type,
+          json_object('type', type, 'timestamp', '1970-01-01T00:00:00.001Z', 'data', json(data)),
+          'delivered', 200, 1, 1
+        FROM (
+          SELECT user_id, seq, type, data, 'mixed' AS webhook_id
+          FROM work_events WHERE user_id = 'retire-inbox' AND seq IN (2, 4, 6, 7, 8)
+          UNION ALL
+          SELECT user_id, seq, type, data, 'emptied'
+          FROM work_events WHERE (user_id = 'retire-inbox' AND seq IN (2, 12)) OR (user_id = 'other' AND seq = 7)
+        );
+      `);
+
+      const workSequence = read("SELECT * FROM work_change_seq ORDER BY user_id");
+      const inboxCounters = read("SELECT * FROM inbox_counters ORDER BY user_id");
+      const keptDeliveries = read(
+        "SELECT * FROM webhook_deliveries WHERE id IN ('msg_mixed_2', 'msg_emptied_7') ORDER BY id",
+      );
+      const columns = () =>
+        storage.sql
+          .exec<{ name: string }>("SELECT name FROM pragma_table_info('inbox_messages') ORDER BY cid")
+          .toArray();
+      const keptColumns = columns().filter(
+        ({ name }) => !["sender", "subject", "link", "read_at", "expires_at"].includes(name),
+      );
+
+      migrateDurableObject(storage, [{ name: "0016_retire_inbox", sql: retireInbox }]);
+
+      expect(read("SELECT user_id, id, answer_id, body FROM inbox_messages ORDER BY user_id, id")).toEqual([
+        { user_id: "other", id: 4, answer_id: 0, body: "Other open?" },
+        { user_id: "retire-inbox", id: 1, answer_id: 0, body: "Open?" },
+        { user_id: "retire-inbox", id: 2, answer_id: 3, body: "Answered?" },
+        { user_id: "retire-inbox", id: 3, answer_id: 0, body: "Answer" },
+      ]);
+      expect(read("SELECT user_id, seq, type FROM work_events ORDER BY user_id, seq")).toEqual([
+        { user_id: "other", seq: 7, type: "question.asked" },
+        { user_id: "retire-inbox", seq: 2, type: "answer.posted" },
+        { user_id: "retire-inbox", seq: 9, type: "question.asked" },
+      ]);
+      expect(read("SELECT user_id, id, events FROM webhooks ORDER BY user_id, id")).toEqual([
+        { user_id: "other", id: "emptied", events: '["question.asked"]' },
+        { user_id: "retire-inbox", id: "mixed", events: '["answer.posted"]' },
+      ]);
+      expect(read("SELECT * FROM webhook_deliveries ORDER BY id")).toEqual(keptDeliveries);
+      expect(read("SELECT * FROM work_change_seq ORDER BY user_id")).toEqual(workSequence);
+      expect(read("SELECT * FROM inbox_counters ORDER BY user_id")).toEqual(inboxCounters);
+      expect(columns()).toEqual(keptColumns);
+      expect(
+        read("SELECT name FROM sqlite_master WHERE name IN ('inbox_thread_reads', 'inbox_thread_archives')"),
+      ).toEqual([]);
+    });
   });
 
   it("records one note event and one pending delivery per subscribing webhook", async () => {
