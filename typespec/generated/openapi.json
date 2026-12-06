@@ -1267,6 +1267,110 @@
         ]
       }
     },
+    "/dashboard/api/v2/inbox/{id}/decision": {
+      "put": {
+        "operationId": "dashboardDecide",
+        "description": "The Driver answers the question and appends its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InboxId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideInput"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
     "/dashboard/api/v2/insights": {
       "get": {
         "operationId": "dashboardReadInsights",
@@ -2795,6 +2899,204 @@
         ]
       }
     },
+    "/dashboard/api/v2/work/decisions": {
+      "get": {
+        "operationId": "dashboardGetDecisionQueue",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionQueue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/events": {
+      "get": {
+        "operationId": "dashboardWorkEvents",
+        "description": "Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie.",
+        "parameters": [
+          {
+            "name": "Upgrade",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["websocket"]
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Informational",
+            "headers": {
+              "Sec-WebSocket-Protocol": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardSocketToken": []
+          }
+        ]
+      }
+    },
     "/dashboard/api/v2/work/items": {
       "get": {
         "operationId": "dashboardListItems",
@@ -3335,6 +3637,543 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AssignItemRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/items/{itemId}/brief": {
+      "get": {
+        "operationId": "dashboardGetBrief",
+        "description": "Read the compiled brief. A brief that still exceeds 32768 UTF-8 bytes after dropping Choice notes is refused.",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Brief"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/items/{itemId}/notes": {
+      "post": {
+        "operationId": "dashboardAppendNote",
+        "description": "Append a note of a kind the author is allowed to write (N3).",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Note"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteCreate"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/items/{itemId}/references": {
+      "post": {
+        "operationId": "dashboardAddReference",
+        "description": "Add a typed reference. If it already exists, return the existing reference.",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceAdd"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/items/{itemId}/references/{referenceId}": {
+      "delete": {
+        "operationId": "dashboardRemoveReference",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/items/{itemId}/timeline": {
+      "get": {
+        "operationId": "dashboardListTimeline",
+        "description": "Read up to 50 entries, newest first by sequence. Use kind to filter notes.",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          {
+            "name": "entry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineEntryKind"
+            },
+            "explode": false
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NoteKind"
+            },
+            "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineCursor"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
               }
             }
           }
@@ -3956,6 +4795,479 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/reference-targets": {
+      "get": {
+        "operationId": "dashboardSearchReferenceTargets",
+        "description": "Search item titles and artifact names for targets accepted by the reference type.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "explode": false
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReferenceType"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceTargetList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/seat": {
+      "get": {
+        "operationId": "dashboardGetDriverSeat",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSeat"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/seat/grants": {
+      "get": {
+        "operationId": "dashboardListDriverGrants",
+        "description": "Read the seat and the Driver grants. Only the holder and the dashboard may read the grants.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverGrantList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/seat/grants/{signInId}": {
+      "delete": {
+        "operationId": "dashboardRevokeDriverGrant",
+        "description": "Take away a Driver grant. If it holds the seat, the seat returns to You. This action is dashboard only.",
+        "parameters": [
+          {
+            "name": "signInId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSeat"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/dashboard/api/v2/work/seat/transfer": {
+      "post": {
+        "operationId": "dashboardTransferDriverSeat",
+        "description": "Transfer the seat to You or to a grant identified by its signInId. An unknown grant is refused.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSeat"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatTransfer"
               }
             }
           }
@@ -5880,6 +7192,109 @@
         ]
       }
     },
+    "/v2/inbox/{id}/decision": {
+      "put": {
+        "operationId": "decide",
+        "description": "The Driver answers the question and appends its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InboxId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideInput"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v2/insights": {
       "get": {
         "operationId": "readInsights",
@@ -7719,6 +9134,203 @@
         ]
       }
     },
+    "/v2/work/decisions": {
+      "get": {
+        "operationId": "getDecisionQueue",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionQueue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/events": {
+      "get": {
+        "operationId": "workEvents",
+        "description": "Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie.",
+        "parameters": [
+          {
+            "name": "Upgrade",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["websocket"]
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Informational",
+            "headers": {
+              "Sec-WebSocket-Protocol": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardSocketToken": []
+          }
+        ]
+      }
+    },
     "/v2/work/items": {
       "get": {
         "operationId": "listItems",
@@ -8255,6 +9867,538 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AssignItemRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/items/{itemId}/brief": {
+      "get": {
+        "operationId": "getBrief",
+        "description": "Read the compiled brief. A brief that still exceeds 32768 UTF-8 bytes after dropping Choice notes is refused.",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Brief"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/items/{itemId}/notes": {
+      "post": {
+        "operationId": "appendNote",
+        "description": "Append a note of a kind the author is allowed to write (N3).",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Note"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteCreate"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/items/{itemId}/references": {
+      "post": {
+        "operationId": "addReference",
+        "description": "Add a typed reference. If it already exists, return the existing reference.",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceAdd"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/items/{itemId}/references/{referenceId}": {
+      "delete": {
+        "operationId": "removeReference",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/items/{itemId}/timeline": {
+      "get": {
+        "operationId": "listTimeline",
+        "description": "Read up to 50 entries, newest first by sequence. Use kind to filter notes.",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          {
+            "name": "entry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineEntryKind"
+            },
+            "explode": false
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NoteKind"
+            },
+            "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineCursor"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
               }
             }
           }
@@ -8880,6 +11024,474 @@
           }
         ]
       }
+    },
+    "/v2/work/reference-targets": {
+      "get": {
+        "operationId": "searchReferenceTargets",
+        "description": "Search item titles and artifact names for targets accepted by the reference type.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "explode": false
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReferenceType"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceTargetList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/seat": {
+      "get": {
+        "operationId": "getDriverSeat",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSeat"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/seat/grants": {
+      "get": {
+        "operationId": "listDriverGrants",
+        "description": "Read the seat and the Driver grants. Only the holder and the dashboard may read the grants.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverGrantList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/seat/grants/{signInId}": {
+      "delete": {
+        "operationId": "revokeDriverGrant",
+        "description": "Take away a Driver grant. If it holds the seat, the seat returns to You. This action is dashboard only.",
+        "parameters": [
+          {
+            "name": "signInId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSeat"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/seat/transfer": {
+      "post": {
+        "operationId": "transferDriverSeat",
+        "description": "Transfer the seat to You or to a grant identified by its signInId. An unknown grant is refused.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSeat"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatTransfer"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -9296,6 +11908,20 @@
           }
         }
       },
+      "ArtifactPick": {
+        "type": "object",
+        "required": ["kind", "name"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Artifact"]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ArtifactQuote": {
         "type": "object",
         "required": ["path", "exact", "prefix", "suffix"],
@@ -9650,6 +12276,24 @@
         },
         "additionalProperties": false
       },
+      "AssignForemanEntry": {
+        "type": "object",
+        "required": ["kind", "enteredAt", "item"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["AssignForeman"]
+          },
+          "enteredAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemRef"
+          }
+        },
+        "additionalProperties": false
+      },
       "AssignItemRequest": {
         "type": "object",
         "required": ["assignment"],
@@ -9680,6 +12324,85 @@
                 "$ref": "#/components/schemas/SessionParty"
               }
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AssignOwnerEntry": {
+        "type": "object",
+        "required": ["kind", "enteredAt", "item"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["AssignOwner"]
+          },
+          "enteredAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemRef"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AssignmentEntry": {
+        "type": "object",
+        "required": ["entry", "seq", "from", "to", "actor", "at"],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "enum": ["Assignment"]
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemAssignment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "$ref": "#/components/schemas/ItemAssignment"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BindEntry": {
+        "type": "object",
+        "required": ["entry", "seq", "sessionId", "became", "at"],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "enum": ["Bind"]
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "became": {
+            "type": "string",
+            "enum": ["Owner", "Foreman", "Bound"]
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "additionalProperties": false
@@ -9862,6 +12585,24 @@
         },
         "additionalProperties": false
       },
+      "Brief": {
+        "type": "object",
+        "required": ["itemId", "text", "omittedChoiceNotes"],
+        "properties": {
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "text": {
+            "type": "string",
+            "description": "Compiled Markdown, at most 32768 UTF-8 bytes."
+          },
+          "omittedChoiceNotes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "BusMessage": {
         "type": "object",
         "required": [
@@ -10019,6 +12760,70 @@
         },
         "description": "A run of UTC days, `since` and `until` its bounds in epoch milliseconds."
       },
+      "DecideInput": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": {
+            "$ref": "#/components/schemas/InboxBody"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Decision": {
+        "type": "object",
+        "required": ["questionId", "answerId", "noteSeq", "text", "decidedBy", "decidedAt"],
+        "properties": {
+          "questionId": {
+            "$ref": "#/components/schemas/InboxId"
+          },
+          "answerId": {
+            "$ref": "#/components/schemas/InboxId"
+          },
+          "noteSeq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "text": {
+            "$ref": "#/components/schemas/NoteText"
+          },
+          "decidedBy": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "decidedAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DecisionQueue": {
+        "type": "object",
+        "required": ["seat", "entries", "history"],
+        "properties": {
+          "seat": {
+            "$ref": "#/components/schemas/DriverSeat"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueEntry"
+            },
+            "description": "Open entries, oldest first by time of entry."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Decision"
+            },
+            "description": "Decisions from the last seven days, newest first."
+          }
+        },
+        "additionalProperties": false
+      },
       "Device": {
         "type": "object",
         "required": ["deviceId", "name", "host", "hostLabel", "createdAt", "lastUsedAt", "current"],
@@ -10135,6 +12940,56 @@
         },
         "additionalProperties": false
       },
+      "DriverGrant": {
+        "type": "object",
+        "required": ["signInId", "clientId", "clientName", "createdAt"],
+        "properties": {
+          "signInId": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriverGrantList": {
+        "type": "object",
+        "required": ["seat", "grants"],
+        "properties": {
+          "seat": {
+            "$ref": "#/components/schemas/DriverSeat"
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverGrant"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriverSeat": {
+        "type": "object",
+        "required": ["holder", "since"],
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/SeatHolder"
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "DriverSeatParty": {
         "type": "object",
         "required": ["kind"],
@@ -10159,6 +13014,51 @@
           },
           "sessionId": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EditEntry": {
+        "type": "object",
+        "required": ["entry", "seq", "field", "oldValue", "newValue", "actor", "at"],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "enum": ["Edit"]
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "field": {
+            "type": "string"
+          },
+          "oldValue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "newValue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actor": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "additionalProperties": false
@@ -11254,6 +14154,20 @@
           }
         ]
       },
+      "ItemPick": {
+        "type": "object",
+        "required": ["kind", "itemId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Item"]
+          },
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          }
+        },
+        "additionalProperties": false
+      },
       "ItemReason": {
         "type": "string",
         "minLength": 1,
@@ -11319,6 +14233,23 @@
           },
           "itemId": {
             "$ref": "#/components/schemas/ItemId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemTargetMatch": {
+        "type": "object",
+        "required": ["kind", "itemId", "title"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Item"]
+          },
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
           }
         },
         "additionalProperties": false
@@ -11950,6 +14881,75 @@
         },
         "additionalProperties": false
       },
+      "Note": {
+        "type": "object",
+        "required": ["itemId", "seq", "kind", "text", "author", "asDriver", "createdAt"],
+        "properties": {
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoteKind"
+          },
+          "text": {
+            "$ref": "#/components/schemas/NoteText"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "asDriver": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NoteCreate": {
+        "type": "object",
+        "required": ["kind", "text"],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/NoteKind"
+          },
+          "text": {
+            "$ref": "#/components/schemas/NoteText"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NoteEntry": {
+        "type": "object",
+        "required": ["entry", "note"],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "enum": ["Note"]
+          },
+          "note": {
+            "$ref": "#/components/schemas/Note"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NoteKind": {
+        "type": "string",
+        "enum": ["Supervisor", "Choice", "Decision"]
+      },
+      "NoteText": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 20000
+      },
       "OpenState": {
         "type": "object",
         "required": ["state"],
@@ -12458,6 +15458,37 @@
         },
         "additionalProperties": false
       },
+      "QuestionEntry": {
+        "type": "object",
+        "required": ["kind", "questionId", "enteredAt", "asker", "about", "links"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Question"]
+          },
+          "questionId": {
+            "$ref": "#/components/schemas/InboxId"
+          },
+          "enteredAt": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "asker": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "about": {
+            "$ref": "#/components/schemas/ItemRef"
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferenceView"
+            },
+            "maxItems": 100
+          }
+        },
+        "additionalProperties": false
+      },
       "QuestionTarget": {
         "type": "object",
         "oneOf": [
@@ -12485,6 +15516,28 @@
             "ChatAgent": "#/components/schemas/ChatAgentParty",
             "DriverSeat": "#/components/schemas/DriverSeatParty",
             "ItemOwner": "#/components/schemas/ItemOwnerTarget"
+          }
+        }
+      },
+      "QueueEntry": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/QuestionEntry"
+          },
+          {
+            "$ref": "#/components/schemas/AssignOwnerEntry"
+          },
+          {
+            "$ref": "#/components/schemas/AssignForemanEntry"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Question": "#/components/schemas/QuestionEntry",
+            "AssignOwner": "#/components/schemas/AssignOwnerEntry",
+            "AssignForeman": "#/components/schemas/AssignForemanEntry"
           }
         }
       },
@@ -12614,6 +15667,64 @@
         },
         "additionalProperties": false
       },
+      "ReferenceAdd": {
+        "type": "object",
+        "required": ["type", "target"],
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/ReferenceType"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ReferencePick"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReferenceEntry": {
+        "type": "object",
+        "required": ["entry", "seq", "change", "reference", "actor", "at"],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "enum": ["Reference"]
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "change": {
+            "type": "string",
+            "enum": ["Added", "Removed"]
+          },
+          "reference": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReferencePick": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ItemPick"
+          },
+          {
+            "$ref": "#/components/schemas/ArtifactPick"
+          },
+          {
+            "$ref": "#/components/schemas/UrlPick"
+          }
+        ]
+      },
       "ReferenceRollup": {
         "type": "object",
         "required": ["blocks"],
@@ -12650,6 +15761,30 @@
           },
           {
             "$ref": "#/components/schemas/ItemTarget"
+          }
+        ]
+      },
+      "ReferenceTargetList": {
+        "type": "object",
+        "required": ["targets"],
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferenceTargetMatch"
+            },
+            "maxItems": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReferenceTargetMatch": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ItemTargetMatch"
+          },
+          {
+            "$ref": "#/components/schemas/ArtifactPick"
           }
         ]
       },
@@ -12836,6 +15971,58 @@
           }
         },
         "description": "What a search answers with. `count` and `scopes` cover the whole match set; `results` is the\nfirst page of it, ranked. A caller reading a `count` in the hundreds narrows with a `scope` the\n`scopes` list named rather than paging blind."
+      },
+      "SeatGrantHolder": {
+        "type": "object",
+        "required": ["kind", "clientId", "clientName", "signInId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["ChatAgent"]
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "signInId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SeatHolder": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/YouParty"
+          },
+          {
+            "$ref": "#/components/schemas/SeatGrantHolder"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "You": "#/components/schemas/YouParty",
+            "ChatAgent": "#/components/schemas/SeatGrantHolder"
+          }
+        }
+      },
+      "SeatTransfer": {
+        "type": "object",
+        "required": ["to"],
+        "properties": {
+          "to": {
+            "$ref": "#/components/schemas/SeatHolder",
+            "description": "A ChatAgent target names its grant by signInId."
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "SendMessage": {
         "type": "object",
@@ -13636,6 +16823,67 @@
         },
         "additionalProperties": false
       },
+      "TimelineCursor": {
+        "type": "integer",
+        "format": "int64",
+        "minimum": 1
+      },
+      "TimelineEntry": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NoteEntry"
+          },
+          {
+            "$ref": "#/components/schemas/TransitionEntry"
+          },
+          {
+            "$ref": "#/components/schemas/EditEntry"
+          },
+          {
+            "$ref": "#/components/schemas/AssignmentEntry"
+          },
+          {
+            "$ref": "#/components/schemas/ReferenceEntry"
+          },
+          {
+            "$ref": "#/components/schemas/BindEntry"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "entry",
+          "mapping": {
+            "Note": "#/components/schemas/NoteEntry",
+            "Transition": "#/components/schemas/TransitionEntry",
+            "Edit": "#/components/schemas/EditEntry",
+            "Assignment": "#/components/schemas/AssignmentEntry",
+            "Reference": "#/components/schemas/ReferenceEntry",
+            "Bind": "#/components/schemas/BindEntry"
+          }
+        }
+      },
+      "TimelineEntryKind": {
+        "type": "string",
+        "enum": ["Note", "Transition", "Edit", "Assignment", "Reference", "Bind"]
+      },
+      "TimelinePage": {
+        "type": "object",
+        "required": ["entries"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "maxItems": 50
+          },
+          "nextCursor": {
+            "$ref": "#/components/schemas/TimelineCursor",
+            "description": "Sequence to continue before. Omitted on the last page."
+          }
+        },
+        "additionalProperties": false
+      },
       "TokenCount": {
         "type": "integer",
         "format": "int64",
@@ -13785,6 +17033,34 @@
         },
         "description": "What a reader plans its walk of one file against. `files` names every file the session archived;\nit is empty where the session archived none, and then `records` is 0 and `spans` empty."
       },
+      "TransitionEntry": {
+        "type": "object",
+        "required": ["entry", "seq", "from", "to", "actor", "at"],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "enum": ["Transition"]
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "from": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "to": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "Unblock": {
         "type": "object",
         "required": ["to"],
@@ -13854,6 +17130,20 @@
             "type": "string"
           }
         }
+      },
+      "UrlPick": {
+        "type": "object",
+        "required": ["kind", "url"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Issue", "PullRequest", "Doc", "File"]
+          },
+          "url": {
+            "$ref": "#/components/schemas/InboxLink"
+          }
+        },
+        "additionalProperties": false
       },
       "UsageBucket": {
         "type": "object",
@@ -14357,6 +17647,34 @@
         "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?(/\\S*)?$",
         "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
       },
+      "WorkChanged": {
+        "type": "object",
+        "required": ["event", "seq", "items", "threads"],
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": ["WorkChanged"]
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          },
+          "threads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxId"
+            }
+          }
+        },
+        "description": "A text frame sent to the dashboard WebSocket after a work change commits.",
+        "additionalProperties": false
+      },
       "WorkWriteContext": {
         "type": "object",
         "properties": {
@@ -14431,6 +17749,12 @@
         "in": "header",
         "name": "x-recall-csrf",
         "description": "The token the dashboard app's page was served with, in a `<meta name=\"recall-csrf\">` tag, matching\nthe cookie that page set. Every call under a dashboard sign-in carries it, and a call that changes\nsomething must also come from this origin."
+      },
+      "DashboardSocketToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Sec-WebSocket-Protocol",
+        "description": "The WebSocket subprotocol recall-csrf.<token>, matching the dashboard's CSRF cookie."
       }
     }
   },

@@ -20,6 +20,10 @@ export const ProjectStateSchema = z.enum(["Open", "Archived"]);
 
 export const ReferenceTypeSchema = z.enum(["Implements", "Blocks", "Reviews", "Mentions"]);
 
+export const NoteKindSchema = z.enum(["Supervisor", "Choice", "Decision"]);
+
+export const TimelineEntryKindSchema = z.enum(["Note", "Transition", "Edit", "Assignment", "Reference", "Bind"]);
+
 export const AppendRecordsSchema = z.object({
   file: z.string().min(1),
   from: z.int().min(0),
@@ -1613,4 +1617,216 @@ export const CreateProjectRequestSchema = z.strictObject({
 export const AddProjectItemsRequestSchema = z.strictObject({
   itemIds: z.array(z.string().regex(/^itm_[0-9a-f]{32}$/)).max(100),
   sessionId: z.string().optional(),
+});
+
+export const NoteSchema = z.strictObject({
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  seq: z.int(),
+  kind: NoteKindSchema,
+  text: z.string().min(1).max(20000),
+  author: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  asDriver: z.boolean(),
+  createdAt: z.int(),
+});
+
+export const NoteCreateSchema = z.strictObject({
+  kind: NoteKindSchema,
+  text: z.string().min(1).max(20000),
+  sessionId: z.string().optional(),
+});
+
+export const NoteEntrySchema = z.strictObject({
+  entry: z.literal("Note"),
+  note: NoteSchema,
+});
+
+export const TransitionEntrySchema = z.strictObject({
+  entry: z.literal("Transition"),
+  seq: z.int(),
+  from: z.discriminatedUnion("state", [
+    OpenStateSchema,
+    BlockedStateSchema,
+    DoneMetStateSchema,
+    DoneDroppedStateSchema,
+  ]),
+  to: z.discriminatedUnion("state", [OpenStateSchema, BlockedStateSchema, DoneMetStateSchema, DoneDroppedStateSchema]),
+  actor: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const EditEntrySchema = z.strictObject({
+  entry: z.literal("Edit"),
+  seq: z.int(),
+  field: z.string(),
+  oldValue: z.union([z.string(), z.null()]),
+  newValue: z.union([z.string(), z.null()]),
+  actor: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const AssignmentEntrySchema = z.strictObject({
+  entry: z.literal("Assignment"),
+  seq: z.int(),
+  from: z.union([z.union([AssignOwnerSchema, AssignForemanSchema]), z.null()]),
+  to: z.union([AssignOwnerSchema, AssignForemanSchema]),
+  actor: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const ReferenceEntrySchema = z.strictObject({
+  entry: z.literal("Reference"),
+  seq: z.int(),
+  change: z.union([z.literal("Added"), z.literal("Removed")]),
+  reference: ReferenceSchema,
+  actor: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const BindEntrySchema = z.strictObject({
+  entry: z.literal("Bind"),
+  seq: z.int(),
+  sessionId: z.string(),
+  became: z.union([z.literal("Owner"), z.literal("Foreman"), z.literal("Bound")]),
+  at: z.int(),
+});
+
+export const TimelinePageSchema = z.strictObject({
+  entries: z
+    .array(
+      z.discriminatedUnion("entry", [
+        NoteEntrySchema,
+        TransitionEntrySchema,
+        EditEntrySchema,
+        AssignmentEntrySchema,
+        ReferenceEntrySchema,
+        BindEntrySchema,
+      ]),
+    )
+    .max(50),
+  nextCursor: z.int().min(1).optional(),
+});
+
+export const BriefSchema = z.strictObject({
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  text: z.string(),
+  omittedChoiceNotes: z.int(),
+});
+
+export const ItemPickSchema = z.strictObject({
+  kind: z.literal("Item"),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+});
+
+export const ArtifactPickSchema = z.strictObject({
+  kind: z.literal("Artifact"),
+  name: z.string(),
+});
+
+export const UrlPickSchema = z.strictObject({
+  kind: z.union([z.literal("Issue"), z.literal("PullRequest"), z.literal("Doc"), z.literal("File")]),
+  url: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+});
+
+export const ReferenceAddSchema = z.strictObject({
+  type: ReferenceTypeSchema,
+  target: z.union([ItemPickSchema, ArtifactPickSchema, UrlPickSchema]),
+  sessionId: z.string().optional(),
+});
+
+export const ItemTargetMatchSchema = z.strictObject({
+  kind: z.literal("Item"),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  title: z.string().min(1).max(200),
+});
+
+export const ReferenceTargetListSchema = z.strictObject({
+  targets: z.array(z.union([ItemTargetMatchSchema, ArtifactPickSchema])).max(100),
+});
+
+export const SeatGrantHolderSchema = z.strictObject({
+  kind: z.literal("ChatAgent"),
+  clientId: z.string(),
+  clientName: z.string(),
+  signInId: z.string(),
+});
+
+export const DriverSeatSchema = z.strictObject({
+  holder: z.discriminatedUnion("kind", [YouPartySchema, SeatGrantHolderSchema]),
+  since: z.int(),
+});
+
+export const DriverGrantSchema = z.strictObject({
+  signInId: z.string(),
+  clientId: z.string(),
+  clientName: z.string(),
+  createdAt: z.int(),
+});
+
+export const DriverGrantListSchema = z.strictObject({
+  seat: DriverSeatSchema,
+  grants: z.array(DriverGrantSchema),
+});
+
+export const SeatTransferSchema = z.strictObject({
+  to: z.discriminatedUnion("kind", [YouPartySchema, SeatGrantHolderSchema]),
+  sessionId: z.string().optional(),
+});
+
+export const QuestionEntrySchema = z.strictObject({
+  kind: z.literal("Question"),
+  questionId: z.int().min(1).max(9007199254740991),
+  enteredAt: z.int(),
+  asker: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  about: ItemRefSchema,
+  links: z.array(ReferenceViewSchema).max(100),
+});
+
+export const AssignOwnerEntrySchema = z.strictObject({
+  kind: z.literal("AssignOwner"),
+  enteredAt: z.int(),
+  item: ItemRefSchema,
+});
+
+export const AssignForemanEntrySchema = z.strictObject({
+  kind: z.literal("AssignForeman"),
+  enteredAt: z.int(),
+  item: ItemRefSchema,
+});
+
+export const DecisionSchema = z.strictObject({
+  questionId: z.int().min(1).max(9007199254740991),
+  answerId: z.int().min(1).max(9007199254740991),
+  noteSeq: z.int(),
+  text: z.string().min(1).max(20000),
+  decidedBy: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  decidedAt: z.int(),
+});
+
+export const DecisionQueueSchema = z.strictObject({
+  seat: DriverSeatSchema,
+  entries: z.array(
+    z.discriminatedUnion("kind", [QuestionEntrySchema, AssignOwnerEntrySchema, AssignForemanEntrySchema]),
+  ),
+  history: z.array(DecisionSchema),
+});
+
+export const DecideInputSchema = z.strictObject({
+  text: z.string().min(1).max(4096),
+  sessionId: z.string().optional(),
+});
+
+export const DashboardSocketTokenSchema = z.object({
+  type: z.literal("apiKey"),
+  in: z.literal("header"),
+  name: z.literal("Sec-WebSocket-Protocol"),
+});
+
+export const WorkChangedSchema = z.strictObject({
+  event: z.literal("WorkChanged"),
+  seq: z.int(),
+  items: z.array(z.string().regex(/^itm_[0-9a-f]{32}$/)),
+  threads: z.array(z.number().min(1).max(9007199254740991)),
 });
