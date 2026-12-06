@@ -1957,6 +1957,7 @@ export interface components {
   schemas: {
     AddProjectItemsRequest: {
       itemIds: components["schemas"]["ItemId"][];
+      sessionId?: string;
     };
     /** @description The body of an answer.posted delivery, in the Standard Webhooks shape. Each delivery carries the webhook-id, webhook-timestamp and webhook-signature headers. */
     AnswerPosted: {
@@ -2379,6 +2380,7 @@ export interface components {
     };
     CreateProjectRequest: {
       name: components["schemas"]["SessionText"];
+      sessionId?: string;
     };
     DaySessions: {
       /** Format: date */
@@ -3744,13 +3746,14 @@ export interface components {
     ThreadArchive: {
       /** @description Distinct question ids. */
       ids: components["schemas"]["InboxId"][];
-      archived: boolean;
       session_id?: components["schemas"]["InboxSessionId"];
+      archived: boolean;
     };
     ThreadCursor: string;
     ThreadDelete: {
       /** @description Distinct question ids. */
       ids: components["schemas"]["InboxId"][];
+      session_id?: components["schemas"]["InboxSessionId"];
     };
     ThreadReadContext: {
       /** @description The caller's session for party resolution. */
@@ -8596,7 +8599,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
     responses: {
       /** @description The request has succeeded. */
       200: {
@@ -8753,7 +8760,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
     responses: {
       /** @description The request has succeeded. */
       200: {
@@ -13990,7 +14001,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
     responses: {
       /** @description The request has succeeded. */
       200: {
@@ -14147,7 +14162,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["WorkWriteContext"];
+      };
+    };
     responses: {
       /** @description The request has succeeded. */
       200: {

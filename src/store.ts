@@ -4324,8 +4324,8 @@ const readInboxBatch = (
   tx: TenantTx,
   userId: string,
   ids: number[],
-  check: (thread: InboxBatchThread, reject: (status: 409, reason: string) => void) => void = () => {},
-): InboxResult<InboxBatchThread[]> => {
+  requireClosed: boolean,
+): InboxResult<InboxBatchThread[], 404 | 409> => {
   const rows = tx.all<InboxBatchThread>(sql`
     ${inboxThreads(userId)},
     grouped AS (
@@ -4350,9 +4350,9 @@ const readInboxBatch = (
   for (const id of ids) {
     const thread = byId.get(id);
     if (!thread) reject(id, 404, "no such inbox thread");
-    else check(thread, (code, reason) => reject(id, code, reason));
+    else if (requireClosed && thread.openCount) reject(id, 409, "the thread contains an open question");
   }
-  return status === undefined ? { ok: true, value: rows } : inboxRefusal(status, refused.join("; "));
+  return status === undefined ? { ok: true, value: rows } : { ok: false, status, error: refused.join("; ") };
 };
 
 export const archiveThreads = (
@@ -4364,7 +4364,7 @@ export const archiveThreads = (
   db.transaction((tx) => {
     const { userId } = caller;
     const party = resolveParty(tx, caller, session_id);
-    const threads = readInboxBatch(tx, userId, ids);
+    const threads = readInboxBatch(tx, userId, ids, false);
     if (!threads.ok) return threads;
     const archive = inboxThreadArchives;
     for (const { id, latest } of threads.value) {
@@ -4390,11 +4390,7 @@ export const deleteThreads = (
 ): InboxResult<{ change?: InboxChange }> =>
   db.transaction((tx) => {
     const { userId } = caller;
-    const threads = readInboxBatch(tx, userId, ids, (question, reject) => {
-      if (question.openCount) {
-        reject(409, "the thread contains an open question");
-      }
-    });
+    const threads = readInboxBatch(tx, userId, ids, true);
     if (!threads.ok) return threads;
     const removed = removeInboxRoots(tx, userId, sql`SELECT value FROM json_each(${JSON.stringify(ids)})`);
     return { ok: true, value: { change: inboxChange(tx, userId, removed) } };

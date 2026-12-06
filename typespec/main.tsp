@@ -814,6 +814,7 @@ model ThreadDelete {
   @uniqueItems
   @TypeSpec.OpenAPI.extension("uniqueItems", true)
   ids: InboxId[];
+  session_id?: InboxSessionId;
 }
 
 @extension("additionalProperties", false)
@@ -821,7 +822,6 @@ model ThreadDelete {
 model ThreadArchive {
   ...ThreadDelete;
   archived: boolean;
-  session_id?: InboxSessionId;
 }
 
 @extension("additionalProperties", false)
@@ -2730,6 +2730,7 @@ model ProjectList {
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model CreateProjectRequest {
   ...ProjectCreate;
+  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
@@ -2737,6 +2738,8 @@ model CreateProjectRequest {
 model AddProjectItemsRequest {
   @maxItems(100)
   itemIds: ItemId[];
+
+  ...WorkWriteContext;
 }
 
 enum ReferenceType {
@@ -3177,7 +3180,7 @@ interface WorkOperations<Mount = void> {
   @doc("Archive a project. An already archived project is returned unchanged.")
   @post
   @route("/work/projects/{projectId}/archive")
-  op archiveProject(@path projectId: ProjectId): Project | Refusal;
+  op archiveProject(@path projectId: ProjectId, @body context?: WorkWriteContext): Project | Refusal;
 
   @doc("Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.")
   @post
@@ -3190,6 +3193,7 @@ interface WorkOperations<Mount = void> {
   op removeProjectItem(
     @path projectId: ProjectId,
     @path itemId: ItemId,
+    @body context?: WorkWriteContext,
   ): ProjectLane | Refusal;
 
   @doc("List item cards. With kind set, parent matches every descendant of that kind.")

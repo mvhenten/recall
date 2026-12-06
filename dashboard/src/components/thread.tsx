@@ -210,43 +210,37 @@ export const ThreadActions = ({ message, active }: { message: Message; active: b
     <div className="grid gap-2">
       {write.isError && <WriteProblem error={write.error} />}
       {message.withdrawnAt && <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>}
-      {canPost && primary && (
+      {primary && (
         <div className="flex flex-wrap items-center gap-1">
-          {primary && (
-            <>
-              <OptionButtons
-                options={message.options}
-                action={primary}
-                disabled={disabled}
-                send={(body) => write.mutate({ action: primary, body })}
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-11 sm:h-8"
-                aria-pressed={mode === primary}
-                disabled={disabled}
-                onClick={() => setReply(false)}
-              >
-                {actionLabel[primary]}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-11 sm:h-8"
-                aria-pressed={mode === "reply"}
-                disabled={disabled}
-                onClick={startReply}
-              >
-                Reply
-              </Button>
-            </>
-          )}
-          {open && (
-            <Button size="sm" variant="destructive" className="h-11 sm:h-8" disabled={disabled} onClick={withdraw}>
-              Withdraw
-            </Button>
-          )}
+          <OptionButtons
+            options={message.options}
+            action={primary}
+            disabled={disabled}
+            send={(body) => write.mutate({ action: primary, body })}
+          />
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-11 sm:h-8"
+            aria-pressed={mode === primary}
+            disabled={disabled}
+            onClick={() => setReply(false)}
+          >
+            {actionLabel[primary]}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-11 sm:h-8"
+            aria-pressed={mode === "reply"}
+            disabled={disabled}
+            onClick={startReply}
+          >
+            Reply
+          </Button>
+          <Button size="sm" variant="destructive" className="h-11 sm:h-8" disabled={disabled} onClick={withdraw}>
+            Withdraw
+          </Button>
         </div>
       )}
       {(canPost || write.isPending || write.isError) && (

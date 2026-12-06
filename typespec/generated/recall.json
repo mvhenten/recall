@@ -2136,6 +2136,9 @@
           "maxItems": 100,
           "uniqueItems": true,
           "description": "Distinct question ids."
+        },
+        "session_id": {
+          "$ref": "InboxSessionId.json"
         }
       },
       "required": ["ids"],
@@ -2156,11 +2159,11 @@
           "uniqueItems": true,
           "description": "Distinct question ids."
         },
-        "archived": {
-          "type": "boolean"
-        },
         "session_id": {
           "$ref": "InboxSessionId.json"
+        },
+        "archived": {
+          "type": "boolean"
         }
       },
       "required": ["ids", "archived"],
@@ -6091,6 +6094,9 @@
       "properties": {
         "name": {
           "$ref": "SessionText.json"
+        },
+        "sessionId": {
+          "type": "string"
         }
       },
       "required": ["name"],
@@ -6107,6 +6113,9 @@
             "$ref": "ItemId.json"
           },
           "maxItems": 100
+        },
+        "sessionId": {
+          "type": "string"
         }
       },
       "required": ["itemIds"],

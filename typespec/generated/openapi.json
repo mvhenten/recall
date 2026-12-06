@@ -5905,6 +5905,16 @@
             }
           }
         },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
         "security": [
           {
             "DashboardSignIn": [],
@@ -6107,6 +6117,16 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
               }
             }
           }
@@ -12943,6 +12963,16 @@
             }
           }
         },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
         "security": [
           {
             "BearerAuth": []
@@ -13147,6 +13177,16 @@
             }
           }
         },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
         "security": [
           {
             "BearerAuth": []
@@ -13319,6 +13359,9 @@
               "$ref": "#/components/schemas/ItemId"
             },
             "maxItems": 100
+          },
+          "sessionId": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -14554,6 +14597,9 @@
         "properties": {
           "name": {
             "$ref": "#/components/schemas/SessionText"
+          },
+          "sessionId": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -18587,11 +18633,11 @@
             "uniqueItems": true,
             "description": "Distinct question ids."
           },
-          "archived": {
-            "type": "boolean"
-          },
           "session_id": {
             "$ref": "#/components/schemas/InboxSessionId"
+          },
+          "archived": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -18613,6 +18659,9 @@
             "maxItems": 100,
             "uniqueItems": true,
             "description": "Distinct question ids."
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/InboxSessionId"
           }
         },
         "additionalProperties": false

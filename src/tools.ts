@@ -175,6 +175,7 @@ const inboxBatch = {
     maxItems: 100,
     uniqueItems: true,
   },
+  session_id: inboxSession,
 };
 
 const INBOX_TOOLS: ToolDefinition[] = [
@@ -215,14 +216,10 @@ const INBOX_TOOLS: ToolDefinition[] = [
     name: "recall_inbox_archive",
     description:
       "Dismiss inbox threads by archiving them for yourself and marking them read. Set archived to false to restore threads to your inbox.",
-    inputSchema: schema(
-      {
-        ...inboxBatch,
-        archived: flag("Archive the threads when true, restore them when false."),
-        session_id: inboxSession,
-      },
-      ["ids", "archived"],
-    ),
+    inputSchema: schema({ ...inboxBatch, archived: flag("Archive the threads when true, restore them when false.") }, [
+      "ids",
+      "archived",
+    ]),
   },
   {
     name: "recall_inbox_delete",
@@ -487,22 +484,25 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   {
     name: "recall_work_project_create",
     description: "Create a project.",
-    inputSchema: schema(z.toJSONSchema(CreateProjectRequestSchema).properties ?? {}, ["name"]),
+    inputSchema: contractWrite(CreateProjectRequestSchema),
   },
   {
     name: "recall_work_project_archive",
     description: "Archive a project.",
-    inputSchema: schema({ projectId }, ["projectId"]),
+    inputSchema: trackerWrite({ projectId }, ["projectId"]),
   },
   {
     name: "recall_work_project_add",
     description: "Add items to an open project.",
-    inputSchema: schema({ projectId, itemIds: strings("The IDs of the items to add.") }, ["projectId", "itemIds"]),
+    inputSchema: trackerWrite({ projectId, itemIds: strings("The IDs of the items to add.") }, [
+      "projectId",
+      "itemIds",
+    ]),
   },
   {
     name: "recall_work_project_remove",
     description: "Remove a direct member from an open project.",
-    inputSchema: schema({ projectId, itemId }, ["projectId", "itemId"]),
+    inputSchema: trackerWrite({ projectId, itemId }, ["projectId", "itemId"]),
   },
   {
     name: "recall_work_item_create",

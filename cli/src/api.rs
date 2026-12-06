@@ -551,6 +551,9 @@ pub struct ThreadDelete {
     /// Distinct question ids.
     #[schemars(length(min = 1, max = 100), inner(range(min = 1, max = 9_007_199_254_740_991_u64)), extend("uniqueItems" = true))]
     pub ids: Vec<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 64))]
+    pub session_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema, clap::Args)]
@@ -901,6 +904,10 @@ pub struct ReferenceTargetQuery {
 pub struct CreateProjectRequest {
     #[arg(value_name = "NAME")]
     name: String,
+    /// Your session ID.
+    #[arg(long)]
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
@@ -909,6 +916,10 @@ pub struct ArchiveProjectRequest {
     #[arg(value_name = "PROJECT")]
     #[serde(skip_serializing)]
     project_id: String,
+    /// Your session ID.
+    #[arg(long)]
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
@@ -919,6 +930,10 @@ pub struct AddProjectItemsRequest {
     project_id: String,
     #[arg(value_name = "ITEM", num_args = 1..)]
     item_ids: Vec<String>,
+    /// Your session ID.
+    #[arg(long)]
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
@@ -930,6 +945,10 @@ pub struct RemoveProjectItemRequest {
     #[arg(value_name = "ITEM")]
     #[serde(skip_serializing)]
     item_id: String,
+    /// Your session ID.
+    #[arg(long)]
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]

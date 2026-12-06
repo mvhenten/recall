@@ -172,7 +172,7 @@ The forms with the keyboard open hold as the Tumpel mockup drew them, with two c
 
 ![Inbox list, phone](pm-layer/pm-inbox-list-phone.svg)
 
-![Answering, phone](pm-layer/pm-inbox-phone.svg)
+![Open question: Answer, Reply and Withdraw, or Decide on a question to you about an item, phone](pm-layer/pm-inbox-phone.svg)
 
 ![Open question, phone](pm-layer/pm-inbox-waiting-phone.svg)
 
@@ -197,8 +197,8 @@ A chat agent and a session reach the queue through the MCP tools only, so the da
 
 The inbox and the decision queue are triage tools built for speed. They are the one dense exception to the airy, calm style of the board (V1 to V4): rows are tight, type is small, and the decision's context sits inline or in a side preview instead of behind a click. Both directions hold, each on its own pages, with the same Color and Typography tokens.
 
-- **Answer in place.** Each open question to the reader shows its options on the row: the question's options (Q9), or Yes and No when it offers none. One press answers, or decides for a question to you about an item (D9). Reply opens an inline composer on the row.
-- **Dismiss, archive and delete.** Dismiss is archive for the reader (Q10). Archive and delete work on the focused row or on a selection of up to 100 (Q12). Delete asks once for confirmation and is offered only on closed threads (Q11). An open question to the reader offers no dismiss: it is answered, decided or withdrawn.
+- **Answer in place.** Each open question shows its options on the row: the question's options (Q9), or Yes and No when it offers none. One press answers, or decides for a question to you about an item (D9). Reply opens an inline composer on the row.
+- **Dismiss, archive and delete.** Dismiss is archive for the reader (Q10). Archive and delete work on the focused row or on a selection of up to 100 (Q12). Delete asks once for confirmation and is offered only on closed threads (Q11).
 - **Filters and search always visible.** The box tabs (To me, From me, Answered, Archived), the filters (unread, to you, about an item: `listThreads`' `unread`, `target` and `about`) and the search field stay above the list at every scroll position.
 - **Context.** A row shows sender, subject item, age and the question's first line. The focused row's thread, item state and linked references show in a side preview on a wide screen and expand in place on a phone. The queue shows the same for its entries.
 - **Dense type.** Triage rows use `--text-pm-dense` (13 px), `--leading-pm-dense` (1.4) and `--tracking-pm-dense` (0), with the weights of Typography and rows 36 px tall. The phone keeps 44 px rows (V5).
