@@ -249,6 +249,7 @@ type Party = components["schemas"]["Party"];
 type PartyRow = { partyKind: string; partyId: string };
 
 export function partiesOf(account: AccountDb, rows: readonly [PartyRow]): Promise<[Party]>;
+export function partiesOf(account: AccountDb, rows: readonly [PartyRow, PartyRow]): Promise<[Party, Party]>;
 export function partiesOf(account: AccountDb, rows: readonly PartyRow[]): Promise<Party[]>;
 export async function partiesOf(account: AccountDb, rows: readonly PartyRow[]): Promise<Party[]> {
   const clientIds = [

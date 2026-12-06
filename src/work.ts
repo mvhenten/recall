@@ -490,7 +490,7 @@ const assign = (
   appendTimeline(tx, key, actor, now, [{ entry: "Assignment", detail: { from, to: assignment } }]);
 };
 
-const editableItem = (
+export const editableItem = (
   tx: TenantTx,
   caller: Caller,
   key: ItemKey,

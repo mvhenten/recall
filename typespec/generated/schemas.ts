@@ -2004,6 +2004,37 @@ export const DecideInputSchema = z.strictObject({
   sessionId: z.string().optional(),
 });
 
+export const AskItemOwnerTargetSchema = z.strictObject({
+  kind: z.literal("ItemOwner"),
+});
+
+export const AskInputSchema = z.strictObject({
+  text: z.string().min(1).max(4096),
+  options: z.array(z.string().min(1).max(200)).max(6).optional(),
+  target: z
+    .discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema, AskItemOwnerTargetSchema])
+    .optional(),
+  sessionId: z.string().min(1).max(64).optional(),
+});
+
+export const ItemAnswerSchema = z.strictObject({
+  answerId: z.int().min(1).max(9007199254740991),
+  text: z.string().min(1).max(4096),
+  by: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const ItemQuestionSchema = z.strictObject({
+  questionId: z.int().min(1).max(9007199254740991),
+  askedAt: z.int(),
+  asker: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  target: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  sessionId: z.union([z.string().min(1).max(64), z.null()]),
+  text: z.string().min(1).max(4096),
+  options: z.array(z.string().min(1).max(200)).max(6),
+  answer: z.union([ItemAnswerSchema, z.null()]),
+});
+
 export const DashboardSocketTokenSchema = z.object({
   type: z.literal("apiKey"),
   in: z.literal("header"),

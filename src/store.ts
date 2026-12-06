@@ -169,6 +169,7 @@ import type { Speaker } from "./turns";
 import type { AnswerPosted, Webhook, WebhookCreate, WebhookDelivery, WebhookTarget } from "./webhooks";
 import {
   bumpWorkChangeSeq,
+  editableItem,
   newId,
   recordWorkEvent,
   resolveParty,
@@ -3798,6 +3799,9 @@ const threadMembers = (tx: TenantTx, userId: string) => tx.$with("thread_members
 
 const inboxRootId = (id: number): SQL => sql`(SELECT root_id FROM thread_members WHERE id = ${id})`;
 
+const itemThreadRoots = (userId: string): SQL => sql`
+  SELECT id FROM inbox_messages WHERE user_id = ${userId} AND kind = 'question' AND about_item_id <> ''`;
+
 const removeInboxRoots = (tx: TenantTx, userId: string, roots: SQL): (InboxThreadChange & QuestionRoute)[] => {
   const removed = tx.all<InboxThreadChange & QuestionRoute & Pick<InboxRow, "kind">>(sql`
     ${inboxThreads(userId)}
@@ -3831,6 +3835,7 @@ export const purgeInbox = (db: TenantDb, userId: string, now: number): InboxChan
         WHERE thread_members.root_id IN (
           SELECT id FROM inbox_messages WHERE user_id = ${userId} AND expires_at <= ${now}
         )
+          AND thread_members.root_id NOT IN (${itemThreadRoots(userId)})
         GROUP BY thread_members.root_id
         HAVING count(*) FILTER (WHERE ${openInboxQuestion}) = 0
       `,
@@ -3854,10 +3859,15 @@ const admitInboxPost = (
 ): InboxThreadChange[] | undefined => {
   // K23: new questions reserve one answer slot. Questions open at migration can
   // all be answered without eviction, for a one-time ceiling of 2,000 messages.
-  const { used } = tx.get<{ used: number }>(sql`
-    SELECT count(*) + count(*) FILTER (WHERE ${openInboxQuestion}) AS used
+  const { used, itemThread } = tx.get<{ used: number; itemThread: number }>(sql`
+    ${inboxThreads(userId)},
+    item_members AS (SELECT id FROM thread_members WHERE root_id IN (${itemThreadRoots(userId)}))
+    SELECT count(*) + count(*) FILTER (WHERE ${openInboxQuestion}) AS used,
+      EXISTS (SELECT 1 FROM item_members WHERE id = ${parentId ?? null}) AS itemThread
     FROM inbox_messages WHERE user_id = ${userId}
+      AND id NOT IN (SELECT id FROM item_members)
   `);
+  if (itemThread) return [];
   let needed = used + (kind === "question" ? 2 : 1) - INBOX_CAPACITY;
   if (needed <= 0) return [];
 
@@ -3865,6 +3875,7 @@ const admitInboxPost = (
     ${inboxThreads(userId)}
     SELECT thread_members.root_id AS id, count(*) AS size
     FROM thread_members JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = thread_members.id
+    WHERE thread_members.root_id NOT IN (${itemThreadRoots(userId)})
     GROUP BY thread_members.root_id
     HAVING count(*) FILTER (WHERE ${openInboxQuestion}) = 0
       AND count(message.read_at) = count(*)
@@ -3905,20 +3916,9 @@ const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxRo
 const resolveInboxTarget = (
   tx: TenantTx,
   userId: string,
-  post: Extract<InboxPost, { kind: "question" }>,
-): InboxResult<Pick<InboxRow, "targetKind" | "targetId" | "aboutItemId">> => {
-  const { target, about } = post;
-  const aboutItemId = about ?? "";
-  if (
-    about !== undefined &&
-    !tx
-      .select({ id: workItems.itemId })
-      .from(workItems)
-      .where(and(eq(workItems.userId, userId), eq(workItems.itemId, about)))
-      .get()
-  ) {
-    return inboxRefusal(404, "no such subject item");
-  }
+  target: Extract<InboxPost, { kind: "question" }>["target"],
+  aboutItemId: string,
+): InboxResult<Pick<InboxRow, "targetKind" | "targetId" | "aboutItemId">, Refusal["status"]> => {
   if (target?.kind === "ItemOwner") {
     const { itemId } = target;
     const foreman = tx
@@ -3932,7 +3932,7 @@ const resolveInboxTarget = (
       .from(workOwners)
       .where(and(eq(workOwners.userId, userId), eq(workOwners.itemId, itemId)))
       .get();
-    if (!owner) return inboxRefusal(404, "the item has no owner or foreman to ask");
+    if (!owner) return refusal(404, "the item has no owner or foreman to ask");
     return { ok: true, value: { targetKind: owner.partyKind, targetId: owner.partyId, aboutItemId } };
   }
   const targetKind = inboxTargetKinds[target?.kind ?? "You"];
@@ -4053,11 +4053,25 @@ export const postInbox = async (
     } else if (as === "answer") {
       return inboxRefusal(400, "an answer must reply to a question");
     }
-    const target = post.kind === "question" ? resolveInboxTarget(tx, userId, post) : undefined;
+    const about = post.kind === "question" ? post.about : undefined;
+    if (
+      about !== undefined &&
+      !tx
+        .select({ id: workItems.itemId })
+        .from(workItems)
+        .where(and(eq(workItems.userId, userId), eq(workItems.itemId, about)))
+        .get()
+    ) {
+      return inboxRefusal(404, "no such subject item");
+    }
+    const target = post.kind === "question" ? resolveInboxTarget(tx, userId, post.target, about ?? "") : undefined;
     if (target && !target.ok) return target;
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
-    const evicted = answers ? [] : admitInboxPost(tx, userId, post.kind ?? "message", replyTo);
+    const evicted =
+      answers || (about !== undefined && parent === undefined)
+        ? []
+        : admitInboxPost(tx, userId, post.kind ?? "message", replyTo);
     if (!evicted) return inboxRefusal(429, "inbox is full of unread messages");
     return {
       ok: true,
@@ -4088,6 +4102,50 @@ export const postInbox = async (
 };
 
 type InboxPostWrite = { message: InboxRow; change?: InboxChange };
+
+export const askItem = (
+  db: TenantDb,
+  caller: Caller,
+  itemId: string,
+  { text, options, sessionId, target }: components["schemas"]["AskInput"],
+  now: number,
+): WorkWrite<InboxRow> =>
+  db.transaction((tx): WorkWrite<InboxRow> => {
+    const { userId } = caller;
+    const editable = editableItem(tx, caller, { userId, itemId }, sessionId);
+    if (!editable.ok) return editable;
+    const address = resolveInboxTarget(
+      tx,
+      userId,
+      target?.kind === "ItemOwner" ? { ...target, itemId } : target,
+      itemId,
+    );
+    if (!address.ok) return address;
+    const highWater = inboxHighWater(tx, userId);
+    if (highWater === Number.MAX_SAFE_INTEGER) return refusal(409, "inbox ids exhausted");
+    const { party } = editable.actor;
+    const { message, change } = writeInboxPost(
+      tx,
+      {
+        userId,
+        id: highWater + 1,
+        ...address.value,
+        sender: party.partyKind === "you" ? "You" : party.partyId,
+        subject: editable.item.title,
+        body: text,
+        kind: "question",
+        options,
+        sessionId,
+        createdAt: now,
+      },
+      party,
+      undefined,
+      false,
+      [],
+      "reply.posted",
+    );
+    return { ok: true, value: message, change: change ?? null };
+  });
 
 const writeInboxPost = (
   tx: TenantTx,

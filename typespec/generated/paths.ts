@@ -732,6 +732,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/work/items/{itemId}/questions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Ask a question on an item. A Done item refuses new questions (S7). */
+    post: operations["dashboardAskItem"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/work/items/{itemId}/references": {
     parameters: {
       query?: never;
@@ -1798,6 +1815,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v2/work/items/{itemId}/questions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Ask a question on an item. A Done item refuses new questions (S7). */
+    post: operations["askItem"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v2/work/items/{itemId}/references": {
     parameters: {
       query?: never;
@@ -2497,6 +2531,25 @@ export interface components {
       /** Format: int32 */
       shareCount: number;
     };
+    AskInput: {
+      text: components["schemas"]["InboxBody"];
+      options?: components["schemas"]["InboxOption"][];
+      /** @description Defaults to You. ItemOwner addresses the owner or foreman of the item in the path. */
+      target?: components["schemas"]["AskTarget"];
+      sessionId?: components["schemas"]["InboxSessionId"];
+    };
+    AskItemOwnerTarget: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "ItemOwner";
+    };
+    AskTarget:
+      | components["schemas"]["YouParty"]
+      | components["schemas"]["SessionParty"]
+      | components["schemas"]["ChatAgentParty"]
+      | components["schemas"]["AskItemOwnerTarget"];
     AssignForeman: {
       /** @enum {string} */
       kind: "Foreman";
@@ -3119,6 +3172,16 @@ export interface components {
       uri: components["schemas"]["InboxLink"];
     };
     Item: components["schemas"]["TaskItem"] | components["schemas"]["StoryItem"] | components["schemas"]["EpicItem"];
+    ItemAnswer: {
+      answerId: components["schemas"]["InboxId"];
+      text: components["schemas"]["InboxBody"];
+      by: components["schemas"]["Party"];
+      /**
+       * Format: int64
+       * @description Epoch milliseconds.
+       */
+      at: number;
+    };
     ItemAssignment: components["schemas"]["AssignOwner"] | components["schemas"]["AssignForeman"];
     /** @description An item as a card shows it. Every field but item is derived on read (S13). */
     ItemCard: {
@@ -3189,6 +3252,20 @@ export interface components {
       /** Format: int64 */
       itemVersion: number;
       sessionId?: string;
+    };
+    ItemQuestion: {
+      questionId: components["schemas"]["InboxId"];
+      /**
+       * Format: int64
+       * @description Epoch milliseconds.
+       */
+      askedAt: number;
+      asker: components["schemas"]["Party"];
+      target: components["schemas"]["Party"];
+      sessionId: components["schemas"]["InboxSessionId"] | null;
+      text: components["schemas"]["InboxBody"];
+      options: components["schemas"]["InboxOption"][];
+      answer: components["schemas"]["ItemAnswer"] | null;
     };
     ItemReason: string;
     ItemRef: {
@@ -8484,6 +8561,86 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Note"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardAskItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskInput"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded and a new resource has been created as a result. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemQuestion"];
         };
       };
       /** @description The server could not understand the request due to invalid syntax. */
@@ -13919,6 +14076,86 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Note"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  askItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        itemId: components["schemas"]["ItemId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AskInput"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded and a new resource has been created as a result. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemQuestion"];
         };
       };
       /** @description The server could not understand the request due to invalid syntax. */
