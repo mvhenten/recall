@@ -4747,21 +4747,27 @@ export const recordDelivery = async (
   db: TenantDb,
   userId: string,
   attempt: DeliveryAttempt,
-): Promise<{ delivery: WebhookDelivery; change?: InboxChange }> =>
+): Promise<{ delivery: WebhookDelivery; change?: InboxChange } | null> =>
   db.transaction((tx) => {
     purgeDeliveries(tx, userId, attempt.attemptedAt);
     const { responseCode, attemptedAt } = attempt;
     const status = responseCode !== null && responseCode >= 200 && responseCode < 300 ? "delivered" : "failed";
     const [row] = tx
       .insert(webhookDeliveries)
-      .values({ userId, ...attempt, status })
+      .select(sql`
+        SELECT ${webhooksTable.userId}, ${attempt.id}, ${webhooksTable.id}, ${attempt.event},
+          ${attempt.body}, ${status}, ${responseCode}, ${attempt.createdAt}, ${attemptedAt}
+        FROM ${webhooksTable}
+        WHERE ${webhooksTable.userId} = ${userId} AND ${webhooksTable.id} = ${attempt.webhookId}
+      `)
       .onConflictDoUpdate({
         target: [webhookDeliveries.userId, webhookDeliveries.id],
         set: { status, responseCode, attemptedAt },
+        setWhere: eq(webhookDeliveries.webhookId, attempt.webhookId),
       })
       .returning(deliveryColumns)
       .all();
-    if (row === undefined) throw new Error("the delivery upsert returned no row");
+    if (row === undefined) return null;
     if (status !== "delivered" || attempt.event !== "answer.posted") return { delivery: row };
 
     const { data } = JSON.parse(attempt.body) as AnswerPosted;

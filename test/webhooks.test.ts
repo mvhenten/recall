@@ -123,17 +123,17 @@ describe("an answer.posted delivery", () => {
   // Every outbound request to a hook lands here, and a hook whose URL ends in /down refuses while
   // `down` holds; anything else goes out as it would have. The clock is the harness's, which the
   // reference verifier holds a delivery's timestamp to.
-  const hooked = (now: number, responseReady?: Promise<void>) => {
+  const hooked = (now: number) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(now);
     const delivered: Delivered[] = [];
-    const state = { down: true };
+    const state: { down: boolean; beforeResponse?: () => Promise<void> } = { down: true };
     const real = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       if (!request.url.startsWith("https://hooks.example.com/")) return real(input, init);
       delivered.push({ url: request.url, headers: Object.fromEntries(request.headers), body: await request.text() });
-      if (responseReady !== undefined) await responseReady;
+      await state.beforeResponse?.();
       if (request.url.endsWith("/down") && state.down) throw new Error("connection refused");
       return new Response(null, { status: 204 });
     });
@@ -196,7 +196,8 @@ describe("an answer.posted delivery", () => {
     const client = await h.user("owner");
     const hooks = [await register(client, HOOK), await register(client, `${HOOK}/second`)];
     const receiver = deferred();
-    const { delivered } = hooked(h.now(), receiver.promise);
+    const { delivered, state } = hooked(h.now());
+    state.beforeResponse = () => receiver.promise;
     const settle = await watchDeliveries(client);
     const question = await posted(client, { ...post, kind: "question", session_id: "session-7" });
     const plain = await posted(client, post);
@@ -273,6 +274,42 @@ describe("an answer.posted delivery", () => {
     expect((await (await h.user("bob")).request("POST", redeliver)).status).toBe(404);
     expect((await client.request("DELETE", `/v2/webhooks/${id}`)).status).toBe(204);
     expect((await client.request("POST", redeliver)).status).toBe(404);
+  });
+
+  it("leaves no delivery row when its webhook is deleted before the receiver settles", async () => {
+    const h = await harness();
+    const client = await h.user("owner");
+    const { id } = await register(client);
+    const { state, delivered } = hooked(h.now());
+    const settle = await watchDeliveries(client);
+    const question = await posted(client, { ...post, kind: "question", session_id: "session-7" });
+    await posted(client, { ...post, reply_to: question.id });
+    await settle();
+
+    const started = deferred();
+    const receiver = deferred();
+    state.beforeResponse = () => {
+      started.resolve();
+      return receiver.promise;
+    };
+    const deliveryId = delivered[0]?.headers["webhook-id"];
+    const redelivery = client
+      .request("POST", `/v2/webhooks/${id}/deliveries/${deliveryId}/redeliver`)
+      .then(async (response) => ({ status: response.status, body: await response.json() }));
+    await started.promise;
+    const removed = await client.request("DELETE", `/v2/webhooks/${id}`);
+    receiver.resolve();
+
+    expect(removed.status).toBe(204);
+    expect(await redelivery).toEqual({ status: 404, body: { error: "no such webhook" } });
+    expect(
+      await tenantRows(
+        client.userId,
+        "SELECT id FROM webhook_deliveries WHERE user_id = ? AND webhook_id = ?",
+        client.userId,
+        id,
+      ),
+    ).toEqual([]);
   });
 
   it("neither lists nor redelivers a delivery past the inbox's retention", async () => {

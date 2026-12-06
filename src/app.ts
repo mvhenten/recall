@@ -922,15 +922,16 @@ const attemptDelivery = async (
   target: WebhookTarget,
   delivery: Omit<DeliveryAttempt, "webhookId" | "responseCode" | "attemptedAt">,
   now: number,
-): Promise<WebhookDelivery> => {
-  const { delivery: recorded, change } = await recordDelivery(env.DB, userId, {
+): Promise<WebhookDelivery | null> => {
+  const recorded = await recordDelivery(env.DB, userId, {
     ...delivery,
     webhookId: target.id,
     responseCode: await sendDelivery(target, delivery.id, delivery.body, now),
     attemptedAt: now,
   });
-  await publishInboxChange(env, userId, change);
-  return recorded;
+  if (recorded === null) return null;
+  await publishInboxChange(env, userId, recorded.change);
+  return recorded.delivery;
 };
 
 const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxChange | undefined): Promise<void> => {
@@ -1216,7 +1217,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (found === null) return error(404, "no such delivery");
     const { target, delivery } = found;
     const { event, body, createdAt } = delivery;
-    return json(await attemptDelivery(env, userId, target, { id: deliveryId, event, body, createdAt }, deps.now()));
+    const recorded = await attemptDelivery(env, userId, target, { id: deliveryId, event, body, createdAt }, deps.now());
+    return recorded === null ? error(404, "no such webhook") : json(recorded);
   };
 
   const readBoard = async (url: URL, db: TenantDb, userId: string): Promise<Response> => {
