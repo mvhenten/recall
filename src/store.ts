@@ -67,6 +67,8 @@ import {
   type InboxThread,
   type InboxThreadPage,
   inboxRefusal,
+  inboxTargetKinds,
+  inboxTargetNames,
   parseInboxPost,
   parseInboxQuery,
   parseInboxRead,
@@ -3732,32 +3734,27 @@ const resolveInboxTarget = (
   ) {
     return inboxRefusal(404, "no such subject item");
   }
-  switch (target?.kind) {
-    case "DriverSeat":
-      return { ok: true, value: { targetKind: "driver_seat", targetId: "", aboutItemId } };
-    case "Session":
-      return { ok: true, value: { targetKind: "session", targetId: target.sessionId, aboutItemId } };
-    case "ChatAgent":
-      return { ok: true, value: { targetKind: "chat_agent", targetId: target.clientId, aboutItemId } };
-    case "ItemOwner": {
-      const { itemId } = target;
-      const foreman = tx
-        .select({ sessionId: workForemen.sessionId })
-        .from(workForemen)
-        .where(and(eq(workForemen.userId, userId), eq(workForemen.itemId, itemId)))
-        .get();
-      if (foreman) return { ok: true, value: { targetKind: "session", targetId: foreman.sessionId, aboutItemId } };
-      const owner = tx
-        .select()
-        .from(workOwners)
-        .where(and(eq(workOwners.userId, userId), eq(workOwners.itemId, itemId)))
-        .get();
-      if (!owner) return inboxRefusal(404, "the item has no owner or foreman to ask");
-      return { ok: true, value: { targetKind: owner.partyKind, targetId: owner.partyId, aboutItemId } };
-    }
-    default:
-      return { ok: true, value: { targetKind: "you", targetId: "", aboutItemId } };
+  if (target?.kind === "ItemOwner") {
+    const { itemId } = target;
+    const foreman = tx
+      .select({ sessionId: workForemen.sessionId })
+      .from(workForemen)
+      .where(and(eq(workForemen.userId, userId), eq(workForemen.itemId, itemId)))
+      .get();
+    if (foreman) return { ok: true, value: { targetKind: "session", targetId: foreman.sessionId, aboutItemId } };
+    const owner = tx
+      .select()
+      .from(workOwners)
+      .where(and(eq(workOwners.userId, userId), eq(workOwners.itemId, itemId)))
+      .get();
+    if (!owner) return inboxRefusal(404, "the item has no owner or foreman to ask");
+    return { ok: true, value: { targetKind: owner.partyKind, targetId: owner.partyId, aboutItemId } };
   }
+  const targetKind = inboxTargetKinds[target?.kind ?? "You"];
+  let targetId = "";
+  if (target?.kind === "Session") targetId = target.sessionId;
+  if (target?.kind === "ChatAgent") targetId = target.clientId;
+  return { ok: true, value: { targetKind, targetId, aboutItemId } };
 };
 
 export const inboxMessageOf = async (account: AccountDb, row: InboxRow): Promise<InboxMessage> => {
@@ -3765,20 +3762,19 @@ export const inboxMessageOf = async (account: AccountDb, row: InboxRow): Promise
   const message = { id, sender, subject, body, link, kind, replyTo, sessionId, createdAt, expiresAt, readAt };
   if (kind === "message") return message;
   const { targetKind, targetId } = row;
+  const name = inboxTargetNames[targetKind];
   let target: NonNullable<InboxMessage["target"]>;
-  switch (targetKind) {
-    case "you":
-      target = { kind: "You" };
+  switch (name) {
+    case "You":
+    case "DriverSeat":
+      target = { kind: name };
       break;
-    case "driver_seat":
-      target = { kind: "DriverSeat" };
+    case "Session":
+      target = { kind: name, sessionId: targetId };
       break;
-    case "session":
-      target = { kind: "Session", sessionId: targetId };
-      break;
-    case "chat_agent":
+    case "ChatAgent":
       target = {
-        kind: "ChatAgent",
+        kind: name,
         clientId: targetId,
         clientName: (await clientFor(account, targetId))?.clientName ?? targetId,
       };
@@ -3795,6 +3791,17 @@ export const inboxMessageOf = async (account: AccountDb, row: InboxRow): Promise
 
 const sentBy = (row: InboxRow, party: ReturnType<typeof resolveParty>): boolean =>
   row.partyKind === party.partyKind && row.partyId === party.partyId;
+
+const takesPart = (
+  tx: TenantTx,
+  caller: Caller,
+  question: InboxRow,
+  party: ReturnType<typeof resolveParty>,
+  sessionId?: string,
+): boolean =>
+  sentBy(question, party) ||
+  (question.targetKind === party.partyKind && question.targetId === party.partyId) ||
+  (question.targetKind === "driver_seat" && checkDriver(tx, caller, sessionId) === null);
 
 const inboxChange = (tx: TenantTx, userId: string, threads: InboxRow[]): InboxChange => ({
   seq: bumpWorkChangeSeq(tx, userId),
@@ -3832,12 +3839,11 @@ export const postInbox = async (
       if (answers) {
         if (question.targetKind === "driver_seat") return inboxRefusal(403, "answer it with Decide");
         if (!mayAnswer) return inboxRefusal(403, "only the question's target may answer it");
-      } else if (!sentBy(question, party) && !isTarget) {
-        if (question.targetKind !== "driver_seat") {
-          return inboxRefusal(403, "only the question's sender and target may reply");
-        }
-        const refused = checkDriver(tx, caller, sessionId);
-        if (refused) return refused;
+      } else if (!takesPart(tx, caller, question, party, sessionId)) {
+        return (
+          (question.targetKind === "driver_seat" && checkDriver(tx, caller, sessionId)) ||
+          inboxRefusal(403, "only the question's sender and target may reply")
+        );
       }
     } else if (as === "answer") {
       return inboxRefusal(400, "an answer must reply to a question");
@@ -3982,14 +3988,8 @@ export const listInboxThreads = async (
 ): Promise<InboxResult<InboxThreadPage>> => {
   const { box, about, targetKind, targetId, cursor, limit = 50 } = query;
   const key = decodeCursor(cursor, "desc");
-  const [createdAt, rawId] = key ?? [];
-  const id = Number(rawId);
-  if (
-    typeof createdAt !== "number" ||
-    !Number.isSafeInteger(createdAt) ||
-    (cursor !== "" && !parseInboxThread({ id }).ok)
-  )
-    return inboxRefusal(400, "invalid thread cursor");
+  if (key === null || typeof key[0] !== "number") return inboxRefusal(400, "invalid thread cursor");
+  const [createdAt, after] = key;
   const { userId } = caller;
   const rows = db.transaction((tx) => {
     purgeInbox(tx, userId, now);
@@ -4012,6 +4012,7 @@ export const listInboxThreads = async (
             eq(reply.userId, question.userId),
             eq(reply.replyTo, question.id),
             gt(reply.id, sql`coalesce(${receipt.readThrough}, 0)`),
+            or(ne(reply.partyKind, partyKind), ne(reply.partyId, partyId)),
           ),
         ),
     );
@@ -4041,9 +4042,7 @@ export const listInboxThreads = async (
           about === undefined ? undefined : eq(question.aboutItemId, about),
           targetKind === undefined ? undefined : eq(question.targetKind, targetKind),
           targetId === undefined ? undefined : eq(question.targetId, targetId),
-          cursor === ""
-            ? undefined
-            : or(lt(question.createdAt, createdAt), and(eq(question.createdAt, createdAt), lt(question.id, id))),
+          or(lt(question.createdAt, createdAt), and(eq(question.createdAt, createdAt), lt(question.id, sql`${after}`))),
         ),
       )
       .orderBy(desc(question.createdAt), desc(question.id))
@@ -4074,10 +4073,7 @@ export const markThreadRead = (
     if (question?.kind !== "question" || question.replyTo !== null) return inboxRefusal(404, "no such inbox thread");
     const party = resolveParty(tx, caller);
     const { partyKind, partyId } = party;
-    const isTarget =
-      (question.targetKind === partyKind && question.targetId === partyId) ||
-      (question.targetKind === "driver_seat" && checkDriver(tx, caller) === null);
-    if (!sentBy(question, party) && !isTarget)
+    if (!takesPart(tx, caller, question, party))
       return inboxRefusal(403, "only the question's sender and target may mark it read");
     const latest = tx
       .select({ id: inboxMessages.id })

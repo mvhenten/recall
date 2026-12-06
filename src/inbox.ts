@@ -24,19 +24,25 @@ export type InboxMessage = z.infer<typeof InboxMessageSchema>;
 export type InboxChange = Omit<components["schemas"]["WorkChanged"], "event">;
 export type InboxThreadPage = z.infer<typeof InboxThreadPageSchema>;
 
-const threadTargetKinds = {
-  You: "you",
-  Session: "session",
-  ChatAgent: "chat_agent",
-  DriverSeat: "driver_seat",
+export const inboxTargetNames = {
+  you: "You",
+  session: "Session",
+  chat_agent: "ChatAgent",
+  driver_seat: "DriverSeat",
 } as const;
+
+type StoredTargetKind = keyof typeof inboxTargetNames;
+type TargetName = (typeof inboxTargetNames)[StoredTargetKind];
+export const inboxTargetKinds = Object.fromEntries(
+  Object.entries(inboxTargetNames).map(([kind, name]) => [name, kind]),
+) as Record<TargetName, StoredTargetKind>;
 
 const threadListSchema = z.strictObject({
   box: z.enum(["to-me", "from-me", "answered"]),
   about: InboxQuestionPostSchema.shape.about,
   targetKind: z
-    .enum(["You", "Session", "ChatAgent", "DriverSeat"])
-    .transform((kind) => threadTargetKinds[kind])
+    .enum(inboxTargetNames)
+    .transform((kind) => inboxTargetKinds[kind])
     .optional(),
   targetId: z.string().optional(),
   cursor: InboxThreadPageSchema.shape.nextCursor.default(""),
