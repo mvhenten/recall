@@ -32,21 +32,31 @@ export const triageKey = (event: KeyboardEvent) => {
   return /^[a-z]$/i.test(event.key) ? `${event.shiftKey ? "Shift+" : ""}${event.key.toLowerCase()}` : event.key;
 };
 
-export const useTriageRows = <Id extends number | string>(ids: Id[], opened?: Id) => {
+export const useTriageRows = <Id extends number | string>(
+  ids: Id[],
+  opened: Id | undefined,
+  open: (id: Id) => void,
+  selectable = ids,
+) => {
   const [picked, setPicked] = useState<Id>();
   const [checked, setChecked] = useState<Id[]>([]);
   const elements = useRef(new Map<Id, HTMLElement>());
   const focused = picked !== undefined && ids.includes(picked) ? picked : (opened ?? ids[0]);
-  const visibleChecked = checked.filter((id) => ids.includes(id));
+  const visibleChecked = checked.filter((id) => selectable.includes(id));
   const select = (id: Id) =>
     setChecked((previous) =>
       previous.includes(id)
         ? previous.filter((value) => value !== id)
-        : [...previous.filter((value) => ids.includes(value)), id].slice(0, PM_COUNT_LIMIT),
+        : [...previous.filter((value) => selectable.includes(value)), id].slice(0, PM_COUNT_LIMIT),
     );
+  const preview = (id: Id) => {
+    setPicked(id);
+    if (opened !== id) open(id);
+  };
   const move = (offset: number, extend: boolean) => {
-    const index = focused === undefined ? -1 : ids.indexOf(focused);
-    const next = ids[Math.max(0, Math.min(ids.length - 1, index + offset))];
+    const rows = extend ? selectable : ids;
+    const index = focused === undefined ? -1 : rows.indexOf(focused);
+    const next = rows[Math.max(0, Math.min(rows.length - 1, index + offset))];
     if (next === undefined) return;
     if (extend)
       setChecked(
@@ -55,8 +65,12 @@ export const useTriageRows = <Id extends number | string>(ids: Id[], opened?: Id
           PM_COUNT_LIMIT,
         ),
       );
-    setPicked(next);
-    elements.current.get(next)?.focus();
+    const row = elements.current.get(next);
+    if (row && document.activeElement !== row) {
+      row.focus();
+      if (row.matches(":focus-visible")) return;
+    }
+    preview(next);
   };
   useTriageCommands(
     ids.length === 0
@@ -64,12 +78,20 @@ export const useTriageRows = <Id extends number | string>(ids: Id[], opened?: Id
       : [
           { label: "Next row", keys: ["j", "ArrowDown"], run: () => move(1, false) },
           { label: "Previous row", keys: ["k", "ArrowUp"], run: () => move(-1, false) },
-          { label: "Extend selection down", keys: ["Shift+j"], run: () => move(1, true) },
-          { label: "Extend selection up", keys: ["Shift+k"], run: () => move(-1, true) },
-          ...(focused === undefined || !ids.includes(focused)
-            ? []
-            : [{ label: "Select or deselect row", keys: ["x"], run: () => select(focused) }]),
-          { label: "Select all visible rows", keys: ["*"], run: () => setChecked(ids.slice(0, PM_COUNT_LIMIT)) },
+          ...(selectable.length
+            ? [
+                { label: "Extend selection down", keys: ["Shift+j"], run: () => move(1, true) },
+                { label: "Extend selection up", keys: ["Shift+k"], run: () => move(-1, true) },
+                {
+                  label: "Select all visible rows",
+                  keys: ["*"],
+                  run: () => setChecked(selectable.slice(0, PM_COUNT_LIMIT)),
+                },
+              ]
+            : []),
+          ...(focused !== undefined && selectable.includes(focused)
+            ? [{ label: "Select or deselect row", keys: ["x"], run: () => select(focused) }]
+            : []),
         ],
   );
   return {
@@ -79,7 +101,9 @@ export const useTriageRows = <Id extends number | string>(ids: Id[], opened?: Id
     setPicked,
     onRowFocus: (id: Id) => (event: FocusEvent<HTMLElement>) => {
       // Pointer focus precedes click. Wait for activation so the batch bar cannot move its target.
-      if (event.target.matches(":focus-visible")) setPicked(id);
+      if (!event.target.matches(":focus-visible")) return;
+      if (event.target.matches("[data-triage-row]")) preview(id);
+      else setPicked(id);
     },
     clear: () => setChecked([]),
     remove: (changed: Id[]) => setChecked((previous) => previous.filter((id) => !changed.includes(id))),

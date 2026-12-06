@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useMatches, useNavigate } from "@tanstack/react-router";
+import { Link, Outlet, useLocation, useMatches, useNavigate } from "@tanstack/react-router";
 import {
   CheckIcon,
   KeyboardIcon,
@@ -21,6 +21,7 @@ import { PAGES, PM_TABS } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
 import { useWorkEvents } from "../use-work-events";
 import { CommandMenu } from "./command-menu";
+import { DriverSeatCandidates } from "./driver-seat";
 import { Logo } from "./logo";
 import { Problem } from "./parts";
 import { Shortcuts } from "./shortcuts";
@@ -37,7 +38,7 @@ const COLLAPSED_KEY = "recall-sidebar-collapsed";
 const mod = (event: KeyboardEvent): boolean => event.metaKey || event.ctrlKey;
 
 // Who is signed in, what this deployment publishes, and the line on now. The shell is the one
-// observer: it reads /me and hands the answer down, so no
+// observer: it reads /me on load and again on each page opened, and hands the answer down, so no
 // page starts a read of its own.
 const MeContext = createContext<Schemas["Me"] | undefined>(undefined);
 
@@ -224,9 +225,38 @@ export const Shell = () => {
     "/inbox": inbox.data?.nextCursor ? `${inbox.data.threads.length}+` : inbox.data?.threads.length,
     "/decisions": decisionsCount === PM_COUNT_LIMIT ? `${decisionsCount}+` : decisionsCount,
   };
+  const holder = decisions.data?.seat.holder;
+  const driverLabel = `Driver ${holder?.kind === "ChatAgent" ? holder.clientName : holder ? "You" : decisions.isError ? "unavailable" : "…"}`;
+  const [seatOpen, setSeatOpen] = useState(false);
+  const seatTrigger = useRef<HTMLButtonElement>(null);
+  const driverChip = (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-expanded={seatOpen}
+      className="tint h-11 min-w-0 max-w-full cursor-pointer truncate rounded-pm-sm px-2.5 text-sm hover:opacity-90 sm:h-8 [--c:var(--pm-state-open)]"
+      title={driverLabel}
+      onClick={(event) => {
+        seatTrigger.current = event.currentTarget;
+        setSeatOpen(true);
+      }}
+    >
+      {driverLabel}
+    </button>
+  );
+  // The line on now is read again on every page opened, as every page used to draw it, and never on
+  // a timer: one query, read again when the address changes.
+  const { pathname } = useLocation();
   const pmPage = useMatches({
     select: (matches) => matches.some(({ routeId }) => PM_TABS.some(({ to }) => to === routeId)),
   });
+  const { refetch } = me;
+  const shown = useRef(pathname);
+  useEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    void refetch();
+  }, [pathname, refetch]);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [switching, setSwitching] = useState(false);
   const [keys, setKeys] = useState(false);
@@ -323,6 +353,7 @@ export const Shell = () => {
                   {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
                 </Button>
               </Tooltip>
+              <div className="flex min-w-0 basis-full justify-center">{driverChip}</div>
             </header>
             <Nav collapsed={collapsed} counts={counts} />
             <SidebarFoot collapsed={collapsed} onSearch={openMenu} onKeys={() => setKeys(true)} me={me.data} />
@@ -336,6 +367,7 @@ export const Shell = () => {
               <Button variant="ghost" size="icon" className="ml-auto" onClick={openMenu} aria-label="Jump to">
                 <SearchIcon />
               </Button>
+              {driverChip}
               <ThemeMenu />
             </header>
             {lapsed && <SignedOutBanner />}
@@ -355,6 +387,18 @@ export const Shell = () => {
           </div>
         </div>
         {pmPage && <Nav bottom counts={counts} />}
+        <Sheet open={seatOpen} onOpenChange={setSeatOpen}>
+          <SheetContent
+            title="Driver seat"
+            description="Give a Driver grant from the connector’s consent page."
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              seatTrigger.current?.focus();
+            }}
+          >
+            <DriverSeatCandidates />
+          </SheetContent>
+        </Sheet>
         <Sheet open={phoneNav} onOpenChange={setPhoneNav}>
           <SheetContent title={<Brand collapsed={false} />} side="left" className="gap-6">
             <Nav counts={counts} onGo={() => setPhoneNav(false)} />

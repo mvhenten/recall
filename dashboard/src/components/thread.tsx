@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { moment } from "../format";
 import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
@@ -15,6 +15,8 @@ const targetName = (target: Message["target"]): string => {
   switch (target?.kind) {
     case "You":
       return "You";
+    case "DriverSeat":
+      return "Driver seat";
     case "ChatAgent":
       return target.clientName;
     case "Session":
@@ -87,41 +89,28 @@ const WriteProblem = ({ error }: { error: Error }) => (
   </Note>
 );
 
-const optionCommands = (options: Message["options"], action: "answer" | "decide", send: (body: string) => void) => {
-  const choices = options?.length ? [...new Set(options)] : defaultOptions;
-  const buttons = choices.map((body, index) => ({
-    body,
-    label: `${actionLabel[action]}: ${body}`,
-    keys: [
-      ...(index < 6 ? [String(index + 1)] : []),
-      ...(body.toLowerCase() === "yes" ? ["y"] : body.toLowerCase() === "no" ? ["n"] : []),
-    ],
-    run: () => send(body),
-  }));
-  const commands: TriageCommand[] = [
-    ...buttons,
-    ...defaultOptions.flatMap((body) =>
-      choices.some((choice) => choice.toLowerCase() === body.toLowerCase())
-        ? []
-        : [{ label: `${actionLabel[action]}: ${body}`, keys: [body === "Yes" ? "y" : "n"], run: () => send(body) }],
-    ),
-  ];
-  return { buttons, commands };
-};
+const choicesOf = (options: Message["options"]) => (options?.length ? [...new Set(options)] : defaultOptions);
 
 const OptionButtons = ({
-  buttons,
+  options,
+  action,
   disabled,
-}: Pick<ReturnType<typeof optionCommands>, "buttons"> & { disabled: boolean }) =>
-  buttons.map(({ body, label, run }) => (
+  send,
+}: {
+  options: Message["options"];
+  action: "answer" | "decide";
+  disabled: boolean;
+  send: (body: string) => void;
+}) =>
+  choicesOf(options).map((body) => (
     <Button
       key={body}
       size="sm"
       variant="outline"
       className="h-auto min-h-11 max-w-full whitespace-normal text-left wrap-anywhere sm:min-h-7 sm:px-2"
       disabled={disabled}
-      aria-label={label}
-      onClick={run}
+      aria-label={`${actionLabel[action]}: ${body}`}
+      onClick={() => send(body)}
     >
       {body}
     </Button>
@@ -139,78 +128,75 @@ export const ThreadOptions = ({
   const write = useThreadWrite(message);
   const signedOut = useSignedOut();
   const disabled = write.isPending || signedOut;
-  const options = optionCommands(message.options, "answer", (body) => {
+  const send = (body: string) => {
     onPick();
     write.mutate({ action: "answer", body });
-  });
-  useTriageCommands(active && !disabled ? options.commands : []);
+  };
+  const choices = choicesOf(message.options);
+  const commands = choices.map(
+    (body, index): TriageCommand => ({
+      label: `${actionLabel.answer}: ${body}`,
+      keys: [
+        ...(index < 6 ? [String(index + 1)] : []),
+        ...(body.toLowerCase() === "yes" ? ["y"] : body.toLowerCase() === "no" ? ["n"] : []),
+      ],
+      run: () => send(body),
+    }),
+  );
+  useTriageCommands(
+    active && !disabled
+      ? [
+          ...commands,
+          ...defaultOptions.flatMap((body) =>
+            choices.some((choice) => choice.toLowerCase() === body.toLowerCase())
+              ? []
+              : [
+                  {
+                    label: `${actionLabel.answer}: ${body}`,
+                    keys: [body === "Yes" ? "y" : "n"],
+                    run: () => send(body),
+                  },
+                ],
+          ),
+        ]
+      : [],
+  );
   return (
     <div className="grid gap-2 pb-1.5 pl-9">
       {write.isError && <WriteProblem error={write.error} />}
       <div className="flex flex-wrap gap-1">
-        <OptionButtons {...options} disabled={disabled} />
+        <OptionButtons options={message.options} action="answer" disabled={disabled} send={send} />
       </div>
     </div>
   );
 };
 
-export type ThreadIntent = { key: string; done: () => void };
-
-export const decisionCommands = (run: (key: string) => void): TriageCommand[] =>
-  ["y", "n", "1", "2", "3", "4", "5", "6", "r"].map((key) => ({
-    label: key === "y" ? "Decide: Yes" : key === "n" ? "Decide: No" : key === "r" ? "Reply" : `Pick option ${key}`,
-    keys: [key],
-    run: () => run(key),
-  }));
-
-export const ThreadActions = ({
-  message,
-  decision = false,
-  active,
-  rowOptions = false,
-  intent,
-}: {
-  message: Message;
-  decision?: boolean;
-  active: boolean;
-  rowOptions?: boolean;
-  intent?: ThreadIntent;
-}) => {
+export const ThreadActions = ({ message, active }: { message: Message; active: boolean }) => {
   const signedOut = useSignedOut();
   const open = isOpen(message);
   const sender = message.readerRole === "Sender";
   const target = message.readerRole === "Target";
-  const primary = open && (decision ? "decide" : target ? "answer" : null);
+  const driver = target && message.target?.kind === "DriverSeat";
+  const primary = open && target && (driver ? "decide" : message.target?.kind === "You" ? "answer" : null);
   const [reply, setReply] = useState(false);
   const field = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
-  const handled = useRef<ThreadIntent>(undefined);
   const mode = primary && !reply ? primary : "reply";
   const write = useThreadWrite(message);
-  const canPost = (isParticipant(message) || (decision && open)) && !message.withdrawnAt;
+  const canPost = isParticipant(message) && !message.withdrawnAt;
   const disabled = write.isPending || signedOut;
-  const options = primary
-    ? optionCommands(message.options, primary, (body) => write.mutate({ action: primary, body }))
-    : undefined;
   const startReply = () => {
     setReply(true);
     field.current?.focus();
   };
   const withdraw = () => write.mutate({ action: "withdraw", body: "" });
-  const commands: TriageCommand[] =
-    canPost && !disabled
+  useTriageCommands(
+    active && canPost && !disabled
       ? [
-          ...(options?.commands ?? []),
           { label: "Reply", keys: ["r"], run: startReply },
           ...(sender && open ? [{ label: "Withdraw", keys: ["w"], run: withdraw }] : []),
         ]
-      : [];
-  useTriageCommands(active ? commands.filter(({ label }) => !rowOptions || !label.startsWith("Answer:")) : []);
-  useEffect(() => {
-    if (!intent || handled.current === intent) return;
-    handled.current = intent;
-    commands.find(({ keys }) => keys?.includes(intent.key))?.run();
-    intent.done();
-  });
+      : [],
+  );
   return (
     <div className="grid gap-2">
       {write.isError && <WriteProblem error={write.error} />}
@@ -221,9 +207,14 @@ export const ThreadActions = ({
       ) : null}
       {canPost && (primary || (sender && open)) && (
         <div className="flex flex-wrap items-center gap-1">
-          {primary && options && (
+          {primary && (
             <>
-              <OptionButtons {...options} disabled={disabled} />
+              <OptionButtons
+                options={message.options}
+                action={primary}
+                disabled={disabled}
+                send={(body) => write.mutate({ action: primary, body })}
+              />
               <Button
                 size="sm"
                 variant="ghost"

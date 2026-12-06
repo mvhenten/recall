@@ -11,12 +11,10 @@ export const ThreadBatch = ({
   archiveLabel,
   canDelete,
   onDone,
-  bothArchiveCommands = false,
 }: {
   ids: number[];
   archiveLabel?: "Dismiss" | "Archive" | "Unarchive";
   canDelete: boolean;
-  bothArchiveCommands?: boolean;
   onDone: (ids: number[]) => void;
 }) => {
   const [confirm, setConfirm] = useState<number[]>();
@@ -36,12 +34,8 @@ export const ThreadBatch = ({
     disabled || confirm || !ids.length
       ? []
       : [
-          ...((archiveLabel && archiveLabel !== "Unarchive") || bothArchiveCommands
-            ? [{ label: archiveLabel === "Dismiss" ? "Dismiss (archive)" : "Archive", keys: ["e"], run: archive }]
-            : []),
-          ...(archiveLabel === "Unarchive" || bothArchiveCommands
-            ? [{ label: "Unarchive", keys: ["Shift+e"], run: unarchive }]
-            : []),
+          { label: "Archive", keys: ["e"], run: archive },
+          { label: "Unarchive", keys: ["Shift+e"], run: unarchive },
           ...(canDelete ? [{ label: "Delete", keys: ["#"], run: askDelete }] : []),
         ],
   );
