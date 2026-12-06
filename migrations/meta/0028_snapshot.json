@@ -423,7 +423,7 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": "''"
+          "default": "(lower(hex(randomblob(32))))"
         },
         "redirect_uri": {
           "name": "redirect_uri",
@@ -556,7 +556,7 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": "''"
+          "default": "(lower(hex(randomblob(32))))"
         },
         "kind": {
           "name": "kind",

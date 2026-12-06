@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 // The account's own tables, the ones a request reads before it knows which tenant it is for. The
@@ -98,7 +99,7 @@ export const oauthCodes = sqliteTable("oauth_codes", {
   codeSha256: text("code_sha256").primaryKey(),
   clientId: text("client_id").notNull(),
   userId: text("user_id").notNull(),
-  signInId: text("sign_in_id").notNull().default(""),
+  signInId: text("sign_in_id").notNull().default(sql`(lower(hex(randomblob(32))))`),
   redirectUri: text("redirect_uri").notNull(),
   codeChallenge: text("code_challenge").notNull(),
   createdAt: integer("created_at").notNull(),
@@ -114,7 +115,7 @@ export const oauthTokens = sqliteTable("oauth_tokens", {
   tokenSha256: text("token_sha256").primaryKey(),
   clientId: text("client_id").notNull(),
   userId: text("user_id").notNull(),
-  signInId: text("sign_in_id").notNull().default(""),
+  signInId: text("sign_in_id").notNull().default(sql`(lower(hex(randomblob(32))))`),
   kind: text("kind", { enum: ["access", "refresh"] }).notNull(),
   createdAt: integer("created_at").notNull(),
   expiresAt: integer("expires_at").notNull(),
