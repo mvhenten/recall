@@ -14,6 +14,7 @@ import { SessionsPage } from "./pages/sessions";
 import { SharesPage } from "./pages/shares";
 import { StatsPage } from "./pages/stats";
 import { WorkPage } from "./pages/work";
+import { WorkItemPage } from "./pages/work-item";
 
 // Every page's state lives in its address, as plain query parameters, so a filtered list or a
 // search is a link. A parameter left blank is a parameter not given, and one given more than once,
@@ -89,7 +90,7 @@ const workRoute = createRoute({
 const workItemRoute = createRoute({
   getParentRoute: () => workRoute,
   path: "items/$id",
-  component: () => null,
+  component: WorkItemPage,
 });
 const inboxRoute = createRoute({
   getParentRoute: () => root,

@@ -1,3 +1,4 @@
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { EllipsisIcon } from "lucide-react";
 import { type CSSProperties, useId, useState } from "react";
@@ -11,6 +12,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { age } from "../format";
 import { cn } from "../lib";
+import { MembershipRefusal, removeProjectItem } from "./work-membership";
 
 export type WorkCardData = Schemas["ItemCard"];
 export type WorkColumn = Schemas["BoardColumn"];
@@ -138,6 +140,8 @@ export const WorkCard = ({
   const targets = allowed ? columns.filter((column) => canMoveTo(card, column)) : [];
   const [detail, setDetail] = useState(false);
   const detailId = useId();
+  const membership = card.memberships.find((member) => member.projectId === projectId);
+  const remove = useMutation({ mutationFn: removeProjectItem });
 
   return (
     <article
@@ -183,6 +187,14 @@ export const WorkCard = ({
           <DropdownMenuItem onSelect={() => setDetail(!detail)}>
             {detail ? "Hide details" : "Show details"}
           </DropdownMenuItem>
+          {projectId && (
+            <DropdownMenuItem
+              disabled={remove.isPending}
+              onSelect={() => remove.mutate({ projectId, itemId: item.itemId })}
+            >
+              Remove from this project
+            </DropdownMenuItem>
+          )}
           {targets.length > 0 && (
             <>
               <div className="px-3 pt-1.5 text-xs text-muted-foreground">Move to</div>
@@ -203,6 +215,11 @@ export const WorkCard = ({
       <div id={detailId} className={cn("work-card-detail", detail && "work-card-detail-open")}>
         <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={onOpen} />
       </div>
+      {remove.error && (
+        <div className="px-3 pb-3 wrap-anywhere">
+          <MembershipRefusal error={remove.error} membership={membership} onOpen={onOpen} />
+        </div>
+      )}
       {error && (
         <p role="alert" className="px-3 pb-3 text-xs wrap-anywhere">
           {error}

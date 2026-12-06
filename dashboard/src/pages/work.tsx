@@ -16,12 +16,12 @@ import { Sheet, SheetContent } from "../components/ui/sheet";
 import { plural } from "../format";
 import { cn } from "../lib";
 import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
+import { AddWorkSheet, itemLevels as levels, projectDateRange } from "./work-membership";
 import { ArchiveProjectSheet, NewProjectSheet } from "./work-project";
 import "./work.css";
 
 const boardKey = ["pm", "work-board"] as const;
 const doneKey = "recall-work-done-open";
-const levels = { Epic: "Epics", Story: "Stories", Task: "Tasks" };
 type Level = keyof typeof levels;
 type Filter = "stalled" | "questions";
 type Lane = {
@@ -30,7 +30,12 @@ type Lane = {
   rollup: Schemas["Rollup"];
   project?: Schemas["ProjectLane"];
 };
-type SheetAction = "new" | "columns" | { archive: Schemas["Project"] } | { hidden: string };
+type SheetAction =
+  | "new"
+  | "columns"
+  | { archive: Schemas["Project"] }
+  | { add: Schemas["Project"] }
+  | { hidden: string };
 
 const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =>
   queryOptions({
@@ -64,10 +69,6 @@ const columnStyle = (column: WorkColumn, index: number) =>
   ({
     "--work-color": `var(--pm-col-${defaultColumnColors.get(column.columnId) ?? `extra-${(index % 5) + 1}`})`,
   }) as CSSProperties;
-
-const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
-const dateRange = (project: Schemas["Project"]) =>
-  date.formatRange(new Date(project.startsAt), new Date(project.endsAt));
 
 const matchesFilter = (card: WorkCardData, filter: string) => {
   if (filter === "stalled") return card.stall.reason !== "None";
@@ -346,6 +347,13 @@ export const WorkPage = () => {
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
                                 onSelect={() => {
+                                  if (lane.project) setSheet({ add: lane.project.project });
+                                }}
+                              >
+                                Add work
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onSelect={() => {
                                   if (lane.project) setSheet({ archive: lane.project.project });
                                 }}
                               >
@@ -356,7 +364,7 @@ export const WorkPage = () => {
                         )}
                       </div>
                       {lane.project && (
-                        <p className="text-xs text-muted-foreground">{dateRange(lane.project.project)}</p>
+                        <p className="text-xs text-muted-foreground">{projectDateRange(lane.project.project)}</p>
                       )}
                       <div className="work-progress">
                         <progress
@@ -430,6 +438,9 @@ export const WorkPage = () => {
           </div>
         ))}
       {sheet === "new" && <NewProjectSheet close={closeSheet} />}
+      {typeof sheet === "object" && "add" in sheet && (
+        <AddWorkSheet project={sheet.add} level={level} close={closeSheet} />
+      )}
       {typeof sheet === "object" && "archive" in sheet && (
         <ArchiveProjectSheet project={sheet.archive} close={closeSheet} />
       )}
