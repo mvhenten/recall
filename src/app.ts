@@ -25,6 +25,8 @@ import {
   NoteKindSchema,
   ProjectSchema,
   ProjectStateSchema,
+  ReferenceAddSchema,
+  ReferenceTypeSchema,
   SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
@@ -229,6 +231,7 @@ import {
 } from "./records";
 import {
   ARTIFACT_PREFIX,
+  artifactBase,
   EDITOR_SEGMENT,
   FILE_SEGMENT,
   hashShareToken,
@@ -431,6 +434,7 @@ import {
   type WebhookTarget,
 } from "./webhooks";
 import {
+  addReference,
   appendNote,
   assignItem,
   buildBrief,
@@ -441,12 +445,14 @@ import {
   patchItem,
   placeItem,
   readDriverSeat,
+  removeReference,
   transitionItem,
   type WorkWrite,
 } from "./work";
 import { readDecisionQueue, viewDecision } from "./work-decisions";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 import { getItem, listItems } from "./work-reads";
+import { searchReferenceTargets } from "./work-reference-targets";
 import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
@@ -656,13 +662,15 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^PUT \/v2\/inbox\/\d+\/decision$/,
   /^GET \/v2\/work\/decisions$/,
   /^GET \/v2\/work\/projects$/,
+  /^GET \/v2\/work\/reference-targets$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
   /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
-  /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes))?$/,
+  /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes|references))?$/,
   /^PATCH \/v2\/work\/items\/[^/]+$/,
+  /^DELETE \/v2\/work\/items\/[^/]+\/references\/[^/]+$/,
   /^PUT \/v2\/work\/items\/[^/]+\/assignment$/,
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
@@ -697,10 +705,6 @@ const MAX_INT32 = 2_147_483_647;
 const DEFAULT_REVIEW_PAGE = 20;
 const MAX_REVIEW_PAGE = 50;
 const MAX_REVIEW_CURSOR = 2_048;
-
-// Every artifact address begins with the artifact prefix, which is the one place that address is
-// built and the reason a name can never collide with a route on that hostname.
-const artifactBase = (name: string): string => `${ARTIFACT_PREFIX}/${encodeURIComponent(name)}`;
 
 const viewOf = (host: ArtifactSurface, record: ArtifactRecord, shares: number): ArtifactView => ({
   name: record.name,
@@ -3364,6 +3368,70 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     });
   };
 
+  const workReferences = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    itemId: string,
+    rawReferenceId: string | undefined,
+  ): Promise<Response> => {
+    const now = deps.now();
+    if (rawReferenceId === undefined && request.method === "POST") {
+      const input = ReferenceAddSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const { via } = caller;
+      const clientName =
+        via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
+      const write = await addReference(
+        env.DB,
+        caller,
+        itemId,
+        input.data,
+        {
+          origin: `https://${new URL(request.url).hostname}`,
+          artifactHostname: deps.artifacts?.hostname,
+        },
+        clientName,
+        now,
+      );
+      return answerWork(env, caller, write);
+    }
+    if (rawReferenceId !== undefined && request.method === "DELETE") {
+      const referenceId = decodeSegment(rawReferenceId);
+      if (referenceId === null || !/^[0-9a-f]{64}$/.test(referenceId)) {
+        return error(400, "referenceId must be a SHA-256 reference id");
+      }
+      const body = await request.text();
+      const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
+      if (!context.success) return error(400, firstIssue(context.error.issues));
+      return answerWork(
+        env,
+        caller,
+        removeReference(env.DB, caller, itemId, referenceId, context.data.sessionId, now),
+        204,
+      );
+    }
+    return error(405, "method not allowed");
+  };
+
+  const referenceTargetQuery = z.object({
+    q: z.string().max(2000),
+    type: ReferenceTypeSchema.optional(),
+  });
+
+  const workReferenceTargets = async (
+    request: Request,
+    url: URL,
+    env: TenantEnv,
+    caller: Caller,
+  ): Promise<Response> => {
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const input = referenceTargetQuery.safeParse(Object.fromEntries(url.searchParams));
+    if (!input.success) return error(400, firstIssue(input.error.issues));
+    const { q, type } = input.data;
+    return json(await searchReferenceTargets(env.DB, caller.userId, q, type, deps.artifacts !== null));
+  };
+
   const workColumns = async (
     request: Request,
     env: TenantEnv,
@@ -3418,7 +3486,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     path: readonly string[],
   ): Promise<Response> => {
-    const [rawItemId, subresource] = path;
+    const [rawItemId, subresource, rawReferenceId] = path;
     const { method } = request;
     const db = env.DB;
     if (rawItemId === undefined) {
@@ -3437,14 +3505,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
 
     if (
-      path.length > 2 ||
+      path.length > (subresource === "references" ? 3 : 2) ||
       (subresource !== undefined &&
-        !["transitions", "notes", "timeline", "brief", "column", "assignment"].includes(subresource))
+        !["transitions", "notes", "timeline", "brief", "column", "assignment", "references"].includes(subresource))
     ) {
       return error(404, "not found");
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
     if (!itemId.success) return error(400, "itemId must be an item id");
+    if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "GET") {
       const targetId = await sha256Hex(`https://${url.hostname}/dashboard/work/items/${itemId.data}`);
       const item = getItem(db, caller.userId, itemId.data, targetId, deps.now());
@@ -3603,6 +3672,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
+    if (collection === "work" && rawName === "reference-targets" && rest.length === 0)
+      return workReferenceTargets(request, url, env, caller);
     if (collection === "work" && rawName === "columns") return workColumns(request, env, caller, rest);
     if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
