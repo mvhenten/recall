@@ -2829,23 +2829,6 @@ union ReferenceTarget {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model IssueState {
-  kind: "Issue";
-  state: "Open" | "Completed" | "NotPlanned";
-  readAt: safeint;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model PullRequestState {
-  kind: "PullRequest";
-  state: "Draft" | "Open" | "Merged" | "Closed";
-  review: "None" | "ChangesRequested" | "Approved";
-  readAt: safeint;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ArtifactState {
   kind: "Artifact";
   version: safeint;
@@ -2865,25 +2848,13 @@ model ItemTargetState {
   state: ItemState;
 }
 
-union KnownTargetState {
-  Issue: IssueState,
-  PullRequest: PullRequestState,
-  Artifact: ArtifactState,
-  File: FileState,
-  Item: ItemTargetState,
-}
-
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model UnknownState {
   kind: "Unknown";
-  lastKnown?: KnownTargetState;
-  readAt: safeint;
 }
 
 union TargetState {
-  Issue: IssueState,
-  PullRequest: PullRequestState,
   Artifact: ArtifactState,
   File: FileState,
   Item: ItemTargetState,

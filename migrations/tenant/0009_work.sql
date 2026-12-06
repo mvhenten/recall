@@ -122,9 +122,6 @@ CREATE TABLE `work_reference_targets` (
 	`target_id` text NOT NULL,
 	`uri` text NOT NULL,
 	`target` text NOT NULL,
-	`state` text NOT NULL,
-	`read_at` integer NOT NULL,
-	`readable` integer NOT NULL,
 	PRIMARY KEY(`user_id`, `target_id`)
 );
 --> statement-breakpoint

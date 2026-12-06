@@ -28,7 +28,7 @@ This spec re-targets [tumpel/.github `docs/pm-layer-spec.md`](https://github.com
 | `agent_thread_cursors`, wake turns, a new reply event               | The provider wakes its session from the existing `answer.posted` webhook, which now also carries later replies (K24; ruling items 7, 8) |
 | R2 bodies for note text, ADR-010 exception                          | Text is bounded per row and stays in SQLite, as inbox bodies and comments do (ruling item 19 does not arise)                            |
 | Tenant event log, event stream, Web Push                            | No event log and no Web Push. The open dashboard hears each change on one WebSocket from the account's `Mailbox` (K30)                  |
-| GitHub App webhooks into the control plane                          | Recall reads public GitHub state on demand, with no credential (K27)                                                                    |
+| GitHub App webhooks into the control plane                          | Recall stores an issue or pull request as a link and makes no call to GitHub (K27)                                                      |
 | `Items_startAgent`                                                  | Dropped. A provider starts the session with a spine reference (K13)                                                                     |
 | 30 operations needing API-rule approval                             | Recall has no such rule. The operations are listed here for review                                                                      |
 
@@ -384,12 +384,10 @@ union ReferenceTarget {
   Item: ItemTarget,               // { target: "Item"; uri; itemId: ItemId }
 }
 union TargetState {
-  Issue: IssueState,             // Open | Completed | NotPlanned
-  PullRequest: PullRequestState, // Draft | Open | Merged | Closed, review None | ChangesRequested | Approved
   Artifact: ArtifactState,       // { version: safeint; openComments: int32 }
-  File: FileState,               // also a doc (R3)
+  File: FileState,               // also a doc, an issue and a pull request (R3)
   Item: ItemTargetState,         // { state: ItemState }
-  Unknown: UnknownState,         // { lastKnown?: TargetState; readAt: safeint }
+  Unknown: UnknownState,         // an item or artifact that no longer exists
 }
 model Reference { referenceId: string; itemId: ItemId; type: ReferenceType; target: ReferenceTarget; createdBy: Party; createdAt: safeint; }
 union ReferencePick {
@@ -413,10 +411,10 @@ K27: The caller names the target's kind and id; recall never guesses a kind from
 
 The id is the SHA-256 of item, type, kind and id, so adding a link twice answers the existing one. An item holds at most 100 references.
 
-Every surface reads live state through one function, `resolveTargets`, in the same Durable Object call that reads the items: the board's cards, `listItems`, `getItem`, the queue and the brief all call it, so every surface applies the same rule; what that rule promises for GitHub targets is below. It takes the distinct targets of the whole read and resolves each once:
+Every surface reads live state through one function, `resolveTargets`, in the same Durable Object call that reads the items: the board's cards, `listItems`, `getItem`, the queue and the brief all call it, so every surface applies the same rule. It takes the distinct targets of the whole read and resolves each once:
 
-- An item from `work_items`, and an artifact from the account's artifact rows through the artifact module's own read, in the same query.
-- A GitHub issue or pull request from GitHub's public REST API, with no credential: a target whose stored state was read in the last 5 minutes uses it; the others are fetched in parallel, at most 20 a read, oldest `read_at` first, and stored with their `read_at`. A target GitHub does not answer for, a private repository included, reads Unknown with its last known state (R3). A target beyond the 20 shows its stored state and its `read_at`. So the promise is narrow: an item or artifact target reads the same on every surface, and a GitHub target shows a state with the time it was read, which on a page with more than 20 stale targets can be older than the state a drill-down read refreshed a moment later (Open decisions). Recall holds no GitHub credential and receives no GitHub webhook.
+- An item from `work_items`, and an artifact from the account's artifact rows through the artifact module's own read, in the same query. One that no longer exists reads Unknown.
+- An issue, a pull request, a doc or a file is the stored URL with its kind and reads File: a link with no state (R3). Recall makes no call to GitHub, holds no GitHub credential and receives no GitHub webhook.
 
 `searchReferenceTargets` searches items by title through `work_items_fts` and the account’s artifacts by name through the artifact search the Artifacts tab already runs. It returns one bounded page of at most 50 matches of each kind. Issues, pull requests, docs and files are entered in the URL field.
 
@@ -483,7 +481,7 @@ K28: `0009_work.sql` adds these tables to the account's Durable Object. Each car
 | `work_project_items`     | `project_id`, `item_id`                                                                                         | PK both. Direct members only, at most 200 a project                                                  |
 | `work_timeline`          | `item_id`, `seq`, `entry`, `kind`, `text`, `actor_kind`, `actor_id`, `as_driver`, `detail`, `at`                | PK item and seq. `detail` is the entry's small JSON (from, to, field, reference id)                  |
 | `work_references`        | `reference_id`, `item_id`, `type`, `target_id`, `created_by_kind`, `created_by_id`, `client_name`, `created_at` | PK reference. `UNIQUE (item_id, type, target_id)`                                                    |
-| `work_reference_targets` | `target_id`, `uri`, `target`, `state`, `read_at`, `readable`                                                    | PK target, the SHA-256 of the URI                                                                    |
+| `work_reference_targets` | `target_id`, `uri`, `target`                                                                                    | PK target, the SHA-256 of the URI                                                                    |
 | `work_driver_seat`       | `sign_in_id`, `since`                                                                                           | PK `user_id`: one row an account. No row: You (D1)                                                   |
 | `work_driver_grants`     | `sign_in_id`, `client_id`, `client_name`, `created_at`                                                          | PK sign-in (K16)                                                                                     |
 | `work_decisions`         | `question_id`, `answer_id`, `item_id`, `note_seq`, `text`, `author_kind`, `author_id`, `decided_at`             | PK question (D10)                                                                                    |
@@ -581,7 +579,6 @@ The PM layer builds on the dashboard refactor's two PRs in recall: #209, the `/v
 
 ## Open decisions
 
-- K27 freshness: one freshness rule for all reads vs the page-dependent rule (recommended: narrow the promise now, one rule later).
 - G3's boundary (K16): recall cannot prove a sign-in granted at consent is not inside a harness without a provider marker, which K14 rules out (recommended: G3 means never a session recall can identify, and a granted sign-in is trusted as your chat agent).
 
 ## FAQ

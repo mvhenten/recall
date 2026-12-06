@@ -5582,12 +5582,6 @@
       "$id": "TargetState.json",
       "anyOf": [
         {
-          "$ref": "IssueState.json"
-        },
-        {
-          "$ref": "PullRequestState.json"
-        },
-        {
           "$ref": "ArtifactState.json"
         },
         {
@@ -5600,90 +5594,6 @@
           "$ref": "UnknownState.json"
         }
       ]
-    },
-    "IssueState": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "IssueState.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Issue"
-        },
-        "state": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "Open"
-            },
-            {
-              "type": "string",
-              "const": "Completed"
-            },
-            {
-              "type": "string",
-              "const": "NotPlanned"
-            }
-          ]
-        },
-        "readAt": {
-          "type": "integer"
-        }
-      },
-      "required": ["kind", "state", "readAt"],
-      "additionalProperties": false
-    },
-    "PullRequestState": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "PullRequestState.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "PullRequest"
-        },
-        "state": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "Draft"
-            },
-            {
-              "type": "string",
-              "const": "Open"
-            },
-            {
-              "type": "string",
-              "const": "Merged"
-            },
-            {
-              "type": "string",
-              "const": "Closed"
-            }
-          ]
-        },
-        "review": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "None"
-            },
-            {
-              "type": "string",
-              "const": "ChangesRequested"
-            },
-            {
-              "type": "string",
-              "const": "Approved"
-            }
-          ]
-        },
-        "readAt": {
-          "type": "integer"
-        }
-      },
-      "required": ["kind", "state", "review", "readAt"],
-      "additionalProperties": false
     },
     "ArtifactState": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5743,37 +5653,10 @@
         "kind": {
           "type": "string",
           "const": "Unknown"
-        },
-        "lastKnown": {
-          "$ref": "KnownTargetState.json"
-        },
-        "readAt": {
-          "type": "integer"
         }
       },
-      "required": ["kind", "readAt"],
+      "required": ["kind"],
       "additionalProperties": false
-    },
-    "KnownTargetState": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "KnownTargetState.json",
-      "anyOf": [
-        {
-          "$ref": "IssueState.json"
-        },
-        {
-          "$ref": "PullRequestState.json"
-        },
-        {
-          "$ref": "ArtifactState.json"
-        },
-        {
-          "$ref": "FileState.json"
-        },
-        {
-          "$ref": "ItemTargetState.json"
-        }
-      ]
     },
     "ItemPage": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

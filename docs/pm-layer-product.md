@@ -307,14 +307,14 @@ R1: A reference is a typed link from an item to a URI: a GitHub issue, a GitHub 
 
 | Type       | Targets                   | Rollup on the item                                                                                                                                                                                                                             |
 | ---------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| implements | Issue, pull request, item | "k of n implemented". n counts every implements reference. k counts an issue closed as completed, a merged pull request, an item Done, Met. With n of n on an Open item, it adds "ready to close". With no implements reference, no line shows |
+| implements | Issue, pull request, item | "k of n implemented". n counts every implements reference. k counts an item Done, Met; an issue or pull request never counts (R3). With n of n on an Open item, it adds "ready to close". With no implements reference, no line shows          |
 | blocks     | Issue, pull request, item | "blocks n". n counts references whose target is unfinished while the item is not Done. A target item shows "waiting on" the item for as long as it counts. Recall writes nothing to an external target                                         |
-| reviews    | Pull request, artifact    | A pull request's state, the first that holds: merged, closed, draft, changes requested, approved, open; a review counts by each reviewer's latest one. An artifact's open comment count on its current version                                 |
+| reviews    | Pull request, artifact    | An artifact's open comment count on its current version. A pull request shows as its link                                                                                                                                                      |
 | mentions   | Any                       | No rollup. The link shows its target's state                                                                                                                                                                                                   |
 
-R2: An unfinished target is an open issue, an open or draft pull request, or an item not Done.
+R2: An unfinished target is an item not Done, or a target that reads Unknown. An issue or pull request is never unfinished, since recall reads no GitHub state.
 
-R3: Each target shows its live state: an issue as open, completed or not planned; a pull request as draft, open, merged or closed; an item as its state; an artifact as its current version and open comments; a doc or file as File. A target recall cannot read shows Unknown with its last known state and when it was read. Unknown counts as unfinished. Recall reads GitHub without credentials, so a target in a private repository, or one GitHub will not answer for, reads Unknown. A GitHub state always shows when it was read, and a page with many stale targets may show an older read than the item page does.
+R3: Each target shows its live state: an item as its state; an artifact as its current version and open comments. An issue, a pull request, a doc or a file is a stored URL with its kind, shown as a link with no state (File). Recall makes no call to GitHub. An item or artifact that no longer exists shows Unknown, and Unknown counts as unfinished.
 
 R4: References never change a state. "Ready to close" and "waiting on" are hints, and the owner or foreman still transitions.
 
@@ -420,7 +420,7 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 
 20. As a foreman, I add a Supervisor note to my story. Accept: each task's brief includes it under the story, no task timeline holds it, and a session bound to a task reads the same brief text that Read a brief returns.
 21. As the Driver, I append a Decision note, then a Decision note that corrects it. Accept: the timeline and the brief show both, each with its kind, author and time.
-22. As an owner, I link my task to a GitHub issue as implements. Accept: the card shows "0 of 1 implemented". When the issue closes as completed, it shows "1 of 1 implemented" and "ready to close", and the task stays Open. Linking a file as implements is refused.
+22. As an owner, I link my task to a GitHub issue as implements. Accept: the card shows "0 of 1 implemented" and the issue shows as its link. Linking a file as implements is refused.
 23. As an epic owner session, I mark another owner's task under my epic Done. Accept: recall refuses, and the task keeps its state.
 
 ### Parity

@@ -16548,25 +16548,6 @@
           }
         }
       },
-      "IssueState": {
-        "type": "object",
-        "required": ["kind", "state", "readAt"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["Issue"]
-          },
-          "state": {
-            "type": "string",
-            "enum": ["Open", "Completed", "NotPlanned"]
-          },
-          "readAt": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "additionalProperties": false
-      },
       "IssueTarget": {
         "type": "object",
         "required": ["target", "uri", "repository", "number"],
@@ -16973,25 +16954,6 @@
         "maxLength": 2048,
         "pattern": "^https://[^/\\s?#]+/dashboard/work/items/itm_[0-9a-f]{32}$",
         "format": "uri"
-      },
-      "KnownTargetState": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/IssueState"
-          },
-          {
-            "$ref": "#/components/schemas/PullRequestState"
-          },
-          {
-            "$ref": "#/components/schemas/ArtifactState"
-          },
-          {
-            "$ref": "#/components/schemas/FileState"
-          },
-          {
-            "$ref": "#/components/schemas/ItemTargetState"
-          }
-        ]
       },
       "LabelBook": {
         "type": "object",
@@ -18098,29 +18060,6 @@
         "format": "int32",
         "minimum": 0,
         "maximum": 1000000
-      },
-      "PullRequestState": {
-        "type": "object",
-        "required": ["kind", "state", "review", "readAt"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["PullRequest"]
-          },
-          "state": {
-            "type": "string",
-            "enum": ["Draft", "Open", "Merged", "Closed"]
-          },
-          "review": {
-            "type": "string",
-            "enum": ["None", "ChangesRequested", "Approved"]
-          },
-          "readAt": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "additionalProperties": false
       },
       "PullRequestTarget": {
         "type": "object",
@@ -19419,12 +19358,6 @@
       "TargetState": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/IssueState"
-          },
-          {
-            "$ref": "#/components/schemas/PullRequestState"
-          },
-          {
             "$ref": "#/components/schemas/ArtifactState"
           },
           {
@@ -19856,18 +19789,11 @@
       },
       "UnknownState": {
         "type": "object",
-        "required": ["kind", "readAt"],
+        "required": ["kind"],
         "properties": {
           "kind": {
             "type": "string",
             "enum": ["Unknown"]
-          },
-          "lastKnown": {
-            "$ref": "#/components/schemas/KnownTargetState"
-          },
-          "readAt": {
-            "type": "integer",
-            "format": "int64"
           }
         },
         "additionalProperties": false

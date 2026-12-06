@@ -38,17 +38,11 @@ const partyName = (party: Schemas["Party"]) => {
 const referenceState = (state: Schemas["TargetState"]): string => {
   switch (state.kind) {
     case "Unknown":
-      return state.lastKnown ? `Unknown · last seen ${referenceState(state.lastKnown)}` : "Unknown";
+      return "Unknown";
     case "Artifact":
       return `Version ${state.version} · ${plural(state.openComments, "open comment", "open comments")}`;
-    case "PullRequest":
-      return state.review === "None"
-        ? state.state
-        : `${state.state} · ${state.review === "ChangesRequested" ? "Changes requested" : "Approved"}`;
     case "File":
       return "";
-    case "Issue":
-      return state.state === "NotPlanned" ? "Not planned" : state.state;
     case "Item":
       return { Open: "Open", Blocked: "Blocked", DoneMet: "Met", DoneDropped: "Dropped" }[state.state.state];
   }

@@ -2960,14 +2960,6 @@ export interface components {
       renewed: boolean;
       invites: components["schemas"]["ArtifactInvite"][];
     };
-    IssueState: {
-      /** @enum {string} */
-      kind: "Issue";
-      /** @enum {string} */
-      state: "Open" | "Completed" | "NotPlanned";
-      /** Format: int64 */
-      readAt: number;
-    };
     IssueTarget: {
       /** @enum {string} */
       target: "Issue";
@@ -3085,12 +3077,6 @@ export interface components {
       | components["schemas"]["Drop"];
     /** Format: uri */
     ItemUri: string;
-    KnownTargetState:
-      | components["schemas"]["IssueState"]
-      | components["schemas"]["PullRequestState"]
-      | components["schemas"]["ArtifactState"]
-      | components["schemas"]["FileState"]
-      | components["schemas"]["ItemTargetState"];
     LabelBook: {
       hosts: components["schemas"]["LabelEntry"][];
       accounts: components["schemas"]["LabelEntry"][];
@@ -3480,16 +3466,6 @@ export interface components {
     ProjectState: "Open" | "Archived";
     /** Format: int32 */
     PromptCount: number;
-    PullRequestState: {
-      /** @enum {string} */
-      kind: "PullRequest";
-      /** @enum {string} */
-      state: "Draft" | "Open" | "Merged" | "Closed";
-      /** @enum {string} */
-      review: "None" | "ChangesRequested" | "Approved";
-      /** Format: int64 */
-      readAt: number;
-    };
     PullRequestTarget: {
       /** @enum {string} */
       target: "PullRequest";
@@ -3931,8 +3907,6 @@ export interface components {
       sessionId: string;
     };
     TargetState:
-      | components["schemas"]["IssueState"]
-      | components["schemas"]["PullRequestState"]
       | components["schemas"]["ArtifactState"]
       | components["schemas"]["FileState"]
       | components["schemas"]["ItemTargetState"]
@@ -4094,9 +4068,6 @@ export interface components {
     UnknownState: {
       /** @enum {string} */
       kind: "Unknown";
-      lastKnown?: components["schemas"]["KnownTargetState"];
-      /** Format: int64 */
-      readAt: number;
     };
     Unowned: {
       /** @enum {string} */

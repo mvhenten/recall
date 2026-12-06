@@ -165,9 +165,6 @@ export const workReferenceTargets = sqliteTable(
     targetId: text("target_id").notNull(),
     uri: text("uri").notNull(),
     target: text("target").notNull(),
-    state: text("state").notNull(),
-    readAt: integer("read_at").notNull(),
-    readable: integer("readable", { mode: "boolean" }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.targetId] })],
 );

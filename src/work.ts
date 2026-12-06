@@ -202,8 +202,6 @@ type ReferenceTarget = Reference["target"];
 type ReferenceType = Reference["type"];
 type ReferenceView = components["schemas"]["ReferenceView"];
 type TargetState = ReferenceView["state"];
-type KnownTargetState = Exclude<TargetState, { kind: "Unknown" }>;
-type GitHubTarget = Extract<ReferenceTarget, { target: "Issue" | "PullRequest" }>;
 
 type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
 export type WorkWrite<T> =
@@ -1018,17 +1016,10 @@ const bytes = (text: string): number => utf8.encode(text).byteLength;
 const noteMarkdown = (kind: string, text: string): string => `**${kind}**\n\n${text}\n\n`;
 const omittedNotice = (count: number): string => (count === 0 ? "" : `Choice notes omitted: ${count}.\n\n`);
 
-const reviewLabel = ({ state, review }: components["schemas"]["PullRequestState"]): string =>
-  state === "Open" && review !== "None" ? review : state;
-
 const targetLabel = (state: TargetState): string => {
   switch (state.kind) {
     case "Unknown":
-      return state.lastKnown === undefined ? "Unknown" : `Unknown (last known: ${targetLabel(state.lastKnown)})`;
-    case "PullRequest":
-      return reviewLabel(state);
-    case "Issue":
-      return state.state;
+      return "Unknown";
     case "Item":
       return "reason" in state.state ? `${state.state.state} (${state.state.reason})` : state.state.state;
     case "Artifact":
@@ -1044,8 +1035,7 @@ const briefReferences = (links: readonly ReferenceView[]): string =>
     : `References\n\n${links
         .map(({ reference, state }) => {
           const uri = reference.target.uri.replace(/[<>\s]/g, (char) => encodeURIComponent(char));
-          const read = "readAt" in state && state.readAt !== 0 ? ` (read ${isoOf(state.readAt)})` : "";
-          return `- ${reference.type}: <${uri}> — ${targetLabel(state)}${read}\n`;
+          return `- ${reference.type}: <${uri}> — ${targetLabel(state)}\n`;
         })
         .join("")}\n`;
 
@@ -1059,25 +1049,18 @@ export const referenceRollup = (links: readonly ReferenceView[], itemState: Item
     switch (reference.type) {
       case "Implements":
         total++;
-        if (
-          (state.kind === "Issue" && state.state === "Completed") ||
-          (state.kind === "PullRequest" && state.state === "Merged") ||
-          (state.kind === "Item" && state.state.state === "DoneMet")
-        )
-          implemented++;
+        if (state.kind === "Item" && state.state.state === "DoneMet") implemented++;
         break;
       case "Blocks":
         if (
           !done &&
           (state.kind === "Unknown" ||
-            (state.kind === "Issue" && state.state === "Open") ||
-            (state.kind === "PullRequest" && (state.state === "Open" || state.state === "Draft")) ||
             (state.kind === "Item" && (state.state.state === "Open" || state.state.state === "Blocked")))
         )
           blocks++;
         break;
       case "Reviews":
-        reviews.push(targetLabel(state));
+        if (state.kind !== "File") reviews.push(targetLabel(state));
         break;
     }
   }
@@ -1090,7 +1073,7 @@ export const referenceRollup = (links: readonly ReferenceView[], itemState: Item
 };
 
 export const buildBrief = async (db: TenantDb, userId: string, itemId: string, now: number) => {
-  const links = (await resolveTargets(db, userId, [itemId], now)).get(itemId) ?? [];
+  const links = resolveTargets(db, userId, [itemId]).get(itemId) ?? [];
 
   return db.transaction((tx): { ok: true; value: Brief } | { ok: false; status: 404 | 413; error: string } => {
     const key = { userId, itemId };
@@ -1311,54 +1294,21 @@ const readReference = (tx: TenantTx, key: ItemKey, referenceId: string): Referen
   return row === undefined ? undefined : referenceView(row.reference, targetOf(row.target));
 };
 
-const GITHUB_FRESH_MS = 5 * 60 * 1000;
-const GITHUB_READ_LIMIT = 20;
-
-const readGitHub = async (target: GitHubTarget, readAt: number): Promise<KnownTargetState | undefined> => {
-  const resource = target.target === "Issue" ? "issues" : "pulls";
-  const response = await fetch(`https://api.github.com/repos/${target.repository}/${resource}/${target.number}`, {
-    headers: { Accept: "application/vnd.github+json", "User-Agent": "recall" },
-  }).catch(() => undefined);
-  if (!response?.ok) return undefined;
-  const data = await response.json<{
-    state: "open" | "closed";
-    state_reason?: string | null;
-    draft?: boolean;
-    merged?: boolean;
-  }>();
-  if (target.target === "Issue") {
-    const state = data.state === "open" ? "Open" : data.state_reason === "completed" ? "Completed" : "NotPlanned";
-    return { kind: "Issue", state, readAt };
-  }
-  const state = data.merged ? "Merged" : data.state === "closed" ? "Closed" : data.draft ? "Draft" : "Open";
-  return { kind: "PullRequest", state, review: "None", readAt };
-};
-
-const unknownTargetState = (state: TargetState, readAt: number): TargetState => ({
-  kind: "Unknown",
-  readAt,
-  lastKnown: state.kind === "Unknown" ? state.lastKnown : state,
-});
-
 type ResolvedTarget = { target: ReferenceTarget; state: TargetState };
 
-export const resolveTargets = async (
+export const resolveTargets = (
   db: TenantDb,
   userId: string,
   itemIds: readonly string[],
-  now: number,
-): Promise<Map<string, ReferenceView[]>> => {
+): Map<string, ReferenceView[]> => {
   const views = new Map<string, ReferenceView[]>();
   if (itemIds.length === 0) return views;
-  const { targetId, target, readAt, readable, state } = workReferenceTargets;
+  const { targetId, target } = workReferenceTargets;
   const targetKind = sql`json_extract(${target}, '$.target')`;
   const rows = db
     .select({
       reference: getTableColumns(workReferences),
       target,
-      readAt,
-      readable,
-      state,
       item: { state: workItems.state, reason: workItems.reason },
       ...artifactReviewFields,
     })
@@ -1386,14 +1336,13 @@ export const resolveTargets = async (
     .all();
 
   const targets = new Map<string, ResolvedTarget>();
-  const stale: { id: string; target: GitHubTarget; readAt: number; resolved: ResolvedTarget }[] = [];
   const links = rows.map((row) => {
     const { targetId: id } = row.reference;
     const existing = targets.get(id);
     if (existing !== undefined) return { reference: row.reference, resolved: existing };
 
     const target = targetOf(row.target);
-    const resolved: ResolvedTarget = { target, state: { kind: "Unknown", readAt: now } };
+    const resolved: ResolvedTarget = { target, state: { kind: "Unknown" } };
     switch (target.target) {
       case "Item":
         if (row.item !== null) resolved.state = { kind: "Item", state: stateOf(row.item) };
@@ -1405,38 +1354,14 @@ export const resolveTargets = async (
         break;
       case "Doc":
       case "File":
+      case "Issue":
+      case "PullRequest":
         resolved.state = { kind: "File" };
         break;
-      case "Issue":
-      case "PullRequest": {
-        const stored: TargetState = JSON.parse(row.state);
-        resolved.state = row.readable ? stored : unknownTargetState(stored, row.readAt);
-        if (now - row.readAt >= GITHUB_FRESH_MS) stale.push({ id, target, readAt: row.readAt, resolved });
-        break;
-      }
     }
     targets.set(id, resolved);
     return { reference: row.reference, resolved };
   });
-
-  await Promise.all(
-    stale
-      .sort((a, b) => a.readAt - b.readAt)
-      .slice(0, GITHUB_READ_LIMIT)
-      .map(async ({ id, target, resolved }) => {
-        const state = await readGitHub(target, now);
-        const key = and(eq(workReferenceTargets.userId, userId), eq(targetId, id));
-        db.update(workReferenceTargets)
-          .set({
-            state: state === undefined ? undefined : JSON.stringify(state),
-            readAt: now,
-            readable: state !== undefined,
-          })
-          .where(key)
-          .run();
-        resolved.state = state ?? unknownTargetState(resolved.state, now);
-      }),
-  );
 
   for (const { reference, resolved } of links) {
     const link = { reference: referenceView(reference, resolved.target), state: resolved.state };
@@ -1513,13 +1438,6 @@ export const addReference = async (
           targetId,
           uri: target.uri,
           target: JSON.stringify(target),
-          state: JSON.stringify({ kind: "Unknown", readAt: 0 }),
-          readAt: 0,
-          readable:
-            target.target === "Item" ||
-            target.target === "Artifact" ||
-            target.target === "Doc" ||
-            target.target === "File",
         })
         .run();
     }

@@ -1493,19 +1493,6 @@ export const ReferenceSchema = z.strictObject({
   createdAt: z.int(),
 });
 
-export const IssueStateSchema = z.strictObject({
-  kind: z.literal("Issue"),
-  state: z.union([z.literal("Open"), z.literal("Completed"), z.literal("NotPlanned")]),
-  readAt: z.int(),
-});
-
-export const PullRequestStateSchema = z.strictObject({
-  kind: z.literal("PullRequest"),
-  state: z.union([z.literal("Draft"), z.literal("Open"), z.literal("Merged"), z.literal("Closed")]),
-  review: z.union([z.literal("None"), z.literal("ChangesRequested"), z.literal("Approved")]),
-  readAt: z.int(),
-});
-
 export const ArtifactStateSchema = z.strictObject({
   kind: z.literal("Artifact"),
   version: z.int(),
@@ -1528,22 +1515,11 @@ export const ItemTargetStateSchema = z.strictObject({
 
 export const UnknownStateSchema = z.strictObject({
   kind: z.literal("Unknown"),
-  lastKnown: z
-    .union([IssueStateSchema, PullRequestStateSchema, ArtifactStateSchema, FileStateSchema, ItemTargetStateSchema])
-    .optional(),
-  readAt: z.int(),
 });
 
 export const ReferenceViewSchema = z.strictObject({
   reference: ReferenceSchema,
-  state: z.union([
-    IssueStateSchema,
-    PullRequestStateSchema,
-    ArtifactStateSchema,
-    FileStateSchema,
-    ItemTargetStateSchema,
-    UnknownStateSchema,
-  ]),
+  state: z.union([ArtifactStateSchema, FileStateSchema, ItemTargetStateSchema, UnknownStateSchema]),
 });
 
 export const ItemDetailSchema = z.strictObject({

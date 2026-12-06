@@ -96,7 +96,6 @@ export const readDecisionQueue = async (
       db,
       userId,
       questions.map(({ itemId }) => itemId),
-      now,
     ),
   ]);
   const questionAskers = askers.values();
