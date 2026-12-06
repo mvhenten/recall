@@ -188,12 +188,15 @@ const readItem = (tx: TenantTx, key: ItemKey) =>
     .where(forItem(workItems, key))
     .get();
 
-type ItemRow = NonNullable<ReturnType<typeof readItem>>;
+export type ItemRow = NonNullable<ReturnType<typeof readItem>>;
 
 const stateOf = ({ state, reason }: Pick<ItemRow, "state" | "reason">): ItemState =>
   state === "Blocked" || state === "DoneDropped" ? { state, reason } : { state };
 
-const itemView = (row: ItemRow, now: number): Item => {
+export const workSessionIsLive = (lastActivityAt: number | null, now: number): boolean =>
+  lastActivityAt !== null && lastActivityAt > now - SESSION_TTL_MS;
+
+export const itemView = (row: ItemRow, now: number): Item => {
   const { itemId, kind, title, statement, itemVersion, createdAt, foremanId, foremanActivityAt } = row;
   const common = { itemId, title, itemVersion, createdAt, state: stateOf(row) };
   if (kind === "Story") {
@@ -206,7 +209,7 @@ const itemView = (row: ItemRow, now: number): Item => {
         foremanId === null
           ? { kind: "None" }
           : {
-              kind: foremanActivityAt !== null && foremanActivityAt > now - SESSION_TTL_MS ? "Active" : "Inactive",
+              kind: workSessionIsLive(foremanActivityAt, now) ? "Active" : "Inactive",
               sessionId: foremanId,
             },
     };

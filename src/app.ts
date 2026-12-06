@@ -10,7 +10,9 @@ import {
   CreateItemRequestSchema,
   DropSchema,
   EpicPatchSchema,
+  ItemLevelSchema,
   MeetSchema,
+  ProjectSchema,
   SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
@@ -398,6 +400,7 @@ import {
   type WebhookTarget,
 } from "./webhooks";
 import { createItem, type ItemWrite, patchItem, readDriverSeat, transitionItem } from "./work";
+import { getItem, listItems } from "./work-reads";
 import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
@@ -588,6 +591,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
   /^GET \/v2\/work\/events$/,
+  /^GET \/v2\/work\/items(\/[^/]+)?$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
@@ -3224,8 +3228,26 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return error(404, "not found");
   };
 
+  const itemListQuery = z.object({
+    kind: ItemLevelSchema.optional(),
+    q: z.string().max(2000).optional(),
+    parent: TaskCreateSchema.shape.parentItemId.optional(),
+    state: z.enum(["Open", "Blocked", "DoneMet", "DoneDropped"]).optional(),
+    stalled: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
+    questions: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
+    project: ProjectSchema.shape.projectId.optional(),
+    cursor: z
+      .base64()
+      .max(2048)
+      .transform((value) => Number(atob(value)))
+      .pipe(z.int().positive())
+      .or(z.literal("").transform(() => undefined))
+      .optional(),
+  });
+
   const workItems = async (
     request: Request,
+    url: URL,
     env: TenantEnv,
     caller: Caller,
     path: readonly string[],
@@ -3245,6 +3267,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return json(write.item, status);
     };
     if (rawItemId === undefined) {
+      if (method === "GET") {
+        const query = itemListQuery.safeParse(Object.fromEntries(url.searchParams));
+        if (!query.success) return error(400, firstIssue(query.error.issues));
+        const { cursor, ...filters } = query.data;
+        return json(listItems(db, caller.userId, filters, cursor, deps.now()));
+      }
       if (method !== "POST") return error(405, "method not allowed");
       const input = CreateItemRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
@@ -3256,6 +3284,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
     if (!itemId.success) return error(400, "itemId must be an item id");
+    if (subresource === undefined && method === "GET") {
+      const item = getItem(db, caller.userId, itemId.data, deps.now());
+      return item === null ? error(404, `no item ${itemId.data}`) : json(item);
+    }
     if (subresource === undefined && method === "PATCH") {
       const input = itemPatchSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
@@ -3284,7 +3316,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
-    if (collection === "work" && rawName === "items") return workItems(request, env, caller, rest);
+    if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
