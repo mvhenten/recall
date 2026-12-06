@@ -1,3 +1,5 @@
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { Webhook as StandardWebhook } from "standardwebhooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { INBOX_RETENTION_MS, type InboxMessage } from "../src/inbox";
@@ -100,6 +102,24 @@ describe("/v2/webhooks", () => {
   });
 });
 
+const deferred = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+
+const watchDeliveries = (client: Client) =>
+  runInDurableObject(env.TENANT.get(env.TENANT.idFromName(client.userId)), (_tenant, ctx) => {
+    const waitUntil = vi.spyOn(ctx, "waitUntil");
+    return async () => {
+      const promises = waitUntil.mock.calls.map(([promise]) => promise);
+      waitUntil.mockClear();
+      await Promise.all(promises);
+    };
+  });
+
 describe("an answer.posted delivery", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -109,7 +129,7 @@ describe("an answer.posted delivery", () => {
   // Every outbound request to a hook lands here, and a hook whose URL ends in /down refuses while
   // `down` holds; anything else goes out as it would have. The clock is the harness's, which the
   // reference verifier holds a delivery's timestamp to.
-  const hooked = (now: number) => {
+  const hooked = (now: number, responseReady?: Promise<void>) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(now);
     const delivered: Delivered[] = [];
@@ -119,6 +139,7 @@ describe("an answer.posted delivery", () => {
       const request = new Request(input, init);
       if (!request.url.startsWith("https://hooks.example.com/")) return real(input, init);
       delivered.push({ url: request.url, headers: Object.fromEntries(request.headers), body: await request.text() });
+      if (responseReady !== undefined) await responseReady;
       if (request.url.endsWith("/down") && state.down) throw new Error("connection refused");
       return new Response(null, { status: 204 });
     });
@@ -132,6 +153,7 @@ describe("an answer.posted delivery", () => {
     expect((await client.v2.sync(sessionId)).status).toBe(204);
     const { id } = await register(client, `${HOOK}/down`);
     const { delivered, state } = hooked(h.now());
+    const settle = await watchDeliveries(client);
     const deliveriesPath = `/v2/webhooks/${id}/deliveries`;
     const toMe = () => client.request("GET", `/v2/inbox/threads?box=to-me&session_id=${sessionId}`);
     const thread = (id: number) => client.request("GET", `/v2/inbox/${id}?session_id=${sessionId}`);
@@ -140,6 +162,7 @@ describe("an answer.posted delivery", () => {
 
     const question = await posted(client, { ...post, kind: "question", session_id: sessionId });
     await posted(client, { ...post, reply_to: question.id });
+    await settle();
     const [failed] = await deliveries();
     expect(failed).toMatchObject({ status: "failed" });
     expect(await (await toMe()).json()).toMatchObject({ threads: [{ id: question.id, unread: true }] });
@@ -153,11 +176,13 @@ describe("an answer.posted delivery", () => {
 
     const next = await posted(client, { ...post, kind: "question", session_id: sessionId });
     await posted(client, { ...post, reply_to: next.id });
+    await settle();
     expect(await (await toMe()).json()).toMatchObject({ threads: [] });
     expect(await (await thread(next.id)).json()).toMatchObject({ message: { unread: false } });
 
     const untied = await posted(client, { ...post, kind: "question", session_id: "untied-session" });
     await posted(client, { ...post, reply_to: untied.id });
+    await settle();
     expect(delivered).toHaveLength(4);
     expect(await deliveries()).toContainEqual(
       expect.objectContaining({ id: delivered.at(-1)?.headers["webhook-id"], status: "delivered" }),
@@ -176,12 +201,16 @@ describe("an answer.posted delivery", () => {
     const h = await harness();
     const client = await h.user("owner");
     const hooks = [await register(client, HOOK), await register(client, `${HOOK}/second`)];
-    const { delivered } = hooked(h.now());
+    const receiver = deferred();
+    const { delivered } = hooked(h.now(), receiver.promise);
+    const settle = await watchDeliveries(client);
     const question = await posted(client, { ...post, kind: "question", session_id: "session-7" });
     const plain = await posted(client, post);
     await posted(client, { ...post, reply_to: plain.id });
     expect(delivered).toEqual([]);
     const answer = await posted(client, { ...post, body: "SQLite", reply_to: question.id });
+    receiver.resolve();
+    await settle();
     expect(delivered.map(({ url }) => url).sort()).toEqual([HOOK, `${HOOK}/second`]);
     const [event] = await tenantRows<{ seq: number }>(
       client.userId,
@@ -221,9 +250,11 @@ describe("an answer.posted delivery", () => {
     const client = await h.user("owner");
     const { id, secret } = await register(client, `${HOOK}/down`);
     const { delivered, state } = hooked(h.now());
+    const settle = await watchDeliveries(client);
     await posted(client, { ...post, kind: "question", session_id: "session-7" });
     const answered = await client.request("POST", "/v2/inbox", { ...post, reply_to: 1 });
     expect(answered.status).toBe(201);
+    await settle();
     const deliveries = `/v2/webhooks/${id}/deliveries`;
     const [failed] = ((await (await client.request("GET", deliveries)).json()) as { deliveries: WebhookDelivery[] })
       .deliveries;
@@ -255,8 +286,10 @@ describe("an answer.posted delivery", () => {
     const client = await h.user("owner");
     const { id } = await register(client, `${HOOK}/down`);
     const { delivered } = hooked(h.now());
+    const settle = await watchDeliveries(client);
     await posted(client, { ...post, kind: "question", session_id: "session-7" });
     await posted(client, { ...post, reply_to: 1 });
+    await settle();
     const deliveries = `/v2/webhooks/${id}/deliveries`;
     const [failed] = ((await (await client.request("GET", deliveries)).json()) as { deliveries: WebhookDelivery[] })
       .deliveries;

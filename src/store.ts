@@ -4087,7 +4087,7 @@ export const postInbox = async (
   });
 };
 
-type InboxPostWrite = { message: InboxRow; answerEventSeq?: number; change?: InboxChange };
+type InboxPostWrite = { message: InboxRow; change?: InboxChange };
 
 const writeInboxPost = (
   tx: TenantTx,
@@ -4166,11 +4166,11 @@ const writeInboxPost = (
     },
     createdAt,
   );
-  return { message, change, answerEventSeq: wake ? change.seq : undefined };
+  return { message, change };
 };
 
 type DecisionRow = typeof workDecisions.$inferSelect;
-type DecisionWrite = WorkWrite<{ decision: DecisionRow; posted?: InboxPostWrite }>;
+type DecisionWrite = WorkWrite<{ decision: DecisionRow }>;
 
 export const decideInboxQuestion = (
   db: TenantDb,
@@ -4204,7 +4204,7 @@ export const decideInboxQuestion = (
     const party = resolveParty(tx, caller, sessionId);
     const { partyKind: authorKind, partyId: authorId } = party;
     const answerId = highWater + 1;
-    const posted = writeInboxPost(
+    const { change } = writeInboxPost(
       tx,
       {
         userId,
@@ -4227,7 +4227,7 @@ export const decideInboxQuestion = (
       .values({ userId, questionId, answerId, itemId, noteSeq: note.seq, text, authorKind, authorId, decidedAt: now })
       .returning()
       .get();
-    return { ok: true, value: { decision: saved, posted }, change: posted.change ?? null };
+    return { ok: true, value: { decision: saved }, change: change ?? null };
   });
 
 export const withdrawInboxQuestion = (

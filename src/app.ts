@@ -1,3 +1,4 @@
+import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
 import {
@@ -519,6 +520,7 @@ export interface TenantDeps {
   embedder: Embedder;
   artifacts: ArtifactSurface | null;
   now: () => number;
+  waitUntil: (promise: Promise<unknown>) => void;
 }
 
 // The Worker's bindings. `DB` is D1, which holds what a request reads before it knows whose
@@ -936,36 +938,44 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
   if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
-// The post commits before any signed wake delivery. Failed deliveries are logged.
-const deliverInboxAnswer = async (
-  env: TenantEnv,
-  userId: string,
-  seq: number | undefined,
-  now: number,
-): Promise<void> => {
-  if (seq === undefined) return;
-  await Promise.all(
-    pendingWorkDeliveries(env.DB, userId, seq).map(({ target, delivery: { id, event, body, createdAt } }) =>
-      attemptDelivery(env, userId, target, { id, event, body, createdAt }, now),
-    ),
-  );
-};
-
-const postToInbox = async (
-  env: TenantEnv,
-  caller: Caller,
-  input: unknown,
-  now: number,
-): Promise<InboxResult<{ message: InboxMessage }>> => {
-  const posted = await postInbox(env.DB, caller, input, now);
-  if (!posted.ok) return posted;
-  const { message, answerEventSeq, change } = posted.value;
-  await publishInboxChange(env, caller.userId, change);
-  await deliverInboxAnswer(env, caller.userId, answerEventSeq, now);
-  return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
-};
-
 export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
+  const deliverWorkEvent = (env: TenantEnv, userId: string, seq: number): void => {
+    const pending = pendingWorkDeliveries(env.DB, userId, seq);
+    if (pending.length > 0) {
+      const now = deps.now();
+      deps.waitUntil(
+        Promise.all(
+          pending.map(({ target, delivery: { id, event, body, createdAt } }) =>
+            attemptDelivery(env, userId, target, { id, event, body, createdAt }, now),
+          ),
+        ),
+      );
+    }
+  };
+
+  const publishWorkEvent = async (
+    env: TenantEnv,
+    userId: string,
+    change: InboxChange | null | undefined,
+  ): Promise<void> => {
+    if (!change) return;
+    await publishInboxChange(env, userId, change);
+    deliverWorkEvent(env, userId, change.seq);
+  };
+
+  const postToInbox = async (
+    env: TenantEnv,
+    caller: Caller,
+    input: unknown,
+    now: number,
+  ): Promise<InboxResult<{ message: InboxMessage }>> => {
+    const posted = await postInbox(env.DB, caller, input, now);
+    if (!posted.ok) return posted;
+    const { message, change } = posted.value;
+    await publishWorkEvent(env, caller.userId, change);
+    return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
+  };
+
   // The chunks with their vectors, embedded in batches the provider takes in one call.
   const embedChunks = async (closed: readonly Chunk[]): Promise<IndexedChunk[]> => {
     const indexed: IndexedChunk[] = [];
@@ -1114,7 +1124,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
       if (!withdrawn.ok) return inboxResponse(withdrawn);
       const { message, archived, change } = withdrawn.value;
-      await publishInboxChange(env, caller.userId, change);
+      await publishWorkEvent(env, caller.userId, change);
       return json(await inboxMessageOf(env.ACCOUNT, message, archived));
     }
     if (rest.length) return error(404, "not found");
@@ -1130,7 +1140,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         return input.ok ? deleteThreads(env.DB, caller, input.value, now) : input;
       })();
       if (!changed.ok) return inboxResponse(changed);
-      await publishInboxChange(env, caller.userId, changed.value.change);
+      await publishWorkEvent(env, caller.userId, changed.value.change);
       return new Response(null, { status: 204 });
     }
     if (segment === "threads") {
@@ -3392,7 +3402,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
     if (!write.ok) return error(write.status, write.error);
-    if (write.change !== null) await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
+    await publishWorkEvent(env, caller.userId, write.change);
     return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
   };
 
@@ -3419,11 +3429,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return error(409, `already decided by ${author}: ${prior.text}`);
     }
 
-    const response = await answerWork(env, caller, result, 200, ({ decision }) => viewDecision(env.ACCOUNT, decision));
-    if (result.ok && result.value.posted) {
-      await deliverInboxAnswer(env, caller.userId, result.value.posted.answerEventSeq, now);
-    }
-    return response;
+    return answerWork(env, caller, result, 200, ({ decision }) => viewDecision(env.ACCOUNT, decision));
   };
 
   const workReferences = async (
@@ -4526,6 +4532,7 @@ export const createApp = (deps: Deps): App => {
             sharing: deps.artifactHost.sharing !== null,
           },
     now: deps.now,
+    waitUntil,
   });
 
   // What a tenant object is handed on every call: the clock the Worker read, the embedder it was
