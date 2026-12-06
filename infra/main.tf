@@ -88,7 +88,7 @@ resource "cloudflare_zero_trust_access_application" "artifacts" {
   name                      = "recall artifacts"
   type                      = "self_hosted"
   domain                    = var.artifact_hostname
-  session_duration          = "24h"
+  session_duration          = "720h"
   app_launcher_visible      = false
   allowed_idps              = [var.otp_idp_id]
   auto_redirect_to_identity = true
@@ -116,7 +116,7 @@ resource "cloudflare_zero_trust_access_application" "mcp" {
   account_id                = var.account_id
   name                      = "recall connector"
   type                      = "self_hosted"
-  session_duration          = "24h"
+  session_duration          = "720h"
   app_launcher_visible      = false
   allowed_idps              = [var.otp_idp_id]
   auto_redirect_to_identity = true
@@ -138,7 +138,7 @@ resource "cloudflare_zero_trust_access_application" "device" {
   account_id                = var.account_id
   name                      = "recall browser pages"
   type                      = "self_hosted"
-  session_duration          = "24h"
+  session_duration          = "720h"
   app_launcher_visible      = false
   allowed_idps              = [var.otp_idp_id]
   auto_redirect_to_identity = true
@@ -209,7 +209,7 @@ resource "cloudflare_zero_trust_access_application" "share_emails" {
   account_id                = var.account_id
   name                      = "recall artifact email shares"
   type                      = "self_hosted"
-  session_duration          = "24h"
+  session_duration          = "720h"
   app_launcher_visible      = false
   allowed_idps              = [var.otp_idp_id]
   auto_redirect_to_identity = true
