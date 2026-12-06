@@ -89,7 +89,7 @@ enum InboxCommand {
         #[arg(long)]
         session_id: Option<String>,
     },
-    #[command(about = "List question threads in an inbox box")]
+    #[command(about = "List question threads in an inbox box as JSON")]
     Threads(api::ThreadListQuery),
     #[command(about = "Withdraw an unanswered question you asked")]
     Withdraw {
@@ -132,7 +132,7 @@ fn print_inbox_message(message: &api::InboxMessage) {
 
 #[derive(Subcommand)]
 enum WorkCommand {
-    /// List work items with optional filters.
+    /// List work items as JSON with optional filters.
     Items {
         #[arg(long, value_parser = ["Epic", "Story", "Task"])]
         kind: Option<String>,
@@ -151,7 +151,7 @@ enum WorkCommand {
         #[arg(long)]
         cursor: Option<String>,
     },
-    /// Read an item by ID or dashboard URL.
+    /// Read an item as JSON by ID or dashboard URL.
     Item { item: String },
     /// Read the compiled Markdown brief by item ID or dashboard URL.
     Brief { item: String },
@@ -213,7 +213,7 @@ enum WorkCreate {
         title: String,
         #[arg(long)]
         definition_of_done: String,
-        #[arg(long, help = "Parent story ID")]
+        #[arg(long, help = "Parent story or epic ID")]
         parent: String,
     },
 }

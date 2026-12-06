@@ -125,7 +125,8 @@ async function run(input) {
     : board;
   sessionContext([spine, pickup, context(mode, repoTag)].filter(Boolean).join("\n\n"));
   const took = board === "" ? "" : ":board";
-  return `crib:${mode}:${repoTag ? "repo" : "global"}:messaging:${messaging}${took}`;
+  const briefFailure = brief && !brief.ok ? `:brief-failed:${firstLine(brief.error)}` : "";
+  return `crib:${mode}:${repoTag ? "repo" : "global"}:messaging:${messaging}${took}${briefFailure}`;
 }
 
 const started = Date.now();
