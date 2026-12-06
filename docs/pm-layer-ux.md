@@ -23,7 +23,15 @@ A reviewer checks these rules on the screenshots a dashboard pull request attach
 - V3. A card shows only its title, owner and state; a stall shows as part of the state. Nothing else sits on the card face.
 - V4. Everything else about a card (kind, stall reason and age, parent, the other projects that hold it, the reference rollup, open questions and rollup) appears on hover, on keyboard focus, or when the item is opened. Every card can be reached with Tab and shows the same detail on focus as on hover, and Enter opens it. Nothing can be reached by hover alone.
 - V5. On a phone (390 x 844) every view stays usable and no Driver action is lost: Transfer, Open again, Decide, Reply, Assign, Transfer seat and Take away all work there. The detail of V4 opens on tap.
-- V6. Every dashboard pull request for this layer attaches screenshots at 1440 x 900 and 1920 x 1080 of the screens and states it affects, one with a card's detail shown on focus, and one phone sanity screenshot at 390 x 844.
+- V6. Every dashboard pull request for this layer attaches screenshots at 1440 x 900 and 1920 x 1080 of the screens and states it affects, one with a card's detail shown on focus and one with the item panel open over the board, and one phone sanity screenshot at 390 x 844.
+
+Not Jira. The tracker must not look or feel like Jira, and a reviewer checks these don'ts:
+
+- V7. Don't open an item as a full page. On a wide screen an item opens in the side panel over the board, and on a phone in a sheet over it (Item panel). A deep link to an item opens the board with that panel open.
+- V8. Don't use field-heavy forms. Every field of an item is edited inline in the panel, one field at a time, in place. There is no Edit item page and no modal form listing an item's fields.
+- V9. Don't show a field where it isn't relevant. A field shows only when it holds a value or applies to the item's kind and state: a review date only on an epic, a reason only on a Blocked or Dropped item, and no empty section headers. An absent value is offered as one quiet action, such as Add reference.
+- V10. Don't lead with the ticket key. The title is the first and largest text in the panel and the first text on a card. The item id never sits on a card or before the title; it appears only behind Copy link in the panel's menu.
+- V11. Don't add admin chrome: no settings sidebar, no screens to configure workflows, schemes, fields or permissions, and no admin navigation. The only configuration in the tracker is the column editor in the board header (F4).
 
 ## Scope
 
@@ -106,25 +114,35 @@ The base size stays the shared 15 px. No text on these pages is heavier than 500
 
 The lane menu holds Add work and Archive. Add work searches items for that lane. Add to project on the drill-down fixes the item and asks for the destination among the open projects. A project that already holds the item reads In and names the ancestor. A chip names the ancestor that brings the item in. Its x, and Remove from this project on a card menu, can hit the W3 refusal. That refusal names the ancestor and links to it, and the chip stays.
 
-## Drill-down
+## Item panel (drill-down)
 
-![Task, wide screen](pm-layer/pm-drill-desktop.svg)
+The drill-down is a side panel, never a full page (V7). Opening an item, from a card, a child row, a breadcrumb, a reference, Open item in the inbox or a link, shows it in a right-hand panel over the board. The panel is 40% of the window wide, between 480 and 720 px. The board stays usable behind it: it scrolls, filters, moves cards and opens other items, and nothing dims it.
 
-![Task, phone](pm-layer/pm-drill-phone.svg)
+- **Link.** The panel's URL is the item's address, `/dashboard/work/items/<itemId>`, with the board's `?level=`, `?filter=` and `?project=` kept. A deep link opens the board with that panel open.
+- **Closing.** Close (x) at the panel's top right, `Esc` or the browser's Back closes it and returns to `/dashboard/work` with the same query. `Esc` first cancels an open inline edit; the next `Esc` closes the panel. A click on the board does not close it.
+- **Focus.** Opening moves focus to the panel's title. The panel is a labelled region, not a modal, so focus is never trapped: `F6` moves focus between the board and the panel. Closing returns focus to the card that opened the panel, or to the board's heading when that card is no longer shown.
+- **Moving between items.** With the panel open, clicking another card, a child row or a breadcrumb shows that item in the same panel. With focus in the panel, `j` and `k` show the next and previous card of the board in its order. Each item shown pushes one history entry, so Back steps to the item before and then closes the panel. An inline edit in progress saves on blur, as any inline edit does, before the panel moves on.
+- **Phone.** Under 640 px the panel is a sheet over the board, rising to 90% of the screen height and leaving the top of the board in view. It is never a full-page form: every field still edits inline in the sheet. Swiping it down, Close or Back closes it, and the same link opens the board with the sheet up.
 
-![Story on a desktop](pm-layer/pm-drill-story-desktop.svg)
+Every level uses one layout. The title comes first and is the largest text (V10). Under it sit the state, with its stall, and the owner or foreman; the kind is a quiet label beside the state. The kind's statement follows, then the reference rollup and the project chips, each only when it has something to show (V9). Transition buttons sit under the header. Every field edits inline where it shows: select the title, statement, owner or review date to edit it, `Enter` or blur saves it, and `Esc` cancels (V8). A story lists its tasks and an epic its stories, and a row shows that child in the panel. In the phone sheet, story and epic open on that list, and a task opens on its timeline.
 
-![Story, phone](pm-layer/pm-drill-story-phone.svg)
+The drill mockups below were drawn as full pages. They still hold for the panel's content and its order, apart from the title-first header, and the first item panel pull request redraws them as a panel and a sheet over the board.
 
-![Epic at full width](pm-layer/pm-drill-epic-desktop.svg)
+![Task, content of the panel](pm-layer/pm-drill-desktop.svg)
 
-![Epic, phone](pm-layer/pm-drill-epic-phone.svg)
+![Task, content of the phone sheet](pm-layer/pm-drill-phone.svg)
 
-Every level uses one layout. The header shows kind, state, stall badge, title, reference rollup, owner or foreman, project chips and the kind's statement. Transition buttons sit under it. A story lists its tasks and an epic its stories, and a row opens that child. On a phone, story and epic open on that list, and a task opens on its timeline.
+![Story, content of the panel](pm-layer/pm-drill-story-desktop.svg)
+
+![Story, content of the phone sheet](pm-layer/pm-drill-story-phone.svg)
+
+![Epic, content of the panel](pm-layer/pm-drill-epic-desktop.svg)
+
+![Epic, content of the phone sheet](pm-layer/pm-drill-epic-phone.svg)
 
 Added since the Tumpel mockups: under the owner or foreman row, one row per bound session (B3) names the session as recall lists it (its label, its agent name or its handle), its host and its state, and opens `/dashboard/sessions/<sessionId>`. An owner or foreman that is a session links there too. The mockups do not draw this row.
 
-From a lane, the first breadcrumb is that project, kept in `?project=`, and it lists the others. Opened from Inbox or a link, the trail starts at the top ancestor. Back on a phone climbs one level, then returns to the lane or to Inbox.
+From a lane, the first breadcrumb is that project, kept in `?project=`, and it lists the others. Opened from Inbox or a link, the trail starts at the top ancestor. A breadcrumb shows that ancestor in the same panel, and Back steps through the items shown, then closes the panel.
 
 The timeline lists notes and transitions, newest first, with kind chips. Each composer opens on the author's default kind and shows it beside Add (N3). Under References, each link sits below its type, with its live state and Remove. Add reference asks for the type, then the target: a search field that finds items and artifacts, and, below it, a kind control (Issue, Pull request, Doc or File) beside a URL field. The phone mockup draws them at both widths with the keyboard open on the URL field, and the desktop mockup draws the same row. The picked row or the URL field sets the target kind and id that the form posts (K27).
 
@@ -211,7 +229,7 @@ Stalled only keeps the level and the lanes, oldest stall first. Every card names
 
 ## URL
 
-Every view is a route of the single-page app under `/dashboard`, and the account is the one signed in, so no URL names it. The board sits at `/dashboard/work`, with `?level=` and `?filter=`. An item sits at `/dashboard/work/items/<itemId>`, with `?project=` when opened from a lane; that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/dashboard/inbox?box=to-me`, `from-me` or `answered`, and a thread at `/dashboard/inbox/<questionId>`. The queue sits at `/dashboard/decisions`.
+Every view is a route of the single-page app under `/dashboard`, and the account is the one signed in, so no URL names it. The board sits at `/dashboard/work`, with `?level=` and `?filter=`. An item sits at `/dashboard/work/items/<itemId>`, which renders the board with that item's panel open (Item panel), with `?project=` when opened from a lane; that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/dashboard/inbox?box=to-me`, `from-me` or `answered`, and a thread at `/dashboard/inbox/<questionId>`. The queue sits at `/dashboard/decisions`.
 
 ## Mockups
 
@@ -219,7 +237,7 @@ Every view is a route of the single-page app under `/dashboard`, and the account
 | ---------------------------- | ------------------------------ | -------------------------------------------------------- |
 | Work board                   | Changed: its cards carry more than title, owner and state (V3), and it draws Open, Blocked and Done columns instead of the configurable columns grouped by project or epic rows (F1, F2); the first board pull request redraws it with the Color and Typography tokens | Changed: card menu cell replaces the long press; not copied |
 | Project membership and edit  | Holds; reference picker redrawn for item and artifact search plus a URL field | Holds; picker redrawn the same way |
-| Drill-down, task story epic  | Holds; bound session row not drawn | Holds; bound session row not drawn                   |
+| Drill-down, task story epic  | Changed: drawn as a full page; holds for the panel's content and order, apart from the title-first header (V10) and the bound session row; the first item panel pull request redraws it as a panel over the board | Changed: drawn as a full screen; holds for the sheet's content; redrawn as a sheet over the board |
 | Forms with the keyboard open | -                              | Changed: Assign and Ask pickers; not copied              |
 | Question inbox               | Holds                          | Holds                                                    |
 | Decision queue               | Changed: no Deciding, new seat sheet; not copied | Changed; not copied                    |
