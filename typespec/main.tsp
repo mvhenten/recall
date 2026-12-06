@@ -3229,6 +3229,56 @@ model DecideInput {
   ...WorkWriteContext;
 }
 
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AskItemOwnerTarget {
+  kind: "ItemOwner";
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union AskTarget {
+  You: YouParty,
+  Session: SessionParty,
+  ChatAgent: ChatAgentParty,
+  ItemOwner: AskItemOwnerTarget,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AskInput {
+  text: InboxBody;
+  @maxItems(6)
+  options?: InboxOption[];
+  @doc("Defaults to You. ItemOwner addresses the owner or foreman of the item in the path.")
+  target?: AskTarget;
+  sessionId?: InboxSessionId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemAnswer {
+  answerId: InboxId;
+  text: InboxBody;
+  by: Party;
+  @doc("Epoch milliseconds.")
+  at: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemQuestion {
+  questionId: InboxId;
+  @doc("Epoch milliseconds.")
+  askedAt: safeint;
+  asker: Party;
+  target: Party;
+  sessionId: InboxSessionId | null;
+  text: InboxBody;
+  @maxItems(6)
+  options: InboxOption[];
+  answer: ItemAnswer | null;
+}
+
 @doc("The WebSocket subprotocol recall-csrf.<token>, matching the dashboard's CSRF cookie.")
 model DashboardSocketToken is ApiKeyAuth<ApiKeyLocation.header, "Sec-WebSocket-Protocol">;
 
@@ -3360,6 +3410,14 @@ interface WorkOperations<Mount = void> {
   @post
   @route("/work/items/{itemId}/notes")
   op appendNote(@path itemId: ItemId, @body input: NoteCreate): Note | Refusal;
+
+  @doc("Ask a question on an item. A Done item refuses new questions (S7).")
+  @post
+  @route("/work/items/{itemId}/questions")
+  op askItem(@path itemId: ItemId, @body input: AskInput): {
+    @statusCode statusCode: 201;
+    @body question: ItemQuestion;
+  } | Refusal;
 
   @doc("Read the compiled brief. A brief that still exceeds 32768 UTF-8 bytes after dropping Choice notes is refused.")
   @get
@@ -3510,6 +3568,8 @@ interface DashboardWork extends WorkOperations {
 @@TypeSpec.OpenAPI.operationId(DashboardWork.listTimeline, "dashboardListTimeline");
 @@TypeSpec.OpenAPI.operationId(Work.appendNote, "appendNote");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.appendNote, "dashboardAppendNote");
+@@TypeSpec.OpenAPI.operationId(Work.askItem, "askItem");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.askItem, "dashboardAskItem");
 @@TypeSpec.OpenAPI.operationId(Work.getBrief, "getBrief");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.getBrief, "dashboardGetBrief");
 @@TypeSpec.OpenAPI.operationId(Work.addReference, "addReference");

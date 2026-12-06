@@ -5189,6 +5189,110 @@
         ]
       }
     },
+    "/api/v2/work/items/{itemId}/questions": {
+      "post": {
+        "operationId": "dashboardAskItem",
+        "description": "Ask a question on an item. A Done item refuses new questions (S7).",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The request has succeeded and a new resource has been created as a result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemQuestion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskInput"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
     "/api/v2/work/items/{itemId}/references": {
       "post": {
         "operationId": "dashboardAddReference",
@@ -12307,6 +12411,109 @@
         ]
       }
     },
+    "/v2/work/items/{itemId}/questions": {
+      "post": {
+        "operationId": "askItem",
+        "description": "Ask a question on an item. A Done item refuses new questions (S7).",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The request has succeeded and a new resource has been created as a result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemQuestion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskInput"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v2/work/items/{itemId}/references": {
       "post": {
         "operationId": "addReference",
@@ -14121,6 +14328,67 @@
           }
         }
       },
+      "AskInput": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": {
+            "$ref": "#/components/schemas/InboxBody"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxOption"
+            },
+            "maxItems": 6
+          },
+          "target": {
+            "$ref": "#/components/schemas/AskTarget",
+            "description": "Defaults to You. ItemOwner addresses the owner or foreman of the item in the path."
+          },
+          "sessionId": {
+            "$ref": "#/components/schemas/InboxSessionId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AskItemOwnerTarget": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["ItemOwner"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AskTarget": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/YouParty"
+          },
+          {
+            "$ref": "#/components/schemas/SessionParty"
+          },
+          {
+            "$ref": "#/components/schemas/ChatAgentParty"
+          },
+          {
+            "$ref": "#/components/schemas/AskItemOwnerTarget"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "You": "#/components/schemas/YouParty",
+            "Session": "#/components/schemas/SessionParty",
+            "ChatAgent": "#/components/schemas/ChatAgentParty",
+            "ItemOwner": "#/components/schemas/AskItemOwnerTarget"
+          }
+        }
+      },
       "AssignForeman": {
         "type": "object",
         "required": ["kind", "sessionId"],
@@ -15921,6 +16189,27 @@
           }
         ]
       },
+      "ItemAnswer": {
+        "type": "object",
+        "required": ["answerId", "text", "by", "at"],
+        "properties": {
+          "answerId": {
+            "$ref": "#/components/schemas/InboxId"
+          },
+          "text": {
+            "$ref": "#/components/schemas/InboxBody"
+          },
+          "by": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Epoch milliseconds."
+          }
+        },
+        "additionalProperties": false
+      },
       "ItemAssignment": {
         "anyOf": [
           {
@@ -16163,6 +16452,57 @@
           },
           "sessionId": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemQuestion": {
+        "type": "object",
+        "required": ["questionId", "askedAt", "asker", "target", "sessionId", "text", "options", "answer"],
+        "properties": {
+          "questionId": {
+            "$ref": "#/components/schemas/InboxId"
+          },
+          "askedAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Epoch milliseconds."
+          },
+          "asker": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "target": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "sessionId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxSessionId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "$ref": "#/components/schemas/InboxBody"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxOption"
+            },
+            "maxItems": 6
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false

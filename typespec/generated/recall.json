@@ -7114,6 +7114,137 @@
       "required": ["text"],
       "additionalProperties": false
     },
+    "AskItemOwnerTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AskItemOwnerTarget.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "ItemOwner"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "AskInput": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AskInput.json",
+      "type": "object",
+      "properties": {
+        "text": {
+          "$ref": "InboxBody.json"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxOption.json"
+          },
+          "maxItems": 6
+        },
+        "target": {
+          "$ref": "AskTarget.json",
+          "description": "Defaults to You. ItemOwner addresses the owner or foreman of the item in the path."
+        },
+        "sessionId": {
+          "$ref": "InboxSessionId.json"
+        }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "AskTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AskTarget.json",
+      "anyOf": [
+        {
+          "$ref": "YouParty.json"
+        },
+        {
+          "$ref": "SessionParty.json"
+        },
+        {
+          "$ref": "ChatAgentParty.json"
+        },
+        {
+          "$ref": "AskItemOwnerTarget.json"
+        }
+      ]
+    },
+    "ItemAnswer": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemAnswer.json",
+      "type": "object",
+      "properties": {
+        "answerId": {
+          "$ref": "InboxId.json"
+        },
+        "text": {
+          "$ref": "InboxBody.json"
+        },
+        "by": {
+          "$ref": "Party.json"
+        },
+        "at": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        }
+      },
+      "required": ["answerId", "text", "by", "at"],
+      "additionalProperties": false
+    },
+    "ItemQuestion": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemQuestion.json",
+      "type": "object",
+      "properties": {
+        "questionId": {
+          "$ref": "InboxId.json"
+        },
+        "askedAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds."
+        },
+        "asker": {
+          "$ref": "Party.json"
+        },
+        "target": {
+          "$ref": "Party.json"
+        },
+        "sessionId": {
+          "anyOf": [
+            {
+              "$ref": "InboxSessionId.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "$ref": "InboxBody.json"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxOption.json"
+          },
+          "maxItems": 6
+        },
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "ItemAnswer.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["questionId", "askedAt", "asker", "target", "sessionId", "text", "options", "answer"],
+      "additionalProperties": false
+    },
     "DashboardSocketToken": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "DashboardSocketToken.json",

@@ -1,12 +1,14 @@
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
+import type { components } from "../typespec/generated/paths";
 import {
   AddProjectItemsRequestSchema,
   ArtifactCommentCreateSchema,
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  AskInputSchema,
   AssignItemRequestSchema,
   BlockSchema,
   ColumnCreateSchema,
@@ -262,6 +264,7 @@ import {
   archiveThreads,
   artifactCursorDirection,
   artifactShareList,
+  askItem,
   type ChunkCandidate,
   type Cursor,
   chunkExcerpts,
@@ -666,7 +669,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
-  /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes|references))?$/,
+  /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes|questions|references))?$/,
   /^PATCH \/v2\/work\/items\/[^/]+$/,
   /^DELETE \/v2\/work\/items\/[^/]+\/references\/[^/]+$/,
   /^PUT \/v2\/work\/items\/[^/]+\/assignment$/,
@@ -3594,7 +3597,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (
       path.length > (subresource === "references" ? 3 : 2) ||
       (subresource !== undefined &&
-        !["transitions", "notes", "timeline", "brief", "column", "assignment", "references"].includes(subresource))
+        !["transitions", "notes", "questions", "timeline", "brief", "column", "assignment", "references"].includes(
+          subresource,
+        ))
     ) {
       return error(404, "not found");
     }
@@ -3632,6 +3637,32 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(env, caller, write, 200, async ({ author: party, ...note }) => {
         const [author] = await partiesOf(env.ACCOUNT, [party]);
         return { ...note, author };
+      });
+    }
+    if (subresource === "questions" && method === "POST") {
+      const input = AskInputSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const { text, sessionId } = input.data;
+      const issue =
+        boundedText("text", text, INBOX_BODY_BYTES) ??
+        (sessionId === undefined ? null : boundedText("sessionId", sessionId, 64));
+      if (issue !== null) return error(400, issue);
+      const write = askItem(db, caller, itemId.data, input.data, deps.now());
+      return answerWork(env, caller, write, 201, async (row): Promise<components["schemas"]["ItemQuestion"]> => {
+        const [asker, target] = await partiesOf(env.ACCOUNT, [
+          row,
+          { partyKind: row.targetKind, partyId: row.targetId },
+        ]);
+        return {
+          questionId: row.id,
+          askedAt: row.createdAt,
+          asker,
+          target,
+          sessionId: row.sessionId,
+          text: row.body,
+          options: row.options,
+          answer: null,
+        };
       });
     }
     if (subresource === "timeline" && method === "GET") {
