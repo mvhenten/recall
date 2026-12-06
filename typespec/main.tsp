@@ -235,7 +235,17 @@ model Session {
   current: boolean;
 }
 
+model SessionTime {
+  @doc("Estimated time in turns, in milliseconds. Null when there is no archived transcript.")
+  estimatedTurnMs: safeint | null;
+
+  @doc("Open time: no archived transcript. In milliseconds, or null when the transcript is archived.")
+  openMs: safeint | null;
+}
+
 model PastSession {
+  ...SessionTime;
+
   @minLength(1)
   sessionId: string;
 
@@ -304,13 +314,23 @@ model TokenReport {
   unpricedModels: string[];
 }
 
+model UsageTime {
+  @doc("Estimated time in turns, in milliseconds.")
+  estimatedTurnMs: safeint;
+
+  @doc("Open time: no archived transcript. In milliseconds.")
+  openMs: safeint;
+}
+
 model UsageTotals {
   ...TokenReport;
+  ...UsageTime;
   turns: safeint;
 }
 
 model UsageBucket {
-  ...UsageTotals;
+  ...TokenReport;
+  turns: safeint;
 
   @doc("The UTC day a bucket opens on.")
   bucket: string;
@@ -342,6 +362,7 @@ model UsageReport {
 
 model SessionUsage {
   ...TokenReport;
+  ...SessionTime;
   sessionId: string;
   name: string;
   agentName: string;
@@ -995,7 +1016,7 @@ namespace Usage {
     @body problem: Problem;
   };
 
-  @doc("What each session spent, as the recall_session_usage tool reports it.")
+  @doc("What each session spent, as the recall_session_usage tool reports it. Omit both dates to count the whole life of each session.")
   @TypeSpec.OpenAPI.operationId("readSessionUsage")
   @get
   @route("/sessions")
@@ -1590,10 +1611,14 @@ model GoingStale {
   total: safeint;
 }
 
-model RepoHours {
-  repo: string;
-  ms: safeint;
+model SessionHours {
+  ...UsageTime;
   sessions: safeint;
+}
+
+model RepoHours {
+  ...SessionHours;
+  repo: string;
 }
 
 model RhythmCell {
@@ -1613,6 +1638,8 @@ model InsightsReport {
   stale: GoingStale;
   repos: RepoHours[];
   allTime: RepoHours[];
+  fortnightTotal: SessionHours;
+  allTimeTotal: SessionHours;
   rhythm: RhythmCell[];
 }
 

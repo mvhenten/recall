@@ -78,6 +78,13 @@
       "when": 1796554020527,
       "tag": "0011_session_seen",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796555598686,
+      "tag": "0012_session_chunks_by_time",
+      "breakpoints": true
     }
   ]
 }

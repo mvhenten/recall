@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { USAGE_EPOCH, USAGE_RETENTION_MS, usageDay } from "../src/model";
+import { TURN_GAP_MS, USAGE_EPOCH, USAGE_RETENTION_MS, usageDay } from "../src/model";
+import type { SessionUsageReport } from "../src/tools";
 import { type Client, harness, tenantRows } from "./harness";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -52,6 +53,78 @@ const events = (userId: string): Promise<Array<{ session_id: string; seq: number
   );
 
 describe("usage", () => {
+  it("reads sessionTime from archived moments or clipped open time", async () => {
+    const h = await onDayTwo();
+    const userId = "session-time";
+    const email = await h.invite("session-time@example.com", userId);
+    const client = h.clientWithToken(await h.login(email, "laptop"));
+    const midnight = Date.UTC(2026, 10, 2);
+    const minute = 60_000;
+
+    for (const [session, startedAt, lastActivityAt] of [
+      ["timed", midnight - TURN_GAP_MS - 20 * minute, midnight - 5 * minute],
+      ["archived-zero", midnight, midnight],
+      ["open", midnight - 10 * minute, midnight + 10 * minute],
+    ] as const) {
+      expect((await client.sync(session, { startedAt, lastActivityAt })).status).toBe(204);
+    }
+    await tenantRows(
+      userId,
+      `INSERT INTO session_records (user_id, session_id, file, next_ordinal)
+       VALUES (?, 'timed', 'main', 6), (?, 'archived-zero', 'main', 1)`,
+      userId,
+      userId,
+    );
+    await tenantRows(
+      userId,
+      `INSERT INTO session_chunks (user_id, session_id, ordinal, speaker, text, embedding, at)
+       VALUES (?, 'timed', 0, 'user', 'earlier prompt', X'', ?),
+              (?, 'timed', 1, 'model', 'reply past the cap', X'', ?),
+              (?, 'timed', 2, 'user', 'prompt', X'', ?),
+              (?, 'timed', 3, 'model', 'first reply', X'', ?)`,
+      userId,
+      midnight - TURN_GAP_MS - 20 * minute,
+      userId,
+      midnight - 10 * minute,
+      userId,
+      midnight - 5 * minute,
+      userId,
+      midnight + 2 * minute,
+    );
+    await tenantRows(
+      userId,
+      `INSERT INTO session_open_chunks (user_id, session_id, file, speaker, pieces, at)
+       VALUES (?, 'timed', 'main', 'model', '["last reply"]', ?),
+              (?, 'timed', 'main', 'user', '["unanswered prompt"]', ?),
+              (?, 'archived-zero', 'main', 'user', '["unanswered prompt"]', ?)`,
+      userId,
+      midnight + 5 * minute,
+      userId,
+      midnight + 8 * minute,
+      userId,
+      midnight,
+    );
+
+    const time = async (window: string) => {
+      const response = await client.request("GET", `/v2/usage/sessions${window}`);
+      expect(response.status).toBe(200);
+      const { sessions } = await response.json<{ sessions: SessionUsageReport[] }>();
+      return Object.fromEntries(
+        sessions.map(({ sessionId, estimatedTurnMs, openMs }) => [sessionId, [estimatedTurnMs, openMs]]),
+      );
+    };
+    expect(await time("")).toEqual({
+      timed: [10 * minute, null],
+      "archived-zero": [0, null],
+      open: [null, 20 * minute],
+    });
+    expect(await time("?from=2026-11-02&to=2026-11-02")).toEqual({
+      timed: [5 * minute, null],
+      "archived-zero": [0, null],
+      open: [null, 10 * minute],
+    });
+  });
+
   it("counts a delta once however often the client resends it", async () => {
     const h = await onDayTwo();
     const { userId, client } = await account(h, "usage");

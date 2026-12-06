@@ -1521,7 +1521,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description What each session spent, as the recall_session_usage tool reports it. */
+    /** @description What each session spent, as the recall_session_usage tool reports it. Omit both dates to count the whole life of each session. */
     get: operations["readSessionUsage"];
     put?: never;
     post?: never;
@@ -2803,6 +2803,8 @@ export interface components {
       stale: components["schemas"]["GoingStale"];
       repos: components["schemas"]["RepoHours"][];
       allTime: components["schemas"]["RepoHours"][];
+      fortnightTotal: components["schemas"]["SessionHours"];
+      allTimeTotal: components["schemas"]["SessionHours"];
       rhythm: components["schemas"]["RhythmCell"][];
     };
     InviteCreate: {
@@ -3188,6 +3190,10 @@ export interface components {
       since: string;
     };
     PastSession: {
+      /** @description Estimated time in turns, in milliseconds. Null when there is no archived transcript. */
+      estimatedTurnMs: number | null;
+      /** @description Open time: no archived transcript. In milliseconds, or null when the transcript is archived. */
+      openMs: number | null;
       sessionId: string;
       name: components["schemas"]["SessionText"];
       agentName: components["schemas"]["SessionText"];
@@ -3443,11 +3449,19 @@ export interface components {
       state: components["schemas"]["TargetState"];
     };
     RepoHours: {
-      repo: string;
-      /** Format: int64 */
-      ms: number;
+      /**
+       * Format: int64
+       * @description Estimated time in turns, in milliseconds.
+       */
+      estimatedTurnMs: number;
+      /**
+       * Format: int64
+       * @description Open time: no archived transcript. In milliseconds.
+       */
+      openMs: number;
       /** Format: int64 */
       sessions: number;
+      repo: string;
     };
     RhythmCell: {
       /**
@@ -3568,6 +3582,20 @@ export interface components {
       score: number;
       excerpt: components["schemas"]["SessionExcerpt"];
     };
+    SessionHours: {
+      /**
+       * Format: int64
+       * @description Estimated time in turns, in milliseconds.
+       */
+      estimatedTurnMs: number;
+      /**
+       * Format: int64
+       * @description Open time: no archived transcript. In milliseconds.
+       */
+      openMs: number;
+      /** Format: int64 */
+      sessions: number;
+    };
     SessionList: {
       sessions: components["schemas"]["Session"][];
     };
@@ -3611,6 +3639,12 @@ export interface components {
       agentName?: components["schemas"]["SessionText"];
     };
     SessionText: string;
+    SessionTime: {
+      /** @description Estimated time in turns, in milliseconds. Null when there is no archived transcript. */
+      estimatedTurnMs: number | null;
+      /** @description Open time: no archived transcript. In milliseconds, or null when the transcript is archived. */
+      openMs: number | null;
+    };
     SessionUsage: {
       /** Format: int64 */
       inputTokens: number;
@@ -3630,6 +3664,10 @@ export interface components {
       cost: number | null;
       costIsFloor: boolean;
       unpricedModels: string[];
+      /** @description Estimated time in turns, in milliseconds. Null when there is no archived transcript. */
+      estimatedTurnMs: number | null;
+      /** @description Open time: no archived transcript. In milliseconds, or null when the transcript is archived. */
+      openMs: number | null;
       sessionId: string;
       name: string;
       agentName: string;
@@ -3975,6 +4013,16 @@ export interface components {
       cost: number | null;
       costIsFloor: boolean;
       unpricedModels: string[];
+      /**
+       * Format: int64
+       * @description Estimated time in turns, in milliseconds.
+       */
+      estimatedTurnMs: number;
+      /**
+       * Format: int64
+       * @description Open time: no archived transcript. In milliseconds.
+       */
+      openMs: number;
       /** Format: int64 */
       turns: number;
       repo: string;
@@ -3999,6 +4047,18 @@ export interface components {
       repos: components["schemas"]["UsageRepo"][];
       models: components["schemas"]["ModelUsage"][];
     };
+    UsageTime: {
+      /**
+       * Format: int64
+       * @description Estimated time in turns, in milliseconds.
+       */
+      estimatedTurnMs: number;
+      /**
+       * Format: int64
+       * @description Open time: no archived transcript. In milliseconds.
+       */
+      openMs: number;
+    };
     UsageTotals: {
       /** Format: int64 */
       inputTokens: number;
@@ -4018,6 +4078,16 @@ export interface components {
       cost: number | null;
       costIsFloor: boolean;
       unpricedModels: string[];
+      /**
+       * Format: int64
+       * @description Estimated time in turns, in milliseconds.
+       */
+      estimatedTurnMs: number;
+      /**
+       * Format: int64
+       * @description Open time: no archived transcript. In milliseconds.
+       */
+      openMs: number;
       /** Format: int64 */
       turns: number;
     };

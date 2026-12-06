@@ -1418,17 +1418,26 @@ pub struct TokenReport {
 }
 
 #[derive(Deserialize)]
-pub struct UsageTotals {
+pub struct UsageCounts {
     #[serde(flatten)]
     pub report: TokenReport,
     pub turns: i64,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTotals {
+    #[serde(flatten)]
+    pub counts: UsageCounts,
+    pub estimated_turn_ms: i64,
+    pub open_ms: i64,
+}
+
+#[derive(Deserialize)]
 pub struct UsageBucket {
     pub bucket: String,
     #[serde(flatten)]
-    pub totals: UsageTotals,
+    pub counts: UsageCounts,
 }
 
 #[derive(Deserialize)]
@@ -1460,6 +1469,8 @@ pub struct SessionUsage {
     pub repo: String,
     pub started_at: String,
     pub last_activity_at: String,
+    pub estimated_turn_ms: Option<i64>,
+    pub open_ms: Option<i64>,
     pub running: bool,
     pub turns: i64,
     #[serde(flatten)]
@@ -1479,7 +1490,7 @@ pub struct SessionUsageList {
 pub struct UsageWindow {
     #[arg(
         long,
-        help = "First UTC day to count, as an ISO 8601 date or time, or epoch ms; defaults to 30 days back"
+        help = "First UTC day to count, as an ISO 8601 date or time, or epoch ms. Defaults to 30 days back. Omit both dates with session-usage to count whole sessions."
     )]
     pub from: Option<String>,
     #[arg(long, help = "Last UTC day to count, inclusive; defaults to today")]
@@ -1818,6 +1829,8 @@ pub struct PastSession {
     pub started_at: i64,
     #[serde(with = "iso")]
     pub last_activity_at: i64,
+    pub estimated_turn_ms: Option<i64>,
+    pub open_ms: Option<i64>,
     pub prompts: i64,
     pub focus: crate::sessions::Focus,
     pub running: bool,

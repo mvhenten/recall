@@ -120,7 +120,14 @@ export const SessionSchema = z.object({
   current: z.boolean(),
 });
 
+export const SessionTimeSchema = z.object({
+  estimatedTurnMs: z.union([z.int(), z.null()]),
+  openMs: z.union([z.int(), z.null()]),
+});
+
 export const PastSessionSchema = z.object({
+  estimatedTurnMs: z.union([z.int(), z.null()]),
+  openMs: z.union([z.int(), z.null()]),
   sessionId: z.string().min(1),
   name: z.string().max(500),
   agentName: z.string().max(500),
@@ -182,6 +189,11 @@ export const TokenReportSchema = z.object({
   unpricedModels: z.array(z.string()),
 });
 
+export const UsageTimeSchema = z.object({
+  estimatedTurnMs: z.int(),
+  openMs: z.int(),
+});
+
 export const UsageTotalsSchema = z.object({
   inputTokens: z.int(),
   outputTokens: z.int(),
@@ -192,6 +204,8 @@ export const UsageTotalsSchema = z.object({
   cost: z.union([z.number(), z.null()]),
   costIsFloor: z.boolean(),
   unpricedModels: z.array(z.string()),
+  estimatedTurnMs: z.int(),
+  openMs: z.int(),
   turns: z.int(),
 });
 
@@ -219,6 +233,8 @@ export const UsageRepoSchema = z.object({
   cost: z.union([z.number(), z.null()]),
   costIsFloor: z.boolean(),
   unpricedModels: z.array(z.string()),
+  estimatedTurnMs: z.int(),
+  openMs: z.int(),
   turns: z.int(),
   repo: z.string(),
 });
@@ -244,6 +260,8 @@ export const SessionUsageSchema = z.object({
   cost: z.union([z.number(), z.null()]),
   costIsFloor: z.boolean(),
   unpricedModels: z.array(z.string()),
+  estimatedTurnMs: z.union([z.int(), z.null()]),
+  openMs: z.union([z.int(), z.null()]),
   sessionId: z.string(),
   name: z.string(),
   agentName: z.string(),
@@ -1018,10 +1036,17 @@ export const GoingStaleSchema = z.object({
   total: z.int(),
 });
 
-export const RepoHoursSchema = z.object({
-  repo: z.string(),
-  ms: z.int(),
+export const SessionHoursSchema = z.object({
+  estimatedTurnMs: z.int(),
+  openMs: z.int(),
   sessions: z.int(),
+});
+
+export const RepoHoursSchema = z.object({
+  estimatedTurnMs: z.int(),
+  openMs: z.int(),
+  sessions: z.int(),
+  repo: z.string(),
 });
 
 export const RhythmCellSchema = z.object({
@@ -1038,6 +1063,8 @@ export const InsightsReportSchema = z.object({
   stale: GoingStaleSchema,
   repos: z.array(RepoHoursSchema),
   allTime: z.array(RepoHoursSchema),
+  fortnightTotal: SessionHoursSchema,
+  allTimeTotal: SessionHoursSchema,
   rhythm: z.array(RhythmCellSchema),
 });
 
