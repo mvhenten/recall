@@ -248,7 +248,7 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
   const selectedKey = selected && entryKey(selected);
   const waiting = entries.some((entry) => entryKey(entry) === selectedKey);
   const preview = selected && (
-    <EntryPreview key={selectedKey} entry={selected} holder={seat.holder} waiting={waiting} />
+    <EntryPreview key={`preview-${selectedKey}`} entry={selected} holder={seat.holder} waiting={waiting} />
   );
   return (
     <div
