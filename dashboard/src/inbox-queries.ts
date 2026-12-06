@@ -16,3 +16,9 @@ export const inboxList = (box: InboxBox, cursor?: string) =>
         }),
       ),
   });
+
+export const inboxThread = (id: number) =>
+  queryOptions({
+    queryKey: ["pm", "thread", id],
+    queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/inbox/{id}", { params: { path: { id } }, signal })),
+  });

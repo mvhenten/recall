@@ -195,6 +195,7 @@ export function record(sessionId, state, session, env = process.env, uid = proce
   mkdirSync(dir, { recursive: true });
   chmodSync(dir, 0o700);
   const stored = readRecord(sessionId, env, uid);
+  const spineItem = stored?.spineItem ?? (env.RECALL_SPINE_ITEM || undefined);
   const pid = sessionPid(env);
   const now = Date.now();
   writeRecord(
@@ -206,6 +207,7 @@ export function record(sessionId, state, session, env = process.env, uid = proce
       sessionId,
       host: hostname(),
       repo: repo ?? "",
+      spineItem,
       ...head(cwd),
       startedAt: now,
       lastActivityAt: now,
@@ -219,6 +221,7 @@ export function record(sessionId, state, session, env = process.env, uid = proce
     env,
     uid,
   );
+  return { state: state.state, spineItem };
 }
 
 function inboxState(env) {
@@ -227,9 +230,7 @@ function inboxState(env) {
 }
 
 export function register(sessionId, session, env = process.env, uid = process.getuid()) {
-  const state = inboxState(env);
-  record(sessionId, state, session, env, uid);
-  return state.state;
+  return record(sessionId, inboxState(env), session, env, uid);
 }
 
 // A record `recall sessions --adopt` wrote carries a state no hook set, and the daemon keeps

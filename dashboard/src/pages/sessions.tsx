@@ -1,16 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { api, settled } from "../api";
 import { EmptyState, Loading, PageHeader, Problem } from "../components/parts";
 import { busyAt, SessionCard } from "../components/session-card";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
 import { age, plural, repoAtBranch } from "../format";
+import { sessionList } from "../session-queries";
 
 // The live sessions of every host, newest activity first, and a line per host above them. A host
 // links to its history.
 export const SessionsPage = () => {
-  const listed = useQuery({ queryKey: ["sessions"], queryFn: () => settled(api.GET("/dashboard/api/v2/sessions")) });
+  const listed = useQuery(sessionList);
   if (listed.error) return <Problem error={listed.error} />;
   if (listed.data === undefined) return <Loading />;
   const now = Date.now();

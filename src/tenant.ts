@@ -95,9 +95,9 @@ export class Tenant extends DurableObject<Env> {
     }
   }
 
-  async tool(made: ToolCall, caller: Caller, call: TenantCall): Promise<ToolResult> {
+  async tool(made: ToolCall, caller: Caller, call: TenantCall, origin: string): Promise<ToolResult> {
     try {
-      return await this.half(call).tool(made, this.store(), caller);
+      return await this.half(call).tool(made, this.store(), caller, origin);
     } finally {
       release(call);
     }

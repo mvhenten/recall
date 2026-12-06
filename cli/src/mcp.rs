@@ -829,6 +829,161 @@ impl Recall {
     }
 
     #[tool(
+        name = "recall_work_projects",
+        description = "List projects with rollups and counters. Every party can read them."
+    )]
+    async fn work_projects(&self, Parameters(params): Parameters<api::ProjectListQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_projects(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_items",
+        description = "List item cards. Every party can read them. With kind set, parent matches descendants of that kind."
+    )]
+    async fn work_items(&self, Parameters(params): Parameters<api::ItemListQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_items(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_item",
+        description = "Read an item with its memberships, references and sessions. Every party can read it."
+    )]
+    async fn work_item(&self, Parameters(params): Parameters<api::ItemQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_item(&params.item_id)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_timeline",
+        description = "Read an item's timeline, newest first. Every party can read it."
+    )]
+    async fn work_timeline(&self, Parameters(params): Parameters<api::TimelineQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_timeline(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_brief",
+        description = "Read an item's compiled brief. Every party can read it."
+    )]
+    async fn work_brief(&self, Parameters(params): Parameters<api::ItemQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_brief(&params.item_id)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_targets",
+        description = "Search item and artifact reference targets for a reference type. Every party can search."
+    )]
+    async fn work_targets(&self, Parameters(params): Parameters<api::ReferenceTargetQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_reference_targets(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_project_create",
+        description = "Create a project with a date range. Only You or a chat agent may create a project."
+    )]
+    async fn work_project_create(
+        &self,
+        Parameters(params): Parameters<api::CreateProjectRequest>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.create_project(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_project_archive",
+        description = "Archive a project. Only You or a chat agent may archive a project."
+    )]
+    async fn work_project_archive(
+        &self,
+        Parameters(params): Parameters<api::ArchiveProjectRequest>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.archive_project(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_project_add",
+        description = "Add items to an open project. Only You or a chat agent may edit project membership."
+    )]
+    async fn work_project_add(
+        &self,
+        Parameters(params): Parameters<api::AddProjectItemsRequest>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.add_project_items(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_project_remove",
+        description = "Remove a direct member from an open project. Only You or a chat agent may edit project membership."
+    )]
+    async fn work_project_remove(
+        &self,
+        Parameters(params): Parameters<api::RemoveProjectItemRequest>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.remove_project_item(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_item_create",
+        description = "Create an open item. You or a chat agent may create any kind. A session may create a story under an epic it owns or a task under an item it owns or directs. An initial assignment follows the assignment rules."
+    )]
+    async fn work_item_create(&self, Parameters(params): Parameters<api::CreateItemRequest>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.create_item(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_item_edit",
+        description = "Edit an item as its owner, foreman or the Driver. Omitted fields keep their values."
+    )]
+    async fn work_item_edit(&self, Parameters(params): Parameters<api::ItemPatch>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.patch_item(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_transition",
+        description = "Change an item's state as its owner, foreman or the Driver."
+    )]
+    async fn work_transition(&self, Parameters(params): Parameters<api::ItemTransition>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.transition_item(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_assign",
+        description = "Assign a task owner as its owner, its parent's owner or foreman, or the Driver. An epic's owner or the Driver assigns its owner. Only the Driver assigns a story's foreman."
+    )]
+    async fn work_assign(&self, Parameters(params): Parameters<api::AssignItemRequest>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.assign_item(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_note",
+        description = "Append a note to an item. Choice is for the owner or foreman, or the Driver on a Driver-owned item. Supervisor is for an ancestor's owner or foreman, the Driver on session-led items, or You or a chat agent on other items. Decision is for the Driver."
+    )]
+    async fn work_note(&self, Parameters(params): Parameters<api::NoteCreate>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.append_note(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_reference_add",
+        description = "Add a reference as You, a chat agent, or the item's owner or foreman."
+    )]
+    async fn work_reference_add(&self, Parameters(params): Parameters<api::ReferenceAdd>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.add_reference(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_reference_remove",
+        description = "Remove a reference as You, a chat agent, or the item's owner or foreman."
+    )]
+    async fn work_reference_remove(
+        &self,
+        Parameters(params): Parameters<api::RemoveReferenceRequest>,
+    ) -> Result<String, String> {
+        blocking(move || {
+            client()?.remove_reference(&params)?;
+            Ok(r#"{"done":true}"#.to_owned())
+        })
+        .await
+    }
+
+    #[tool(
         name = "recall_work_columns",
         description = "List the board's columns. Every party can read them. Column edits are the Driver's."
     )]
@@ -1380,10 +1535,27 @@ mod tests {
                 "recall_search",
                 "recall_unpublish",
                 "recall_versions",
+                "recall_work_assign",
+                "recall_work_brief",
                 "recall_work_columns",
                 "recall_work_decisions",
+                "recall_work_item",
+                "recall_work_item_create",
+                "recall_work_item_edit",
+                "recall_work_items",
+                "recall_work_note",
                 "recall_work_place",
-                "recall_work_seat"
+                "recall_work_project_add",
+                "recall_work_project_archive",
+                "recall_work_project_create",
+                "recall_work_project_remove",
+                "recall_work_projects",
+                "recall_work_reference_add",
+                "recall_work_reference_remove",
+                "recall_work_seat",
+                "recall_work_targets",
+                "recall_work_timeline",
+                "recall_work_transition",
             ]
         );
     }

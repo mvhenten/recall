@@ -121,6 +121,8 @@ pub struct Record {
     pub host: String,
     #[serde(default)]
     pub repo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spine_item: Option<String>,
     #[serde(default)]
     pub branch: String,
     #[serde(default)]
@@ -635,6 +637,7 @@ mod tests {
                 session_id: session_id.to_string(),
                 host: "laptop".to_string(),
                 repo: "repo:github.com/mvhenten/recall".to_string(),
+                spine_item: None,
                 branch: "work".to_string(),
                 commit: "feat(sessions): list every host's sessions".to_string(),
                 started_at,
