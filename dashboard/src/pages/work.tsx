@@ -1,7 +1,16 @@
 import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useSearch } from "@tanstack/react-router";
+import { Link, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PlusIcon } from "lucide-react";
-import { type CSSProperties, type DragEvent, type ReactNode, useEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type DragEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem, Toggles } from "../components/parts";
@@ -17,6 +26,7 @@ import { plural } from "../format";
 import { cn } from "../lib";
 import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
 import { ColumnsSheet } from "./work-columns";
+import { WorkItemPanel } from "./work-item";
 import { ProjectSheet } from "./work-project";
 import "./work.css";
 
@@ -33,7 +43,7 @@ type Lane = {
 };
 type SheetAction = "new" | { archive: Schemas["Project"] } | { hidden: string };
 
-const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =>
+export const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =>
   queryOptions({
     queryKey: [...boardKey, "cards", kind, scope],
     queryFn: async ({ signal }) => {
@@ -112,10 +122,18 @@ const FilterLink = ({ filter, search, children }: { filter: Filter; search: Sear
 
 export const WorkPage = () => {
   const search = useSearch({ from: "/work" });
+  const itemId = useMatch({ from: "/work/items/$id", shouldThrow: false, select: (match) => match.params.id });
+  const navigate = useNavigate();
+  const boardHeading = useRef<HTMLHeadingElement>(null);
+  const boardScroll = useRef<HTMLDivElement>(null);
+  const panelHeading = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLAnchorElement>(null);
+  const panelWasOpen = useRef(false);
   const byEpic = one(search.group) === "epics";
   const chosenLevel = one(search.level);
   const level = chosenLevel === "Task" ? "Task" : chosenLevel === "Epic" && !byEpic ? "Epic" : "Story";
   const filter = one(search.filter);
+  const projectId = one(search.project);
   const client = useQueryClient();
   const [sheet, setSheet] = useState<SheetAction>();
   const [expanded, setExpanded] = useState(() => new Set(localStorage.getItem(doneKey)?.split(",").filter(Boolean)));
@@ -194,6 +212,60 @@ export const WorkPage = () => {
     setExpanded(next);
   };
   const closeSheet = () => setSheet((current) => (current === sheet ? undefined : current));
+  const closeItem = useCallback(
+    () => void navigate({ to: "/work", search: true, replace: true, resetScroll: false }),
+    [navigate],
+  );
+  const focusBoard = useCallback(() => {
+    (opener.current?.isConnected ? opener.current : boardHeading.current)?.focus();
+  }, []);
+  useLayoutEffect(() => {
+    if (itemId) panelHeading.current?.focus({ preventScroll: true });
+    else if (panelWasOpen.current) {
+      focusBoard();
+      opener.current = null;
+    }
+    panelWasOpen.current = Boolean(itemId);
+  }, [focusBoard, itemId]);
+
+  useEffect(() => {
+    if (!itemId || sheet) return;
+    const onKey = (event: KeyboardEvent) => {
+      const active = document.activeElement;
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        active?.closest('[role="dialog"], [role="menu"]')
+      )
+        return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeItem();
+      } else if (event.key === "F6") {
+        event.preventDefault();
+        if (active?.closest("#work-item-panel")) focusBoard();
+        else panelHeading.current?.focus({ preventScroll: true });
+      } else if ((event.key === "j" || event.key === "k") && active?.closest("#work-item-panel")) {
+        // Use the rendered card order, including its filters, collapsed columns and lane links.
+        const cards = [...(boardScroll.current?.querySelectorAll<HTMLAnchorElement>("[data-work-item]") ?? [])];
+        if (event.key === "k") cards.reverse();
+        const current = cards.findIndex(
+          (card) => card.dataset.workItem === itemId && (!projectId || card.dataset.workProject === projectId),
+        );
+        const next = cards.slice(current + 1).find((card) => card.dataset.workItem !== itemId);
+        if (next) {
+          event.preventDefault();
+          next.click();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [closeItem, focusBoard, itemId, projectId, sheet]);
+
   const drop = (event: DragEvent, column: WorkColumn) => {
     event.preventDefault();
     const card = cardsById.get(event.dataTransfer.getData("application/x-recall-work"));
@@ -204,7 +276,10 @@ export const WorkPage = () => {
     <WorkCard
       key={card.item.itemId}
       card={card}
-      onOpen={onOpen}
+      onOpen={(link) => {
+        if (!itemId) opener.current = link;
+        onOpen?.();
+      }}
       columns={visible}
       driver={driver}
       projectId={lane.project?.project.projectId}
@@ -224,6 +299,8 @@ export const WorkPage = () => {
     <>
       <PageHeader
         title="Work"
+        headingRef={boardHeading}
+        className={cn(itemId && "work-board-tools")}
         actions={
           <>
             <ColumnsSheet columns={columns.data?.columns} driver={driver} />
@@ -233,14 +310,14 @@ export const WorkPage = () => {
           </>
         }
       />
-      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className={cn("mb-5 flex flex-wrap items-center gap-x-4 gap-y-2", itemId && "work-board-tools")}>
         <Toggles
           label="Card level"
           active={level}
           choices={Object.entries(levels)
             .filter(([value]) => !byEpic || value !== "Epic")
             .map(([value, label]) => ({ value, label }))}
-          to={(level) => ({ group: byEpic ? "epics" : "", filter, level })}
+          to={(level) => ({ ...search, group: byEpic ? "epics" : "", filter, level })}
         />
         <Toggles
           label="Group by"
@@ -249,7 +326,7 @@ export const WorkPage = () => {
             { value: "projects", label: "By project" },
             { value: "epics", label: "By epic" },
           ]}
-          to={(group) => ({ group, level: group === "epics" && level === "Epic" ? "Story" : level, filter })}
+          to={(group) => ({ ...search, group, level: group === "epics" && level === "Epic" ? "Story" : level, filter })}
         />
         <div className="flex flex-wrap gap-1">
           <FilterLink filter="stalled" search={search}>
@@ -274,7 +351,7 @@ export const WorkPage = () => {
             }
           />
         ) : (
-          <div className="work-scroll">
+          <div className={cn("work-scroll", itemId && "work-scroll-with-item")} ref={boardScroll}>
             <div
               className="work-grid"
               style={
@@ -458,7 +535,16 @@ export const WorkPage = () => {
           )}
         </HiddenCardsSheet>
       )}
-      <Outlet />
+      {itemId && (
+        <WorkItemPanel
+          itemId={itemId}
+          projectId={projectId}
+          columns={columns.data?.columns}
+          titleOf={(id) => cardsById.get(id)?.item.title}
+          headingRef={panelHeading}
+          close={closeItem}
+        />
+      )}
     </>
   );
 };

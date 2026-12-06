@@ -86,10 +86,10 @@ const workRoute = createRoute({
   component: WorkPage,
   validateSearch: searchOf,
 });
+// Work renders its matched item route over the board.
 const workItemRoute = createRoute({
   getParentRoute: () => workRoute,
   path: "items/$id",
-  component: () => null,
 });
 const inboxRoute = createRoute({
   getParentRoute: () => root,
