@@ -85,8 +85,7 @@ export const useTranscript = (
   // never stale, see app.tsx), so the walk back starts from one fixed end, and the follow owns every
   // record added after it.
   const manifest = useQuery({
-    queryKey: ["manifest", sessionId, file],
-    gcTime: 0,
+    queryKey: ["transcript", "manifest", sessionId, file],
     queryFn: ({ signal }) =>
       settled(
         api.GET("/dashboard/api/v2/sessions/{sessionId}/manifest", {
@@ -102,9 +101,8 @@ export const useTranscript = (
 
   // The walk back: one page per window, newest first, each opening where the one before it ended.
   const walk = useInfiniteQuery({
-    queryKey: ["walk", sessionId, file],
+    queryKey: ["transcript", "walk", sessionId, file],
     enabled: listing !== null,
-    gcTime: 0,
     initialPageParam: end,
     queryFn: async ({ pageParam, signal }) => {
       const window = plannedRecords(spans, pageParam, TRANSCRIPT_STEP_BYTES);
@@ -174,10 +172,8 @@ export const useTranscript = (
   // keeps a mark cheap enough to beat against, a hidden tab does not beat, and a beat that fails
   // stops the follow and is said once.
   const follow = useQuery<Beat>({
-    queryKey: ["follow", sessionId, file],
+    queryKey: ["transcript", "follow", sessionId, file],
     enabled: listing !== null && running && file === MAIN_FILE,
-    // A beat's turns are appended once; a remount starts from its own manifest, never a cached beat.
-    gcTime: 0,
     refetchInterval: (query) =>
       query.state.status === "error" || query.state.data?.ended ? false : TRANSCRIPT_FOLLOW_MS,
     queryFn: async ({ signal }) => {
