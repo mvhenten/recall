@@ -1,6 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
 import { ArrowLeftIcon, ArrowRightIcon, EllipsisIcon, GripVerticalIcon, PlusIcon } from "lucide-react";
-import { Dialog } from "radix-ui";
 import { type FormEvent, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { Note } from "../components/parts";
@@ -12,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { Input, NativeSelect } from "../components/ui/input";
-import { Sheet, SheetContent } from "../components/ui/sheet";
+import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
 
 type Column = Schemas["BoardColumn"];
 type Edit =
@@ -315,11 +314,11 @@ export const ColumnsSheet = ({ columns, driver }: { columns?: Column[]; driver: 
   const hiddenCount = columns?.filter(({ hidden }) => hidden).length ?? 0;
   return (
     <Sheet>
-      <Dialog.Trigger asChild>
+      <SheetTrigger asChild>
         <Button size="sm" variant="outline" className="max-sm:h-11" disabled={!columns}>
           Columns{hiddenCount > 0 && ` · ${hiddenCount} hidden`}
         </Button>
-      </Dialog.Trigger>
+      </SheetTrigger>
       <SheetContent title="Columns" description="The columns shared by every row.">
         {columns && <ColumnEditor columns={columns} driver={driver} />}
       </SheetContent>

@@ -1,13 +1,14 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
-import { type CSSProperties, useState } from "react";
+import { type MouseEvent, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { Note, Problem } from "../components/parts";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Sheet, SheetContent } from "../components/ui/sheet";
 import { projectsQuery } from "./work";
+import { WorkKind } from "./work-card";
 
 type TitleOf = (itemId: string) => string | undefined;
 type MembershipKey = { itemId: string; projectId: string };
@@ -34,12 +35,13 @@ const AncestorLink = ({
 }: {
   membership: Schemas["InheritedMembership"];
   titleOf: TitleOf;
-  onOpen?: () => void;
+  onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => (
   <Link
     to="/work/items/$id"
     params={{ id: membership.ancestorItemId }}
     search={(current) => ({ ...current, project: membership.projectId })}
+    resetScroll={false}
     onClick={onOpen}
     className="underline underline-offset-2"
   >
@@ -54,7 +56,7 @@ export const MembershipChip = ({
 }: {
   membership: Schemas["ProjectMembership"];
   titleOf: TitleOf;
-  onOpen?: () => void;
+  onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => (
   <span className="rounded-full bg-muted px-2 py-1 wrap-anywhere">
     {membership.name}
@@ -65,18 +67,6 @@ export const MembershipChip = ({
       </>
     )}
     {membership.state === "Archived" && " · Archived"}
-  </span>
-);
-
-export const WorkTag = ({
-  children,
-  color = `--pm-kind-${children.toLowerCase()}`,
-}: {
-  children: string;
-  color?: string;
-}) => (
-  <span className="work-pill" style={{ "--work-color": `var(${color})` } as CSSProperties}>
-    {children}
   </span>
 );
 
@@ -133,7 +123,7 @@ export const AddWorkSheet = ({
                   <li key={item.itemId} className="flex items-start justify-between gap-3 border-b pb-3">
                     <div className="grid min-w-0 gap-1 wrap-anywhere">
                       <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <WorkTag>{item.kind}</WorkTag>
+                        <WorkKind kind={item.kind} />
                         {item.title}
                       </div>
                       <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
@@ -202,7 +192,7 @@ const AddToProjectSheet = ({
   card: Schemas["ItemCard"];
   level: Schemas["ItemLevel"];
   titleOf: TitleOf;
-  onOpen?: () => void;
+  onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
   close: () => void;
 }) => {
   const [search, setSearch] = useState("");
@@ -247,9 +237,9 @@ const AddToProjectSheet = ({
                         <AncestorLink
                           membership={membership}
                           titleOf={titleOf}
-                          onOpen={() => {
+                          onOpen={(event) => {
                             close();
-                            onOpen?.();
+                            onOpen?.(event);
                           }}
                         />
                       </>
@@ -290,7 +280,7 @@ export const AddToProjectButton = ({
   card: Schemas["ItemCard"];
   level: Schemas["ItemLevel"];
   titleOf: TitleOf;
-  onOpen?: () => void;
+  onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => {
   const [adding, setAdding] = useState(false);
   return (

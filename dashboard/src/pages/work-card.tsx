@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { EllipsisIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { type CSSProperties, type MouseEvent, useId, useRef, useState } from "react";
 import type { Schemas } from "../api";
 import { Note } from "../components/parts";
 import { Button } from "../components/ui/button";
@@ -11,21 +11,55 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { age } from "../format";
+import { age, plural } from "../format";
 import { cn } from "../lib";
-import { AddToProjectButton, MembershipChip, removeProjectItem, WorkTag } from "./work-membership";
+import { AddToProjectButton, MembershipChip, removeProjectItem } from "./work-membership";
 
 export type WorkCardData = Schemas["ItemCard"];
 export type WorkColumn = Schemas["BoardColumn"];
 export type MoveCard = (card: WorkCardData, column: WorkColumn) => void;
 
-const stallReasons = {
+const kindColors = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
+export const stallReasons = {
   WaitingOnQuestion: "Waiting on a question",
   PastReviewDate: "Past review date",
   NoMovement: "No movement",
 };
 
+export const states = {
+  Open: { label: "Open", color: "--pm-state-open" },
+  Blocked: { label: "Blocked", color: "--pm-state-blocked" },
+  DoneMet: { label: "Met", color: "--pm-state-met" },
+  DoneDropped: { label: "Dropped", color: "--pm-state-dropped" },
+};
+
+export const referenceState = (state: Schemas["TargetState"]): string | undefined => {
+  switch (state.kind) {
+    case "Unknown":
+      return "Unknown";
+    case "Item":
+      return states[state.state.state].label;
+    case "Artifact":
+      return `Version ${state.version} · ${plural(state.openComments, "open comment", "open comments")}`;
+    case "File":
+      return "File";
+    case "Issue":
+    case "PullRequest":
+      return undefined;
+  }
+};
+
 export const rollupText = ({ metTasks, allTasks }: Schemas["Rollup"]) => `${metTasks} of ${allTasks} tasks met`;
+
+export const WorkTag = ({ color, children }: { color: string; children: string }) => (
+  <span className="work-pill" style={{ "--work-color": `var(${color})` } as CSSProperties}>
+    {children}
+  </span>
+);
+
+export const WorkKind = ({ kind }: { kind: Schemas["ItemLevel"] }) => (
+  <WorkTag color={kindColors[kind]}>{kind}</WorkTag>
+);
 
 const CardDetail = ({
   card,
@@ -36,7 +70,7 @@ const CardDetail = ({
   card: WorkCardData;
   projectId?: string;
   titleOf: (itemId: string) => string | undefined;
-  onOpen?: () => void;
+  onOpen: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => {
   const { item, stall, references, openQuestions, memberships, lastMovementAt } = card;
   const parent =
@@ -59,6 +93,7 @@ const CardDetail = ({
         <Link
           to="/work/items/$id"
           params={{ id: parent }}
+          resetScroll={false}
           onClick={onOpen}
           search={(current) => ({ ...current, project: projectId ?? current.project })}
           className="w-fit underline underline-offset-2"
@@ -116,7 +151,7 @@ export const WorkCard = ({
   projectId?: string;
   level: Schemas["ItemLevel"];
   titleOf: (itemId: string) => string | undefined;
-  onOpen?: () => void;
+  onOpen: (opener: HTMLAnchorElement) => void;
   columns: WorkColumn[];
   driver: boolean;
   moving: boolean;
@@ -140,6 +175,12 @@ export const WorkCard = ({
   const detailId = useId();
   const membership = card.memberships.find((member) => member.projectId === projectId);
   const remove = useMutation({ mutationFn: removeProjectItem });
+  const face = useRef<HTMLAnchorElement>(null);
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (face.current && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      onOpen(face.current);
+    }
+  };
 
   return (
     <article
@@ -151,16 +192,20 @@ export const WorkCard = ({
       }}
     >
       <Link
+        ref={face}
+        data-work-item={item.itemId}
+        data-work-project={projectId}
         to="/work/items/$id"
         params={{ id: item.itemId }}
-        onClick={onOpen}
+        resetScroll={false}
+        onClick={open}
         search={(current) => ({ ...current, project: projectId ?? current.project })}
         draggable={false}
         aria-describedby={detailId}
         className="work-card-face"
       >
         <div className="flex flex-wrap gap-1.5 pr-8">
-          <WorkTag>{item.kind}</WorkTag>
+          <WorkKind kind={item.kind} />
           {stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
           {item.state.state === "Blocked" && <WorkTag color="--pm-state-blocked">Blocked</WorkTag>}
         </div>
@@ -211,9 +256,9 @@ export const WorkCard = ({
         </DropdownMenuContent>
       </DropdownMenu>
       <div id={detailId} className={cn("work-card-detail", detail && "work-card-detail-open")}>
-        <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={onOpen} />
+        <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={open} />
         <div className="mt-2">
-          <AddToProjectButton card={card} level={level} titleOf={titleOf} onOpen={onOpen} />
+          <AddToProjectButton card={card} level={level} titleOf={titleOf} onOpen={open} />
         </div>
       </div>
       {remove.error && (
