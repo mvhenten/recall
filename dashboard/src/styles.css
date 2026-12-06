@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+/* Dark mode follows the system unless the reader picked one: data-theme on <html> wins. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* recall's palette, as the approved mock draws it: the same tokens in light and dark, and a
+   "refresh" layer that turns any of them into a pastel tint with deep text over it. */
+:root {
+  color-scheme: light dark;
+  --bg: #f5f6f8;
+  --surface: #fff;
+  --surface2: #edeff4;
+  --ink: #171a20;
+  --dim: #5a6373;
+  --faint: #636c7c;
+  --line: #e2e5eb;
+  --line2: #d2d7e0;
+  --accent: #3451b2;
+  --on-accent: #fff;
+  --live: #157a42;
+  --good: #157a42;
+  --warn: #96670a;
+  --bad: #b3362c;
+  --s1: #2a78d6;
+  --s2: #eb6834;
+  --s3: #1baf7a;
+  --s4: #eda100;
+  --bar: #8595ac;
+  --grid: #e7eaef;
+  --axis: #c6ccd6;
+  --h0: #eef1f6;
+  --h1: #dbe9fa;
+  --h2: #9ec5f4;
+  --h3: #5598e7;
+  --h4: #256abf;
+  --h5: #0d366b;
+  --t-user: #3451b2;
+  --t-project: #157a62;
+  --t-reference: #7a56c9;
+  --t-feedback: #b4541f;
+  --tint: 15%;
+  --tint-soft: 6%;
+  --deep: 78%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111318;
+    --surface: #1a1d24;
+    --surface2: #232733;
+    --ink: #e7eaf0;
+    --dim: #9aa3b2;
+    --faint: #868f9e;
+    --line: #2a2f3a;
+    --line2: #394050;
+    --accent: #93aaff;
+    --on-accent: #121419;
+    --live: #56c988;
+    --good: #56c988;
+    --warn: #d9a441;
+    --bad: #e4766c;
+    --s1: #3987e5;
+    --s2: #d95926;
+    --s3: #199e70;
+    --s4: #c98500;
+    --bar: #5c6c85;
+    --grid: #232833;
+    --axis: #394050;
+    --h0: #20242e;
+    --h1: #182c49;
+    --h2: #1f4572;
+    --h3: #2a62a4;
+    --h4: #3987e5;
+    --h5: #9ec5f4;
+    --t-user: #93aaff;
+    --t-project: #45c0a0;
+    --t-reference: #a98ff0;
+    --t-feedback: #e08a4e;
+    --tint: 17%;
+    --tint-soft: 5%;
+    --deep: 62%;
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111318;
+  --surface: #1a1d24;
+  --surface2: #232733;
+  --ink: #e7eaf0;
+  --dim: #9aa3b2;
+  --faint: #868f9e;
+  --line: #2a2f3a;
+  --line2: #394050;
+  --accent: #93aaff;
+  --on-accent: #121419;
+  --live: #56c988;
+  --good: #56c988;
+  --warn: #d9a441;
+  --bad: #e4766c;
+  --s1: #3987e5;
+  --s2: #d95926;
+  --s3: #199e70;
+  --s4: #c98500;
+  --bar: #5c6c85;
+  --grid: #232833;
+  --axis: #394050;
+  --h0: #20242e;
+  --h1: #182c49;
+  --h2: #1f4572;
+  --h3: #2a62a4;
+  --h4: #3987e5;
+  --h5: #9ec5f4;
+  --t-user: #93aaff;
+  --t-project: #45c0a0;
+  --t-reference: #a98ff0;
+  --t-feedback: #e08a4e;
+  --tint: 17%;
+  --tint-soft: 5%;
+  --deep: 62%;
+}
+
+/* shadcn's semantic colours, named from the palette. */
+@theme inline {
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-primary: color-mix(in srgb, var(--accent) var(--deep), var(--ink));
+  --color-primary-foreground: var(--on-accent);
+  --color-secondary: var(--surface2);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--surface2);
+  --color-muted-foreground: var(--dim);
+  --color-faint: var(--faint);
+  --color-accent: var(--surface2);
+  --color-accent-foreground: var(--ink);
+  --color-link: var(--accent);
+  --color-destructive: var(--bad);
+  --color-success: var(--good);
+  --color-warning: var(--warn);
+  --color-live: var(--live);
+  --color-border: color-mix(in srgb, var(--line) 55%, transparent);
+  --color-input: color-mix(in srgb, var(--line) 70%, transparent);
+  --color-field: color-mix(in srgb, var(--surface2) 40%, var(--surface));
+  --color-ring: var(--accent);
+  --shadow-soft:
+    0 1px 2px color-mix(in srgb, var(--ink) 4%, transparent), 0 8px 28px color-mix(in srgb, var(--ink) 6%, transparent);
+  --shadow-lift:
+    0 2px 4px color-mix(in srgb, var(--ink) 5%, transparent), 0 12px 30px color-mix(in srgb, var(--ink) 8%, transparent);
+  --shadow-float:
+    0 12px 32px color-mix(in srgb, var(--ink) 14%, transparent),
+    0 2px 6px color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  body {
+    font: 400 15px / 1.7 var(--font-sans);
+    letter-spacing: 0.012em;
+    -webkit-font-smoothing: antialiased;
+    color: var(--ink);
+    background:
+      radial-gradient(1100px 520px at 8% -8%, color-mix(in srgb, var(--h2) 20%, transparent), transparent 70%),
+      radial-gradient(900px 480px at 96% -4%, color-mix(in srgb, var(--t-reference) 13%, transparent), transparent 70%),
+      radial-gradient(800px 600px at 60% 110%, color-mix(in srgb, var(--s3) 8%, transparent), transparent 70%),
+      var(--bg);
+    background-attachment: fixed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* A pastel tint of whatever colour --c names: a soft fill and deep text over it. */
+@utility tint {
+  background: color-mix(in srgb, var(--c, var(--faint)) var(--tint), var(--surface));
+  color: color-mix(in srgb, var(--c, var(--faint)) var(--deep), var(--ink));
+}
+@utility tint-soft {
+  background: color-mix(in srgb, var(--c, var(--faint)) var(--tint-soft), transparent);
+}
+@utility tint-dot {
+  background: color-mix(in srgb, var(--c, var(--faint)) 70%, var(--surface));
+}

@@ -5,7 +5,6 @@ import { type Client, harness } from "./harness";
 type Harness = Awaited<ReturnType<typeof harness>>;
 
 const ORIGIN = "https://recall.test";
-const BOARD_PATH = "/dashboard/board";
 
 const deviceId = async (client: Client, name: string): Promise<string> => {
   const response = await client.request("GET", "/v2/devices");
@@ -130,8 +129,8 @@ describe("the board", () => {
     expect((await pickUp(laptop, "7e3d4a5b")).map((message) => message.body)).toEqual(["still fresh"]);
   });
 
-  // The dashboard carries no device token, so the table is the only thing its post shares with
-  // `recall post`: what the form writes is what a session picks up.
+  // The dashboard carries no device token: it posts through the API on its Access sign-in and the
+  // token its page was served with, and what it writes is what a session picks up.
   it("takes the dashboard's own post onto the same board", async () => {
     const h = await harness();
     const userId = `user-${crypto.randomUUID()}`;
@@ -140,24 +139,19 @@ describe("the board", () => {
     const assertion = await h.assertionFor(address);
     const laptop = h.clientWithToken(await h.login(address, "laptop"));
 
-    const page = await h.send(BOARD_PATH, { headers: { "cf-access-jwt-assertion": assertion } });
-    expect(page.status).toBe(200);
-    const html = await page.text();
-    const csrf = /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
-    expect(csrf).not.toBe("");
-    expect(html).toContain("The fleet");
-
-    const posted = await h.send(BOARD_PATH, {
-      method: "POST",
-      headers: {
-        "cf-access-jwt-assertion": assertion,
-        origin: ORIGIN,
-        cookie: (page.headers.get("set-cookie") ?? "").split(";")[0] ?? "",
-        "content-type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({ to: "fleet", body: "ship the release", csrf }),
-    });
-    expect(posted.status).toBe(303);
+    const post = (token: string) =>
+      h.send("/v2/board", {
+        method: "POST",
+        headers: {
+          origin: ORIGIN,
+          cookie: `CF_Authorization=${assertion}; __Host-recall_csrf=csrf-token`,
+          "x-recall-csrf": token,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ address: { scope: "fleet" }, fromSessionId: "", body: "ship the release" }),
+      });
+    expect((await post("another-token")).status).toBe(403);
+    expect((await post("csrf-token")).status).toBe(201);
 
     const took = await pickUp(laptop, "9f8a1b2c");
     expect(took.map((message) => [message.body, message.fromName])).toEqual([["ship the release", address]]);

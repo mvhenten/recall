@@ -6,8 +6,6 @@ import { tenantStoreOf } from "../src/db";
 import { claimRevision } from "../src/store";
 import { ARTIFACT_AUDIENCE, ARTIFACT_HOSTNAME, type Client, harness, tenantRows } from "./harness";
 
-type Harness = Awaited<ReturnType<typeof harness>>;
-
 const PAGE = `<!doctype html><html lang="en"><head><title>burn-up</title><style>body{color:#0f0}</style></head>
 <body><h1>Burn-up</h1><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><script>document.title="drawn"</script></body></html>`;
 
@@ -440,88 +438,6 @@ describe("the artifact hostname", () => {
   });
 });
 
-const artifactsTab = async (h: Harness, assertion: string, query = ""): Promise<string> => {
-  const response = await h.send(`/dashboard/artifacts${query}`, {
-    headers: { "cf-access-jwt-assertion": assertion },
-  });
-  expect(response.status).toBe(200);
-  return response.text();
-};
-
-describe("the artifacts tab", () => {
-  it("lists the signed-in user's artifacts with the address each answers on, and no stranger's", async () => {
-    const { h, email, alice } = await publisher();
-    await alice.publish("burn-up", "<p>burn-up</p>");
-    await alice.publish("q3-report", PAGE);
-    const bob = `bob-${crypto.randomUUID()}@example.com`;
-    await h.invite(bob);
-    await h.clientWithToken(await h.login(bob)).publish("bobs-ledger", PAGE);
-
-    const html = await artifactsTab(h, await h.assertionFor(email));
-    expect(html).toContain(`href="https://${ARTIFACT_HOSTNAME}/a/burn-up"`);
-    expect(html).toContain(`href="https://${ARTIFACT_HOSTNAME}/a/q3-report"`);
-    expect(html).toContain("14 B");
-    expect(html).not.toContain("bobs-ledger");
-  });
-
-  it("tells a deployment that publishes no artifacts apart from an account that has published none", async () => {
-    const on = await harness();
-    const owner = `alice-${crypto.randomUUID()}@example.com`;
-    await on.invite(owner);
-    const empty = await artifactsTab(on, await on.assertionFor(owner));
-    expect(empty).toContain("No artifact is published yet.");
-    expect(empty).not.toContain("This deployment publishes no artifacts.");
-
-    const off = await harness({ artifacts: "off" });
-    const elsewhere = `alice-${crypto.randomUUID()}@example.com`;
-    await off.invite(elsewhere);
-    const disabled = await artifactsTab(off, await off.assertionFor(elsewhere));
-    expect(disabled).toContain("This deployment publishes no artifacts.");
-    expect(disabled).not.toContain("No artifact is published yet.");
-  });
-
-  it("narrows by type, searches and sorts off the same address the API pages", async () => {
-    const { h, email, alice } = await publisher();
-    await alice.publishArtifact("alpha-site", { files: [{ path: "index.html", body: "<p>a</p>" }] });
-    await alice.publishArtifact("beta-notes", {
-      type: "document",
-      title: "Beta notes",
-      description: "a longer document about rollout",
-      files: [{ path: "notes.md", body: "# Beta\n" }],
-    });
-
-    const filtered = await artifactsTab(h, await h.assertionFor(email), "?type=document");
-    expect(filtered).toContain("beta-notes");
-    expect(filtered).not.toContain("alpha-site");
-
-    const searched = await artifactsTab(h, await h.assertionFor(email), "?q=rollout");
-    expect(searched).toContain("beta-notes");
-    expect(searched).not.toContain("alpha-site");
-
-    const sorted = await listed(alice, "?sort=name");
-    expect(sorted.artifacts.map((one) => one.name)).toEqual(["alpha-site", "beta-notes"]);
-    expect(sorted.total).toBe(2);
-
-    const paged = await listed(alice, "?limit=1&sort=name");
-    expect(paged.artifacts.map((one) => one.name)).toEqual(["alpha-site"]);
-    expect(paged.nextCursor).not.toBe("");
-    const next = await listed(alice, `?limit=1&sort=name&cursor=${encodeURIComponent(paged.nextCursor)}`);
-    expect(next.artifacts.map((one) => one.name)).toEqual(["beta-notes"]);
-
-    const byQuery = await listed(alice, "?q=rollout");
-    expect(byQuery.artifacts.map((one) => one.name)).toEqual(["beta-notes"]);
-    expect(byQuery.cut).toBe(false);
-  });
-
-  it("reads a page link from an order it no longer holds as page one", async () => {
-    const { h, email, alice } = await publisher();
-    await alice.publish("burn-up", PAGE);
-    const html = await artifactsTab(h, await h.assertionFor(email), "?cursor=not-a-cursor&sort=nonsense");
-    expect(html).toContain("burn-up");
-    expect(html).toContain("newest first");
-  });
-});
-
 describe("a write permission", () => {
   const twoUsers = async () => {
     const { h, alice, assertion } = await publisher();
@@ -755,9 +671,6 @@ describe("the main hostname", () => {
     const response = await h.send("/burn-up", { headers: { "cf-access-jwt-assertion": assertion } });
     expect(response.status).toBe(404);
     expect(await response.text()).not.toContain("Burn-up");
-
-    const dashboard = await h.send("/dashboard", { headers: { "cf-access-jwt-assertion": assertion } });
-    expect(dashboard.status).toBe(401);
 
     const file = await alice.request("GET", "/v2/artifacts/burn-up/files/index.html");
     expect(await file.text()).toBe(PAGE);

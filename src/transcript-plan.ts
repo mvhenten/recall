@@ -20,6 +20,18 @@
 // scrolls that far back through.
 export const MAX_PLANNED_READS = 500;
 
+// How many bytes of the file the browser pulls down at a time: once on opening the page, and once
+// more each time the reader scrolls back past the top of the box. The bound is bytes and never
+// turns, because the machinery a transcript is mostly made of — tool calls, results, file
+// snapshots — is what the fetch pays for and the prose is what survives it.
+export const TRANSCRIPT_STEP_BYTES = 65_536;
+
+// The quickest the box asks a session still being written how far its file now reaches. It
+// matches the beat a host archives on, so a turn shows about as soon as the archive holds it, and
+// a beat that finds nothing new costs one indexed row read and opens no object. The box slows
+// itself down from here while nothing arrives and comes back to this pace the moment some does.
+export const TRANSCRIPT_FOLLOW_MS = 10_000;
+
 // Where the box starts following a file still being written, and how often it beats. `from` is
 // the end of the manifest the page was handed, counted in ordinals: a record is a line of the
 // file, which redaction cannot move, so an ordinal is a count and a place at once.
@@ -39,18 +51,6 @@ export interface RecordSpan {
   from: number;
   held: number;
   bytes: number;
-}
-
-// What the page hands the browser: the route a window of the file is read off, the manifest the
-// walk is planned against, and where to pick a file still being written up from.
-export interface Plan {
-  path: string;
-  file: string;
-  step: number;
-  follow: Follow | null;
-  /// What the listed records weigh, which is a length of the archive and no place in the file.
-  bytes: number;
-  spans: RecordSpan[];
 }
 
 // What a beat is answered with: whether anyone is still running the session, and the objects

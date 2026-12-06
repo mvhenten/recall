@@ -9,11 +9,6 @@ export const CSRF_COOKIE = "__Host-recall_csrf";
 // and the user would see a refused form with nothing to tell them why.
 export const CONNECT_CSRF_COOKIE = "__Host-recall_connect";
 
-// What a send that worked leaves behind, so the page it redirects to can say so once. The notice
-// belongs to that one navigation and not to the address, which a reader bookmarks, reloads and
-// walks back to; carrying it in the URL would reprint it every time.
-export const SENT_COOKIE = "__Host-recall_sent";
-
 export const escapeHtml = (text: string): string =>
   text.replace(
     /[&<>"']/g,
@@ -51,11 +46,6 @@ code{font-size:1.6rem;letter-spacing:.15em}button,input{font:inherit;padding:.5r
 
 const BASE_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
-
-// What a page that runs script sends instead. The script is served by this Worker rather than
-// written into the page, so the policy names the origin and no inline script runs at all; and the
-// only host the page may fetch from is this one, which is where the transcript comes from.
-export const SCRIPT_CSP = `${BASE_CSP}; script-src 'self'; connect-src 'self'`;
 
 // recall's own pages on the artifact hostname. They are not the publisher's bytes, so they take
 // none of the sandbox a site takes; they carry no form either, so nothing may be submitted from

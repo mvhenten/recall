@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // The setup writes its config under .tmp, and wrangler reads a relative path against the config
-// that names it, so the dashboard's build is named by its absolute path. A deploy before the app is
+// built finds it empty, so the predeploy and presetup steps build it first.
 // built finds it empty and serves the API and the server-rendered pages alone.
 export const readWranglerConfig = () => {
   const config = JSON.parse(

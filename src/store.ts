@@ -2052,15 +2052,6 @@ export const accountReadableElsewhere = async (db: AccountDb, userId: string, na
   return route !== null && route.readPerm === "account" && route.userId !== userId;
 };
 
-// One account's own object reading its own rows, for the pages that object draws itself. A user
-// id that is not this object's matches nothing here, which is the split rather than a check.
-export const artifactReadsOf = (db: TenantDb): ArtifactReads => ({
-  artifact: (userId, name) => getArtifact(db, userId, name),
-  artifactPage: (userId, input, cursor) => listArtifactPage(db, userId, input, cursor),
-  artifactMatches: (userId, type, match, limit) => searchArtifacts(db, userId, type, match, limit),
-  artifactTally: (userId) => artifactCounts(db, userId),
-});
-
 // Which artifact a name on the artifact hostname means. The reader's own comes first and is
 // served whatever its read permission says. Otherwise one read of the account store says which
 // account claims the name, and that account's own object is asked for it; a name nothing claims,
@@ -2333,15 +2324,6 @@ const linkUpsert = (db: AccountDb, input: ShareInput, setWhere: SQL | undefined)
       setWhere,
     })
     .returning(SHARE_FIELDS);
-
-// The first link share on an artifact. artifact_shares_one_link is what makes a second one
-// impossible even under a race: a live row refuses the update and no row comes back, which is the
-// answer that asks the owner whether to replace the address already in use. A dead row is
-// overwritten, because it opens nothing.
-export const createLinkShare = async (db: AccountDb, input: ShareInput): Promise<ShareRecord | null> => {
-  const row = await linkUpsert(db, input, sql`${artifactShares.expiresAt} <= excluded.created_at`).get();
-  return row === undefined ? null : toShare(row);
-};
 
 // The replacement the owner asked for. It retires the old token the moment the new hash lands,
 // because one row holds both and the hash is the credential.
