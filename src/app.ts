@@ -156,6 +156,7 @@ import {
   artifactPage,
   CONNECT_CSRF_COOKIE,
   CSRF_COOKIE,
+  CSRF_MAX_AGE_S,
   confirmPage,
   DASHBOARD_CSP,
   DASHBOARD_CSRF_COOKIE,
@@ -3908,7 +3909,7 @@ export const createApp = (deps: Deps): App => {
         "content-security-policy": DASHBOARD_CSP,
         "x-frame-options": "DENY",
         "referrer-policy": "same-origin",
-        "set-cookie": `${DASHBOARD_CSRF_COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict`,
+        "set-cookie": `${DASHBOARD_CSRF_COOKIE}=${token}; Path=/; Max-Age=${CSRF_MAX_AGE_S}; Secure; HttpOnly; SameSite=Strict`,
       },
     });
   };

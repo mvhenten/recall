@@ -19,7 +19,7 @@ import {
   walkNote,
 } from "../../src/transcript-plan";
 import { readTurns, type Turn } from "../../src/turns";
-import { api, settled } from "./api";
+import { ApiFailure, api, settled } from "./api";
 
 // How many windows in a row may come back with no prose before the reader stops and says so. A
 // transcript is mostly machinery, and a stretch of nothing else would otherwise be walked to the
@@ -56,6 +56,22 @@ const readWindow = (sessionId: string, file: string, from: number, through: numb
 
 const readSpans = (sessionId: string, file: string, since?: number) =>
   settled(api.GET("/v2/sessions/{sessionId}/spans", { params: { path: { sessionId }, query: { file, since } } }));
+
+// A follow refused for a lapsed sign-in reloads the page once, since only a fresh navigation goes
+// back through Access, and Access renews it silently while its own session lasts. It does not
+// reload over unsent text in the session's message box, because a reload throws the draft away.
+// The tab holds the marker until a read succeeds again, so a renewal refused again stops and says
+// so rather than looping.
+const RENEWED_KEY = "recall-follow-renewed";
+
+const renewOnce = (): boolean => {
+  if (sessionStorage.getItem(RENEWED_KEY) !== null) return false;
+  const draft = document.querySelector<HTMLTextAreaElement>("textarea[aria-label='Message to this session']");
+  if (draft !== null && draft.value.trim() !== "") return false;
+  sessionStorage.setItem(RENEWED_KEY, "1");
+  window.location.reload();
+  return true;
+};
 
 // How near the foot of the box counts as being at the foot. A reader watching the bottom is
 // carried along; a reader who has scrolled back is left exactly where they are.
@@ -189,6 +205,7 @@ export const useTranscript = (sessionId: string, file: string, box: React.RefObj
         const window = followedRecords(reach.spans, place.at, TRANSCRIPT_STEP_BYTES);
         const text = window.through > window.from ? await readWindow(sessionId, file, window.from, window.through) : "";
         if (stopped) return;
+        sessionStorage.removeItem(RENEWED_KEY);
         misses = 0;
         place.at = window.through;
         place.bytes += window.bytes;
@@ -223,8 +240,10 @@ export const useTranscript = (sessionId: string, file: string, box: React.RefObj
           return;
         }
       } catch (error) {
+        const signedOut = error instanceof ApiFailure && error.status === 401;
+        if (signedOut && renewOnce()) return;
         misses += 1;
-        if (misses >= FOLLOW_TRIES) {
+        if (signedOut || misses >= FOLLOW_TRIES) {
           stopped = true;
           const why = error instanceof Error ? error.message : String(error);
           setState((now) => ({
