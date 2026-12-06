@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import type { components } from "../typespec/generated/paths";
 import { parseSessionId } from "./model";
 
 // A message is a ping that is relevant now. It goes to the sockets attached when it is sent and to
@@ -18,6 +19,8 @@ export const MAX_BODY_BYTES = 32_768;
 export const TAKER_WINDOW_MS = 10_000;
 
 export const DEVICE_HEADER = "x-recall-device-id";
+export const SOCKET_PROTOCOL_HEADER = "sec-websocket-protocol";
+const WORK_TAG = "work";
 
 // What the daemon declares on the upgrade: it reads a message's kind, so an order written into one
 // of its sessions stays with that one. A socket that declares nothing predates orders and would
@@ -240,21 +243,36 @@ export class Mailbox extends DurableObject {
   // and this socket was not there for it.
   async fetch(request: Request): Promise<Response> {
     const deviceId = request.headers.get(DEVICE_HEADER) ?? "";
-    if (deviceId === "") return new Response("the mailbox only answers the listen upgrade", { status: 400 });
-    const orders = request.headers.get(ORDERS_HEADER) === ORDERS;
+    const protocol = request.headers.get(SOCKET_PROTOCOL_HEADER);
+    if (deviceId === "" && protocol === null) {
+      return new Response("the mailbox only answers the listen upgrade", { status: 400 });
+    }
     const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1]);
-    pair[1].serializeAttachment({ deviceId, orders } satisfies Attachment);
-    return new Response(null, { status: 101, webSocket: pair[0] });
+    this.ctx.acceptWebSocket(pair[1], protocol === null ? [] : [WORK_TAG]);
+    if (protocol === null) {
+      const orders = request.headers.get(ORDERS_HEADER) === ORDERS;
+      pair[1].serializeAttachment({ deviceId, orders } satisfies Attachment);
+    }
+    return new Response(null, {
+      status: 101,
+      webSocket: pair[0],
+      headers: protocol === null ? undefined : { [SOCKET_PROTOCOL_HEADER]: protocol },
+    });
   }
 
   // Only a receipt is read, and only by the send it quotes. A frame that is not one is ignored
   // exactly as one quoting a claim no send is waiting on is: a daemon from before orders answers
   // news with an ack, and a socket closed over that would reconnect into the same ack forever.
-  async webSocketMessage(_socket: WebSocket, received: string | ArrayBuffer): Promise<void> {
+  async webSocketMessage(socket: WebSocket, received: string | ArrayBuffer): Promise<void> {
+    if (attached(socket) === null) return;
     const receipt = typeof received === "string" ? parseReceipt(received) : null;
     if (receipt === null) return;
     this.settle(receipt);
+  }
+
+  async publishWorkChanged(change: Omit<components["schemas"]["WorkChanged"], "event">): Promise<void> {
+    const frame = JSON.stringify({ event: "WorkChanged", ...change });
+    for (const socket of this.ctx.getWebSockets(WORK_TAG)) deliver(socket, frame);
   }
 
   // Closes the sockets of a device that is no longer signed in, which the revocation itself calls
