@@ -26,6 +26,16 @@ export const stallReasons = {
   NoMovement: "No movement",
 };
 
+// What a card shows as its stall: its next one once that deadline has passed while the board stayed
+// open, so a stall shows without a read, or else the server's. The server only advertises a next
+// stall that outranks the current one, so a passed one always wins.
+export const shownStall = ({ stall, nextStall }: WorkCardData, now = Date.now()) =>
+  nextStall.kind === "At" && Date.parse(nextStall.at) <= now
+    ? { reason: nextStall.reason, since: nextStall.at }
+    : stall.reason !== "None"
+      ? stall
+      : undefined;
+
 export const states = {
   Open: { label: "Open", color: "--pm-state-open" },
   Blocked: { label: "Blocked", color: "--pm-state-blocked" },
@@ -73,7 +83,7 @@ const CardDetail = ({
   titleOf: (itemId: string) => string | undefined;
   onOpen: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => {
-  const { item, stall, references, openQuestions, memberships, lastMovementAt } = card;
+  const { item, references, openQuestions, memberships, lastMovementAt } = card;
   const parent =
     item.kind === "Task"
       ? item.parentItemId
@@ -81,10 +91,11 @@ const CardDetail = ({
         ? item.parent.epicItemId
         : undefined;
   const now = Date.now();
+  const stall = shownStall(card, now);
 
   return (
     <div className="grid gap-1 border-t pt-2 text-xs text-muted-foreground wrap-anywhere">
-      {stall.reason !== "None" && (
+      {stall && (
         <p>
           {stallReasons[stall.reason]} · {age(Date.parse(stall.since), now)}
         </p>
@@ -159,7 +170,7 @@ export const WorkCard = ({
   error?: string;
   move: MoveCard;
 }) => {
-  const { item, stall, rollup } = card;
+  const { item, rollup } = card;
   const owner =
     item.kind === "Story"
       ? item.direction.kind === "None"
@@ -175,7 +186,10 @@ export const WorkCard = ({
   const [detail, setDetail] = useState(false);
   const detailId = useId();
   const membership = card.memberships.find((member) => member.projectId === projectId);
-  const remove = useMutation({ mutationFn: removeProjectItem });
+  const remove = useMutation({
+    mutationFn: removeProjectItem,
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
+  });
   const face = useRef<HTMLAnchorElement>(null);
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (face.current && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
@@ -207,7 +221,7 @@ export const WorkCard = ({
       >
         <div className="flex flex-wrap gap-1.5 pr-8">
           <WorkKind kind={item.kind} />
-          {stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
+          {shownStall(card) && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
           {item.state.state === "Blocked" && <WorkTag color="--pm-state-blocked">Blocked</WorkTag>}
         </div>
         <h3 className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">{item.title}</h3>

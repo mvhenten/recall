@@ -62,6 +62,7 @@ const References = ({
           params: { path: { itemId, referenceId } },
         }),
       ),
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
   });
   return (
     <Section title="References">
@@ -283,7 +284,10 @@ const ItemContent = ({
   projects: ProjectsRead;
   titleOf: (id: string) => string | undefined;
 }) => {
-  const remove = useMutation({ mutationFn: removeProjectItem });
+  const remove = useMutation({
+    mutationFn: removeProjectItem,
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
+  });
   const { item, sessions, memberships, ancestors, links, waitingOn, openQuestions, rollup, stall } = detail;
   const statement =
     item.kind === "Task" ? item.definitionOfDone : item.kind === "Story" ? item.outcome : item.endCondition;

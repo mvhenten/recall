@@ -38,7 +38,13 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
   const [draft, setDraft] = useState(value);
   const form = useRef<HTMLFormElement>(null);
   const signedOut = useSignedOut();
-  const write = useMutation({ mutationFn: original.save });
+  const write = useMutation({
+    mutationFn: ({ value }: { value: string; restoreFocus: boolean }) => original.save(value),
+    onSuccess: (_data, { restoreFocus }, _result, { client }) => {
+      close(restoreFocus && !!form.current?.contains(document.activeElement));
+      return client.invalidateQueries({ queryKey: ["pm", "work-board"] });
+    },
+  });
 
   useLayoutEffect(() => {
     form.current?.querySelector<HTMLElement>("input, textarea, select")?.focus({ preventScroll: true });
@@ -49,9 +55,7 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
     if (draft === original.value) {
       close(restoreFocus);
     } else if (draft.trim()) {
-      write.mutate(draft, {
-        onSuccess: () => close(restoreFocus && !!form.current?.contains(document.activeElement)),
-      });
+      write.mutate({ value: draft, restoreFocus });
     }
   };
 
@@ -65,7 +69,8 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
         submit(true);
       }}
       onBlur={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget) || (write.isError && draft === write.variables)) return;
+        if (event.currentTarget.contains(event.relatedTarget) || (write.isError && draft === write.variables?.value))
+          return;
         submit(false);
       }}
       onKeyDown={(event) => {
@@ -228,7 +233,10 @@ const ReasonAction = ({
   const [open, setOpen] = useState(false);
   const write = useMutation({
     mutationFn: (reason: string) => send({ to, reason }),
-    onSuccess: () => setOpen(false),
+    onSuccess: (_data, _variables, _result, { client }) => {
+      setOpen(false);
+      return client.invalidateQueries({ queryKey: ["pm", "work-board"] });
+    },
   });
   if (!available && !open) return null;
   return (
@@ -277,7 +285,10 @@ export const ItemTransitions = ({ item, editing }: { item: Schemas["Item"]; edit
         body: transition,
       }),
     );
-  const write = useMutation({ mutationFn: send });
+  const write = useMutation({
+    mutationFn: send,
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
+  });
   const state = item.state.state;
 
   const busy = signedOut || write.isPending || editing.field !== null;
@@ -321,6 +332,7 @@ export const ItemNote = ({ item, ownsItem }: { item: Schemas["Item"]; ownsItem: 
           body: { kind: selected, text },
         }),
       ),
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
   });
   return (
     <>
