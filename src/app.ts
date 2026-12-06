@@ -356,7 +356,6 @@ import {
   shareCount,
   shareCountsFor,
   sharesFor,
-  startCursor,
   type TrimVersion,
   tagsOfMemories,
   textCandidates,
@@ -2683,13 +2682,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         const input = parseListArgs(args.value);
         if (!input.ok) return refused(input.error);
         const sort = "newest";
-        const page = await listMemories(
-          db,
-          userId,
-          { ...input.value, types: [], cursor: "", sort },
-          startCursor(memoryCursorDirection(sort)),
-        );
-        return document(page.memories);
+        const cursor = decodeCursor(input.value.cursor, memoryCursorDirection(sort));
+        if (!cursor) return refused("cursor is malformed; pass the nextCursor of a previous page");
+        const page = await listMemories(db, userId, { ...input.value, types: [], sort }, cursor);
+        return document({ memories: page.memories, nextCursor: page.nextCursor });
       }
       if (call.name === "recall_save") {
         const input = parseSaveArgs(args.value);

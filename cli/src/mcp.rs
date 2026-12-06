@@ -84,6 +84,8 @@ pub struct ListParams {
     pub since: Option<String>,
     /// At most this many, newest first (default 20).
     pub limit: Option<u32>,
+    /// The nextCursor of the previous page.
+    pub cursor: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -704,7 +706,7 @@ impl Recall {
 
     #[tool(
         name = "recall_list",
-        description = "List memories, newest created first. Covers every memory unless tags is given. Use recall_search to find memories by topic."
+        description = "List memories, newest created first. Covers every memory unless tags is given. Use recall_search to find memories by topic. Returns {memories, nextCursor}. Pass nextCursor for the next page with the same tags, since and limit as the first call; an empty nextCursor ends the list."
     )]
     async fn list(&self, Parameters(params): Parameters<ListParams>) -> Result<String, String> {
         blocking(move || {
@@ -713,8 +715,13 @@ impl Recall {
                     .ok_or_else(|| anyhow::anyhow!("since {value} is neither epoch ms nor ISO 8601"))?,
                 None => 0,
             };
-            let page = client()?.list(&params.tags.unwrap_or_default(), since, "", params.limit.unwrap_or(20))?;
-            to_json(&page.memories)
+            let page = client()?.list(
+                &params.tags.unwrap_or_default(),
+                since,
+                params.cursor.as_deref().unwrap_or(""),
+                params.limit.unwrap_or(20),
+            )?;
+            to_json(&page)
         })
         .await
     }

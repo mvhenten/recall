@@ -391,7 +391,7 @@ describe("what the connector endpoint refuses", () => {
 
 describe("the connector's tools", () => {
   it("saves, reads, edits, lists, searches and deletes a memory", async () => {
-    const { mcp } = await signedIn();
+    const { h, mcp } = await signedIn();
     const saved = await mcp.json("recall_save", {
       name: "indent-style",
       description: "how the user wants code indented",
@@ -410,8 +410,10 @@ describe("the connector's tools", () => {
     expect(edited).toMatchObject({ name: "indent-style", created: false });
     expect(await mcp.tool("recall_get", { name: "indent-style" })).toContain("Tabs after all.");
 
-    const listed = (await mcp.json("recall_list")) as Array<{ name: string }>;
-    expect(listed.map((memory) => memory.name)).toEqual(["indent-style"]);
+    expect(await mcp.json("recall_list")).toEqual({
+      memories: [expect.objectContaining({ name: "indent-style" })],
+      nextCursor: "",
+    });
 
     const found = (await mcp.json("recall_search", { query: "indented" })) as {
       count: number;
@@ -421,6 +423,34 @@ describe("the connector's tools", () => {
     expect(found.results.map((hit) => hit.memory.memoryName)).toEqual(["indent-style"]);
     expect(found.count).toBe(1);
     expect(found.scopes).toContainEqual({ scope: "style", count: 1 });
+
+    h.advance(1);
+    await mcp.json("recall_save", {
+      name: "review-order",
+      description: "how to order reviews",
+      type: "feedback",
+      body: "Review behavior first.",
+    });
+    h.advance(1);
+    await mcp.json("recall_save", {
+      name: "line-length",
+      description: "how long lines should be",
+      type: "feedback",
+      body: "Wrap at 100 columns.",
+      tags: ["style"],
+    });
+
+    const filter = { tags: ["style"], limit: 1 };
+    const first = (await mcp.json("recall_list", filter)) as { memories: Array<{ name: string }>; nextCursor: string };
+    expect(first.memories.map((memory) => memory.name)).toEqual(["line-length"]);
+    expect(first.nextCursor).toMatch(/.+/);
+    expect(await mcp.json("recall_list", { ...filter, cursor: first.nextCursor })).toEqual({
+      memories: [expect.objectContaining({ name: "indent-style" })],
+      nextCursor: "",
+    });
+    await expect(mcp.tool("recall_list", { cursor: "not a cursor" })).rejects.toThrow(
+      "cursor is malformed; pass the nextCursor of a previous page",
+    );
 
     expect(await mcp.json("recall_delete", { name: "indent-style" })).toEqual({ deleted: "indent-style" });
   });
