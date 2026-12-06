@@ -9,6 +9,7 @@ import { Button } from "../components/ui/button";
 import { age, moment, plural } from "../format";
 import { cardsQuery } from "./work";
 import { referenceState, rollupText, stallReasons, states, type WorkColumn, WorkKind, WorkTag } from "./work-card";
+import { WorkItemActions } from "./work-item-actions";
 
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
 const referenceTypes = ["Implements", "Blocks", "Reviews", "Mentions"] as const;
@@ -415,6 +416,7 @@ export const WorkItemPanel = ({
           title={detail?.item.title ?? titleOf(itemId) ?? (item.error ? "Item unavailable" : "Loading item…")}
           headingRef={headingRef}
           headingId="work-item-title"
+          actions={detail && <WorkItemActions key={itemId} item={detail.item} />}
           className="mb-4"
         />
       </header>
