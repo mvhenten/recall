@@ -308,6 +308,7 @@ export const parseSessionSync = (body: unknown): Parsed<SessionInput> => {
       mode: MODE_IN[input.mode],
       permissionMode: input.permissionMode,
       pid: input.pid,
+      spineItem: input.spineItem,
     },
   };
 };

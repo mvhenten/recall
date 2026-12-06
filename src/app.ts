@@ -3080,9 +3080,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (request.method === "PUT") {
       const input = parseSessionSync(await readJson(request));
       if (!input.ok) return error(400, input.error);
-      const seq = await putSession(db, caller, sessionId.value, input.value, deps.now());
-      await publishSeatChange(env, caller.userId, seq);
-      return new Response(null, { status: 204 });
+      return answerWork(env, caller, putSession(db, caller, sessionId.value, input.value, deps.now()), 204);
     }
     if (request.method !== "DELETE") return error(405, "method not allowed");
     await closeSession(bucket, db, caller.userId, sessionId.value);
@@ -3280,7 +3278,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (write.change !== null) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
-    return json(write.value, status);
+    return status === 204 ? new Response(null, { status }) : json(write.value, status);
   };
 
   const workColumns = async (

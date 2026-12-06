@@ -16,6 +16,7 @@ import {
   workItemColumns,
   workItems,
   workOwners,
+  workSessionBindings,
   workSessionCredentials,
   workStoryEpics,
   workTaskParents,
@@ -256,10 +257,12 @@ const setStoryParent = (tx: TenantTx, key: ItemKey, epicItemId: string | null): 
 type Actor = { party: ResolvedParty; asDriver: boolean; sessionId?: string };
 type Edit = Pick<components["schemas"]["EditEntry"], "field" | "oldValue" | "newValue">;
 type Transition = Pick<components["schemas"]["TransitionEntry"], "from" | "to">;
+type Binding = Pick<components["schemas"]["BindEntry"], "sessionId" | "became">;
 type TimelineWrite =
   | { entry: "Edit"; detail: Edit }
   | { entry: "Transition"; detail: Transition }
-  | { entry: "Assignment"; detail: { from: null; to: ItemAssignment } };
+  | { entry: "Assignment"; detail: { from: null; to: ItemAssignment } }
+  | { entry: "Bind"; detail: Binding };
 
 const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, entries: TimelineWrite[]): void => {
   const sessionLabel = actor.party.partyKind === "session" ? undefined : actor.sessionId;
@@ -304,6 +307,51 @@ export const newId = (prefix: string): string => {
 };
 
 const done = (item: ItemRow): boolean => item.state === "DoneMet" || item.state === "DoneDropped";
+
+export const settleBinding = (
+  tx: TenantTx,
+  { userId }: Caller,
+  sessionId: string,
+  spineItem: string,
+  now: number,
+): string[] | null => {
+  const settled = tx
+    .select({ sessionId: workSessionBindings.sessionId })
+    .from(workSessionBindings)
+    .where(and(eq(workSessionBindings.userId, userId), eq(workSessionBindings.sessionId, sessionId)))
+    .get();
+  if (settled !== undefined) return null;
+
+  const itemId = spineItem.slice(spineItem.lastIndexOf("/") + 1);
+  const key = { userId, itemId };
+  const item = readItem(tx, key);
+  let outcome: (typeof workSessionBindings.$inferInsert)["outcome"] = "Bound";
+  if (item === undefined) {
+    outcome = "Unknown";
+  } else if (done(item)) {
+    outcome = "Done";
+  } else if (item.state === "Open") {
+    if (item.kind === "Story" && item.foremanId === null) {
+      outcome = "Foreman";
+      tx.insert(workForemen).values({ ...key, sessionId }).run();
+    } else if (item.kind !== "Story" && item.owner === null) {
+      outcome = "Owner";
+      tx.insert(workOwners).values({ ...key, partyKind: "session", partyId: sessionId }).run();
+    }
+  }
+
+  tx.insert(workSessionBindings).values({ ...key, sessionId, outcome, boundAt: now }).run();
+  if (outcome === "Unknown" || outcome === "Done") return [];
+
+  tx.update(workItems)
+    .set({ itemVersion: sql`${workItems.itemVersion} + 1`, lastMovementAt: now })
+    .where(forItem(workItems, key))
+    .run();
+  appendTimeline(tx, key, { party: { partyKind: "session", partyId: sessionId }, asDriver: false }, now, [
+    { entry: "Bind", detail: { sessionId, became: outcome } },
+  ]);
+  return [itemId];
+};
 
 const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: string, allowDone = false) => {
   const item = readItem(tx, key);

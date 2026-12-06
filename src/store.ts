@@ -146,11 +146,11 @@ import {
   webhookDeliveries,
   webhooks as webhooksTable,
 } from "./schema/tenant";
-import { workForemen, workItems, workOwners } from "./schema/work";
+import { workForemen, workItems, workOwners, workSessionCredentials } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
-import { bumpWorkChangeSeq, checkDriver, recordHarnessEvidence, resolveParty } from "./work";
+import { bumpWorkChangeSeq, checkDriver, recordHarnessEvidence, resolveParty, settleBinding, type WorkWrite } from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -535,15 +535,33 @@ const expireSessions = (db: TenantTx, userId: string, now: number): void => {
     .run();
 };
 
-export const putSession = async (
+export const putSession = (
   db: TenantDb,
   caller: Caller,
   sessionId: string,
   input: SessionInput,
   now: number,
-): Promise<number | undefined> =>
+): WorkWrite<null> =>
   db.transaction((tx) => {
-    expireSessions(tx, caller.userId, now);
+    const { userId, via } = caller;
+    if (
+      via.kind !== "dashboard" &&
+      tx
+        .select({ sessionId: sessionHistory.sessionId })
+        .from(sessionHistory)
+        .where(and(eq(sessionHistory.userId, userId), eq(sessionHistory.sessionId, sessionId)))
+        .get() === undefined
+    ) {
+      tx.insert(workSessionCredentials)
+        .values({
+          userId,
+          sessionId,
+          viaKind: via.kind,
+          credentialId: via.kind === "connector" ? via.signInId : caller.deviceId,
+        })
+        .run();
+    }
+    expireSessions(tx, userId, now);
     tx.insert(sessions)
       .values({
         userId: caller.userId,
@@ -597,7 +615,13 @@ export const putSession = async (
         ${sessions.focusLatest}, ${sessions.mode}, ${sessions.agentName}
       FROM ${sessions}
       WHERE ${sessions.userId} = ${caller.userId} AND ${sessions.sessionId} = ${sessionId}`);
-    return recordHarnessEvidence(tx, caller, sessionId);
+    const { spineItem } = input;
+    const items =
+      spineItem !== undefined && resolveParty(tx, caller, sessionId).partyKind === "session"
+        ? settleBinding(tx, caller, sessionId, spineItem, now)
+        : null;
+    const seq = recordHarnessEvidence(tx, caller, sessionId) ?? (items === null ? undefined : bumpWorkChangeSeq(tx, userId));
+    return { ok: true, value: null, change: seq === undefined ? null : { seq, items: items ?? [], threads: [] } };
   });
 
 // RETURNING is what counts the rows a delete reached, which a Durable Object's SQLite does not

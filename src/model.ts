@@ -145,6 +145,7 @@ export interface SessionInput {
   mode: SessionMode;
   permissionMode: string;
   pid: number;
+  spineItem?: string;
 }
 
 export interface Session extends SessionInput {
