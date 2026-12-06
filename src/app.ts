@@ -87,7 +87,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import { type InboxChange, type InboxPage, type InboxResult, inboxRefusal, parseInboxThread } from "./inbox";
+import { type InboxMessage, type InboxPage, type InboxResult, parseInboxThread } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -284,6 +284,7 @@ import {
   type PendingDeletion,
   postBoardMessage,
   postInbox,
+  purgeInbox,
   putSession,
   type ReviewOutcome,
   type ReviewTarget,
@@ -884,33 +885,23 @@ const attemptDelivery = async (
     attemptedAt: now,
   });
 
-const inboxResponse = async <T extends object>(
-  env: TenantEnv,
-  caller: Caller,
-  result: InboxResult<T & { change?: InboxChange }>,
-  status = 200,
-): Promise<Response> => {
-  const change = result.value?.change;
-  if (change) await mailboxFor(env, caller.userId).publishWorkChanged(change);
-  if (!result.ok) return error(result.status, result.error);
-  const { change: _, ...value } = result.value;
-  return json(value, status);
-};
+const inboxResponse = <T>(result: InboxResult<T>, status = 200): Response =>
+  result.ok ? json(result.value, status) : error(result.status, result.error);
 
 // Every reply to a question with a wake address sends one signed delivery per registered webhook.
 // The reply commits first, so a failed delivery stays in the delivery log without failing the post.
-const postToInbox = async (env: TenantEnv, caller: Caller, input: unknown, now: number): Promise<Response> => {
+const postToInbox = async (
+  env: TenantEnv,
+  caller: Caller,
+  input: unknown,
+  now: number,
+): Promise<InboxResult<{ message: InboxMessage }>> => {
   const db = env.DB;
   const { userId } = caller;
   const posted = await postInbox(db, caller, input, now);
-  if (!posted.ok) return inboxResponse(env, caller, posted);
+  if (!posted.ok) return posted;
   const { message, question, change } = posted.value;
-  const response = await inboxResponse(
-    env,
-    caller,
-    { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message), change } },
-    201,
-  );
+  if (change) await mailboxFor(env, caller.userId).publishWorkChanged(change);
   if (question && question.sessionId !== null) {
     const payload: AnswerPosted = {
       type: "answer.posted",
@@ -924,7 +915,7 @@ const postToInbox = async (env: TenantEnv, caller: Caller, input: unknown, now: 
       ),
     );
   }
-  return response;
+  return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
 };
 
 export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
@@ -1047,6 +1038,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     rest: readonly string[],
   ): Promise<Response> => {
     const now = deps.now();
+    const purged = purgeInbox(env.DB, caller.userId, now);
+    if (purged) await mailboxFor(env, caller.userId).publishWorkChanged(purged);
     if (rest.length === 1 && rest[0] === "withdraw" && segment !== undefined && /^\d+$/.test(segment)) {
       if (request.method !== "POST") return error(405, "method not allowed");
       const id = parseInboxThread({ id: Number(segment) });
@@ -1054,30 +1047,24 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
       if (!context.success) return error(400, context.error.message);
       const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
-      if (!withdrawn.ok) return inboxResponse(env, caller, withdrawn);
+      if (!withdrawn.ok) return inboxResponse(withdrawn);
       const { message, change } = withdrawn.value;
-      return inboxResponse(env, caller, {
-        ok: true,
-        value: { ...(await inboxMessageOf(env.ACCOUNT, message)), change },
-      });
+      if (change) await mailboxFor(env, caller.userId).publishWorkChanged(change);
+      return json(await inboxMessageOf(env.ACCOUNT, message));
     }
     if (rest.length) return error(404, "not found");
     if (segment === "read") {
       return request.method === "POST"
-        ? inboxResponse(env, caller, await markInboxRead(env.DB, caller.userId, await readJson(request), now))
+        ? inboxResponse(await markInboxRead(env.DB, caller.userId, await readJson(request), now))
         : error(405, "method not allowed");
     }
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      return inboxResponse(
-        env,
-        caller,
-        await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }, now),
-      );
+      return inboxResponse(await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }));
     }
     if (request.method === "POST") {
-      return postToInbox(env, caller, await readJson(request), now);
+      return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
     }
     if (request.method !== "GET") return error(405, "method not allowed");
     const query: Record<string, unknown> = {};
@@ -1087,7 +1074,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       query[key] = Number(raw);
     }
-    return inboxResponse(env, caller, await unreadInbox(env.DB, caller.userId, query, now));
+    return inboxResponse(await unreadInbox(env.DB, caller.userId, query));
   };
 
   // Where a client registers to be told of an answer, reads what was sent and sends a failed
@@ -4141,7 +4128,11 @@ export const createApp = (deps: Deps): App => {
                     handed(),
                   );
                   if (response.ok) return { ok: true, value: await response.json<InboxPage>() };
-                  return inboxRefusal(400, (await response.json<{ error: string }>()).error);
+                  return {
+                    ok: false,
+                    status: response.status,
+                    error: (await response.json<{ error: string }>()).error,
+                  };
                 },
                 request.signal,
                 deps.now,

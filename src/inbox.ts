@@ -43,14 +43,13 @@ export interface InboxPage {
 }
 
 type InboxStatus = 400 | 403 | 404 | 409 | 429;
-export type InboxResult<T> =
+export type InboxResult<T, Status extends number = InboxStatus> =
   | { ok: true; value: T }
-  | { ok: false; status: InboxStatus; error: string; value?: { change: InboxChange } };
-export const inboxRefusal = (status: InboxStatus, error: string, change?: InboxChange): InboxResult<never> => ({
+  | { ok: false; status: Status; error: string };
+export const inboxRefusal = (status: InboxStatus, error: string): InboxResult<never> => ({
   ok: false,
   status,
   error,
-  ...(change && { value: { change } }),
 });
 
 export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
