@@ -1,14 +1,26 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
-import type { ReactNode, Ref } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { api, type Schemas, settled } from "../api";
-import { Eyebrow, Loading, PageHeader, Problem } from "../components/parts";
+import { Eyebrow, Loading, Problem } from "../components/parts";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { age, moment, plural } from "../format";
+import { sessionList } from "../session-queries";
 import { cardsQuery } from "./work";
-import { referenceState, rollupText, stallReasons, states, type WorkColumn, WorkKind, WorkTag } from "./work-card";
+import {
+  canMoveTo,
+  referenceState,
+  rollupText,
+  stallReasons,
+  states,
+  type WorkColumn,
+  WorkKind,
+  WorkTag,
+} from "./work-card";
+
+import { InlineEdit, type ItemEditing, ItemNote, ItemTransitions, patchItem, WriteProblem } from "./work-item-edits";
 
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
 const referenceTypes = ["Implements", "Blocks", "Reviews", "Mentions"] as const;
@@ -94,7 +106,15 @@ const timelineText = (entry: Exclude<Schemas["TimelineEntry"], Schemas["NoteEntr
   }
 };
 
-const Timeline = ({ itemId, sessionName }: { itemId: string; sessionName: (id: string) => string }) => {
+const Timeline = ({
+  itemId,
+  sessionName,
+  composer,
+}: {
+  itemId: string;
+  sessionName: (id: string) => string;
+  composer: ReactNode;
+}) => {
   const timeline = useInfiniteQuery({
     queryKey: ["pm", "item", itemId, "timeline"],
     initialPageParam: "",
@@ -110,6 +130,7 @@ const Timeline = ({ itemId, sessionName }: { itemId: string; sessionName: (id: s
   const entries = timeline.data?.pages.flatMap((page) => page.entries) ?? [];
   return (
     <Section title="Timeline">
+      {composer}
       {timeline.isPending && (
         <p role="status" className="text-muted-foreground">
           Loading timeline…
@@ -216,7 +237,9 @@ const ItemContent = ({
   columns,
   projectId,
   titleOf,
+  editing,
 }: {
+  editing: ItemEditing;
   detail: Schemas["ItemDetail"];
   columns: WorkColumn[] | undefined;
   projectId: string;
@@ -237,6 +260,15 @@ const ItemContent = ({
   const you = item.kind !== "Story" && item.owner.kind === "Owned" && item.owner.owner.kind === "You";
   const ownerLabel = item.kind === "Story" ? "Foreman" : "Owner";
   const column = columns?.find(({ columnId }) => columnId === detail.column);
+  const targets = columns?.filter((target) => canMoveTo(detail, target)) ?? [];
+  const editable = item.state.state === "Open" || item.state.state === "Blocked";
+  const { itemId, itemVersion } = item;
+  const live = useQuery({ ...sessionList, enabled: editing.field === "owner" });
+  const assignees = (live.data?.sessions ?? []).map(({ sessionId, label, hostLabel }) => ({
+    value: `session:${sessionId}`,
+    label: [label || sessionId, hostLabel].filter(Boolean).join(" · "),
+  }));
+  if (item.kind !== "Story") assignees.unshift({ value: "you", label: "You" });
   const project = memberships.find(({ projectId: id }) => id === projectId);
   const referenceTitle = (id: string) =>
     ancestors.find(({ itemId }) => itemId === id)?.title ??
@@ -257,9 +289,29 @@ const ItemContent = ({
         </nav>
       )}
       <div className="grid gap-2">
-        <p className="whitespace-pre-wrap wrap-anywhere">
-          <span className="font-pm-label">{statements[item.kind]}.</span> {statement}
-        </p>
+        <div className="grid gap-1">
+          <span className="font-pm-label">{statements[item.kind]}</span>
+          <InlineEdit
+            editing={editing}
+            field="statement"
+            label={statements[item.kind]}
+            value={statement}
+            display={<span className="whitespace-pre-wrap">{statement}</span>}
+            editable={editable}
+            type="textarea"
+            maxLength={4000}
+            save={(value) =>
+              patchItem(
+                itemId,
+                item.kind === "Task"
+                  ? { kind: item.kind, itemVersion, definitionOfDone: value }
+                  : item.kind === "Story"
+                    ? { kind: item.kind, itemVersion, outcome: value }
+                    : { kind: item.kind, itemVersion, endCondition: value },
+              )
+            }
+          />
+        </div>
         {"reason" in item.state && (
           <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">
             {states[item.state.state].label} · {item.state.reason}
@@ -288,29 +340,99 @@ const ItemContent = ({
       </div>
       <dl className="grid gap-3 border-t pt-4 text-sm">
         {column && (
-          <div className="flex flex-wrap items-baseline gap-x-4">
+          <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-2">
             <dt className="text-muted-foreground">Status</dt>
-            <dd>{column.name}</dd>
+            <dd>
+              <InlineEdit
+                editing={editing}
+                field="status"
+                label="Status"
+                value={detail.column}
+                display={column.name}
+                editable={targets.length > 0}
+                options={[column, ...targets].map(({ columnId, name }) => ({ value: columnId, label: name }))}
+                save={(columnId) =>
+                  settled(
+                    api.PUT("/dashboard/api/v2/work/items/{itemId}/column", {
+                      params: { path: { itemId } },
+                      body: { columnId, itemVersion },
+                    }),
+                  )
+                }
+              />
+            </dd>
           </div>
         )}
-        <div className="flex flex-wrap items-baseline gap-x-4">
+        <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-2">
           <dt className="text-muted-foreground">{ownerLabel}</dt>
-          <dd>
-            {sessionId ? (
-              <SessionLink id={sessionId}>{sessionName(sessionId)}</SessionLink>
-            ) : you ? (
-              "You"
-            ) : (
-              "Unassigned"
+          <dd className="min-w-0">
+            {editing.field !== "owner" && sessionId && (
+              <>
+                <SessionLink id={sessionId}>{sessionName(sessionId)}</SessionLink>
+                {item.kind === "Story" && item.direction.kind === "Inactive" && " · Inactive"}{" "}
+              </>
             )}
-            {item.kind === "Story" && item.direction.kind === "Inactive" && " · Inactive"}
+            <InlineEdit
+              editing={editing}
+              field="owner"
+              label={ownerLabel}
+              value={sessionId ? `session:${sessionId}` : you ? "you" : ""}
+              display={
+                editable
+                  ? you
+                    ? "You"
+                    : sessionId
+                      ? "Transfer"
+                      : `Assign ${ownerLabel.toLowerCase()}`
+                  : you
+                    ? "You"
+                    : sessionId
+                      ? null
+                      : "Unassigned"
+              }
+              editable={editable}
+              options={assignees}
+              save={(value) =>
+                settled(
+                  api.PUT("/dashboard/api/v2/work/items/{itemId}/assignment", {
+                    params: { path: { itemId } },
+                    body: {
+                      assignment:
+                        item.kind === "Story"
+                          ? { kind: "Foreman", sessionId: value.slice("session:".length) }
+                          : {
+                              kind: "Owner",
+                              owner:
+                                value === "you"
+                                  ? { kind: "You" }
+                                  : { kind: "Session", sessionId: value.slice("session:".length) },
+                            },
+                    },
+                  }),
+                )
+              }
+            />
+            {editing.field === "owner" && live.isPending && <p role="status">Loading live sessions…</p>}
+            {editing.field === "owner" && live.error && <WriteProblem error={live.error} />}
+            {editing.field === "owner" && live.isSuccess && item.kind === "Story" && assignees.length === 0 && (
+              <p className="text-muted-foreground">No live sessions can be assigned as foreman.</p>
+            )}
           </dd>
         </div>
         {item.kind === "Epic" && (
-          <div className="flex flex-wrap items-baseline gap-x-4">
+          <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-2">
             <dt className="text-muted-foreground">Review date</dt>
             <dd>
-              <time dateTime={item.reviewAt}>{date.format(new Date(item.reviewAt))}</time>
+              <InlineEdit
+                editing={editing}
+                field="review"
+                label="Review date"
+                value={new Date(item.reviewAt).toISOString().slice(0, 10)}
+                display={<time dateTime={item.reviewAt}>{date.format(new Date(item.reviewAt))}</time>}
+                editable={editable}
+                type="date"
+                save={(value) => patchItem(itemId, { kind: "Epic", itemVersion, reviewAt: `${value}T00:00:00.000Z` })}
+              />
             </dd>
           </div>
         )}
@@ -354,7 +476,7 @@ const ItemContent = ({
         </Section>
       )}
       {item.kind !== "Task" && <Children item={item} rollup={rollup} columns={columns} />}
-      <Timeline itemId={item.itemId} sessionName={sessionName} />
+      <Timeline itemId={itemId} sessionName={sessionName} composer={<ItemNote item={item} ownsItem={you} />} />
     </>
   );
 };
@@ -380,7 +502,10 @@ export const WorkItemPanel = ({
       settled(api.GET("/dashboard/api/v2/work/items/{itemId}", { params: { path: { itemId } }, signal })),
   });
   const detail = item.data;
+  const [field, setField] = useState<ItemEditing["field"]>(null);
+  const editing = { field, setField };
   const state = detail && states[detail.item.state.state];
+  const title = detail?.item.title ?? titleOf(itemId) ?? (item.error ? "Item unavailable" : "Loading item…");
 
   return (
     <section id="work-item-panel" aria-labelledby="work-item-title" className="work-item-panel">
@@ -411,18 +536,31 @@ export const WorkItemPanel = ({
             <XIcon />
           </Button>
         </div>
-        <PageHeader
-          title={detail?.item.title ?? titleOf(itemId) ?? (item.error ? "Item unavailable" : "Loading item…")}
-          headingRef={headingRef}
-          headingId="work-item-title"
-          className="mb-4"
-        />
+        <div className="grid gap-2 pb-3">
+          <InlineEdit
+            headingRef={headingRef}
+            editing={editing}
+            field="title"
+            label="Title"
+            value={title}
+            display={title}
+            editable={detail?.item.state.state === "Open" || detail?.item.state.state === "Blocked"}
+            maxLength={200}
+            save={
+              detail &&
+              ((title) => patchItem(itemId, { kind: detail.item.kind, itemVersion: detail.item.itemVersion, title }))
+            }
+          />
+          {detail && <ItemTransitions item={detail.item} editing={editing} />}
+        </div>
       </header>
       <div key={itemId} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5">
         <div className="grid gap-5 pb-2">
           {item.isPending && <Loading />}
           {item.error && <Problem error={item.error} />}
-          {detail && <ItemContent detail={detail} columns={columns} projectId={projectId} titleOf={titleOf} />}
+          {detail && (
+            <ItemContent detail={detail} columns={columns} projectId={projectId} titleOf={titleOf} editing={editing} />
+          )}
         </div>
       </div>
     </section>
