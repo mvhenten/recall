@@ -582,6 +582,225 @@ pub enum ThreadBox {
     Archived,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
+#[value(rename_all = "PascalCase")]
+pub enum ItemLevel {
+    Epic,
+    Story,
+    Task,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
+#[value(rename_all = "PascalCase")]
+pub enum ItemState {
+    Open,
+    Blocked,
+    DoneMet,
+    DoneDropped,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
+#[serde(deny_unknown_fields)]
+pub struct ItemListQuery {
+    #[arg(long, value_enum)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<ItemLevel>,
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 2000))]
+    q: Option<String>,
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent: Option<String>,
+    #[arg(long, value_enum)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<ItemState>,
+    #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stalled: Option<bool>,
+    #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    questions: Option<bool>,
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<String>,
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 2048))]
+    cursor: Option<String>,
+    /// Session context. Item lists are account-wide.
+    #[arg(long)]
+    #[serde(skip_serializing)]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateItemRequest {
+    #[command(subcommand)]
+    item: ItemCreate,
+    #[arg(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    assignment: Option<ItemAssignment>,
+    /// Your session ID.
+    #[arg(long, global = true)]
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Subcommand)]
+#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
+enum ItemCreate {
+    Epic {
+        title: String,
+        #[arg(long)]
+        end_condition: String,
+        #[arg(long, help = "Review date and time with a UTC offset")]
+        review_at: String,
+    },
+    Story {
+        title: String,
+        #[arg(long)]
+        outcome: String,
+        #[arg(long, default_value = "", value_name = "EPIC_ID")]
+        parent: StoryParent,
+    },
+    Task {
+        title: String,
+        #[arg(long)]
+        definition_of_done: String,
+        #[arg(long = "parent", help = "Parent story or epic ID")]
+        parent_item_id: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum StoryParent {
+    None,
+    Epic { epic_item_id: String },
+}
+
+impl From<&str> for StoryParent {
+    fn from(id: &str) -> Self {
+        if id.is_empty() {
+            Self::None
+        } else {
+            Self::Epic {
+                epic_item_id: id.into(),
+            }
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum ItemAssignment {
+    Owner { owner: AssignmentOwner },
+    Foreman { session_id: String },
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum AssignmentOwner {
+    You,
+    Session { session_id: String },
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ItemTransition {
+    #[arg(value_name = "ITEM")]
+    #[serde(skip_serializing)]
+    item_id: String,
+    #[arg(value_enum)]
+    to: Transition,
+    #[arg(required_if_eq_any([("to", "block"), ("to", "drop")]))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    /// Your session ID.
+    #[arg(long)]
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
+enum Transition {
+    #[serde(rename = "Blocked")]
+    Block,
+    #[serde(rename = "Open")]
+    Unblock,
+    #[serde(rename = "DoneMet")]
+    Meet,
+    #[serde(rename = "DoneDropped")]
+    Drop,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
+#[value(rename_all = "PascalCase")]
+pub enum NoteKind {
+    Supervisor,
+    Choice,
+    #[value(skip)]
+    Decision,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NoteCreate {
+    #[arg(value_name = "ITEM")]
+    #[serde(skip_serializing)]
+    item_id: String,
+    #[arg(long, value_enum)]
+    kind: NoteKind,
+    #[arg(skip)]
+    pub text: String,
+    #[arg(value_name = "TEXT", num_args = 1..)]
+    #[serde(skip)]
+    pub words: Vec<String>,
+    /// Your session ID.
+    #[arg(long)]
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
+#[value(rename_all = "PascalCase")]
+pub enum ReferenceType {
+    Implements,
+    Blocks,
+    Reviews,
+    Mentions,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReferenceAdd {
+    #[arg(value_name = "ITEM")]
+    #[serde(skip_serializing)]
+    item_id: String,
+    #[arg(long = "type", value_enum)]
+    #[serde(rename = "type")]
+    reference_type: ReferenceType,
+    #[command(subcommand)]
+    target: ReferencePick,
+    /// Your session ID.
+    #[arg(long, global = true)]
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Subcommand)]
+#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
+enum ReferencePick {
+    Item { item_id: String },
+    Artifact { name: String },
+    Issue { url: String },
+    PullRequest { url: String },
+    Doc { url: String },
+    File { url: String },
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorkColumnsQuery {
@@ -1641,10 +1860,13 @@ impl DeviceLogin {
 }
 
 impl Client {
-    pub fn work_items(&self, filters: &[(&str, Option<&str>)]) -> Result<serde_json::Value> {
+    pub fn work_items(&self, query: &ItemListQuery) -> Result<serde_json::Value> {
+        let filters = serde_json::to_value(query)?;
         let pairs = filters
+            .as_object()
+            .expect("item filters serialize as an object")
             .iter()
-            .filter_map(|&(key, value)| value.map(|value| (key, value)));
+            .map(|(key, value)| (key, value.as_str().map_or_else(|| value.to_string(), str::to_owned)));
         let response = self
             .authed(self.agent.get(self.url("/v2/work/items")).query_pairs(pairs))
             .call()?;
@@ -1672,31 +1894,29 @@ impl Client {
         Ok(check(response, "reading a work brief")?.body_mut().read_json()?)
     }
 
-    pub fn work_write(
-        &self,
-        target: Option<(&str, &str)>,
-        session_id: Option<String>,
-        body: serde_json::Value,
-    ) -> Result<serde_json::Value> {
-        let path = match target {
-            Some((item, resource)) => format!("{}/{resource}", Self::work_item_path(item)),
-            None => "/v2/work/items".into(),
-        };
-        self.post_work(&path, session_id, body, "writing a work item")
+    pub fn create_item(&self, input: &CreateItemRequest) -> Result<serde_json::Value> {
+        let response = self
+            .authed(self.agent.post(self.url("/v2/work/items")))
+            .send_json(input)?;
+        Ok(check(response, "creating a work item")?.body_mut().read_json()?)
     }
 
-    fn post_work(
-        &self,
-        path: &str,
-        session_id: Option<String>,
-        mut body: serde_json::Value,
-        what: &str,
-    ) -> Result<serde_json::Value> {
-        if let Some(session_id) = session_id {
-            body["sessionId"] = session_id.into();
-        }
-        let response = self.authed(self.agent.post(self.url(path))).send_json(&body)?;
-        Ok(check(response, what)?.body_mut().read_json()?)
+    pub fn transition_item(&self, input: &ItemTransition) -> Result<serde_json::Value> {
+        let path = format!("{}/transitions", Self::work_item_path(&input.item_id));
+        let response = self.authed(self.agent.post(self.url(&path))).send_json(input)?;
+        Ok(check(response, "transitioning a work item")?.body_mut().read_json()?)
+    }
+
+    pub fn append_note(&self, input: &NoteCreate) -> Result<serde_json::Value> {
+        let path = format!("{}/notes", Self::work_item_path(&input.item_id));
+        let response = self.authed(self.agent.post(self.url(&path))).send_json(input)?;
+        Ok(check(response, "adding a work note")?.body_mut().read_json()?)
+    }
+
+    pub fn add_reference(&self, input: &ReferenceAdd) -> Result<serde_json::Value> {
+        let path = format!("{}/references", Self::work_item_path(&input.item_id));
+        let response = self.authed(self.agent.post(self.url(&path))).send_json(input)?;
+        Ok(check(response, "adding a work reference")?.body_mut().read_json()?)
     }
 
     pub fn list_board_columns(&self) -> Result<serde_json::Value> {
@@ -1738,13 +1958,22 @@ impl Client {
         Ok(check(response, "reading an inbox thread")?.body_mut().read_json()?)
     }
 
-    pub fn inbox_withdraw(&self, id: u64, session_id: Option<String>) -> Result<serde_json::Value> {
-        self.post_work(
-            &format!("/v2/inbox/{id}/withdraw"),
-            session_id,
-            serde_json::json!({}),
-            "withdrawing an inbox question",
-        )
+    pub fn inbox_withdraw(&self, input: &InboxThreadQuery) -> Result<serde_json::Value> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WithdrawContext<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            session_id: Option<&'a str>,
+        }
+        let path = format!("/v2/inbox/{}/withdraw", input.id);
+        let response = self
+            .authed(self.agent.post(self.url(&path)))
+            .send_json(WithdrawContext {
+                session_id: input.session_id.as_deref(),
+            })?;
+        Ok(check(response, "withdrawing an inbox question")?
+            .body_mut()
+            .read_json()?)
     }
 
     pub fn inbox_archive(&self, input: &ThreadArchive) -> Result<()> {

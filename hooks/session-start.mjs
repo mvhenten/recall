@@ -1,9 +1,7 @@
-import { StringDecoder } from "node:string_decoder";
 import { emit, firstLine, logRun, readInput, recall } from "./lib.mjs";
-import { messagingEnabled, readRecord, record, register } from "./messaging.mjs";
+import { messagingEnabled, record, register } from "./messaging.mjs";
 
 const TIMEOUT_MS = 3000;
-const PICKUP_BYTES = 32_768;
 const INSTALL_HINT = "recall CLI not found; install it from https://github.com/mvhenten/recall#install";
 
 const CRIB = [
@@ -60,7 +58,7 @@ function modeOf(result) {
 }
 
 function registerSession(input, repoTag) {
-  if (!input.session_id) return "no-session";
+  if (!input.session_id) return { state: "no-session" };
   const session = {
     cwd: input.cwd,
     repo: repoTag,
@@ -69,16 +67,16 @@ function registerSession(input, repoTag) {
   };
   try {
     if (messagingEnabled()) return register(input.session_id, session);
-    record(input.session_id, { state: "off" }, session);
-    return "off";
+    return record(input.session_id, { state: "off" }, session);
   } catch (error) {
     const state = { state: "failed", error: firstLine(error.message) };
     try {
-      record(input.session_id, state, session);
+      const { spineItem } = record(input.session_id, state, session);
+      return { state: `failed:${state.error}`, spineItem };
     } catch {
       // The registry is unwritable, so the hooks log is the only place left to say so.
+      return { state: `failed:${state.error}` };
     }
-    return `failed:${state.error}`;
   }
 }
 
@@ -96,9 +94,8 @@ function registerSession(input, repoTag) {
 async function run(input) {
   const repo = await recall(["repo"], { cwd: input.cwd, timeout: TIMEOUT_MS });
   const repoTag = repo.ok ? repo.stdout.trim() : "";
-  const messaging = registerSession(input, repoTag);
+  const { state: messaging, spineItem } = registerSession(input, repoTag);
   const listening = messaging === "registered";
-  const spineItem = input.session_id && readRecord(input.session_id)?.spineItem;
   const options = { cwd: input.cwd, timeout: TIMEOUT_MS };
   const work = [
     recall(["config", "get", "mode"], options),
@@ -118,12 +115,7 @@ async function run(input) {
   }
   const board = picked?.ok ? picked.stdout.trim() : "";
   const spine = brief?.ok ? brief.stdout.trim() : "";
-  const pickup = spine
-    ? new StringDecoder("utf8").write(
-        Buffer.from(board).subarray(0, Math.max(0, PICKUP_BYTES - Buffer.byteLength(spine) - 2)),
-      )
-    : board;
-  sessionContext([spine, pickup, context(mode, repoTag)].filter(Boolean).join("\n\n"));
+  sessionContext([spine, board, context(mode, repoTag)].filter(Boolean).join("\n\n"));
   const took = board === "" ? "" : ":board";
   const briefFailure = brief && !brief.ok ? `:brief-failed:${firstLine(brief.error)}` : "";
   return `crib:${mode}:${repoTag ? "repo" : "global"}:messaging:${messaging}${took}${briefFailure}`;

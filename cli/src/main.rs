@@ -22,7 +22,6 @@ use anyhow::{Context, Result, bail};
 use api::{Client, Memory, SaveBody};
 use clap::{ArgGroup, Parser, Subcommand};
 use jiff::Timestamp;
-use serde_json::json;
 use settings::{Mode, Settings};
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
@@ -133,97 +132,19 @@ fn print_inbox_message(message: &api::InboxMessage) {
 #[derive(Subcommand)]
 enum WorkCommand {
     /// List work items as JSON with optional filters.
-    Items {
-        #[arg(long, value_parser = ["Epic", "Story", "Task"])]
-        kind: Option<String>,
-        #[arg(long)]
-        q: Option<String>,
-        #[arg(long)]
-        parent: Option<String>,
-        #[arg(long, value_parser = ["Open", "Blocked", "DoneMet", "DoneDropped"])]
-        state: Option<String>,
-        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
-        stalled: Option<bool>,
-        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
-        questions: Option<bool>,
-        #[arg(long)]
-        project: Option<String>,
-        #[arg(long)]
-        cursor: Option<String>,
-    },
+    Items(api::ItemListQuery),
     /// Read an item as JSON by ID or dashboard URL.
     Item { item: String },
     /// Read the compiled Markdown brief by item ID or dashboard URL.
     Brief { item: String },
     /// Create an epic, story or task.
-    Create {
-        #[arg(long, global = true)]
-        session_id: Option<String>,
-        #[command(subcommand)]
-        item: WorkCreate,
-    },
+    Create(api::CreateItemRequest),
     /// Block, unblock, meet or drop an item.
-    Transition {
-        item: String,
-        #[arg(long, global = true)]
-        session_id: Option<String>,
-        #[command(subcommand)]
-        transition: WorkTransition,
-    },
+    Transition(api::ItemTransition),
     /// Append a note. Read text from stdin when omitted or -.
-    Note {
-        item: String,
-        #[arg(long, value_parser = ["Choice", "Supervisor"])]
-        kind: String,
-        #[arg(long)]
-        session_id: Option<String>,
-        #[arg(value_name = "TEXT", num_args = 1..)]
-        text: Vec<String>,
-    },
+    Note(api::NoteCreate),
     /// Add a typed reference to an item.
-    Link {
-        item: String,
-        target: String,
-        #[arg(long = "type", value_parser = ["Implements", "Blocks", "Reviews", "Mentions"])]
-        reference_type: String,
-        #[arg(long, value_parser = ["Item", "Artifact", "Issue", "PullRequest", "Doc", "File"])]
-        kind: String,
-        #[arg(long)]
-        session_id: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
-enum WorkCreate {
-    Epic {
-        title: String,
-        #[arg(long)]
-        end_condition: String,
-        #[arg(long, help = "Review date and time with a UTC offset")]
-        review_at: String,
-    },
-    Story {
-        title: String,
-        #[arg(long)]
-        outcome: String,
-        #[arg(long, help = "Parent epic ID")]
-        parent: Option<String>,
-    },
-    Task {
-        title: String,
-        #[arg(long)]
-        definition_of_done: String,
-        #[arg(long, help = "Parent story or epic ID")]
-        parent: String,
-    },
-}
-
-#[derive(Subcommand)]
-enum WorkTransition {
-    Block { reason: String },
-    Unblock,
-    Meet,
-    Drop { reason: String },
+    Link(api::ReferenceAdd),
 }
 
 #[derive(Subcommand)]
@@ -1280,29 +1201,7 @@ fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
 
 fn run_work(client: &Client, json: bool, action: WorkCommand) -> Result<()> {
     let result = match action {
-        WorkCommand::Items {
-            kind,
-            q,
-            parent,
-            state,
-            stalled,
-            questions,
-            project,
-            cursor,
-        } => {
-            let stalled = stalled.map(|value| value.to_string());
-            let questions = questions.map(|value| value.to_string());
-            client.work_items(&[
-                ("kind", kind.as_deref()),
-                ("q", q.as_deref()),
-                ("parent", parent.as_deref()),
-                ("state", state.as_deref()),
-                ("stalled", stalled.as_deref()),
-                ("questions", questions.as_deref()),
-                ("project", project.as_deref()),
-                ("cursor", cursor.as_deref()),
-            ])?
-        }
+        WorkCommand::Items(query) => client.work_items(&query)?,
         WorkCommand::Item { item } => client.work_item(&item)?,
         WorkCommand::Brief { item } => {
             let brief = client.work_brief(&item)?;
@@ -1312,74 +1211,13 @@ fn run_work(client: &Client, json: bool, action: WorkCommand) -> Result<()> {
             print!("{}", brief.text);
             return Ok(());
         }
-        WorkCommand::Create { session_id, item } => {
-            let item = match item {
-                WorkCreate::Epic {
-                    title,
-                    end_condition,
-                    review_at,
-                } => json!({ "kind": "Epic", "title": title, "endCondition": end_condition, "reviewAt": review_at }),
-                WorkCreate::Story { title, outcome, parent } => {
-                    let parent = match parent {
-                        Some(id) => json!({ "kind": "Epic", "epicItemId": id }),
-                        None => json!({ "kind": "None" }),
-                    };
-                    json!({ "kind": "Story", "title": title, "outcome": outcome, "parent": parent })
-                }
-                WorkCreate::Task {
-                    title,
-                    definition_of_done,
-                    parent,
-                } => {
-                    json!({ "kind": "Task", "title": title, "definitionOfDone": definition_of_done, "parentItemId": parent })
-                }
-            };
-            client.work_write(None, session_id, json!({ "item": item }))?
+        WorkCommand::Create(input) => client.create_item(&input)?,
+        WorkCommand::Transition(input) => client.transition_item(&input)?,
+        WorkCommand::Note(mut input) => {
+            input.text = message_body(&input.words)?;
+            client.append_note(&input)?
         }
-        WorkCommand::Transition {
-            item,
-            session_id,
-            transition,
-        } => {
-            let transition = match transition {
-                WorkTransition::Block { reason } => json!({ "to": "Blocked", "reason": reason }),
-                WorkTransition::Unblock => json!({ "to": "Open" }),
-                WorkTransition::Meet => json!({ "to": "DoneMet" }),
-                WorkTransition::Drop { reason } => json!({ "to": "DoneDropped", "reason": reason }),
-            };
-            client.work_write(Some((&item, "transitions")), session_id, transition)?
-        }
-        WorkCommand::Note {
-            item,
-            kind,
-            session_id,
-            text,
-        } => {
-            let text = message_body(&text)?;
-            client.work_write(
-                Some((&item, "notes")),
-                session_id,
-                json!({ "kind": kind, "text": text }),
-            )?
-        }
-        WorkCommand::Link {
-            item,
-            target,
-            reference_type,
-            kind,
-            session_id,
-        } => {
-            let target = match kind.as_str() {
-                "Item" => json!({ "kind": kind, "itemId": target }),
-                "Artifact" => json!({ "kind": kind, "name": target }),
-                _ => json!({ "kind": kind, "url": target }),
-            };
-            client.work_write(
-                Some((&item, "references")),
-                session_id,
-                json!({ "type": reference_type, "target": target }),
-            )?
-        }
+        WorkCommand::Link(input) => client.add_reference(&input)?,
     };
     print_json(&result)
 }
@@ -1602,7 +1440,7 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                 }
             }
             InboxCommand::Withdraw { id, session_id } => {
-                let withdrawn = client()?.inbox_withdraw(id, session_id)?;
+                let withdrawn = client()?.inbox_withdraw(&api::InboxThreadQuery { id, session_id })?;
                 if cli.json {
                     print_json(&withdrawn)?;
                 } else {
