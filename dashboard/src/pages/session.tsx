@@ -90,7 +90,7 @@ const Transcript = ({ sessionId, file, running }: { sessionId: string; file: str
       {state.followFailed ? (
         <Note tone="bad">
           {state.tail}{" "}
-          <Button variant="link" size="sm" onClick={state.retry}>
+          <Button variant="link" size="sm" onClick={state.retryFollow}>
             Try again
           </Button>
         </Note>
@@ -222,7 +222,12 @@ export const SessionPage = () => {
                 />
               </Card>
             ) : (
-              <Transcript key={file} sessionId={session.sessionId} file={file} running={session.running} />
+              <Transcript
+                key={`${session.sessionId}/${file}`}
+                sessionId={session.sessionId}
+                file={file}
+                running={session.running}
+              />
             )}
           </TabsContent>
           <TabsContent value="peeks">

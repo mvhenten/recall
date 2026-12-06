@@ -49,7 +49,7 @@ export class ApiFailure extends Error {
 
 api.use({
   onRequest({ request }) {
-    if (lapsed && request.method !== "GET") {
+    if (lapsed && request.method !== "GET" && !request.url.endsWith("/v2/memories/search")) {
       throw new ApiFailure(401, "Your sign-in expired, so nothing was sent. Sign in again, then send it.");
     }
     return request;
@@ -61,11 +61,14 @@ const problem = (error: unknown): string | null =>
     ? error.error
     : null;
 
-// A lapse is the login redirect, a 401, or a 403 that is not the API's own refusal: Access answers
-// that one with a page of its own rather than a problem. A 403 the API explains is a refusal of
-// the operation, and is shown as that operation's error.
+// A lapse is the login redirect, a 401, a 403 that is not the API's own refusal: Access answers
+// that one with a page of its own rather than a problem, or the Worker's refusal of a page token
+// that no longer matches its cookie, which only a reload mends. Any other 403 the API explains is a
+// refusal of the operation, and is shown as that operation's error.
 const lapseOf = (response: Response, said: string | null): boolean =>
-  response.type === "opaqueredirect" || response.status === 401 || (response.status === 403 && said === null);
+  response.type === "opaqueredirect" ||
+  response.status === 401 ||
+  (response.status === 403 && (said === null || response.headers.get("x-recall-csrf") === "stale"));
 
 // Every read and write goes through here: an answer the API refused is thrown with what it said,
 // so a page draws the refusal rather than a blank.

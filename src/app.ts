@@ -4045,7 +4045,9 @@ export const createApp = (deps: Deps): App => {
       !sameSecret(cookie, token) ||
       (!reading && request.headers.get("origin") !== url.origin)
     ) {
-      return error(403, `the request carries no ${CSRF_HEADER} matching the dashboard's; reload the dashboard`);
+      // Its own header, so the app tells this refusal, which only a reload mends, from an operation's.
+      const text = `the request carries no ${CSRF_HEADER} matching the dashboard's; reload the dashboard`;
+      return json({ error: text }, 403, { [CSRF_HEADER]: "stale" });
     }
     const caller: Caller = { userId, deviceId: DASHBOARD_DEVICE, name: email, host: DASHBOARD_DEVICE };
     const routed = new URL(`${path}${url.search}`, url.origin);

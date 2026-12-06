@@ -104,7 +104,7 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
       ),
     onSuccess: (_, one) => {
       // The address shown once goes with the share it opened.
-      if (minted?.shareId === one.shareId) setMinted(null);
+      setMinted((now) => (now?.shareId === one.shareId ? null : now));
       return refresh(one.mode === "link" ? "The link share is revoked." : `The share with ${one.address} is revoked.`);
     },
     onError: refused,

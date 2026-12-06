@@ -79,6 +79,7 @@ export interface Transcript {
   through: boolean;
   loadEarlier: () => Promise<void>;
   retry: () => void;
+  retryFollow: () => void;
   seenFoot: () => void;
 }
 
@@ -279,6 +280,7 @@ export const useTranscript = (
     through,
     loadEarlier,
     retry,
+    retryFollow: () => void follow.refetch(),
     seenFoot,
   };
 };
