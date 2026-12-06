@@ -198,9 +198,10 @@ const ownsOrDirects = (item: ItemRoles | undefined, party: ResolvedParty): boole
     ? party.partyKind === "session" && item.foremanId === party.partyId
     : item.owner?.kind === party.partyKind && item.owner.id === party.partyId);
 
-export const workAncestry = (userId: string, itemIds: string[]) => sql`
+export const workAncestry = (userId: string, itemIds: string[] | SQL) => sql`
   ancestors(item_id, ancestor_id, depth) AS (
-    SELECT item_id, item_id, 0 FROM ${workItems} WHERE user_id = ${userId} AND item_id IN ${jsonEach(itemIds)}
+    SELECT item_id, item_id, 0 FROM ${workItems} WHERE user_id = ${userId}
+      AND item_id IN ${Array.isArray(itemIds) ? jsonEach(itemIds) : itemIds}
     UNION ALL
     SELECT ancestors.item_id, tasks.parent_item_id, ancestors.depth + 1
     FROM ancestors JOIN ${workTaskParents} AS tasks ON tasks.item_id = ancestors.ancestor_id
