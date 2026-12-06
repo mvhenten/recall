@@ -1,14 +1,15 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { api, type Schemas, settled } from "../api";
-import { Eyebrow, Loading, PageHeader, Problem } from "../components/parts";
+import { Eyebrow, Loading, Note, PageHeader, Problem } from "../components/parts";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { age, moment, plural } from "../format";
 import { cardsQuery } from "./work";
 import { referenceState, rollupText, stallReasons, states, type WorkColumn, WorkKind, WorkTag } from "./work-card";
+import { AddToProjectButton, MembershipChip, type ProjectsRead, removeProjectItem } from "./work-membership";
 
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
 const referenceTypes = ["Implements", "Blocks", "Reviews", "Mentions"] as const;
@@ -215,13 +216,16 @@ const ItemContent = ({
   detail,
   columns,
   projectId,
+  projects,
   titleOf,
 }: {
   detail: Schemas["ItemDetail"];
   columns: WorkColumn[] | undefined;
   projectId: string;
+  projects: ProjectsRead;
   titleOf: (id: string) => string | undefined;
 }) => {
+  const remove = useMutation({ mutationFn: removeProjectItem });
   const { item, sessions, memberships, ancestors, links, waitingOn, openQuestions, rollup, stall } = detail;
   const statement =
     item.kind === "Task" ? item.definitionOfDone : item.kind === "Story" ? item.outcome : item.endCondition;
@@ -329,23 +333,35 @@ const ItemContent = ({
         </Section>
       )}
       <Section title="Projects">
-        <ul className="flex flex-wrap gap-2">
-          {memberships.map((membership) => (
-            <li key={membership.projectId} className="rounded-pm-sm border px-3 py-1 text-sm">
-              {membership.name}
-              {membership.state === "Archived" && " · Archived"}
-              {membership.kind === "Inherited" && (
-                <>
-                  {" "}
-                  · via{" "}
-                  <ItemLink id={membership.ancestorItemId}>
-                    {referenceTitle(membership.ancestorItemId) ?? "Ancestor"}
-                  </ItemLink>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
+        {memberships.length > 0 && (
+          <ul className="grid gap-2">
+            {memberships.map((membership) => (
+              <li key={membership.projectId} className="grid gap-1">
+                <div className="flex items-center gap-1 text-sm">
+                  <MembershipChip membership={membership} titleOf={referenceTitle} />
+                  {membership.kind === "Direct" && membership.state === "Open" && (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="shrink-0 max-sm:size-11"
+                      aria-label={`Remove from ${membership.name}`}
+                      disabled={remove.isPending}
+                      onClick={() => remove.mutate({ itemId: item.itemId, projectId: membership.projectId })}
+                    >
+                      <XIcon />
+                    </Button>
+                  )}
+                </div>
+                {remove.variables?.projectId === membership.projectId && remove.error && (
+                  <div role="alert">
+                    <Note tone="bad">{remove.error.message}</Note>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <AddToProjectButton card={detail} projects={projects} titleOf={referenceTitle} />
       </Section>
       {links.length > 0 && <References links={links} titleOf={referenceTitle} />}
       {openQuestions > 0 && (
@@ -362,6 +378,7 @@ const ItemContent = ({
 export const WorkItemPanel = ({
   itemId,
   projectId,
+  projects,
   columns,
   titleOf,
   headingRef,
@@ -369,6 +386,7 @@ export const WorkItemPanel = ({
 }: {
   itemId: string;
   projectId: string;
+  projects: ProjectsRead;
   columns: WorkColumn[] | undefined;
   titleOf: (id: string) => string | undefined;
   headingRef: Ref<HTMLHeadingElement>;
@@ -422,7 +440,15 @@ export const WorkItemPanel = ({
         <div className="grid gap-5 pb-2">
           {item.isPending && <Loading />}
           {item.error && <Problem error={item.error} />}
-          {detail && <ItemContent detail={detail} columns={columns} projectId={projectId} titleOf={titleOf} />}
+          {detail && (
+            <ItemContent
+              detail={detail}
+              columns={columns}
+              projectId={projectId}
+              projects={projects}
+              titleOf={titleOf}
+            />
+          )}
         </div>
       </div>
     </section>

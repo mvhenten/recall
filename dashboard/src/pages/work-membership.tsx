@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { type UseQueryResult, useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { type MouseEvent, useState } from "react";
@@ -7,8 +7,9 @@ import { Note, Problem } from "../components/parts";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Sheet, SheetContent } from "../components/ui/sheet";
-import { projectsQuery } from "./work";
 import { WorkKind } from "./work-card";
+
+export type ProjectsRead = Pick<UseQueryResult<Schemas["ProjectList"]>, "data" | "error" | "isPending">;
 
 type TitleOf = (itemId: string) => string | undefined;
 type MembershipKey = { itemId: string; projectId: string };
@@ -184,19 +185,18 @@ export const projectDateRange = (project: Schemas["Project"]) =>
 
 const AddToProjectSheet = ({
   card,
-  level,
+  projects,
   titleOf,
   onOpen,
   close,
 }: {
   card: Schemas["ItemCard"];
-  level: Schemas["ItemLevel"];
+  projects: ProjectsRead;
   titleOf: TitleOf;
   onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
   close: () => void;
 }) => {
   const [search, setSearch] = useState("");
-  const projects = useQuery({ ...projectsQuery(level), staleTime: Infinity });
   const add = useMutation({ mutationFn: addProjectItem, onSuccess: close });
   const { item, memberships } = card;
   const matches =
@@ -273,12 +273,12 @@ const AddToProjectSheet = ({
 
 export const AddToProjectButton = ({
   card,
-  level,
+  projects,
   titleOf,
   onOpen,
 }: {
   card: Schemas["ItemCard"];
-  level: Schemas["ItemLevel"];
+  projects: ProjectsRead;
   titleOf: TitleOf;
   onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => {
@@ -289,7 +289,13 @@ export const AddToProjectButton = ({
         <PlusIcon /> Add to project
       </Button>
       {adding && (
-        <AddToProjectSheet card={card} level={level} titleOf={titleOf} onOpen={onOpen} close={() => setAdding(false)} />
+        <AddToProjectSheet
+          card={card}
+          projects={projects}
+          titleOf={titleOf}
+          onOpen={onOpen}
+          close={() => setAdding(false)}
+        />
       )}
     </>
   );

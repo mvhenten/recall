@@ -55,7 +55,7 @@ export const cardsQuery = (kind: Level, scope: { project?: string; parent?: stri
     },
   });
 
-export const projectsQuery = (level: Level) =>
+const projectsQuery = (level: Level) =>
   queryOptions({
     queryKey: [...boardKey, "projects", level],
     queryFn: ({ signal }) =>
@@ -130,7 +130,7 @@ export const WorkPage = () => {
     queryKey: [...boardKey, "seat"],
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/seat", { signal })),
   });
-  const projects = useQuery({ ...projectsQuery(level), enabled: !byEpic });
+  const projects = useQuery(projectsQuery(level));
   const epics = useQuery({ ...cardsQuery("Epic", {}), enabled: byEpic });
   const lanes: Lane[] = byEpic
     ? (epics.data ?? []).map(({ item, rollup }) => ({ id: item.itemId, title: item.title, rollup }))
@@ -263,7 +263,7 @@ export const WorkPage = () => {
       columns={visible}
       driver={driver}
       projectId={lane.project?.project.projectId}
-      level={level}
+      projects={projects}
       titleOf={titleOf}
       moving={move.isPending}
       error={move.variables?.item.itemId === card.item.itemId ? move.error?.message : undefined}
@@ -538,7 +538,8 @@ export const WorkPage = () => {
           itemId={itemId}
           projectId={projectId}
           columns={columns.data?.columns}
-          titleOf={(id) => cardsById.get(id)?.item.title}
+          projects={projects}
+          titleOf={titleOf}
           headingRef={panelHeading}
           close={closeItem}
         />

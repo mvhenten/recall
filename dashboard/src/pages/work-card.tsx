@@ -13,7 +13,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { age, plural } from "../format";
 import { cn } from "../lib";
-import { AddToProjectButton, MembershipChip, removeProjectItem } from "./work-membership";
+import { AddToProjectButton, MembershipChip, type ProjectsRead, removeProjectItem } from "./work-membership";
 
 export type WorkCardData = Schemas["ItemCard"];
 export type WorkColumn = Schemas["BoardColumn"];
@@ -138,7 +138,7 @@ export const canMoveTo = (card: WorkCardData, column: WorkColumn) =>
 export const WorkCard = ({
   card,
   projectId,
-  level,
+  projects,
   titleOf,
   onOpen,
   columns,
@@ -149,7 +149,7 @@ export const WorkCard = ({
 }: {
   card: WorkCardData;
   projectId?: string;
-  level: Schemas["ItemLevel"];
+  projects: ProjectsRead;
   titleOf: (itemId: string) => string | undefined;
   onOpen: (opener: HTMLAnchorElement) => void;
   columns: WorkColumn[];
@@ -258,7 +258,7 @@ export const WorkCard = ({
       <div id={detailId} className={cn("work-card-detail", detail && "work-card-detail-open")}>
         <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={open} />
         <div className="mt-2">
-          <AddToProjectButton card={card} level={level} titleOf={titleOf} onOpen={open} />
+          <AddToProjectButton card={card} projects={projects} titleOf={titleOf} onOpen={open} />
         </div>
       </div>
       {remove.error && (
