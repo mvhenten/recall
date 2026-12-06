@@ -3802,7 +3802,7 @@ const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxMe
     .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
     .get();
 
-// The question a post answered, beside the post, so the caller can tell whoever is waiting on it.
+// The parent question, beside the post, so the caller can tell whoever is waiting on it.
 export interface InboxPosting {
   message: InboxMessage;
   question: Pick<InboxMessage, "id" | "sessionId"> | null;
