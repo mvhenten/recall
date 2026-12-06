@@ -20,12 +20,18 @@ import {
   ItemLevelSchema,
   ItemPlacementSchema,
   MeetSchema,
+  NoteCreateSchema,
+  NoteKindSchema,
   ProjectSchema,
   ProjectStateSchema,
+  ReferenceAddSchema,
+  ReferenceTypeSchema,
   SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
+  TimelineEntryKindSchema,
+  TimelinePageSchema,
   UnblockSchema,
   WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
@@ -174,6 +180,7 @@ import {
   grantCode,
   OPENAPI_PATH,
   PROTECTED_RESOURCE_PATH,
+  partiesOf,
   pendingAuthorization,
   protectedResourceMetadata,
   REGISTER_PATH,
@@ -224,6 +231,7 @@ import {
 } from "./records";
 import {
   ARTIFACT_PREFIX,
+  artifactBase,
   EDITOR_SEGMENT,
   FILE_SEGMENT,
   hashShareToken,
@@ -425,18 +433,24 @@ import {
   type WebhookTarget,
 } from "./webhooks";
 import {
+  addReference,
+  appendNote,
   assignItem,
+  buildBrief,
   createItem,
   editBoardColumns,
   listBoardColumns,
+  listTimeline,
   patchItem,
   placeItem,
   readDriverSeat,
+  removeReference,
   transitionItem,
   type WorkWrite,
 } from "./work";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 import { getItem, listItems } from "./work-reads";
+import { searchReferenceTargets } from "./work-reference-targets";
 import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
@@ -644,12 +658,15 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/inbox\/(\d+|threads)$/,
   /^POST \/v2\/inbox(\/\d+\/(withdraw|read))?$/,
   /^GET \/v2\/work\/projects$/,
+  /^GET \/v2\/work\/reference-targets$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
+  /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
-  /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
+  /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes|references))?$/,
   /^PATCH \/v2\/work\/items\/[^/]+$/,
+  /^DELETE \/v2\/work\/items\/[^/]+\/references\/[^/]+$/,
   /^PUT \/v2\/work\/items\/[^/]+\/assignment$/,
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
@@ -684,10 +701,6 @@ const MAX_INT32 = 2_147_483_647;
 const DEFAULT_REVIEW_PAGE = 20;
 const MAX_REVIEW_PAGE = 50;
 const MAX_REVIEW_CURSOR = 2_048;
-
-// Every artifact address begins with the artifact prefix, which is the one place that address is
-// built and the reason a name can never collide with a route on that hostname.
-const artifactBase = (name: string): string => `${ARTIFACT_PREFIX}/${encodeURIComponent(name)}`;
 
 const viewOf = (host: ArtifactSurface, record: ArtifactRecord, shares: number): ArtifactView => ({
   name: record.name,
@@ -933,8 +946,7 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
   if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
-// Every reply to a question with a wake address sends one signed delivery per registered webhook.
-// The reply commits first, so a failed delivery stays in the delivery log without failing the post.
+// The post commits before any signed wake delivery. Failed deliveries are logged.
 const postToInbox = async (
   env: TenantEnv,
   caller: Caller,
@@ -945,13 +957,13 @@ const postToInbox = async (
   const { userId } = caller;
   const posted = await postInbox(db, caller, input, now);
   if (!posted.ok) return posted;
-  const { message, question, change } = posted.value;
+  const { message, wake, change } = posted.value;
   await publishInboxChange(env, userId, change);
-  if (question && question.sessionId !== null) {
+  if (wake) {
     const payload: AnswerPosted = {
       type: "answer.posted",
       timestamp: new Date(message.createdAt).toISOString(),
-      data: { sessionId: question.sessionId, questionId: question.id, answerId: message.id },
+      data: { ...wake, answerId: message.id },
     };
     const body = JSON.stringify(payload);
     await Promise.all(
@@ -3333,12 +3345,78 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     write: WorkWrite<T>,
     status = 200,
+    view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
-    if (!write.ok) return error(write.status, write.error);
-    if (write.change !== null) {
+    // A refused action can still revoke a connector grant when it names a session.
+    if ("change" in write && write.change !== null) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
-    return status === 204 ? new Response(null, { status }) : json(write.value, status);
+    if (!write.ok) return error(write.status, write.error);
+    return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
+  };
+
+  const workReferences = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    itemId: string,
+    rawReferenceId: string | undefined,
+  ): Promise<Response> => {
+    const now = deps.now();
+    if (rawReferenceId === undefined && request.method === "POST") {
+      const input = ReferenceAddSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const { via } = caller;
+      const clientName =
+        via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
+      const write = await addReference(
+        env.DB,
+        caller,
+        itemId,
+        input.data,
+        {
+          origin: `https://${new URL(request.url).hostname}`,
+          artifactHostname: deps.artifacts?.hostname,
+        },
+        clientName,
+        now,
+      );
+      return answerWork(env, caller, write);
+    }
+    if (rawReferenceId !== undefined && request.method === "DELETE") {
+      const referenceId = decodeSegment(rawReferenceId);
+      if (referenceId === null || !/^[0-9a-f]{64}$/.test(referenceId)) {
+        return error(400, "referenceId must be a SHA-256 reference id");
+      }
+      const body = await request.text();
+      const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
+      if (!context.success) return error(400, firstIssue(context.error.issues));
+      return answerWork(
+        env,
+        caller,
+        removeReference(env.DB, caller, itemId, referenceId, context.data.sessionId, now),
+        204,
+      );
+    }
+    return error(405, "method not allowed");
+  };
+
+  const referenceTargetQuery = z.object({
+    q: z.string().max(2000),
+    type: ReferenceTypeSchema.optional(),
+  });
+
+  const workReferenceTargets = async (
+    request: Request,
+    url: URL,
+    env: TenantEnv,
+    caller: Caller,
+  ): Promise<Response> => {
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const input = referenceTargetQuery.safeParse(Object.fromEntries(url.searchParams));
+    if (!input.success) return error(400, firstIssue(input.error.issues));
+    const { q, type } = input.data;
+    return json(await searchReferenceTargets(env.DB, caller.userId, q, type, deps.artifacts !== null));
   };
 
   const workColumns = async (
@@ -3395,7 +3473,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     path: readonly string[],
   ): Promise<Response> => {
-    const [rawItemId, subresource] = path;
+    const [rawItemId, subresource, rawReferenceId] = path;
     const { method } = request;
     const db = env.DB;
     if (rawItemId === undefined) {
@@ -3414,16 +3492,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
 
     if (
-      path.length > 2 ||
+      path.length > (subresource === "references" ? 3 : 2) ||
       (subresource !== undefined &&
-        subresource !== "transitions" &&
-        subresource !== "column" &&
-        subresource !== "assignment")
+        !["transitions", "notes", "timeline", "brief", "column", "assignment", "references"].includes(subresource))
     ) {
       return error(404, "not found");
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
     if (!itemId.success) return error(400, "itemId must be an item id");
+    if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "GET") {
       const targetId = await sha256Hex(`https://${url.hostname}/dashboard/work/items/${itemId.data}`);
       const item = getItem(db, caller.userId, itemId.data, targetId, deps.now());
@@ -3449,6 +3526,57 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (!input.success) return error(400, firstIssue(input.error.issues));
       return answerWork(env, caller, placeItem(db, caller, itemId.data, input.data, deps.now()));
     }
+    if (subresource === "notes" && method === "POST") {
+      const input = NoteCreateSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const write = appendNote(db, caller, itemId.data, input.data, deps.now());
+      return answerWork(env, caller, write, 200, async ({ author: party, ...note }) => {
+        const [author] = await partiesOf(env.ACCOUNT, [party]);
+        return { ...note, author };
+      });
+    }
+    if (subresource === "timeline" && method === "GET") {
+      const entry = TimelineEntryKindSchema.optional().safeParse(url.searchParams.get("entry") ?? undefined);
+      const kind = NoteKindSchema.optional().safeParse(url.searchParams.get("kind") ?? undefined);
+      if (!entry.success) return error(400, firstIssue(entry.error.issues));
+      if (!kind.success) return error(400, firstIssue(kind.error.issues));
+      const cursor = url.searchParams.get("cursor");
+      const key = decodeCursor(cursor ?? "", "desc");
+      if (key === null || (cursor && key[1] !== itemId.data))
+        return error(400, "cursor is malformed; pass the nextCursor of a previous page");
+      const page = listTimeline(
+        db,
+        caller.userId,
+        itemId.data,
+        {
+          entry: entry.data,
+          kind: kind.data,
+        },
+        key,
+      );
+      if (page === undefined) return error(404, `no item ${itemId.data}`);
+      const withActor = page.entries.filter(({ entry }) => entry !== "Bind");
+      const parties = await partiesOf(
+        env.ACCOUNT,
+        withActor.map(({ actorKind, actorId }) => ({ partyKind: actorKind, partyId: actorId })),
+      );
+      const actors = new Map(withActor.map(({ seq }, index) => [seq, parties[index]]));
+      const schema = TimelinePageSchema.shape.entries.element;
+      const entries = page.entries.map(({ itemId, entry, kind, text, seq, at, asDriver, detail }) => {
+        if (entry === "Note") {
+          const author = actors.get(seq);
+          return schema.parse({ entry, note: { itemId, seq, kind, text, author, asDriver, createdAt: at } });
+        }
+        const { sessionLabel: _label, ...fields } = JSON.parse(detail) as Record<string, unknown>;
+        if (entry === "Bind") return schema.parse({ ...fields, entry, seq, at });
+        return schema.parse({ ...fields, entry, seq, at, actor: actors.get(seq) });
+      });
+      return json({ entries, nextCursor: page.nextCursor });
+    }
+    if (subresource === "brief" && method === "GET") {
+      const brief = buildBrief(db, caller.userId, itemId.data, deps.now());
+      return brief.ok ? json(brief.value) : error(brief.status, brief.error);
+    }
     return error(405, "method not allowed");
   };
 
@@ -3465,11 +3593,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (request.method === "GET") {
         const state = ProjectStateSchema.safeParse(url.searchParams.get("state") ?? "Open");
         if (!state.success) return error(400, "state must be Open or Archived");
-        const level = url.searchParams.get("level");
-        if (level !== null && !ItemLevelSchema.safeParse(level).success) {
+        const level = ItemLevelSchema.optional().safeParse(url.searchParams.get("level") ?? undefined);
+        if (!level.success) {
           return error(400, "level must be Epic, Story or Task");
         }
-        return json({ projects: listProjects(db, caller.userId, { state: state.data }) });
+        return json({ projects: listProjects(db, caller.userId, { state: state.data }, deps.now(), level.data) });
       }
       if (request.method !== "POST") return error(405, "method not allowed");
       const input = CreateProjectRequestSchema.safeParse(await readJson(request));
@@ -3489,7 +3617,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(
         env,
         caller,
-        editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, input.data.sessionId),
+        editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, deps.now(), input.data.sessionId),
       );
     }
     const body = await request.text();
@@ -3503,7 +3631,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return answerWork(
       env,
       caller,
-      editProjectItems(db, caller, projectId.data, { remove: itemId.data }, context.data.sessionId),
+      editProjectItems(db, caller, projectId.data, { remove: itemId.data }, deps.now(), context.data.sessionId),
     );
   };
 
@@ -3523,6 +3651,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
+    if (collection === "work" && rawName === "reference-targets" && rest.length === 0)
+      return workReferenceTargets(request, url, env, caller);
     if (collection === "work" && rawName === "columns") return workColumns(request, env, caller, rest);
     if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);

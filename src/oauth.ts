@@ -1,4 +1,5 @@
-import { and, eq, gt, lte, notExists } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, notExists } from "drizzle-orm";
+import type { components } from "../typespec/generated/paths";
 import type { AccountDb } from "./db";
 import { randomToken, sameSecret, sha256Hex } from "./device";
 import { MCP_PATH } from "./mcp";
@@ -243,6 +244,37 @@ export const clientFor = async (db: AccountDb, clientId: string): Promise<OauthC
     .get();
   return row === undefined ? null : toClient(row);
 };
+
+type Party = components["schemas"]["Party"];
+type PartyRow = { partyKind: string; partyId: string };
+
+export function partiesOf(account: AccountDb, rows: readonly [PartyRow]): Promise<[Party]>;
+export function partiesOf(account: AccountDb, rows: readonly PartyRow[]): Promise<Party[]>;
+export async function partiesOf(account: AccountDb, rows: readonly PartyRow[]): Promise<Party[]> {
+  const clientIds = [
+    ...new Set(rows.filter(({ partyKind }) => partyKind === "chat_agent").map(({ partyId }) => partyId)),
+  ];
+  const clients =
+    clientIds.length === 0
+      ? []
+      : await account
+          .select({ id: oauthClients.clientId, name: oauthClients.clientName })
+          .from(oauthClients)
+          .where(inArray(oauthClients.clientId, clientIds));
+  const names = new Map(clients.map(({ id, name }) => [id, name]));
+  return rows.map(({ partyKind, partyId }) => {
+    switch (partyKind) {
+      case "you":
+        return { kind: "You" };
+      case "session":
+        return { kind: "Session", sessionId: partyId };
+      case "chat_agent":
+        return { kind: "ChatAgent", clientId: partyId, clientName: names.get(partyId) ?? partyId };
+      default:
+        throw new Error(`unknown party kind ${partyKind}`);
+    }
+  });
+}
 
 export interface AuthorizeAsk {
   responseType: string;
