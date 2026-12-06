@@ -1,0 +1,190 @@
+import { Link } from "@tanstack/react-router";
+import { EllipsisIcon } from "lucide-react";
+import { type CSSProperties, useState } from "react";
+import type { Schemas } from "../api";
+import { Button } from "../components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
+import { age } from "../format";
+import { cn } from "../lib";
+
+export type WorkCardData = Schemas["ItemCard"];
+export type WorkColumn = Schemas["BoardColumn"];
+export type MoveCard = (card: WorkCardData, column: WorkColumn) => void;
+
+const kindColors = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
+const stallReasons = {
+  WaitingOnQuestion: "Waiting on a question",
+  PastReviewDate: "Past review date",
+  NoMovement: "No movement",
+};
+
+export const rollupText = ({ metTasks, allTasks }: Schemas["Rollup"]) => `${metTasks} of ${allTasks} tasks met`;
+
+const CardTag = ({ color, children }: { color: string; children: string }) => (
+  <span className="work-pill" style={{ "--work-color": `var(${color})` } as CSSProperties}>
+    {children}
+  </span>
+);
+
+const CardDetail = ({
+  card,
+  projectId,
+  parentTitle,
+}: {
+  card: WorkCardData;
+  projectId?: string;
+  parentTitle?: string;
+}) => {
+  const { item, stall, references, openQuestions, memberships, lastMovementAt } = card;
+  const parent =
+    item.kind === "Task"
+      ? item.parentItemId
+      : item.kind === "Story" && item.parent.kind === "Epic"
+        ? item.parent.epicItemId
+        : undefined;
+  const projects = memberships.filter((project) => project.projectId !== projectId);
+  const now = Date.now();
+
+  return (
+    <div className="grid gap-1 border-t pt-2 text-xs text-muted-foreground wrap-anywhere">
+      {stall.reason !== "None" && (
+        <p>
+          {stallReasons[stall.reason]} · {age(Date.parse(stall.since), now)}
+        </p>
+      )}
+      {"reason" in item.state && <p>{item.state.reason}</p>}
+      {parent && (
+        <Link to="/work/items/$id" params={{ id: parent }} search className="w-fit underline underline-offset-2">
+          {parentTitle ?? "Parent item"}
+        </Link>
+      )}
+      {projects.length > 0 && (
+        <p>
+          {projectId ? "Also in " : "Projects · "}
+          {projects.map(({ name }) => name).join(", ")}
+        </p>
+      )}
+      {references.implements && (
+        <p>
+          {references.implements.implemented} of {references.implements.total} references implemented
+        </p>
+      )}
+      {references.blocks > 0 && (
+        <p>
+          {references.blocks} blocking {references.blocks === 1 ? "reference" : "references"}
+        </p>
+      )}
+      {references.review && <p>Review · {references.review}</p>}
+      {openQuestions > 0 && (
+        <p>
+          {openQuestions} open {openQuestions === 1 ? "question" : "questions"}
+        </p>
+      )}
+      <p>Last movement {age(Date.parse(lastMovementAt), now)} ago</p>
+    </div>
+  );
+};
+
+export const canMoveTo = (card: WorkCardData, column: WorkColumn) =>
+  card.column !== column.columnId &&
+  (column.holds === "Done" || card.item.state.state === "Open" || card.item.state.state === "Blocked");
+
+export const WorkCard = ({
+  card,
+  projectId,
+  parentTitle,
+  columns,
+  driver,
+  moving,
+  error,
+  move,
+}: {
+  card: WorkCardData;
+  projectId?: string;
+  parentTitle?: string;
+  columns: WorkColumn[];
+  driver: boolean;
+  moving: boolean;
+  error?: string;
+  move: MoveCard;
+}) => {
+  const { item, stall, rollup } = card;
+  const owner =
+    item.kind === "Story"
+      ? item.direction.kind === "None"
+        ? "Unassigned"
+        : item.direction.sessionId
+      : item.owner.kind === "Unowned"
+        ? "Unassigned"
+        : item.owner.owner.kind === "You"
+          ? "You"
+          : item.owner.owner.sessionId;
+  const allowed = driver || (item.kind !== "Story" && item.owner.kind === "Owned" && item.owner.owner.kind === "You");
+  const targets = allowed ? columns.filter((column) => canMoveTo(card, column)) : [];
+  const [detail, setDetail] = useState(false);
+
+  return (
+    <article
+      className="work-card group/card"
+      draggable={targets.length > 0 && !moving}
+      onDragStart={(event) => {
+        event.dataTransfer.setData("application/x-recall-work", item.itemId);
+        event.dataTransfer.effectAllowed = "move";
+      }}
+    >
+      <Link to="/work/items/$id" params={{ id: item.itemId }} search draggable={false} className="work-card-face">
+        <div className="flex flex-wrap gap-1.5 pr-8">
+          <CardTag color={kindColors[item.kind]}>{item.kind}</CardTag>
+          {stall.reason !== "None" && <CardTag color="--pm-state-stalled">Stalled</CardTag>}
+          {item.state.state === "Blocked" && <CardTag color="--pm-state-blocked">Blocked</CardTag>}
+          {card.openQuestions > 0 && <CardTag color="--pm-state-open">Open question</CardTag>}
+        </div>
+        <h3 className="font-pm-label leading-pm-title wrap-anywhere">{item.title}</h3>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <span className="wrap-anywhere">{owner}</span>
+          {item.kind !== "Task" && <span>{rollupText(rollup)}</span>}
+        </div>
+      </Link>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Actions for ${item.title}`}
+            className="absolute top-1 right-1 max-sm:size-11 sm:opacity-0 sm:group-hover/card:opacity-100 sm:group-focus-within/card:opacity-100"
+          >
+            <EllipsisIcon />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => setDetail(!detail)}>
+            {detail ? "Hide details" : "Show details"}
+          </DropdownMenuItem>
+          {targets.length > 0 && (
+            <>
+              <div className="px-3 pt-1.5 text-xs text-muted-foreground">Move to</div>
+              {targets.map((column) => (
+                <DropdownMenuItem key={column.columnId} disabled={moving} onSelect={() => move(card, column)}>
+                  {column.name}
+                </DropdownMenuItem>
+              ))}
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <div className={cn("work-card-detail", detail && "work-card-detail-open")}>
+        <CardDetail card={card} projectId={projectId} parentTitle={parentTitle} />
+      </div>
+      {error && (
+        <p role="alert" className="px-3 pb-3 text-xs wrap-anywhere">
+          {error}
+        </p>
+      )}
+    </article>
+  );
+};
