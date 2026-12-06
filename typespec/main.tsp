@@ -1210,9 +1210,9 @@ namespace ArtifactReview {
 
 @doc("""
   The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`
-  cookie. The dashboard app calls each of its operations under `/dashboard/api`, inside the
-  dashboard's Access application, so the edge checks the sign-in on every call; `/v2` itself takes
-  a bearer token alone. It goes with `DashboardRequestToken`.
+  cookie. The dashboard app calls its operations under `/dashboard/api/v2`, inside the dashboard's
+  Access application, so the edge checks the sign-in on every call; `/v2` itself takes a bearer
+  token alone. It goes with `DashboardRequestToken`.
   """)
 model DashboardSignIn is ApiKeyAuth<ApiKeyLocation.cookie, "CF_Authorization">;
 
@@ -1699,44 +1699,51 @@ alias Refusal = {
   @body problem: Problem;
 };
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/me")
-namespace Whoami {
-  @TypeSpec.OpenAPI.operationId("readMe")
+// Each set of operations is declared once and mounted twice: at `/v2` under a bearer token, and at
+// `/dashboard/api/v2` under the dashboard sign-in. The unused template parameter keeps the shared
+// declaration from being routed on its own.
+interface WhoamiOperations<Mount = void> {
   @get
   op read(): Me | Refusal;
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/devices")
-namespace Devices {
-  @TypeSpec.OpenAPI.operationId("listDevices")
+@useAuth(BearerAuth)
+@route("/v2/me")
+interface Whoami extends WhoamiOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/me")
+interface DashboardWhoami extends WhoamiOperations {}
+
+interface DevicesOperations<Mount = void> {
   @get
   op list(): DeviceList | Refusal;
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/sessions")
-namespace Sessions {
+@useAuth(BearerAuth)
+@route("/v2/devices")
+interface Devices extends DevicesOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/devices")
+interface DashboardDevices extends DevicesOperations {}
+
+interface SessionsOperations<Mount = void> {
   @doc("The live sessions of every host, newest activity first.")
-  @TypeSpec.OpenAPI.operationId("listSessions")
   @get
   op list(): SessionList | Refusal;
 
   @doc("One session, live or long over, by its id, its name or its handle. It reads no recall count.")
-  @TypeSpec.OpenAPI.operationId("readSession")
   @get
   @route("/{session}")
   op read(@path session: string): SessionRecord | Refusal;
 
   @doc("What the session spent over its whole life, priced.")
-  @TypeSpec.OpenAPI.operationId("readSessionSpend")
   @get
   @route("/{sessionId}/usage")
   op spend(...SessionPath): SessionUsage | Refusal;
 
   @doc("Where every object of one transcript file sits.")
-  @TypeSpec.OpenAPI.operationId("readTranscriptManifest")
   @get
   @route("/{sessionId}/manifest")
   op manifest(
@@ -1752,7 +1759,6 @@ namespace Sessions {
     `<from>.<through>`, which opens and ends on the span boundaries the manifest lists. `through`
     is exclusive: it is the ordinal of the first record the window does not hold.
     """)
-  @TypeSpec.OpenAPI.operationId("readTranscript")
   @get
   @route("/{sessionId}/transcript")
   op transcript(...SessionPath, @query file: string, @query records?: string): {
@@ -1761,17 +1767,21 @@ namespace Sessions {
   } | Refusal;
 
   @doc("The follow beat: whether a host still runs the session, and the objects past `since`.")
-  @TypeSpec.OpenAPI.operationId("readTranscriptReach")
   @get
   @route("/{sessionId}/reach")
   op reach(...SessionPath, @query file: string, @query since: safeint): RecordReach | Refusal;
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/messages")
-namespace Messages {
+@useAuth(BearerAuth)
+@route("/v2/sessions")
+interface Sessions extends SessionsOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/sessions")
+interface DashboardSessions extends SessionsOperations {}
+
+interface MessagesOperations<Mount = void> {
   @doc("Publish a message to a host or a session on the bus. A dashboard sign-in sends it as the dashboard and the signed-in email.")
-  @TypeSpec.OpenAPI.operationId("sendMessage")
   @post
   op send(@body message: SendMessage): {
     @statusCode statusCode: 201;
@@ -1782,16 +1792,20 @@ namespace Messages {
   };
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/board")
-namespace Board {
+@useAuth(BearerAuth)
+@route("/v2/messages")
+interface Messages extends MessagesOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/messages")
+interface DashboardMessages extends MessagesOperations {}
+
+interface BoardOperations<Mount = void> {
   @doc("The board, newest first.")
-  @TypeSpec.OpenAPI.operationId("listBoard")
   @get
   op list(@query cursor?: string): BoardPage | Refusal;
 
   @doc("Post a message to the board, to wait for the first session at its address that reads it.")
-  @TypeSpec.OpenAPI.operationId("postToBoard")
   @post
   op post(@body post: BoardPost): {
     @statusCode statusCode: 201;
@@ -1802,14 +1816,19 @@ namespace Board {
   };
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/history")
-namespace History {
+@useAuth(BearerAuth)
+@route("/v2/board")
+interface Board extends BoardOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/board")
+interface DashboardBoard extends BoardOperations {}
+
+interface HistoryOperations<Mount = void> {
   @doc("""
     Every session ever synced. Without `q` it pages newest first or by agent name on the cursor; with
     `q` it is one page of matches on the focus lines, the commit subject and the agent name.
     """)
-  @TypeSpec.OpenAPI.operationId("listSessionHistory")
   @get
   @route("/sessions")
   op list(
@@ -1822,17 +1841,21 @@ namespace History {
   ): HistoryPage | Refusal;
 
   @doc("The hosts and repositories the history holds, to filter it by.")
-  @TypeSpec.OpenAPI.operationId("readHistoryFilters")
   @get
   @route("/filters")
   op filters(): HistoryFilters | Refusal;
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/memories")
-namespace Memories {
+@useAuth(BearerAuth)
+@route("/v2/history")
+interface History extends HistoryOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/history")
+interface DashboardHistory extends HistoryOperations {}
+
+interface MemoriesOperations<Mount = void> {
   @doc("Memories, newest created first unless `sort` says otherwise.")
-  @TypeSpec.OpenAPI.operationId("listMemories")
   @get
   op list(
     @query(#{ explode: true }) tags?: MemoryTag[],
@@ -1844,61 +1867,77 @@ namespace Memories {
   ): MemoryPage | Refusal;
 
   @doc("The hybrid search the CLI runs.")
-  @TypeSpec.OpenAPI.operationId("searchMemories")
   @post
   @route("/search")
   op search(@body search: SearchMemories): SearchResults | Refusal;
 
   @doc("One memory. Reading it does not count as recalling it.")
-  @TypeSpec.OpenAPI.operationId("readMemory")
   @get
   @route("/{memoryName}")
   op read(...MemoryPath): MemoryRecord | Refusal;
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/stats")
-namespace Stats {
-  @TypeSpec.OpenAPI.operationId("readStats")
+@useAuth(BearerAuth)
+@route("/v2/memories")
+interface Memories extends MemoriesOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/memories")
+interface DashboardMemories extends MemoriesOperations {}
+
+interface StatsOperations<Mount = void> {
   @get
   op read(): StatsReport | Refusal;
 
   @doc("How many memories the account holds, has recalled and saved in the last 30 days, and per type.")
-  @TypeSpec.OpenAPI.operationId("readMemoryCounts")
   @get
   @route("/memories")
   op memories(): MemoryCounts | Refusal;
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/insights")
-namespace Insights {
-  @TypeSpec.OpenAPI.operationId("readInsights")
+@useAuth(BearerAuth)
+@route("/v2/stats")
+interface Stats extends StatsOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/stats")
+interface DashboardStats extends StatsOperations {}
+
+interface InsightsOperations<Mount = void> {
   @get
   op read(): InsightsReport | Refusal;
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/labels")
-namespace Labels {
+@useAuth(BearerAuth)
+@route("/v2/insights")
+interface Insights extends InsightsOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/insights")
+interface DashboardInsights extends InsightsOperations {}
+
+interface LabelsOperations<Mount = void> {
   @doc("Every host and account on record, live or past, with the name each is shown under.")
-  @TypeSpec.OpenAPI.operationId("readLabels")
   @get
   op read(): LabelBook | Refusal;
 
   @doc("Name hosts and accounts. An entry the book leaves out keeps its label; an empty label clears one.")
-  @TypeSpec.OpenAPI.operationId("writeLabels")
   @put
   op write(@body book: LabelBook): {
     @statusCode statusCode: 204;
   } | Refusal;
 }
 
-@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
-@route("/v2/artifacts")
-namespace Artifacts {
+@useAuth(BearerAuth)
+@route("/v2/labels")
+interface Labels extends LabelsOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/labels")
+interface DashboardLabels extends LabelsOperations {}
+
+interface ArtifactsOperations<Mount = void> {
   @doc("The artifacts this account publishes. `q` searches name, title and description in one page.")
-  @TypeSpec.OpenAPI.operationId("listArtifacts")
   @get
   op list(
     @query type?: ArtifactType,
@@ -1908,25 +1947,21 @@ namespace Artifacts {
     @query shares?: boolean,
   ): ArtifactListing | Refusal;
 
-  @TypeSpec.OpenAPI.operationId("readArtifact")
   @get
   @route("/{name}")
   op read(@path name: string): ArtifactRecord | Refusal;
 
   @doc("The artifact's live shares and invites. Only its owner reads them.")
-  @TypeSpec.OpenAPI.operationId("listArtifactShares")
   @get
   @route("/{name}/shares")
   op shares(@path name: string): ArtifactShares | Refusal;
 
   @doc("Share by link, which replaces the link held, by email, or invite an account of this recall.")
-  @TypeSpec.OpenAPI.operationId("createArtifactShare")
   @post
   @route("/{name}/shares")
   op share(@path name: string, @body share: ArtifactShareCreate): ArtifactShareMinted | Refusal;
 
   @doc("Revoke the shares one selector names: `link`, `email=<address>`, `invite=<address>` or `all=true`.")
-  @TypeSpec.OpenAPI.operationId("revokeArtifactShares")
   @delete
   @route("/{name}/shares")
   op revokeAll(
@@ -1938,13 +1973,77 @@ namespace Artifacts {
   ): ArtifactSharesRevoked | Refusal;
 
   @doc("Move a share's expiry 30 days out from now.")
-  @TypeSpec.OpenAPI.operationId("extendArtifactShare")
   @patch
   @route("/{name}/shares/{shareId}")
   op extend(@path name: string, @path shareId: string): ArtifactShareExtended | Refusal;
 
-  @TypeSpec.OpenAPI.operationId("revokeArtifactShare")
   @delete
   @route("/{name}/shares/{shareId}")
   op revoke(@path name: string, @path shareId: string): ArtifactSharesRevoked | Refusal;
 }
+
+@useAuth(BearerAuth)
+@route("/v2/artifacts")
+interface Artifacts extends ArtifactsOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2/artifacts")
+interface DashboardArtifacts extends ArtifactsOperations {}
+
+// The same operations under a token and under the dashboard sign-in, each with its own id.
+@@TypeSpec.OpenAPI.operationId(Whoami.read, "readMe");
+@@TypeSpec.OpenAPI.operationId(DashboardWhoami.read, "dashboardReadMe");
+@@TypeSpec.OpenAPI.operationId(Devices.list, "listDevices");
+@@TypeSpec.OpenAPI.operationId(DashboardDevices.list, "dashboardListDevices");
+@@TypeSpec.OpenAPI.operationId(Sessions.list, "listSessions");
+@@TypeSpec.OpenAPI.operationId(DashboardSessions.list, "dashboardListSessions");
+@@TypeSpec.OpenAPI.operationId(Sessions.read, "readSession");
+@@TypeSpec.OpenAPI.operationId(DashboardSessions.read, "dashboardReadSession");
+@@TypeSpec.OpenAPI.operationId(Sessions.spend, "readSessionSpend");
+@@TypeSpec.OpenAPI.operationId(DashboardSessions.spend, "dashboardReadSessionSpend");
+@@TypeSpec.OpenAPI.operationId(Sessions.manifest, "readTranscriptManifest");
+@@TypeSpec.OpenAPI.operationId(DashboardSessions.manifest, "dashboardReadTranscriptManifest");
+@@TypeSpec.OpenAPI.operationId(Sessions.transcript, "readTranscript");
+@@TypeSpec.OpenAPI.operationId(DashboardSessions.transcript, "dashboardReadTranscript");
+@@TypeSpec.OpenAPI.operationId(Sessions.reach, "readTranscriptReach");
+@@TypeSpec.OpenAPI.operationId(DashboardSessions.reach, "dashboardReadTranscriptReach");
+@@TypeSpec.OpenAPI.operationId(Messages.send, "sendMessage");
+@@TypeSpec.OpenAPI.operationId(DashboardMessages.send, "dashboardSendMessage");
+@@TypeSpec.OpenAPI.operationId(Board.list, "listBoard");
+@@TypeSpec.OpenAPI.operationId(DashboardBoard.list, "dashboardListBoard");
+@@TypeSpec.OpenAPI.operationId(Board.post, "postToBoard");
+@@TypeSpec.OpenAPI.operationId(DashboardBoard.post, "dashboardPostToBoard");
+@@TypeSpec.OpenAPI.operationId(History.list, "listSessionHistory");
+@@TypeSpec.OpenAPI.operationId(DashboardHistory.list, "dashboardListSessionHistory");
+@@TypeSpec.OpenAPI.operationId(History.filters, "readHistoryFilters");
+@@TypeSpec.OpenAPI.operationId(DashboardHistory.filters, "dashboardReadHistoryFilters");
+@@TypeSpec.OpenAPI.operationId(Memories.list, "listMemories");
+@@TypeSpec.OpenAPI.operationId(DashboardMemories.list, "dashboardListMemories");
+@@TypeSpec.OpenAPI.operationId(Memories.search, "searchMemories");
+@@TypeSpec.OpenAPI.operationId(DashboardMemories.search, "dashboardSearchMemories");
+@@TypeSpec.OpenAPI.operationId(Memories.read, "readMemory");
+@@TypeSpec.OpenAPI.operationId(DashboardMemories.read, "dashboardReadMemory");
+@@TypeSpec.OpenAPI.operationId(Stats.read, "readStats");
+@@TypeSpec.OpenAPI.operationId(DashboardStats.read, "dashboardReadStats");
+@@TypeSpec.OpenAPI.operationId(Stats.memories, "readMemoryCounts");
+@@TypeSpec.OpenAPI.operationId(DashboardStats.memories, "dashboardReadMemoryCounts");
+@@TypeSpec.OpenAPI.operationId(Insights.read, "readInsights");
+@@TypeSpec.OpenAPI.operationId(DashboardInsights.read, "dashboardReadInsights");
+@@TypeSpec.OpenAPI.operationId(Labels.read, "readLabels");
+@@TypeSpec.OpenAPI.operationId(DashboardLabels.read, "dashboardReadLabels");
+@@TypeSpec.OpenAPI.operationId(Labels.write, "writeLabels");
+@@TypeSpec.OpenAPI.operationId(DashboardLabels.write, "dashboardWriteLabels");
+@@TypeSpec.OpenAPI.operationId(Artifacts.list, "listArtifacts");
+@@TypeSpec.OpenAPI.operationId(DashboardArtifacts.list, "dashboardListArtifacts");
+@@TypeSpec.OpenAPI.operationId(Artifacts.read, "readArtifact");
+@@TypeSpec.OpenAPI.operationId(DashboardArtifacts.read, "dashboardReadArtifact");
+@@TypeSpec.OpenAPI.operationId(Artifacts.shares, "listArtifactShares");
+@@TypeSpec.OpenAPI.operationId(DashboardArtifacts.shares, "dashboardListArtifactShares");
+@@TypeSpec.OpenAPI.operationId(Artifacts.share, "createArtifactShare");
+@@TypeSpec.OpenAPI.operationId(DashboardArtifacts.share, "dashboardCreateArtifactShare");
+@@TypeSpec.OpenAPI.operationId(Artifacts.revokeAll, "revokeArtifactShares");
+@@TypeSpec.OpenAPI.operationId(DashboardArtifacts.revokeAll, "dashboardRevokeArtifactShares");
+@@TypeSpec.OpenAPI.operationId(Artifacts.extend, "extendArtifactShare");
+@@TypeSpec.OpenAPI.operationId(DashboardArtifacts.extend, "dashboardExtendArtifactShare");
+@@TypeSpec.OpenAPI.operationId(Artifacts.revoke, "revokeArtifactShare");
+@@TypeSpec.OpenAPI.operationId(DashboardArtifacts.revoke, "dashboardRevokeArtifactShare");

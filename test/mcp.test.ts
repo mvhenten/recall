@@ -996,13 +996,7 @@ describe("publishing from the connector", () => {
     expect(await served.text()).toBe(content);
     expect(served.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(served.headers.get("content-security-policy")).toContain("sandbox allow-scripts allow-downloads");
-    expect(await mcp.json("recall_artifacts")).toEqual({
-      artifacts: [first],
-      nextCursor: "",
-      total: 1,
-      cut: false,
-      byType: [{ type: "site", count: 1 }],
-    });
+    expect(await mcp.json("recall_artifacts")).toEqual({ artifacts: [first], nextCursor: "", total: 1, cut: false });
     h.advance(1000);
     const second = (await mcp.json("recall_publish", { name: "my-page", content: "<p>updated</p>" })) as ArtifactView;
     expect(second).toMatchObject({ url: first.url, createdAt: first.createdAt, updatedAt: h.now(), bytes: 14 });
@@ -1099,9 +1093,8 @@ describe("publishing from the connector", () => {
     const next = await mcp.json("recall_artifacts", { ...args, cursor: first.nextCursor });
     expect(next).toMatchObject({ artifacts: [{ name: "report-b" }], nextCursor: "", total: 3 });
     const http = await client.request("GET", "/v2/artifacts?q=report&type=site&sort=largest&limit=1");
-    expect(await mcp.json("recall_artifacts", { ...args, query: "report", sort: "largest" })).toEqual(
-      await http.json(),
-    );
+    const { byType: _chips, ...listing }: Record<string, unknown> = await http.json();
+    expect(await mcp.json("recall_artifacts", { ...args, query: "report", sort: "largest" })).toEqual(listing);
   });
 
   it("isolates tenants and refuses replacing another owner's writable site", async () => {

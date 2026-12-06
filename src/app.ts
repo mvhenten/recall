@@ -1432,8 +1432,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (todo === "link") return mintedLink(false);
     if (todo === "relink") return mintedLink(true);
     if (todo === "extend") {
-      const link = shares.find((share) => share.mode === "link");
-      const extended = link === undefined ? null : await extendShare(db, userId, name, link.shareId, now, expiresAt);
+      // The link the page drew, by the id it rendered: one replaced since then is gone, not renewed.
+      const extended = await extendShare(db, userId, name, form.get("share") ?? "", now, expiresAt);
       if (extended === null) return kept({ flash: GONE_FLASH });
       return kept({
         shares: relisted(shares, shareViewOf(extended)),
@@ -2316,6 +2316,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     host: ArtifactSurface,
     userId: string,
     now: number,
+    // The HTTP listing carries the count per type the dashboard's chips print; the connector's
+    // listing keeps the shape it has always answered.
+    byType: boolean,
   ): Promise<Response> => {
     const chosen = sortInForce(url, ARTIFACT_SORTS);
     const input = parseArtifactList(url.searchParams, chosen.sort);
@@ -2340,7 +2343,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       nextCursor: page.nextCursor,
       total: page.counts.total,
       cut: page.cut,
-      byType: page.counts.byType,
+      ...(byType ? { byType: page.counts.byType } : {}),
     });
   };
 
@@ -2753,7 +2756,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const now = deps.now();
     if (rawName === undefined) {
       if (request.method !== "GET") return error(405, "method not allowed");
-      return artifactsListing(url, account, store, host, userId, now);
+      return artifactsListing(url, account, store, host, userId, now, true);
     }
     // An artifact answers a PUT, a GET and a DELETE and never a POST, so the adopt cannot be
     // shadowed by an artifact named adopt.
@@ -3974,7 +3977,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         return error(404, "this recall publishes no artifacts; its deployment names no artifact hostname");
       const url = new URL("https://recall/v2/artifacts");
       url.search = params.toString();
-      return artifactsListing(url, account, store, host, caller.userId, deps.now());
+      return artifactsListing(url, account, store, host, caller.userId, deps.now(), false);
     },
     // Read changes only through a publish, so the name-claim rules of a publish apply unchanged.
     async setArtifactRead(account, store, caller, name, read) {

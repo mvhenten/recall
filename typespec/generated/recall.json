@@ -2,54 +2,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "recall.json",
   "$defs": {
-    "DashboardSignIn": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "DashboardSignIn.json",
-      "type": "object",
-      "properties": {
-        "type": {
-          "type": "string",
-          "const": "apiKey",
-          "description": "API key authentication"
-        },
-        "in": {
-          "type": "string",
-          "const": "cookie",
-          "description": "location of the API key"
-        },
-        "name": {
-          "type": "string",
-          "const": "CF_Authorization",
-          "description": "name of the API key"
-        }
-      },
-      "required": ["type", "in", "name"],
-      "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. The dashboard app calls each of its operations under `/dashboard/api`, inside the\ndashboard's Access application, so the edge checks the sign-in on every call; `/v2` itself takes\na bearer token alone. It goes with `DashboardRequestToken`."
-    },
-    "DashboardRequestToken": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "DashboardRequestToken.json",
-      "type": "object",
-      "properties": {
-        "type": {
-          "type": "string",
-          "const": "apiKey",
-          "description": "API key authentication"
-        },
-        "in": {
-          "type": "string",
-          "const": "header",
-          "description": "location of the API key"
-        },
-        "name": {
-          "type": "string",
-          "const": "x-recall-csrf",
-          "description": "name of the API key"
-        }
-      },
-      "required": ["type", "in", "name"],
-      "description": "The token the dashboard app's page was served with, in a `<meta name=\"recall-csrf\">` tag, matching\nthe cookie that page set. Every call under a dashboard sign-in carries it, and a call that changes\nsomething must also come from this origin."
-    },
     "AppendRecords": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "AppendRecords.json",
@@ -2519,6 +2471,54 @@
       "required": ["artifactInviteId", "name", "address", "createdAt", "expiresAt"],
       "description": "One invite, listed in the `invites` array of the hand-written shares route.",
       "additionalProperties": false
+    },
+    "DashboardSignIn": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DashboardSignIn.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "apiKey",
+          "description": "API key authentication"
+        },
+        "in": {
+          "type": "string",
+          "const": "cookie",
+          "description": "location of the API key"
+        },
+        "name": {
+          "type": "string",
+          "const": "CF_Authorization",
+          "description": "name of the API key"
+        }
+      },
+      "required": ["type", "in", "name"],
+      "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. The dashboard app calls its operations under `/dashboard/api/v2`, inside the dashboard's\nAccess application, so the edge checks the sign-in on every call; `/v2` itself takes a bearer\ntoken alone. It goes with `DashboardRequestToken`."
+    },
+    "DashboardRequestToken": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DashboardRequestToken.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "apiKey",
+          "description": "API key authentication"
+        },
+        "in": {
+          "type": "string",
+          "const": "header",
+          "description": "location of the API key"
+        },
+        "name": {
+          "type": "string",
+          "const": "x-recall-csrf",
+          "description": "name of the API key"
+        }
+      },
+      "required": ["type", "in", "name"],
+      "description": "The token the dashboard app's page was served with, in a `<meta name=\"recall-csrf\">` tag, matching\nthe cookie that page set. Every call under a dashboard sign-in carries it, and a call that changes\nsomething must also come from this origin."
     },
     "SessionPath": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

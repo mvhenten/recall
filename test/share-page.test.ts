@@ -351,8 +351,13 @@ describe("the share page", () => {
     expect((await read(o, linkPath(replaced.html))).status).toBe(200);
 
     o.h.tick(SHARE_WINDOW_MS - 86_400_000);
-    expect((await sharePage(o, "release-notes")).html).toContain("1 day left");
-    const extended = await post(o, "release-notes", { do: "extend" });
+    const drawn = await sharePage(o, "release-notes");
+    expect(drawn.html).toContain("1 day left");
+    const drawnLink =
+      /name="share" value="(sh_[A-Za-z0-9_-]+)"><button class="sctl" type="submit" name="do" value="extend"/.exec(
+        drawn.html,
+      )?.[1];
+    const extended = await post(o, "release-notes", { do: "extend", share: drawnLink ?? "" });
     expect(extended.html).toContain("The link share now stops working on");
     expect(extended.html).not.toContain("day left");
     expect((await read(o, linkPath(replaced.html))).status).toBe(200);
