@@ -42,8 +42,18 @@ export const Eyebrow = ({ children, className }: { children: ReactNode; classNam
   <p className={cn("text-[11px] font-medium tracking-[.1em] text-faint uppercase", className)}>{children}</p>
 );
 
-export const EmptyState = ({ headline, hint, action }: { headline: string; hint: string; action?: ReactNode }) => (
-  <div className="grid justify-items-center gap-1 px-6 py-12 text-center">
+export const EmptyState = ({
+  headline,
+  hint,
+  action,
+  className,
+}: {
+  headline: string;
+  hint: string;
+  action?: ReactNode;
+  className?: string;
+}) => (
+  <div className={cn("grid justify-items-start gap-1 px-6 py-12 text-left", className)}>
     <p>{headline}</p>
     <p className="max-w-md text-sm text-muted-foreground">{hint}</p>
     {action}

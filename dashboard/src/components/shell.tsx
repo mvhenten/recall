@@ -46,7 +46,7 @@ export const useMe = (): Schemas["Me"] | undefined => useContext(MeContext);
 const SignedOutBanner = () => (
   <div
     role="alert"
-    className="tint sticky top-0 z-40 flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 text-sm [--c:var(--warn)]"
+    className="tint sticky top-0 z-40 flex flex-wrap items-center justify-start gap-3 px-4 py-2.5 text-sm [--c:var(--warn)]"
   >
     Your sign-in expired. Nothing you have typed is lost; sending waits until you sign in again.
     <Button size="sm" onClick={() => window.location.reload()}>
@@ -232,9 +232,12 @@ export const Shell = () => {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [switching, setSwitching] = useState(false);
   const [keys, setKeys] = useState(false);
-  const triage = useMatches({
-    select: (matches) => matches.some(({ routeId }) => routeId === "/inbox" || routeId === "/decisions"),
+  const triageRoute = useMatches({
+    select: (matches) =>
+      matches.find(({ routeId }) => routeId === "/inbox" || routeId === "/decisions" || routeId === "/sessions")
+        ?.routeId,
   });
+  const triage = triageRoute !== undefined;
   const navigate = useNavigate();
   const [registry] = useState(() => new Map<string, TriageCommand[]>());
   const [commands, setCommands] = useState<TriageCommand[]>([]);
@@ -341,7 +344,7 @@ export const Shell = () => {
               <ThemeMenu />
             </header>
             {lapsed && <SignedOutBanner />}
-            <main className={cn("px-4 pt-5 pb-24 md:px-10 md:pt-9", !pmPage && "mx-auto max-w-[1440px]")}>
+            <main className="px-4 pt-5 pb-24 md:px-10 md:pt-9">
               <TriageCommands value={registry}>
                 {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
               </TriageCommands>
@@ -362,7 +365,7 @@ export const Shell = () => {
           commands={commands}
           returnFocus={menuOpener}
         />
-        <Shortcuts open={keys} onOpenChange={setKeys} triage={triage} />
+        <Shortcuts open={keys} onOpenChange={setKeys} triage={triage} sessions={triageRoute === "/sessions"} />
         <Toaster />
       </TooltipProvider>
     </MeContext>

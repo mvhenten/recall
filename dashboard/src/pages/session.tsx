@@ -54,7 +54,7 @@ const Transcript = ({ sessionId, file, running }: { sessionId: string; file: str
         }}
       >
         {!state.through && (
-          <p className="mb-4 text-center">
+          <p className="mb-4">
             <Button variant="ghost" size="sm" onClick={() => void loadEarlier()}>
               Load earlier
             </Button>
@@ -70,7 +70,7 @@ const Transcript = ({ sessionId, file, running }: { sessionId: string; file: str
                 {turn.speaker === "user" ? "you" : "claude"}
                 {turn.at === 0 ? "" : ` · ${moment(turn.at)}`}
               </p>
-              <div className="leading-relaxed whitespace-pre-wrap wrap-anywhere">
+              <div className="max-w-[75ch] leading-relaxed whitespace-pre-wrap wrap-anywhere">
                 <EmojiText text={turn.text} />
               </div>
             </li>
