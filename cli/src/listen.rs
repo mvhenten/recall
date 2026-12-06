@@ -397,14 +397,14 @@ async fn session(url: &str, token: &str, sessions_dir: &Path, seen: &mut Seen) -
     .await
 }
 
-async fn reconnect_loop(url: &str, sessions_dir: &Path, seen: &mut Seen) -> Result<()> {
+async fn reconnect_loop(endpoint: &str, url: &str, sessions_dir: &Path, seen: &mut Seen) -> Result<()> {
     let mut attempt = 0u32;
     loop {
         let started = Instant::now();
         // Each connection signs with the token signed in now, so a reconnect after the connector
         // token rotated uses the new one, and only for the endpoint the listener started with.
         let config = config::load()?;
-        if ws::listen_url(&config.endpoint)? != url {
+        if config.endpoint != endpoint {
             bail!(
                 "RECALL_ENDPOINT changed since the listener started; the next recall listen --ensure starts one for it"
             );
@@ -735,6 +735,7 @@ fn adopt_running(client: &Arc<Client>, scope: &Arc<adopt::Scope>, running: &Arc<
 async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
     let config = config::load()?;
     let url = messaging.then(|| ws::listen_url(&config.endpoint)).transpose()?;
+    let endpoint = config.endpoint.clone();
     let sessions_dir = sessions_dir();
     let client = Arc::new(Client::current(config));
     let scope = adopt::Scope::here().map(Arc::new);
@@ -756,7 +757,7 @@ async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).context("listening for SIGTERM")?;
     let work = async {
         match url.as_deref() {
-            Some(url) => reconnect_loop(url, &sessions_dir, &mut seen).await,
+            Some(url) => reconnect_loop(&endpoint, url, &sessions_dir, &mut seen).await,
             None => std::future::pending().await,
         }
     };
