@@ -113,76 +113,90 @@ describe("item questions", () => {
     expect((await ask(itemId, { text })).status).toBe(409);
   });
 
-  it.each(mounts)("answers on the item under %s with one event and a decision only for You", async (mount) => {
-    const { h, userId, client, request } = await workRequests(mount, "answer");
-    const itemId = await createItem(client);
-    const otherItemId = await createItem(client);
-    const decisions = [];
-    const expectedEvents = [];
-    for (const target of [{ kind: "You" }, { kind: "Session", sessionId: "reviewer" }] as const) {
-      for (const sessionId of ["release-session", undefined]) {
+  describe.each(mounts)("answering on the item under %s", (mount) => {
+    it.each([
+      {
+        target: { kind: "You" },
+        sessionId: "release-session",
+        eventType: "answer.posted",
+        eventData: { sessionId: "release-session", questionId: 1, answerId: 2 },
+      },
+      {
+        target: { kind: "You" },
+        sessionId: undefined,
+        eventType: "item.decided",
+        eventData: { seq: 4 },
+      },
+      {
+        target: { kind: "Session", sessionId: "reviewer" },
+        sessionId: "release-session",
+        eventType: "answer.posted",
+        eventData: { sessionId: "release-session", questionId: 1, answerId: 2 },
+      },
+      {
+        target: { kind: "Session", sessionId: "reviewer" },
+        sessionId: undefined,
+        eventType: "item.decided",
+        eventData: { seq: 4 },
+      },
+    ] as const)(
+      "answers $target.kind and records $eventType once",
+      async ({ target, sessionId, eventType, eventData }) => {
+        const fixture = `answer-${target.kind.toLowerCase()}-${eventType.replace(".", "-")}`;
+        const { h, userId, client, request } = await workRequests(mount, fixture);
+        const itemId = await createItem(client);
+        const otherItemId = await createItem(client);
         const question = await askQuestion(client, itemId, { text: "Publish the release?", target, sessionId });
         const { questionId } = question;
         const path = `/work/items/${itemId}/questions/${questionId}/answer`;
-        const text = `Publish for ${target.kind}, wake ${sessionId ?? "none"}`;
+        const text = "Publish it";
         const response = await request("PUT", path, { text });
         expect(response.status).toBe(200);
         const answered: ItemQuestion = await response.json();
-        const answerId = answered.answer?.answerId;
-        expect(answerId).toBeGreaterThan(questionId);
-        expect(answered).toEqual({ ...question, answer: { answerId, text, by: { kind: "You" }, at: h.now() } });
+        expect(answered).toEqual({ ...question, answer: { answerId: 2, text, by: { kind: "You" }, at: h.now() } });
         h.tick(1);
         const repeated = await request("PUT", path, { text });
         expect(repeated.status).toBe(200);
         expect(await repeated.json()).toEqual(answered);
         const conflict = await request("PUT", path, { text: "Do something else" });
         expect(conflict.status).toBe(409);
-        expect(await conflict.json()).toEqual({ error: `already answered by You: ${text}` });
+        expect(await conflict.json()).toEqual({ error: "already answered by You: Publish it" });
 
-        if (target.kind === "You") {
-          decisions.push({ question_id: questionId, answer_id: answerId, text });
-          const wrongPath = `/work/items/${otherItemId}/questions/${questionId}`;
-          expect((await request("PUT", `${wrongPath}/answer`, { text })).status).toBe(404);
-          expect((await request("POST", `${wrongPath}/withdraw`)).status).toBe(404);
-        }
-        expectedEvents.push({
-          type: sessionId === undefined ? "item.decided" : "answer.posted",
-          items: [itemId],
-          threads: [questionId],
-          data: sessionId === undefined ? null : { sessionId, questionId, answerId },
-        });
-      }
-    }
+        const wrongPath = `/work/items/${otherItemId}/questions/${questionId}`;
+        expect((await request("PUT", `${wrongPath}/answer`, { text })).status).toBe(404);
+        expect((await request("POST", `${wrongPath}/withdraw`)).status).toBe(404);
 
-    expect(
-      await tenantRows(
-        userId,
-        "SELECT question_id, answer_id, text FROM work_decisions WHERE user_id = ? AND item_id = ? ORDER BY question_id",
-        userId,
-        itemId,
-      ),
-    ).toEqual(decisions);
-    expect(
-      await tenantRows(
-        userId,
-        "SELECT text FROM work_timeline WHERE user_id = ? AND item_id = ? AND entry = 'Note' AND kind = 'Decision' ORDER BY seq",
-        userId,
-        itemId,
-      ),
-    ).toEqual(decisions.map(({ text }) => ({ text })));
-    const events = await tenantRows<{ seq: number; type: string; items: string; threads: string; data: string }>(
-      userId,
-      "SELECT seq, type, items, threads, data FROM work_events WHERE user_id = ? AND type IN ('answer.posted', 'item.decided', 'reply.posted') ORDER BY seq",
-      userId,
+        expect(
+          await tenantRows(
+            userId,
+            "SELECT question_id, answer_id, text FROM work_decisions WHERE user_id = ? AND item_id = ?",
+            userId,
+            itemId,
+          ),
+        ).toEqual(target.kind === "You" ? [{ question_id: 1, answer_id: 2, text }] : []);
+        expect(
+          await tenantRows(
+            userId,
+            "SELECT text FROM work_timeline WHERE user_id = ? AND item_id = ? AND entry = 'Note' AND kind = 'Decision'",
+            userId,
+            itemId,
+          ),
+        ).toEqual(target.kind === "You" ? [{ text }] : []);
+        const events = await tenantRows<{ type: string; items: string; threads: string; data: string }>(
+          userId,
+          "SELECT type, items, threads, data FROM work_events WHERE user_id = ? AND type IN ('answer.posted', 'item.decided', 'reply.posted')",
+          userId,
+        );
+        expect(
+          events.map(({ type, items, threads, data }) => ({
+            type,
+            items: JSON.parse(items),
+            threads: JSON.parse(threads),
+            data: JSON.parse(data),
+          })),
+        ).toEqual([{ type: eventType, items: [itemId], threads: [1], data: eventData }]);
+      },
     );
-    expect(
-      events.map(({ type, items, threads, data }) => ({
-        type,
-        items: JSON.parse(items),
-        threads: JSON.parse(threads),
-        data: JSON.parse(data),
-      })),
-    ).toEqual(expectedEvents.map((event, index) => ({ ...event, data: event.data ?? { seq: events[index]?.seq } })));
   });
 
   it.each(mounts)("withdraws only on the owning item under %s and clears its stall", async (mount) => {

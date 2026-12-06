@@ -4093,6 +4093,7 @@ export const postInbox = async (
 };
 
 type InboxPostWrite = { message: InboxRow; change?: InboxChange };
+export type InboxWorkWrite<T> = WorkWrite<T> | Extract<InboxResult<never>, { ok: false }>;
 
 export const askItem = (
   db: TenantDb,
@@ -4100,8 +4101,8 @@ export const askItem = (
   itemId: string,
   { text, options, sessionId, target }: components["schemas"]["AskInput"],
   now: number,
-): WorkWrite<InboxRow> =>
-  db.transaction((tx): WorkWrite<InboxRow> => {
+): InboxWorkWrite<InboxRow> =>
+  db.transaction((tx): InboxWorkWrite<InboxRow> => {
     const { userId } = caller;
     const editable = editableItem(tx, caller, { userId, itemId }, sessionId);
     if (!editable.ok) return editable;
@@ -4128,7 +4129,7 @@ export const askItem = (
       },
       party,
     );
-    if (!written.ok) return refusal(409, written.error);
+    if (!written.ok) return written;
     const { message, change } = written.value;
     return { ok: true, value: message, change: change ?? null };
   });
@@ -4222,8 +4223,7 @@ const writeInboxPost = (
   return { ok: true, value: { message, change } };
 };
 
-type DecisionRow = typeof workDecisions.$inferSelect;
-type DecisionWrite = WorkWrite<{ decision: DecisionRow } | { answer: InboxRow }>;
+type DecisionWrite = InboxWorkWrite<{ answer: InboxRow }>;
 export type QuestionScope = { questionId: number; itemId?: string; now: number };
 
 export const decideInboxQuestion = (
@@ -4236,32 +4236,24 @@ export const decideInboxQuestion = (
     text,
     sessionId,
     clientName,
-  }: QuestionScope & components["schemas"]["DecideInput"] & { clientName: string },
+    targetKind,
+  }: QuestionScope & components["schemas"]["DecideInput"] & { clientName: string; targetKind?: "you" },
 ): DecisionWrite =>
   db.transaction((tx): DecisionWrite => {
     const { userId } = caller;
-    if (itemId === undefined) {
-      const decision = tx
-        .select()
-        .from(workDecisions)
-        .where(and(eq(workDecisions.userId, userId), eq(workDecisions.questionId, questionId)))
-        .get();
-      if (decision) return { ok: true, value: { decision }, change: null };
-    }
-
     const question = retainedInboxMessage(tx, userId, questionId);
-    if (!question || (itemId !== undefined && (question.kind !== "question" || question.aboutItemId !== itemId))) {
+    if (question?.kind !== "question" || (itemId !== undefined && question.aboutItemId !== itemId)) {
       return refusal(404, "no such inbox question");
     }
-    if (question.kind !== "question") return refusal(409, "this inbox message is not a question");
-    if (itemId === undefined && question.targetKind !== "you") return refusal(409, "this question does not target You");
+    if (targetKind !== undefined && question.targetKind !== targetKind) {
+      return refusal(409, "this question does not target You");
+    }
     const { aboutItemId } = question;
     if (!aboutItemId) return refusal(409, "this question has no subject item");
     if (question.withdrawnAt) return refusal(409, "this question was withdrawn");
     if (question.answerId) {
-      if (itemId === undefined) return refusal(409, "this question already has an answer");
-      const answer = retainedInboxMessage(tx, userId, question.answerId);
-      if (!answer) throw new Error(`missing answer ${question.answerId} for question ${questionId}`);
+      // The answer is written atomically with answerId and retained with its question.
+      const answer = retainedInboxMessage(tx, userId, question.answerId) as InboxRow;
       return { ok: true, value: { answer }, change: null };
     }
 
@@ -4280,26 +4272,31 @@ export const decideInboxQuestion = (
       party,
       { question, answers: true, otherwise: "item.decided" },
     );
-    if (!written.ok) return refusal(409, written.error);
+    if (!written.ok) return written;
     const { message: answer, change } = written.value;
-    if (question.targetKind !== "you") return { ok: true, value: { answer }, change: change ?? null };
-    const note = writeNote(tx, { userId, itemId: aboutItemId }, { party, sessionId }, { kind: "Decision", text }, now);
-    const saved = tx
-      .insert(workDecisions)
-      .values({
-        userId,
-        questionId,
-        answerId: answer.id,
-        itemId: aboutItemId,
-        noteSeq: note.seq,
-        text,
-        authorKind,
-        authorId,
-        decidedAt: now,
-      })
-      .returning()
-      .get();
-    return { ok: true, value: { decision: saved }, change: change ?? null };
+    if (question.targetKind === "you") {
+      const note = writeNote(
+        tx,
+        { userId, itemId: aboutItemId },
+        { party, sessionId },
+        { kind: "Decision", text },
+        now,
+      );
+      tx.insert(workDecisions)
+        .values({
+          userId,
+          questionId,
+          answerId: answer.id,
+          itemId: aboutItemId,
+          noteSeq: note.seq,
+          text,
+          authorKind,
+          authorId,
+          decidedAt: now,
+        })
+        .run();
+    }
+    return { ok: true, value: { answer }, change: change ?? null };
   });
 
 export const withdrawInboxQuestion = (

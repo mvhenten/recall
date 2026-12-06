@@ -6110,6 +6110,15 @@ export interface operations {
           "application/json": components["schemas"]["Problem"];
         };
       };
+      /** @description Client error */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   dashboardMarkThreadRead: {
@@ -8773,6 +8782,15 @@ export interface operations {
           "application/json": components["schemas"]["Problem"];
         };
       };
+      /** @description Client error */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   dashboardAnswerItemQuestion: {
@@ -8847,6 +8865,15 @@ export interface operations {
       };
       /** @description The request conflicts with the current state of the server. */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      429: {
         headers: {
           [name: string]: unknown;
         };
@@ -11595,6 +11622,15 @@ export interface operations {
       };
       /** @description The request conflicts with the current state of the server. */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      429: {
         headers: {
           [name: string]: unknown;
         };
@@ -14451,6 +14487,15 @@ export interface operations {
           "application/json": components["schemas"]["Problem"];
         };
       };
+      /** @description Client error */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
     };
   };
   answerItemQuestion: {
@@ -14525,6 +14570,15 @@ export interface operations {
       };
       /** @description The request conflicts with the current state of the server. */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      429: {
         headers: {
           [name: string]: unknown;
         };

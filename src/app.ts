@@ -295,6 +295,7 @@ import {
   findSessionRow,
   getMemory,
   historyCursorDirection,
+  type InboxWorkWrite,
   type IndexedChunk,
   inboxMessageOf,
   inboxThread,
@@ -454,7 +455,6 @@ import {
   placeItem,
   removeReference,
   transitionItem,
-  type WorkWrite,
 } from "./work";
 import { readDecisionQueue, viewDecision } from "./work-decisions";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
@@ -3419,7 +3419,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const answerWork = async <T>(
     env: TenantEnv,
     caller: Caller,
-    write: WorkWrite<T>,
+    write: InboxWorkWrite<T>,
     status = 200,
     view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
@@ -3438,26 +3438,22 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const { via } = caller;
     const clientName =
       via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
-    const result = decideInboxQuestion(env.DB, caller, { ...scope, ...input.data, clientName });
+    const { itemId, questionId } = scope;
+    const result = decideInboxQuestion(env.DB, caller, {
+      ...scope,
+      ...input.data,
+      clientName,
+      targetKind: itemId === undefined ? "you" : undefined,
+    });
     if (!result.ok) return error(result.status, result.error);
-    const { value } = result;
-    const prior =
-      "decision" in value
-        ? { text: value.decision.text, partyKind: value.decision.authorKind, partyId: value.decision.authorId }
-        : { text: value.answer.body, partyKind: value.answer.partyKind, partyId: value.answer.partyId };
-    if (prior.text !== text) {
-      const [author] = await partiesOf(env.ACCOUNT, [prior]);
+    const { answer } = result.value;
+    if (answer.body !== text) {
+      const [author] = await partiesOf(env.ACCOUNT, [answer]);
       const name =
-        author.kind === "ChatAgent"
-          ? author.clientName
-          : author.kind === "Session" && scope.itemId !== undefined
-            ? author.sessionId
-            : author.kind;
-      const action = scope.itemId === undefined ? "decided" : "answered";
-      return error(409, `already ${action} by ${name}: ${prior.text}`);
+        author.kind === "ChatAgent" ? author.clientName : author.kind === "Session" ? author.sessionId : author.kind;
+      return error(409, `already answered by ${name}: ${answer.body}`);
     }
 
-    const { itemId, questionId } = scope;
     if (itemId !== undefined) {
       return answerWork(
         env,
@@ -3467,8 +3463,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         async () => (await itemQuestions(env.DB, env.ACCOUNT, caller.userId, itemId, questionId))[0],
       );
     }
-    if (!("decision" in value)) throw new Error(`missing decision for question ${questionId}`);
-    return answerWork(env, caller, result, 200, () => viewDecision(env.ACCOUNT, value.decision));
+    return answerWork(env, caller, result, 200, () => viewDecision(env.DB, env.ACCOUNT, caller.userId, questionId));
   };
 
   const withdraw = async (
@@ -3638,11 +3633,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (subresource === "questions" && rawEntryId !== undefined) {
       if (action !== "answer" && action !== "withdraw") return error(404, "not found");
       if (method !== (action === "answer" ? "PUT" : "POST")) return error(405, "method not allowed");
-      const questionId = Number(rawEntryId);
-      if (!/^\d+$/.test(rawEntryId) || !isInteger(questionId, 1, Number.MAX_SAFE_INTEGER)) {
-        return error(400, "questionId must be an inbox id");
-      }
-      const scope = { questionId, itemId: itemId.data, now: deps.now() };
+      const id = parseInboxThread({ id: Number(rawEntryId) });
+      if (!id.ok) return inboxResponse(id);
+      const scope = { questionId: id.value, itemId: itemId.data, now: deps.now() };
       return action === "answer" ? decide(request, env, caller, scope) : withdraw(request, env, caller, scope);
     }
     if (subresource === undefined && method === "GET") {

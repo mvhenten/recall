@@ -1898,6 +1898,11 @@ alias Refusal = {
   @body problem: Problem;
 };
 
+alias InboxWriteRefusal = Refusal | {
+  @statusCode statusCode: 429;
+  @body problem: Problem;
+};
+
 // Each set of operations is declared once and mounted twice: at `/v2` under a bearer token, and at
 // `/api/v2` under the dashboard sign-in. The unused template parameter keeps the shared
 // declaration from being routed on its own.
@@ -3426,7 +3431,7 @@ interface WorkOperations<Mount = void> {
   op askItem(@path itemId: ItemId, @body input: AskInput): {
     @statusCode statusCode: 201;
     @body question: ItemQuestion;
-  } | Refusal;
+  } | InboxWriteRefusal;
 
   @doc("Answer a question on this item. Repeating the same text returns the answer. Different text conflicts.")
   @put
@@ -3435,7 +3440,7 @@ interface WorkOperations<Mount = void> {
     @path itemId: ItemId,
     @path questionId: InboxId,
     @body input: DecideInput,
-  ): ItemQuestion | Refusal;
+  ): ItemQuestion | InboxWriteRefusal;
 
   @doc("Withdraw an unanswered question on this item. A repeat succeeds.")
   @post
@@ -3486,17 +3491,14 @@ interface WorkOperations<Mount = void> {
   @doc("Answer a question to You about an item and append its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.")
   @put
   @route("/inbox/{id}/decision")
-  op decide(@path id: InboxId, @body input: DecideInput): Decision | Refusal;
+  op decide(@path id: InboxId, @body input: DecideInput): Decision | InboxWriteRefusal;
 
   @post
   @route("/inbox")
   op postInbox(@body post: InboxPost): {
     @statusCode statusCode: 201;
     @body posted: InboxPosted;
-  } | Refusal | {
-    @statusCode statusCode: 429;
-    @body problem: Problem;
-  };
+  } | InboxWriteRefusal;
 
   @get
   @route("/inbox/{id}")
