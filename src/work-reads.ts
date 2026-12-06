@@ -1,19 +1,26 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { components, operations } from "../typespec/generated/paths";
 import type { TenantDb } from "./db";
 import { sessionHandle } from "./model";
 import { ftsQuery } from "./rank";
 import { type Cursor, encodeCursor } from "./store";
 import { isoOf } from "./v2";
-import { columnOf, defaultColumns, type ItemRow, itemView, workSessionIsLive } from "./work";
-import { projectContent, rollupColumns } from "./work-projects";
+import {
+  type ItemRow,
+  itemColumn,
+  itemView,
+  listBoardColumns,
+  workAncestry,
+  workContent,
+  workSessionIsLive,
+} from "./work";
 
 type ItemCard = components["schemas"]["ItemCard"];
 type ItemDetail = components["schemas"]["ItemDetail"];
 type ItemPage = components["schemas"]["ItemPage"];
 type ItemRef = components["schemas"]["ItemRef"];
 type BoundSession = components["schemas"]["BoundSession"];
-type BoardColumn = components["schemas"]["BoardColumn"];
+type ProjectMembership = components["schemas"]["ProjectMembership"];
 type ListFilters = NonNullable<operations["listItems"]["parameters"]["query"]>;
 
 type CardRow = Omit<ItemRow, "owner"> & {
@@ -26,8 +33,7 @@ type CardRow = Omit<ItemRow, "owner"> & {
   stalledDescendants: number;
   waitingId: number | null;
   waitingSince: number | null;
-  placement: string | null;
-  boardColumns: string;
+  column: string;
 };
 
 type SessionRow = Pick<BoundSession, "sessionId" | "host" | "boundAt"> & {
@@ -43,12 +49,93 @@ type ReadCard = CardRow & { aggregateMovementAt: number } & (
     | { stall: "WaitingOnQuestion"; stallSince: number; waitingId: number }
     | { stall: Exclude<StallReason, "WaitingOnQuestion">; stallSince: number }
   );
-type DetailRow = ReadCard & { ancestors: string; waitingOn: string; boundSessions: string };
+type DetailRow = ReadCard & { ancestors: string; memberships: string; waitingOn: string; boundSessions: string };
 type DetailKey = { itemId: string; targetId: string };
 
 const ITEM_PAGE = 100;
 const STALL_MS = 60 * 60 * 1000;
 const boundOutcomes = sql`('Owner', 'Foreman', 'Bound')`;
+
+const rollupColumns = sql`
+  COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state = 'DoneMet') AS metTasks,
+  COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state <> 'DoneDropped') AS allTasks
+`;
+
+export const cardMetrics = (userId: string, now: number, metricMembers: SQL, scope?: SQL) => sql`
+    open_questions AS (
+      SELECT id, about_item_id, created_at, party_kind, party_id
+      FROM inbox_messages
+      WHERE user_id = ${userId} AND kind = 'question' AND answer_id = 0 AND withdrawn_at = 0
+        AND about_item_id <> ''
+        ${scope === undefined ? sql`` : sql`AND about_item_id IN ${scope}`}
+    ),
+    question_counts AS (
+      SELECT about_item_id, COUNT(*) AS n FROM open_questions GROUP BY about_item_id
+    ),
+    session_activity AS (
+      SELECT b.item_id, MAX(MAX(COALESCE(s.last_activity_at, 0), COALESCE(h.last_activity_at, 0))) AS at
+      FROM work_session_bindings b
+      LEFT JOIN sessions s USING (user_id, session_id)
+      LEFT JOIN session_history h USING (user_id, session_id)
+      WHERE b.user_id = ${userId} AND b.outcome IN ${boundOutcomes}
+        ${scope === undefined ? sql`` : sql`AND b.item_id IN ${scope}`}
+      GROUP BY b.item_id
+    ),
+    facts AS (
+      SELECT
+        i.item_seq AS itemSeq, i.user_id AS userId, i.item_id AS itemId,
+        i.kind, i.title, i.statement, i.state, i.reason, i.item_version AS itemVersion, i.created_at AS createdAt,
+        i.last_movement_at AS lastMovementAt, p.parent_item_id AS parentItemId, e.epic_item_id AS epicItemId,
+        r.review_at AS reviewAt, o.party_kind AS ownerKind, o.party_id AS ownerId,
+        f.session_id AS foremanId, s.last_activity_at AS foremanActivityAt,
+        waiting.id AS waitingId, waiting.created_at AS waitingSince,
+        MAX(i.last_movement_at, COALESCE(a.at, 0)) AS movement,
+        COALESCE(q.n, 0) AS questions
+      FROM work_items i
+      LEFT JOIN work_task_parents p USING (user_id, item_id)
+      LEFT JOIN work_story_epics e USING (user_id, item_id)
+      LEFT JOIN work_epic_reviews r USING (user_id, item_id)
+      LEFT JOIN work_owners o USING (user_id, item_id)
+      LEFT JOIN work_foremen f USING (user_id, item_id)
+      LEFT JOIN sessions s ON s.user_id = i.user_id AND s.session_id = f.session_id
+      LEFT JOIN session_activity a ON a.item_id = i.item_id
+      LEFT JOIN question_counts q ON q.about_item_id = i.item_id
+      LEFT JOIN open_questions waiting ON waiting.id = (
+        SELECT id FROM open_questions
+        WHERE about_item_id = i.item_id
+          AND party_kind = CASE WHEN i.kind = 'Story' THEN 'session' ELSE o.party_kind END
+          AND party_id = CASE WHEN i.kind = 'Story' THEN f.session_id ELSE o.party_id END
+        ORDER BY created_at, id
+        LIMIT 1
+      )
+      WHERE i.user_id = ${userId}
+        ${scope === undefined ? sql`` : sql`AND i.item_id IN ${scope}`}
+    ),
+    metrics AS (
+      SELECT members.root_id, MAX(items.movement) AS lastMovementAt, SUM(items.questions) AS openQuestions,
+        ${rollupColumns}
+      FROM (${metricMembers}) members JOIN facts items ON items.itemId = members.item_id
+      GROUP BY members.root_id
+    ),
+    stalls AS (
+      SELECT itemId, stall, CASE stall
+        WHEN 'WaitingOnQuestion' THEN waitingSince
+        WHEN 'PastReviewDate' THEN reviewAt
+        WHEN 'NoMovement' THEN lastMovementAt
+      END AS stallSince
+      FROM (
+        SELECT f.itemId, f.waitingSince, f.reviewAt, m.lastMovementAt,
+          CASE WHEN f.state = 'Open' THEN
+            CASE
+              WHEN f.waitingSince <= ${now - STALL_MS} THEN 'WaitingOnQuestion'
+              WHEN f.reviewAt <= ${now} THEN 'PastReviewDate'
+              WHEN m.lastMovementAt <= ${now - STALL_MS} THEN 'NoMovement'
+            END
+          END AS stall
+        FROM facts f JOIN metrics m ON m.root_id = f.itemId
+      )
+    )
+`;
 
 const readCards = <Row extends ReadCard>(
   db: TenantDb,
@@ -94,84 +181,14 @@ const readCards = <Row extends ReadCard>(
     `
     }
   `;
-  const detailItems = sql`(SELECT item_id FROM content)`;
+  const column = itemColumn(userId, sql`page.itemId`, sql`page.state`);
+  const { columns } = listBoardColumns(db, userId);
 
   return db.all<Row>(sql`
     WITH RECURSIVE
-    ${projectContent(userId, roots)},
-    open_questions AS (
-      SELECT id, about_item_id, created_at, party_kind, party_id
-      FROM inbox_messages
-      WHERE user_id = ${userId} AND kind = 'question' AND answer_id = 0 AND withdrawn_at = 0
-        AND about_item_id <> ''
-        ${detail === undefined ? sql`` : sql`AND about_item_id IN ${detailItems}`}
-    ),
-    question_counts AS (
-      SELECT about_item_id, COUNT(*) AS n FROM open_questions GROUP BY about_item_id
-    ),
-    session_activity AS (
-      SELECT b.item_id, MAX(MAX(COALESCE(s.last_activity_at, 0), COALESCE(h.last_activity_at, 0))) AS at
-      FROM work_session_bindings b
-      LEFT JOIN sessions s USING (user_id, session_id)
-      LEFT JOIN session_history h USING (user_id, session_id)
-      WHERE b.user_id = ${userId} AND b.outcome IN ${boundOutcomes}
-        ${detail === undefined ? sql`` : sql`AND b.item_id IN ${detailItems}`}
-      GROUP BY b.item_id
-    ),
-    facts AS (
-      SELECT
-        i.item_seq AS itemSeq, i.user_id AS userId, i.item_id AS itemId,
-        i.kind, i.title, i.statement, i.state, i.reason, i.item_version AS itemVersion, i.created_at AS createdAt,
-        i.last_movement_at AS lastMovementAt, p.parent_item_id AS parentItemId, e.epic_item_id AS epicItemId,
-        r.review_at AS reviewAt, o.party_kind AS ownerKind, o.party_id AS ownerId,
-        f.session_id AS foremanId, s.last_activity_at AS foremanActivityAt,
-        waiting.id AS waitingId, waiting.created_at AS waitingSince,
-        MAX(i.last_movement_at, COALESCE(a.at, 0)) AS movement,
-        COALESCE(q.n, 0) AS questions
-      FROM work_items i
-      LEFT JOIN work_task_parents p USING (user_id, item_id)
-      LEFT JOIN work_story_epics e USING (user_id, item_id)
-      LEFT JOIN work_epic_reviews r USING (user_id, item_id)
-      LEFT JOIN work_owners o USING (user_id, item_id)
-      LEFT JOIN work_foremen f USING (user_id, item_id)
-      LEFT JOIN sessions s ON s.user_id = i.user_id AND s.session_id = f.session_id
-      LEFT JOIN session_activity a ON a.item_id = i.item_id
-      LEFT JOIN question_counts q ON q.about_item_id = i.item_id
-      LEFT JOIN open_questions waiting ON waiting.id = (
-        SELECT id FROM open_questions
-        WHERE about_item_id = i.item_id
-          AND party_kind = CASE WHEN i.kind = 'Story' THEN 'session' ELSE o.party_kind END
-          AND party_id = CASE WHEN i.kind = 'Story' THEN f.session_id ELSE o.party_id END
-        ORDER BY created_at, id
-        LIMIT 1
-      )
-      WHERE i.user_id = ${userId}
-        ${detail === undefined ? sql`` : sql`AND i.item_id IN ${detailItems}`}
-    ),
-    metrics AS (
-      SELECT members.root_id, MAX(items.movement) AS lastMovementAt, SUM(items.questions) AS openQuestions,
-        ${rollupColumns}
-      FROM (${metricMembers}) members JOIN facts items ON items.itemId = members.item_id
-      GROUP BY members.root_id
-    ),
-    stalls AS (
-      SELECT itemId, stall, CASE stall
-        WHEN 'WaitingOnQuestion' THEN waitingSince
-        WHEN 'PastReviewDate' THEN reviewAt
-        WHEN 'NoMovement' THEN lastMovementAt
-      END AS stallSince
-      FROM (
-        SELECT f.itemId, f.waitingSince, f.reviewAt, m.lastMovementAt,
-          CASE WHEN f.state = 'Open' THEN
-            CASE
-              WHEN f.waitingSince <= ${now - STALL_MS} THEN 'WaitingOnQuestion'
-              WHEN f.reviewAt <= ${now} THEN 'PastReviewDate'
-              WHEN m.lastMovementAt <= ${now - STALL_MS} THEN 'NoMovement'
-            END
-          END AS stall
-        FROM facts f JOIN metrics m ON m.root_id = f.itemId
-      )
-    ),
+    ${workContent(userId, roots)},
+    ${detail === undefined ? sql`` : sql`${workAncestry(userId, [detail.itemId])},`}
+    ${cardMetrics(userId, now, metricMembers, detail === undefined ? undefined : sql`(SELECT item_id FROM content)`)},
     page AS (
       SELECT f.*, m.lastMovementAt AS aggregateMovementAt, m.allTasks, m.metTasks, m.openQuestions, s.stall, s.stallSince
       FROM facts f
@@ -197,29 +214,32 @@ const readCards = <Row extends ReadCard>(
       LIMIT ${detail === undefined ? ITEM_PAGE + 1 : 1}
     )
     SELECT page.*,
-      (SELECT column_id FROM work_item_columns
-        WHERE user_id = ${userId} AND item_id = page.itemId) AS placement,
-      (SELECT CASE WHEN COUNT(*) = 0 THEN ${JSON.stringify(defaultColumns)} ELSE
-        json_group_array(json_object(
-          'columnId', column_id, 'name', name, 'holds', holds, 'hidden', json(iif(hidden, 'true', 'false'))
-        ) ORDER BY position)
-        END FROM work_board_columns WHERE user_id = ${userId}) AS boardColumns,
+      ${column.id(columns)} AS column,
       (SELECT COUNT(*) FROM content JOIN stalls s ON s.itemId = content.item_id
         WHERE content.root_id = page.itemId AND content.item_id <> content.root_id AND s.stall IS NOT NULL) AS stalledDescendants
       ${detail === undefined ? sql`` : itemDetailColumns(userId, detail.targetId)}
     FROM page
+    ${column.join}
     ORDER BY page.itemSeq DESC, page.itemId DESC
   `);
 };
 
 const itemDetailColumns = (userId: string, targetId: string) => sql`
   , (SELECT json_group_array(json_object('itemId', i.item_id, 'kind', i.kind, 'title', i.title)
-       ORDER BY i.item_id <> COALESCE(page.parentItemId, page.epicItemId))
-     FROM work_items i
-     WHERE i.user_id = ${userId} AND i.item_id IN (
-       COALESCE(page.parentItemId, page.epicItemId),
-       (SELECT epic_item_id FROM work_story_epics WHERE user_id = ${userId} AND item_id = page.parentItemId)
-     )) AS ancestors
+       ORDER BY a.depth)
+     FROM ancestors a JOIN work_items i ON i.user_id = ${userId} AND i.item_id = a.ancestor_id
+     WHERE a.depth > 0) AS ancestors
+  , (SELECT json_group_array(
+       CASE WHEN depth = 0 THEN json_object('kind', 'Direct', 'projectId', project_id, 'name', name, 'state', state)
+       ELSE json_object('kind', 'Inherited', 'projectId', project_id, 'name', name, 'state', state, 'ancestorItemId', ancestor_id)
+       END ORDER BY project_id)
+     FROM (
+       SELECT p.project_id, p.name, p.state, a.ancestor_id, a.depth,
+         ROW_NUMBER() OVER (PARTITION BY p.project_id ORDER BY a.depth) AS nearest
+       FROM ancestors a
+       JOIN work_project_items m ON m.user_id = ${userId} AND m.item_id = a.ancestor_id
+       JOIN work_projects p USING (user_id, project_id)
+     ) WHERE nearest = 1) AS memberships
   , (SELECT json_group_array(json_object('itemId', i.item_id, 'kind', i.kind, 'title', i.title) ORDER BY i.item_seq)
      FROM work_references r
      JOIN work_reference_targets t USING (user_id, target_id)
@@ -244,7 +264,7 @@ const itemDetailColumns = (userId: string, targetId: string) => sql`
      )) AS boundSessions
 `;
 
-const cardOf = (row: ReadCard, columns: readonly BoardColumn[], now: number): ItemCard => {
+const cardOf = (row: ReadCard, now: number): ItemCard => {
   const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
   const item = itemView({ ...row, owner }, now);
   const done = row.state === "DoneMet" || row.state === "DoneDropped";
@@ -289,7 +309,7 @@ const cardOf = (row: ReadCard, columns: readonly BoardColumn[], now: number): It
     lastMovementAt: isoOf(aggregateMovementAt),
     references: { blocks: 0 },
     memberships: [],
-    column: columnOf(columns, row.state, row.placement).columnId,
+    column: row.column,
   };
 };
 
@@ -301,13 +321,10 @@ export const listItems = (
   now: number,
 ): ItemPage => {
   const rows = readCards<ReadCard>(db, userId, now, filters, before);
-  const [first] = rows;
-  if (first === undefined) return { items: [], nextCursor: "" };
-  const columns: BoardColumn[] = JSON.parse(first.boardColumns);
   const page = rows.slice(0, ITEM_PAGE);
   const last = page.at(-1);
   return {
-    items: page.map((row) => cardOf(row, columns, now)),
+    items: page.map((row) => cardOf(row, now)),
     nextCursor: rows.length > ITEM_PAGE && last !== undefined ? encodeCursor(last.itemSeq, last.itemId) : "",
   };
 };
@@ -321,11 +338,11 @@ export const getItem = (
 ): ItemDetail | null => {
   const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, { itemId, targetId });
   if (row === undefined) return null;
-  const columns: BoardColumn[] = JSON.parse(row.boardColumns);
   const sessions: SessionRow[] = JSON.parse(row.boundSessions);
   return {
-    ...cardOf(row, columns, now),
+    ...cardOf(row, now),
     ancestors: JSON.parse(row.ancestors) as ItemRef[],
+    memberships: JSON.parse(row.memberships) as ProjectMembership[],
     waitingOn: JSON.parse(row.waitingOn) as ItemRef[],
     sessions: sessions.map(({ sessionId, label, agentName, deviceName, host, liveActivityAt, boundAt }) => ({
       sessionId,
