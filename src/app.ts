@@ -20,12 +20,16 @@ import {
   ItemLevelSchema,
   ItemPlacementSchema,
   MeetSchema,
+  NoteCreateSchema,
+  NoteKindSchema,
   ProjectSchema,
   ProjectStateSchema,
   SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
+  TimelineEntryKindSchema,
+  TimelinePageSchema,
   UnblockSchema,
   WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
@@ -173,6 +177,7 @@ import {
   grantCode,
   OPENAPI_PATH,
   PROTECTED_RESOURCE_PATH,
+  partiesOf,
   pendingAuthorization,
   protectedResourceMetadata,
   REGISTER_PATH,
@@ -423,10 +428,13 @@ import {
   type WebhookTarget,
 } from "./webhooks";
 import {
+  appendNote,
   assignItem,
+  buildBrief,
   createItem,
   editBoardColumns,
   listBoardColumns,
+  listTimeline,
   patchItem,
   placeItem,
   readDriverSeat,
@@ -644,9 +652,10 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/work\/projects$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
+  /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
-  /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
+  /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes))?$/,
   /^PATCH \/v2\/work\/items\/[^/]+$/,
   /^PUT \/v2\/work\/items\/[^/]+\/assignment$/,
   /^PUT \/v2\/labels$/,
@@ -3316,12 +3325,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     write: WorkWrite<T>,
     status = 200,
+    view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
-    if (!write.ok) return error(write.status, write.error);
+    // A refused action can still revoke a connector grant when it names a session.
     if (write.change !== null) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
-    return status === 204 ? new Response(null, { status }) : json(write.value, status);
+    if (!write.ok) return error(write.status, write.error);
+    return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
   };
 
   const workColumns = async (
@@ -3399,9 +3410,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (
       path.length > 2 ||
       (subresource !== undefined &&
-        subresource !== "transitions" &&
-        subresource !== "column" &&
-        subresource !== "assignment")
+        !["transitions", "notes", "timeline", "brief", "column", "assignment"].includes(subresource))
     ) {
       return error(404, "not found");
     }
@@ -3431,6 +3440,57 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = ItemPlacementSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
       return answerWork(env, caller, placeItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "notes" && method === "POST") {
+      const input = NoteCreateSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const write = appendNote(db, caller, itemId.data, input.data, deps.now());
+      return answerWork(env, caller, write, 200, async ({ author: party, ...note }) => {
+        const [author] = await partiesOf(env.ACCOUNT, [party]);
+        return { ...note, author };
+      });
+    }
+    if (subresource === "timeline" && method === "GET") {
+      const entry = TimelineEntryKindSchema.optional().safeParse(url.searchParams.get("entry") ?? undefined);
+      const kind = NoteKindSchema.optional().safeParse(url.searchParams.get("kind") ?? undefined);
+      if (!entry.success) return error(400, firstIssue(entry.error.issues));
+      if (!kind.success) return error(400, firstIssue(kind.error.issues));
+      const cursor = url.searchParams.get("cursor");
+      const key = decodeCursor(cursor ?? "", "desc");
+      if (key === null || (cursor && key[1] !== itemId.data))
+        return error(400, "cursor is malformed; pass the nextCursor of a previous page");
+      const page = listTimeline(
+        db,
+        caller.userId,
+        itemId.data,
+        {
+          entry: entry.data,
+          kind: kind.data,
+        },
+        key,
+      );
+      if (page === undefined) return error(404, `no item ${itemId.data}`);
+      const withActor = page.entries.filter(({ entry }) => entry !== "Bind");
+      const parties = await partiesOf(
+        env.ACCOUNT,
+        withActor.map(({ actorKind, actorId }) => ({ partyKind: actorKind, partyId: actorId })),
+      );
+      const actors = new Map(withActor.map(({ seq }, index) => [seq, parties[index]]));
+      const schema = TimelinePageSchema.shape.entries.element;
+      const entries = page.entries.map(({ itemId, entry, kind, text, seq, at, asDriver, detail }) => {
+        if (entry === "Note") {
+          const author = actors.get(seq);
+          return schema.parse({ entry, note: { itemId, seq, kind, text, author, asDriver, createdAt: at } });
+        }
+        const { sessionLabel: _label, ...fields } = JSON.parse(detail) as Record<string, unknown>;
+        if (entry === "Bind") return schema.parse({ ...fields, entry, seq, at });
+        return schema.parse({ ...fields, entry, seq, at, actor: actors.get(seq) });
+      });
+      return json({ entries, nextCursor: page.nextCursor });
+    }
+    if (subresource === "brief" && method === "GET") {
+      const brief = buildBrief(db, caller.userId, itemId.data, deps.now());
+      return brief.ok ? json(brief.value) : error(brief.status, brief.error);
     }
     return error(405, "method not allowed");
   };

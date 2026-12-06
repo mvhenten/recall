@@ -68,7 +68,6 @@ import {
   type InboxThreadPage,
   inboxRefusal,
   inboxTargetKinds,
-  inboxTargetNames,
   parseInboxPost,
   parseInboxQuery,
   parseInboxRead,
@@ -119,7 +118,7 @@ import {
   usageDay,
   usageDayStart,
 } from "./model";
-import { clientFor } from "./oauth";
+import { partiesOf } from "./oauth";
 import { type Refusal, refusal } from "./refusal";
 import { artifactInvites, artifactNames, artifactShares } from "./schema/account";
 import { blobOf, toBytes } from "./schema/columns";
@@ -3889,24 +3888,10 @@ export const inboxMessageOf = async (account: AccountDb, row: InboxRow): Promise
   const message = { id, sender, subject, body, link, kind, replyTo, sessionId, createdAt, expiresAt, readAt };
   if (kind === "message") return message;
   const { targetKind, targetId } = row;
-  const name = inboxTargetNames[targetKind];
-  let target: NonNullable<InboxMessage["target"]>;
-  switch (name) {
-    case "You":
-    case "DriverSeat":
-      target = { kind: name };
-      break;
-    case "Session":
-      target = { kind: name, sessionId: targetId };
-      break;
-    case "ChatAgent":
-      target = {
-        kind: name,
-        clientId: targetId,
-        clientName: (await clientFor(account, targetId))?.clientName ?? targetId,
-      };
-      break;
-  }
+  const target =
+    targetKind === "driver_seat"
+      ? { kind: "DriverSeat" as const }
+      : (await partiesOf(account, [{ partyKind: targetKind, partyId: targetId }]))[0];
   return {
     ...message,
     answerId: row.answerId || null,
