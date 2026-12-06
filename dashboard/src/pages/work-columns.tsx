@@ -137,7 +137,7 @@ const ColumnForm = ({
   );
 };
 
-const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean }) => {
+const ColumnEditor = ({ columns }: { columns: Column[] }) => {
   const [editing, setEditing] = useState<{ columnId: string } | "add">();
   const save = useMutation({
     mutationFn: saveColumn,
@@ -171,20 +171,20 @@ const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean 
       <ol className="grid">
         {columns.map((column, index) => {
           const { columnId, hidden, holds, name } = column;
-          const renaming = driver && typeof editing === "object" && editing.columnId === columnId;
+          const renaming = typeof editing === "object" && editing.columnId === columnId;
           return (
             <li
               key={columnId}
               className="grid gap-2 border-b py-2"
               onDragOver={
-                driver && !working
+                !working
                   ? (event) => {
                       if (event.dataTransfer.types.includes(dragType)) event.preventDefault();
                     }
                   : undefined
               }
               onDrop={
-                driver && !working
+                !working
                   ? (event) => {
                       if (!event.dataTransfer.types.includes(dragType)) return;
                       event.preventDefault();
@@ -194,19 +194,17 @@ const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean 
               }
             >
               <div className="flex items-center gap-2">
-                {driver && (
-                  <span
-                    draggable={!working}
-                    aria-hidden="true"
-                    className="shrink-0 cursor-grab text-muted-foreground"
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData(dragType, columnId);
-                    }}
-                  >
-                    <GripVerticalIcon size={16} />
-                  </span>
-                )}
+                <span
+                  draggable={!working}
+                  aria-hidden="true"
+                  className="shrink-0 cursor-grab text-muted-foreground"
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData(dragType, columnId);
+                  }}
+                >
+                  <GripVerticalIcon size={16} />
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="wrap-anywhere">{name}</div>
                   <div className="text-sm text-muted-foreground">
@@ -214,63 +212,59 @@ const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean 
                     {hidden && " · Hidden"}
                   </div>
                 </div>
-                {driver && (
-                  <div className="flex shrink-0">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="aria-disabled:opacity-50 max-sm:size-11"
-                      aria-label={`Move ${name} left`}
-                      title="Move left"
-                      aria-disabled={working || index === 0}
-                      onClick={() => move(columnId, index - 1)}
-                    >
-                      <ArrowLeftIcon />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="aria-disabled:opacity-50 max-sm:size-11"
-                      aria-label={`Move ${name} right`}
-                      title="Move right"
-                      aria-disabled={working || index === columns.length - 1}
-                      onClick={() => move(columnId, index + 1)}
-                    >
-                      <ArrowRightIcon />
-                    </Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="max-sm:size-11"
-                          aria-label={`Actions for ${name}`}
-                          disabled={working}
-                        >
-                          <EllipsisIcon />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent
-                        align="end"
-                        onCloseAutoFocus={(event) => {
-                          if (!renaming) return;
-                          event.preventDefault();
-                          document.getElementById("work-column-name")?.focus();
-                        }}
+                <div className="flex shrink-0">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="aria-disabled:opacity-50 max-sm:size-11"
+                    aria-label={`Move ${name} left`}
+                    title="Move left"
+                    aria-disabled={working || index === 0}
+                    onClick={() => move(columnId, index - 1)}
+                  >
+                    <ArrowLeftIcon />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="aria-disabled:opacity-50 max-sm:size-11"
+                    aria-label={`Move ${name} right`}
+                    title="Move right"
+                    aria-disabled={working || index === columns.length - 1}
+                    onClick={() => move(columnId, index + 1)}
+                  >
+                    <ArrowRightIcon />
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="max-sm:size-11"
+                        aria-label={`Actions for ${name}`}
+                        disabled={working}
                       >
-                        <DropdownMenuItem onSelect={() => startEditing({ columnId })}>Rename</DropdownMenuItem>
-                        <DropdownMenuItem
-                          onSelect={() => save.mutate({ kind: "visibility", columnId, hidden: !hidden })}
-                        >
-                          {hidden ? "Show" : "Hide"}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                )}
+                        <EllipsisIcon />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      onCloseAutoFocus={(event) => {
+                        if (!renaming) return;
+                        event.preventDefault();
+                        document.getElementById("work-column-name")?.focus();
+                      }}
+                    >
+                      <DropdownMenuItem onSelect={() => startEditing({ columnId })}>Rename</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => save.mutate({ kind: "visibility", columnId, hidden: !hidden })}>
+                        {hidden ? "Show" : "Hide"}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </div>
               {renaming && (
                 <ColumnForm
@@ -286,32 +280,31 @@ const ColumnEditor = ({ columns, driver }: { columns: Column[]; driver: boolean 
           );
         })}
       </ol>
-      {driver &&
-        (editing === "add" ? (
-          <ColumnForm
-            columns={columns}
-            pending={save.isPending}
-            save={save.mutate}
-            cancel={() => startEditing(undefined)}
-          />
-        ) : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="self-start max-sm:h-11"
-            disabled={working}
-            onClick={() => startEditing("add")}
-          >
-            <PlusIcon /> Add column
-          </Button>
-        ))}
+      {editing === "add" ? (
+        <ColumnForm
+          columns={columns}
+          pending={save.isPending}
+          save={save.mutate}
+          cancel={() => startEditing(undefined)}
+        />
+      ) : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="self-start max-sm:h-11"
+          disabled={working}
+          onClick={() => startEditing("add")}
+        >
+          <PlusIcon /> Add column
+        </Button>
+      )}
       {errorAt()}
     </>
   );
 };
 
-export const ColumnsSheet = ({ columns, driver }: { columns?: Column[]; driver: boolean }) => {
+export const ColumnsSheet = ({ columns }: { columns?: Column[] }) => {
   const hiddenCount = columns?.filter(({ hidden }) => hidden).length ?? 0;
   return (
     <Sheet>
@@ -321,7 +314,7 @@ export const ColumnsSheet = ({ columns, driver }: { columns?: Column[]; driver: 
         </Button>
       </Dialog.Trigger>
       <SheetContent title="Columns" description="The columns shared by every row.">
-        {columns && <ColumnEditor columns={columns} driver={driver} />}
+        {columns && <ColumnEditor columns={columns} />}
       </SheetContent>
     </Sheet>
   );

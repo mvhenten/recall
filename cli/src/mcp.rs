@@ -930,23 +930,20 @@ impl Recall {
 
     #[tool(
         name = "recall_work_item_edit",
-        description = "Edit an item as its owner, foreman or the Driver. Omitted fields keep their values."
+        description = "Edit an item. Omitted fields keep their values."
     )]
     async fn work_item_edit(&self, Parameters(params): Parameters<api::ItemPatch>) -> Result<String, String> {
         blocking(move || to_json(&client()?.patch_item(&params)?)).await
     }
 
-    #[tool(
-        name = "recall_work_transition",
-        description = "Change an item's state as its owner, foreman or the Driver."
-    )]
+    #[tool(name = "recall_work_transition", description = "Change an item's state.")]
     async fn work_transition(&self, Parameters(params): Parameters<api::ItemTransition>) -> Result<String, String> {
         blocking(move || to_json(&client()?.transition_item(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_assign",
-        description = "Assign a task owner as its owner, its parent's owner or foreman, or the Driver. An epic's owner or the Driver assigns its owner. Only the Driver assigns a story's foreman."
+        description = "Assign a task or epic owner or a story's foreman."
     )]
     async fn work_assign(&self, Parameters(params): Parameters<api::AssignItemRequest>) -> Result<String, String> {
         blocking(move || to_json(&client()?.assign_item(&params)?)).await
@@ -954,7 +951,7 @@ impl Recall {
 
     #[tool(
         name = "recall_work_note",
-        description = "Append a note to an item. Choice is for the owner or foreman, or the Driver on a Driver-owned item. Supervisor is for an ancestor's owner or foreman, the Driver on session-led items, or You or a chat agent on other items. Decision is for the Driver."
+        description = "Append a note to an item. Choice is for the owner or foreman, or anyone on an item You own. A session writes Supervisor only as an ancestor's owner or foreman or on a session-led item; anyone else may."
     )]
     async fn work_note(&self, Parameters(params): Parameters<api::NoteCreate>) -> Result<String, String> {
         blocking(move || to_json(&client()?.append_note(&params)?)).await
@@ -985,16 +982,36 @@ impl Recall {
 
     #[tool(
         name = "recall_work_columns",
-        description = "List the board's columns. Every party can read them. Column edits are the Driver's."
+        description = "List the board's columns. Every party can read them."
     )]
     async fn work_columns(&self, Parameters(_): Parameters<api::WorkColumnsQuery>) -> Result<String, String> {
         blocking(move || to_json(&client()?.list_board_columns()?)).await
     }
 
-    #[tool(
-        name = "recall_work_place",
-        description = "Move a card to a column as its owner, foreman, or the Driver. Column edits are the Driver's."
-    )]
+    #[tool(name = "recall_work_column_create", description = "Add a board column.")]
+    async fn work_column_create(&self, Parameters(params): Parameters<api::ColumnCreate>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.create_column(&params)?)).await
+    }
+
+    #[tool(name = "recall_work_column_rename", description = "Rename a board column.")]
+    async fn work_column_rename(&self, Parameters(params): Parameters<api::ColumnRename>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.edit_column(&params.column_id, "name", &params)?)).await
+    }
+
+    #[tool(name = "recall_work_columns_reorder", description = "Reorder the board's columns.")]
+    async fn work_columns_reorder(
+        &self,
+        Parameters(params): Parameters<api::ColumnsReorder>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.reorder_columns(&params)?)).await
+    }
+
+    #[tool(name = "recall_work_column_hide", description = "Hide or show a board column.")]
+    async fn work_column_hide(&self, Parameters(params): Parameters<api::ColumnHide>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.edit_column(&params.column_id, "hidden", &params)?)).await
+    }
+
+    #[tool(name = "recall_work_place", description = "Move a card to a column.")]
     async fn work_place(&self, Parameters(params): Parameters<api::ItemPlacement>) -> Result<String, String> {
         blocking(move || to_json(&client()?.place_item(&params)?)).await
     }
@@ -1021,18 +1038,18 @@ impl Recall {
 
     #[tool(
         name = "recall_work_decisions",
-        description = "Read the Driver's decision queue and its past seven days of decisions. Every party can read it."
+        description = "Read the decision queue and its past seven days of decisions. Every party can read it."
     )]
     async fn work_decisions(&self) -> Result<String, String> {
         blocking(move || to_json(&client()?.work_decisions()?)).await
     }
 
     #[tool(
-        name = "recall_work_seat",
-        description = "Read who holds the Driver seat. Every party can read it."
+        name = "recall_work_decide",
+        description = "Answer a question to You about an item and record the decision."
     )]
-    async fn work_seat(&self) -> Result<String, String> {
-        blocking(move || to_json(&client()?.work_seat()?)).await
+    async fn work_decide(&self, Parameters(params): Parameters<api::Decide>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.decide(&params)?)).await
     }
 
     #[tool(
@@ -1537,7 +1554,12 @@ mod tests {
                 "recall_versions",
                 "recall_work_assign",
                 "recall_work_brief",
+                "recall_work_column_create",
+                "recall_work_column_hide",
+                "recall_work_column_rename",
                 "recall_work_columns",
+                "recall_work_columns_reorder",
+                "recall_work_decide",
                 "recall_work_decisions",
                 "recall_work_item",
                 "recall_work_item_create",
@@ -1552,7 +1574,6 @@ mod tests {
                 "recall_work_projects",
                 "recall_work_reference_add",
                 "recall_work_reference_remove",
-                "recall_work_seat",
                 "recall_work_targets",
                 "recall_work_timeline",
                 "recall_work_transition",

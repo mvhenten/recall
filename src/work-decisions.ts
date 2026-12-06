@@ -35,14 +35,14 @@ export const readDecisionQueue = async (
   account: AccountDb,
   userId: string,
   now: number,
-): Promise<Omit<components["schemas"]["DecisionQueue"], "seat">> => {
+): Promise<components["schemas"]["DecisionQueue"]> => {
   // Both assignment kinds share the item sequence. Inbox ids have their own sequence.
   const rows = db.all<QueueRow>(sql`
     SELECT q.id AS questionId, q.created_at AS enteredAt, q.party_kind AS partyKind, q.party_id AS partyId,
       i.item_id AS itemId, i.kind, i.title, 0 AS source, q.id AS seq
     FROM (
       SELECT * FROM inbox_messages
-      WHERE user_id = ${userId} AND target_kind = 'driver_seat' AND ${openInboxQuestion}
+      WHERE user_id = ${userId} AND target_kind = 'you' AND ${openInboxQuestion}
     ) q
     JOIN work_items i ON i.user_id = q.user_id AND i.item_id = q.about_item_id
 

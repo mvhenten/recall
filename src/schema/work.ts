@@ -132,7 +132,6 @@ export const workTimeline = sqliteTable(
     text: text("text").notNull(),
     actorKind: text("actor_kind").notNull(),
     actorId: text("actor_id").notNull(),
-    asDriver: integer("as_driver", { mode: "boolean" }).notNull(),
     detail: text("detail").notNull(),
     at: integer("at").notNull(),
   },
@@ -167,25 +166,6 @@ export const workReferenceTargets = sqliteTable(
     target: text("target").notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.targetId] })],
-);
-
-// An absent row means You hold the seat.
-export const workDriverSeat = sqliteTable("work_driver_seat", {
-  userId: text("user_id").primaryKey().notNull(),
-  signInId: text("sign_in_id").notNull(),
-  since: integer("since").notNull(),
-});
-
-export const workDriverGrants = sqliteTable(
-  "work_driver_grants",
-  {
-    userId: text("user_id").notNull(),
-    signInId: text("sign_in_id").notNull(),
-    clientId: text("client_id").notNull(),
-    clientName: text("client_name").notNull(),
-    createdAt: integer("created_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.signInId] })],
 );
 
 export const workDecisions = sqliteTable(
@@ -246,13 +226,4 @@ export const workSessionCredentials = sqliteTable(
     credentialId: text("credential_id").notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.sessionId] })],
-);
-
-export const workHarnessSignIns = sqliteTable(
-  "work_harness_sign_ins",
-  {
-    userId: text("user_id").notNull(),
-    signInId: text("sign_in_id").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.signInId] })],
 );

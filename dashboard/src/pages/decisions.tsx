@@ -48,7 +48,7 @@ const referenceState = (state: Schemas["TargetState"]): string => {
   }
 };
 
-const QuestionPreview = ({ entry, driver }: { entry: Schemas["QuestionEntry"]; driver: boolean }) => {
+const QuestionPreview = ({ entry, waiting }: { entry: Schemas["QuestionEntry"]; waiting: boolean }) => {
   const thread = useQuery(inboxThread(entry.questionId));
   if (thread.isPending) return <Loading />;
   if (!thread.data) return <Problem error={thread.error} />;
@@ -90,7 +90,7 @@ const QuestionPreview = ({ entry, driver }: { entry: Schemas["QuestionEntry"]; d
           </ul>
         </section>
       )}
-      <ThreadActions message={thread.data.message} participant={driver} driver={driver} />
+      <ThreadActions message={thread.data.message} participant={waiting} decide={waiting} />
     </>
   );
 };
@@ -171,17 +171,8 @@ const AssignPicker = ({ entry, close }: { entry: Assignment; close: () => void }
   );
 };
 
-const EntryPreview = ({
-  entry,
-  holder,
-  waiting,
-}: {
-  entry: Entry;
-  holder: Schemas["SeatHolder"];
-  waiting: boolean;
-}) => {
+const EntryPreview = ({ entry, waiting }: { entry: Entry; waiting: boolean }) => {
   const [assigning, setAssigning] = useState(false);
-  const driver = holder.kind === "You";
   const item = itemOf(entry);
   return (
     <section
@@ -206,10 +197,10 @@ const EntryPreview = ({
         )}
       </header>
       {entry.kind === "Question" ? (
-        <QuestionPreview entry={entry} driver={driver && waiting} />
+        <QuestionPreview entry={entry} waiting={waiting} />
       ) : (
         <Sheet open={assigning} onOpenChange={setAssigning}>
-          {driver && waiting && (
+          {waiting && (
             <SheetTrigger asChild>
               <Button size="sm" className="h-11 justify-self-start sm:h-8">
                 Assign
@@ -228,25 +219,21 @@ const EntryPreview = ({
   );
 };
 
-const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
+const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
   const [picked, setPicked] = useState<Entry | null | undefined>();
   if (picked === undefined && entries[0]) setPicked(entries[0]);
   // Keep the preview mounted if an event removes its row while a write is in flight.
   const selected = picked && (entries.find((entry) => entryKey(entry) === entryKey(picked)) ?? picked);
   const selectedKey = selected && entryKey(selected);
   const waiting = entries.some((entry) => entryKey(entry) === selectedKey);
-  const preview = selected && (
-    <EntryPreview key={`preview-${selectedKey}`} entry={selected} holder={seat.holder} waiting={waiting} />
-  );
+  const preview = selected && <EntryPreview key={`preview-${selectedKey}`} entry={selected} waiting={waiting} />;
   return (
     <div
       className="grid gap-y-2 text-pm-dense leading-pm-dense tracking-pm-dense lg:grid-cols-[minmax(320px,min(36%,420px))_minmax(0,1fr)] lg:grid-rows-(--queue-rows) lg:gap-x-4 lg:gap-y-0"
       style={{ "--queue-rows": `repeat(${Math.max(1, entries.length)}, auto) auto 1fr` } as CSSProperties}
     >
       {entries.length === 0 && (
-        <p className="rounded-pm-sm border border-border bg-card p-4 text-muted-foreground">
-          Nothing is waiting on the Driver.
-        </p>
+        <p className="rounded-pm-sm border border-border bg-card p-4 text-muted-foreground">Nothing is waiting.</p>
       )}
       {[
         ...entries.flatMap((entry, index) => {
@@ -322,18 +309,9 @@ export const DecisionsPage = () => {
         : plural(count, "entry", "entries");
   return (
     <>
-      <PageHeader title="Decisions" description={waiting && `${waiting} waiting on the Driver, oldest first`} />
+      <PageHeader title="Decisions" description={waiting && `${waiting} waiting, oldest first`} />
       {queue.isError && <Problem error={queue.error} />}
       {queue.isPending && <Loading />}
-      {queue.data?.seat.holder.kind === "ChatAgent" && (
-        <div className="mb-3">
-          <Note>
-            <span className="wrap-anywhere">
-              Read only · {queue.data.seat.holder.clientName} holds the Driver seat.
-            </span>
-          </Note>
-        </div>
-      )}
       {queue.data && <Queue {...queue.data} />}
     </>
   );

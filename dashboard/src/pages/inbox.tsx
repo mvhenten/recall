@@ -44,7 +44,7 @@ const Thread = ({ id }: { id: number }) => {
   const { participant } = receipt;
   const target = message.target?.kind;
   const sender = message.readerRole === "Sender";
-  const driver = target === "DriverSeat" && message.readerRole === "Target";
+  const decide = target === "You" && message.about !== null && message.readerRole === "Target";
 
   return (
     <article aria-labelledby="thread-subject" className="grid gap-4">
@@ -54,7 +54,6 @@ const Thread = ({ id }: { id: number }) => {
           <Badge tone={message.withdrawnAt ? "faint" : message.answerId ? "good" : "accent"}>
             {message.withdrawnAt ? "Withdrawn" : message.answerId ? "Answered" : "Open"}
           </Badge>
-          {message.target?.kind === "DriverSeat" && <Badge tone="accent">Driver seat</Badge>}
         </div>
         <h2 id="thread-subject" className="text-xl font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">
           {message.subject}
@@ -70,9 +69,9 @@ const Thread = ({ id }: { id: number }) => {
           About this work item
         </Link>
       )}
-      {participant || driver ? (
+      {participant ? (
         <div className="border-t border-border pt-4">
-          <ThreadActions message={message} sender={sender} participant={participant} driver={driver} />
+          <ThreadActions message={message} sender={sender} participant={participant} decide={decide} />
         </div>
       ) : (
         <p className="text-muted-foreground">Only the sender and target can post here.</p>
@@ -118,7 +117,6 @@ const ThreadList = ({ box, cursor, selected }: { box: InboxBox; cursor?: string;
         <ul className="divide-y divide-border">
           {list.data.threads.map((thread) => {
             const newReply = box === "to-me" && !isOpen(thread);
-            const seat = thread.target?.kind === "DriverSeat";
             const id = String(thread.id);
             return (
               <li key={thread.id}>
@@ -141,9 +139,7 @@ const ThreadList = ({ box, cursor, selected }: { box: InboxBox; cursor?: string;
                   </span>
                   <span className="text-right text-xs text-muted-foreground">
                     <span className="block">{age(thread.createdAt, Date.now())}</span>
-                    {newReply || seat ? (
-                      <span>{[newReply && "New reply", seat && "Driver seat"].filter(Boolean).join(" · ")}</span>
-                    ) : null}
+                    {newReply && <span>New reply</span>}
                   </span>
                 </Link>
               </li>

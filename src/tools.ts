@@ -209,7 +209,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_archive",
     description:
-      "Dismiss inbox threads by archiving them for yourself and marking them read. The sender and target each manage their own archive. An open question waiting on you or the Driver seat you hold cannot be archived. Set archived to false to restore threads to your inbox.",
+      "Dismiss inbox threads by archiving them for yourself and marking them read. The sender and target each manage their own archive. An open question waiting on you cannot be archived. Set archived to false to restore threads to your inbox.",
     inputSchema: schema({ ...inboxBatch, archived: flag("Archive the threads when true, restore them when false.") }, [
       "ids",
       "archived",
@@ -408,7 +408,7 @@ const REVIEW_TOOLS: ToolDefinition[] = [
   },
 ];
 
-const workSession = text("Your session ID. Omit it for Driver actions.");
+const workSession = text("Your session ID.");
 const itemId = text("The item's ID.");
 const projectId = text("The project's ID.");
 const itemKind = z.toJSONSchema(ItemLevelSchema);
@@ -513,7 +513,7 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_item_edit",
-    description: "Edit an item as its owner, foreman or the Driver. Omitted fields keep their values.",
+    description: "Edit an item. Omitted fields keep their values.",
     inputSchema: itemWrite([TaskPatchSchema, StoryPatchSchema, EpicPatchSchema], { kind: itemKind }, [
       "kind",
       "itemVersion",
@@ -521,13 +521,12 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_transition",
-    description: "Change an item's state as its owner, foreman or the Driver.",
+    description: "Change an item's state.",
     inputSchema: itemWrite(transitions, { to: itemState }, ["to"]),
   },
   {
     name: "recall_work_assign",
-    description:
-      "Assign a task owner as its owner, its parent's owner or foreman, or the Driver. An epic's owner or the Driver assigns its owner. Only the Driver assigns a story's foreman.",
+    description: "Assign a task or epic owner or a story's foreman.",
     inputSchema: trackerWrite({ itemId, assignment: z.toJSONSchema(AssignItemRequestSchema.shape.assignment) }, [
       "itemId",
       "assignment",
@@ -536,7 +535,7 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   {
     name: "recall_work_note",
     description:
-      "Append a note to an item. Choice is for the owner or foreman, or the Driver on a Driver-owned item. Supervisor is for an ancestor's owner or foreman, the Driver on session-led items, or You or a chat agent on other items. Decision is for the Driver.",
+      "Append a note to an item. Choice is for the owner or foreman, or anyone on an item You own. A session writes Supervisor only as an ancestor's owner or foreman or on a session-led item; anyone else may.",
     inputSchema: trackerWrite({ itemId, kind: noteKind, text: text("The note's text.") }, ["itemId", "kind", "text"]),
   },
   {
@@ -560,12 +559,12 @@ const columnName = { ...text("The column's name."), minLength: 1, maxLength: 40 
 const COLUMN_TOOLS: ToolDefinition[] = [
   {
     name: "recall_work_columns",
-    description: "List the board's columns. Every party can read them. Column edits are the Driver's.",
+    description: "List the board's columns. Every party can read them.",
     inputSchema: schema({ session_id: text("Your session ID.") }),
   },
   {
     name: "recall_work_column_create",
-    description: "Add a board column. Only the Driver can edit columns.",
+    description: "Add a board column.",
     inputSchema: schema(
       {
         name: columnName,
@@ -578,12 +577,12 @@ const COLUMN_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_column_rename",
-    description: "Rename a board column. Only the Driver can edit columns.",
+    description: "Rename a board column.",
     inputSchema: schema({ columnId, name: columnName, session_id: workSession }, ["columnId", "name"]),
   },
   {
     name: "recall_work_columns_reorder",
-    description: "Reorder the board's columns. Only the Driver can edit columns.",
+    description: "Reorder the board's columns.",
     inputSchema: schema(
       {
         columnIds: strings("Every column ID exactly once, including hidden columns, in the new order."),
@@ -594,7 +593,7 @@ const COLUMN_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_column_hide",
-    description: "Hide or show a board column. Only the Driver can edit columns.",
+    description: "Hide or show a board column.",
     inputSchema: schema(
       { columnId, hidden: flag("True to hide the column, false to show it."), session_id: workSession },
       ["columnId", "hidden"],
@@ -602,7 +601,7 @@ const COLUMN_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_place",
-    description: "Move a card to a column as its owner, foreman, or the Driver. Column edits are the Driver's.",
+    description: "Move a card to a column.",
     inputSchema: schema(
       {
         itemId,
@@ -621,47 +620,18 @@ export const TOOLS: ToolDefinition[] = [
   ...TRACKER_TOOLS,
   {
     name: "recall_work_decisions",
-    description: "Read the Driver's decision queue and its past seven days of decisions. Every party can read it.",
-    inputSchema: schema({}),
-  },
-  {
-    name: "recall_work_seat",
-    description: "Read who holds the Driver seat. Every party can read it.",
-    inputSchema: schema({}),
-  },
-  {
-    name: "recall_work_seat_grants",
-    description: "List Driver seat grants. Only the current Driver can call this tool.",
+    description: "Read the decision queue and its past seven days of decisions. Every party can read it.",
     inputSchema: schema({}),
   },
   {
     name: "recall_work_decide",
-    description: "Answer a question addressed to the Driver seat and record the decision. Only the Driver can decide.",
+    description: "Answer a question to You about an item and record the decision.",
     inputSchema: schema(
       {
         id: inboxCursor("The question id.", 1),
         text: { ...text("The decision text, at most 4,096 UTF-8 bytes."), minLength: 1, maxLength: 4096 },
       },
       ["id", "text"],
-    ),
-  },
-  {
-    name: "recall_work_seat_transfer",
-    description:
-      "Transfer the Driver seat to You or a granted connector sign-in. Only the current Driver can call this tool.",
-    inputSchema: schema(
-      {
-        to: {
-          oneOf: [
-            schema({ kind: { type: "string", const: "You" } }, ["kind"]),
-            schema({ kind: { type: "string", const: "ChatAgent" }, signInId: text("The target grant's sign-in id.") }, [
-              "kind",
-              "signInId",
-            ]),
-          ],
-        },
-      },
-      ["to"],
     ),
   },
   {

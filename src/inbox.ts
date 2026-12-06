@@ -34,7 +34,6 @@ export const inboxTargetNames = {
   you: "You",
   session: "Session",
   chat_agent: "ChatAgent",
-  driver_seat: "DriverSeat",
 } as const;
 
 type StoredTargetKind = keyof typeof inboxTargetNames;

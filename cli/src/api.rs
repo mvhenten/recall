@@ -553,7 +553,7 @@ pub struct ThreadListQuery {
     pub r#box: ThreadBox,
     #[arg(long)]
     pub about: Option<String>,
-    #[arg(long, value_parser = ["You", "Session", "ChatAgent", "DriverSeat"])]
+    #[arg(long, value_parser = ["You", "Session", "ChatAgent"])]
     pub target_kind: Option<String>,
     #[arg(long)]
     pub target_id: Option<String>,
@@ -1034,6 +1034,77 @@ pub struct ItemPlacement {
     /// Your session ID.
     #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
     session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColumnCreate {
+    /// The column's name.
+    #[schemars(length(min = 1, max = 40))]
+    name: String,
+    /// The class of items the column holds.
+    holds: ColumnHolds,
+    /// Insert after this column ID. Omit to insert first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    after: Option<String>,
+    /// Your session ID.
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum ColumnHolds {
+    Open,
+    Done,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColumnRename {
+    /// The board column's ID.
+    #[serde(skip_serializing)]
+    pub column_id: String,
+    /// The column's name.
+    #[schemars(length(min = 1, max = 40))]
+    name: String,
+    /// Your session ID.
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColumnHide {
+    /// The board column's ID.
+    #[serde(skip_serializing)]
+    pub column_id: String,
+    /// True to hide the column, false to show it.
+    hidden: bool,
+    /// Your session ID.
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColumnsReorder {
+    /// Every column ID exactly once, including hidden columns, in the new order.
+    column_ids: Vec<String>,
+    /// Your session ID.
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Decide {
+    /// The question id.
+    #[serde(skip_serializing)]
+    #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
+    id: u64,
+    /// The decision text, at most 4,096 UTF-8 bytes.
+    #[schemars(length(min = 1, max = 4096))]
+    text: String,
 }
 
 fn inbox_link<'de, D: Deserializer<'de>>(read: D) -> Result<Option<String>, D::Error> {
@@ -2246,6 +2317,26 @@ impl Client {
         Ok(check(response, "listing board columns")?.body_mut().read_json()?)
     }
 
+    pub fn create_column(&self, input: &ColumnCreate) -> Result<serde_json::Value> {
+        let response = self
+            .authed(self.agent.post(self.url("/v2/work/columns")))
+            .send_json(input)?;
+        Ok(check(response, "adding a board column")?.body_mut().read_json()?)
+    }
+
+    pub fn reorder_columns(&self, input: &ColumnsReorder) -> Result<serde_json::Value> {
+        let response = self
+            .authed(self.agent.put(self.url("/v2/work/columns/order")))
+            .send_json(input)?;
+        Ok(check(response, "reordering board columns")?.body_mut().read_json()?)
+    }
+
+    pub fn edit_column(&self, column_id: &str, field: &str, input: &impl Serialize) -> Result<serde_json::Value> {
+        let path = format!("/v2/work/columns/{}/{field}", encode(column_id));
+        let response = self.authed(self.agent.put(self.url(&path))).send_json(input)?;
+        Ok(check(response, "editing a board column")?.body_mut().read_json()?)
+    }
+
     pub fn place_item(&self, input: &ItemPlacement) -> Result<serde_json::Value> {
         let path = format!("/v2/work/items/{}/column", encode(&input.item_id));
         let response = self.authed(self.agent.put(self.url(&path))).send_json(input)?;
@@ -2358,9 +2449,10 @@ impl Client {
         Ok(check(response, "reading the decision queue")?.body_mut().read_json()?)
     }
 
-    pub fn work_seat(&self) -> Result<serde_json::Value> {
-        let response = self.authed(self.agent.get(self.url("/v2/work/seat"))).call()?;
-        Ok(check(response, "reading the Driver seat")?.body_mut().read_json()?)
+    pub fn decide(&self, input: &Decide) -> Result<serde_json::Value> {
+        let path = format!("/v2/inbox/{}/decision", input.id);
+        let response = self.authed(self.agent.put(self.url(&path))).send_json(input)?;
+        Ok(check(response, "deciding a question")?.body_mut().read_json()?)
     }
 
     pub fn inbox_mark_read(&self, read: &InboxRead) -> Result<InboxReadResult> {

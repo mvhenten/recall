@@ -1,6 +1,5 @@
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
-import type { components } from "../typespec/generated/paths";
 import {
   AddProjectItemsRequestSchema,
   ArtifactCommentCreateSchema,
@@ -27,7 +26,6 @@ import {
   ProjectStateSchema,
   ReferenceAddSchema,
   ReferenceTypeSchema,
-  SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
@@ -448,14 +446,12 @@ import {
   assignItem,
   buildBrief,
   createItem,
-  type DriverSeatRow,
   editBoardColumns,
   itemUri,
   listBoardColumns,
   listTimeline,
   patchItem,
   placeItem,
-  readDriverSeat,
   removeReference,
   transitionItem,
   type WorkWrite,
@@ -464,7 +460,6 @@ import { readDecisionQueue, viewDecision } from "./work-decisions";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 import { getItem, listItems } from "./work-reads";
 import { searchReferenceTargets } from "./work-reference-targets";
-import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
 const itemTransitionSchema = z.discriminatedUnion("to", [BlockSchema, UnblockSchema, MeetSchema, DropSchema]);
@@ -686,9 +681,6 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
-  /^GET \/v2\/work\/seat(\/grants)?$/,
-  /^POST \/v2\/work\/seat\/transfer$/,
-  /^DELETE \/v2\/work\/seat\/grants\/[^/]+$/,
 ];
 
 // How many board messages one page of the listing holds, for the dashboard and `recall board`
@@ -826,12 +818,6 @@ const decodeSegment = (segment: string): string | null => {
 
 const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: string): DurableObjectStub<Mailbox> =>
   env.MAILBOX.get(env.MAILBOX.idFromName(userId));
-
-const driverSeatView = (seat: DriverSeatRow): components["schemas"]["DriverSeat"] => {
-  if (seat === undefined) return { holder: { kind: "You" }, since: 0 };
-  const { since, ...grant } = seat;
-  return { holder: { kind: "ChatAgent", ...grant }, since };
-};
 
 // One file of one artifact, streamed. The request's own headers are handed to R2, so the slice is
 // R2's to compute and a seek in a long track never waits for the bytes before it. The manifest
@@ -2643,16 +2629,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
             return routed("DELETE", `${item}/references/${segment(referenceId)}`, body, { done: true });
           case "recall_work_decisions":
             return routed("GET", "/v2/work/decisions");
-          case "recall_work_seat":
-            return routed("GET", "/v2/work/seat");
-          case "recall_work_seat_grants":
-            return routed("GET", "/v2/work/seat/grants");
           case "recall_work_decide": {
             const { id, ...decision } = input;
             return routed("PUT", `/v2/inbox/${segment(id)}/decision`, decision);
           }
-          case "recall_work_seat_transfer":
-            return routed("POST", "/v2/work/seat/transfer", input);
           case "recall_work_columns":
             return routed("GET", "/v2/work/columns");
           case "recall_work_column_create":
@@ -3416,38 +3396,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(sent, 201);
   };
 
-  const v2DriverSeat = async (
-    request: Request,
-    env: TenantEnv,
-    caller: Caller,
-    path: readonly string[],
-  ): Promise<Response> => {
-    const { method } = request;
-    const { userId } = caller;
-    const [resource, rawSignInId] = path;
-    if (path.length === 0 && method === "GET") {
-      return json(driverSeatView(readDriverSeat(env.DB, userId)));
-    }
-    if (resource === "grants" && path.length === 1 && method === "GET") {
-      const result = listDriverGrants(env.DB, caller);
-      if (!result.ok) return error(result.status, result.error);
-      return json({ seat: driverSeatView(result.seat), grants: result.grants });
-    }
-    if (resource === "transfer" && path.length === 1 && method === "POST") {
-      const input = SeatTransferSchema.safeParse(await readJson(request));
-      if (!input.success) return error(400, firstIssue(input.error.issues));
-      const result = transferDriverSeat(env.DB, caller, input.data, deps.now());
-      return answerWork(env, caller, result, 200, driverSeatView);
-    }
-    if (resource === "grants" && path.length === 2 && rawSignInId !== undefined && method === "DELETE") {
-      const signInId = decodeSegment(rawSignInId);
-      if (signInId === null) return error(400, "signInId is not a percent-encoded path segment");
-      const result = revokeDriverGrant(env.DB, caller, signInId);
-      return answerWork(env, caller, result, 200, driverSeatView);
-    }
-    return error(404, "not found");
-  };
-
   const answerWork = async <T>(
     env: TenantEnv,
     caller: Caller,
@@ -3455,11 +3403,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     status = 200,
     view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
-    // A refused action can still revoke a connector grant when it names a session.
-    if ("change" in write && write.change !== null) {
-      await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
-    }
     if (!write.ok) return error(write.status, write.error);
+    if (write.change !== null) await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
   };
 
@@ -3698,10 +3643,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       );
       const actors = new Map(withActor.map(({ seq }, index) => [seq, parties[index]]));
       const schema = TimelinePageSchema.shape.entries.element;
-      const entries = page.entries.map(({ itemId, entry, kind, text, seq, at, asDriver, detail }) => {
+      const entries = page.entries.map(({ itemId, entry, kind, text, seq, at, detail }) => {
         if (entry === "Note") {
           const author = actors.get(seq);
-          return schema.parse({ entry, note: { itemId, seq, kind, text, author, asDriver, createdAt: at } });
+          return schema.parse({ entry, note: { itemId, seq, kind, text, author, createdAt: at } });
         }
         const { sessionLabel: _label, ...fields } = JSON.parse(detail) as Record<string, unknown>;
         if (entry === "Bind") return schema.parse({ ...fields, entry, seq, at });
@@ -3787,8 +3732,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "work" && rawName === "decisions" && rest.length === 0) {
       if (request.method !== "GET") return error(405, "method not allowed");
-      const seat = driverSeatView(readDriverSeat(db, caller.userId));
-      return json({ seat, ...(await readDecisionQueue(db, env.ACCOUNT, caller.userId, deps.now())) });
+      return json(await readDecisionQueue(db, env.ACCOUNT, caller.userId, deps.now()));
     }
     if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
@@ -3808,7 +3752,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "insights" && rawName === undefined) return v2Insights(request, db, caller);
     if (collection === "labels" && rawName === undefined) return v2Labels(request, db, caller);
     if (collection === "usage") return v2Readings(request, url, db, caller, rawName);
-    if (collection === "work" && rawName === "seat") return v2DriverSeat(request, env, caller, rest);
     if (collection === "memories") return v2Memories(request, url, env, caller, rawName, rest[0]);
     if (collection !== "messages") return error(404, "not found");
     if (rawName !== undefined) return error(404, "not found");
@@ -4473,12 +4416,7 @@ export const createApp = (deps: Deps): App => {
       );
     }
     const signIn = { userId, clientId: asked.clientId, signInId: randomToken() };
-    const seq =
-      form.get("driver") === "yes"
-        ? await tenantOf(env, userId).grantDriver({ ...signIn, clientName: asked.clientName, createdAt: now })
-        : undefined;
     const code = await grantCode(env.DB, asked, signIn, now);
-    if (seq !== undefined) await mailboxFor(env, userId).publishWorkChanged({ seq, items: [], threads: [] });
     return seeOther(redirectBack(asked.redirectUri, asked.state, url.origin, { code }));
   };
 

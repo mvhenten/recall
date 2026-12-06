@@ -14,8 +14,6 @@ const targetName = (target: Message["target"]): string => {
   switch (target?.kind) {
     case "You":
       return "You";
-    case "DriverSeat":
-      return "Driver seat";
     case "ChatAgent":
       return target.clientName;
     case "Session":
@@ -61,18 +59,18 @@ export const ThreadActions = ({
   message,
   sender = false,
   participant,
-  driver = false,
+  decide = false,
 }: {
   message: Message;
   sender?: boolean;
   participant: boolean;
-  driver?: boolean;
+  decide?: boolean;
 }) => {
   const signedOut = useSignedOut();
   const [reply, setReply] = useState(false);
   const id = message.id;
   const open = isOpen(message);
-  const primary = open && (driver ? "decide" : message.target?.kind === "You" ? "answer" : null);
+  const primary = open && (decide ? "decide" : message.target?.kind === "You" ? "answer" : null);
   const action = primary && !reply ? primary : "reply";
   const write = useMutation({
     mutationFn: async ({ action, body }: { action: Action; body: string }) => {

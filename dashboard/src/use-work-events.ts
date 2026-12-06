@@ -39,7 +39,7 @@ export const useWorkEvents = (enabled: boolean) => {
 
         const items = new Set<unknown>(change.items);
         const threads = new Set<unknown>(change.threads);
-        // Lists, rollups and the seat can change even when no individual ID is named.
+        // Lists and rollups can change even when no individual ID is named.
         void refresh({
           queryKey: ["pm"],
           predicate: ({ queryKey: [, resource, id] }) => {

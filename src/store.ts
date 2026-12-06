@@ -161,17 +161,7 @@ import { workDecisions, workForemen, workItems, workOwners } from "./schema/work
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
-import {
-  bumpWorkChangeSeq,
-  checkDriver,
-  recordHarnessEvidence,
-  resolveParty,
-  settleBinding,
-  tieSession,
-  type WorkWrite,
-  withEvidence,
-  writeNote,
-} from "./work";
+import { bumpWorkChangeSeq, resolveParty, settleBinding, tieSession, type WorkWrite, writeNote } from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -625,9 +615,7 @@ export const putSession = (
       spineItem !== undefined && resolveParty(tx, caller, sessionId).partyKind === "session"
         ? settleBinding(tx, caller, sessionId, spineItem, now)
         : undefined;
-    const seq =
-      recordHarnessEvidence(tx, caller, sessionId) ??
-      (itemId === undefined ? undefined : bumpWorkChangeSeq(tx, userId));
+    const seq = itemId === undefined ? undefined : bumpWorkChangeSeq(tx, userId);
     return {
       ok: true,
       value: null,
@@ -3787,9 +3775,6 @@ const resolveInboxTarget = (
 ): InboxResult<Pick<InboxRow, "targetKind" | "targetId" | "aboutItemId">> => {
   const { target, about } = post;
   const aboutItemId = about ?? "";
-  if (target?.kind === "DriverSeat" && about === undefined) {
-    return inboxRefusal(400, "a question to the Driver seat must name its subject item");
-  }
   if (
     about !== undefined &&
     !tx
@@ -3828,10 +3813,7 @@ export const inboxMessageOf = async (account: AccountDb, row: InboxRow, archived
   const message = { id, sender, subject, body, link, kind, replyTo, sessionId, createdAt, expiresAt, readAt };
   if (kind === "message") return message;
   const { targetKind, targetId } = row;
-  const target =
-    targetKind === "driver_seat"
-      ? { kind: "DriverSeat" as const }
-      : (await partiesOf(account, [{ partyKind: targetKind, partyId: targetId }]))[0];
+  const [target] = await partiesOf(account, [{ partyKind: targetKind, partyId: targetId }]);
   return {
     ...message,
     answerId: row.answerId || null,
@@ -3849,15 +3831,13 @@ type InboxTarget = Pick<InboxRow, "targetKind" | "targetId">;
 const sentBy = (row: InboxSender, party: ReturnType<typeof resolveParty>): boolean =>
   row.partyKind === party.partyKind && row.partyId === party.partyId;
 
-const targetsParty = (question: InboxTarget, party: ReturnType<typeof resolveParty>, holdsSeat: boolean): boolean =>
+// A chat agent speaks for You, so it takes part in a question to You.
+const targetsParty = (question: InboxTarget, party: ReturnType<typeof resolveParty>): boolean =>
   (question.targetKind === party.partyKind && question.targetId === party.partyId) ||
-  (question.targetKind === "driver_seat" && holdsSeat);
+  (question.targetKind === "you" && party.partyKind === "chat_agent");
 
-const takesPart = (
-  question: InboxSender & InboxTarget,
-  party: ReturnType<typeof resolveParty>,
-  holdsSeat: boolean,
-): boolean => sentBy(question, party) || targetsParty(question, party, holdsSeat);
+const takesPart = (question: InboxSender & InboxTarget, party: ReturnType<typeof resolveParty>): boolean =>
+  sentBy(question, party) || targetsParty(question, party);
 
 const archiveKey = (userId: string, id: number | SQL, party: ReturnType<typeof resolveParty>) => {
   const archive = inboxThreadArchives;
@@ -3907,7 +3887,6 @@ export const postInbox = async (
     const { partyKind, partyId } = party;
     let answers = false;
     if (question) {
-      if (as === "answer" && question.targetKind === "driver_seat") return refusal(403, "answer it with Decide");
       if (question.withdrawnAt) return inboxRefusal(409, "this question was withdrawn");
       if (as === "answer" && question.answerId) return inboxRefusal(409, "this question already has an answer");
       const isTarget = question.targetKind === partyKind && question.targetId === partyId;
@@ -3916,13 +3895,7 @@ export const postInbox = async (
       if (answers) {
         if (!mayAnswer) return inboxRefusal(403, "only the question's target may answer it");
       } else {
-        const seat = checkDriver(tx, caller, sessionId);
-        if (!takesPart(question, party, seat === null)) {
-          return (
-            (question.targetKind === "driver_seat" && seat) ||
-            inboxRefusal(403, "only the question's sender and target may reply")
-          );
-        }
+        if (!takesPart(question, party)) return inboxRefusal(403, "only the question's sender and target may reply");
       }
     } else if (as === "answer") {
       return inboxRefusal(400, "an answer must reply to a question");
@@ -4033,8 +4006,6 @@ export const decideInboxQuestion = (
 ): DecisionWrite =>
   db.transaction((tx): DecisionWrite => {
     const { userId } = caller;
-    const denied = checkDriver(tx, caller, sessionId);
-    if (denied) return withEvidence(denied, recordHarnessEvidence(tx, caller, sessionId));
 
     const decision = tx
       .select()
@@ -4046,7 +4017,7 @@ export const decideInboxQuestion = (
     const question = retainedInboxMessage(tx, userId, questionId);
     if (!question) return refusal(404, "no such inbox question");
     if (question.kind !== "question") return refusal(409, "this inbox message is not a question");
-    if (question.targetKind !== "driver_seat") return refusal(409, "this question does not target the Driver seat");
+    if (question.targetKind !== "you") return refusal(409, "this question does not target You");
     const { aboutItemId: itemId } = question;
     if (!itemId) return refusal(409, "this question has no subject item");
     if (question.withdrawnAt) return refusal(409, "this question was withdrawn");
@@ -4054,7 +4025,7 @@ export const decideInboxQuestion = (
 
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return refusal(409, "inbox ids exhausted");
-    const party = resolveParty(tx, caller);
+    const party = resolveParty(tx, caller, sessionId);
     const { partyKind: authorKind, partyId: authorId } = party;
     const answerId = highWater + 1;
     const posted = writeInboxPost(
@@ -4062,10 +4033,11 @@ export const decideInboxQuestion = (
       {
         userId,
         id: answerId,
-        partyKind: "driver_seat",
+        partyKind: authorKind,
+        partyId: authorId,
         authorKind,
         authorId,
-        sender: "Driver seat",
+        sender: "You",
         subject: question.subject,
         body: text,
         replyTo: questionId,
@@ -4075,7 +4047,7 @@ export const decideInboxQuestion = (
       true,
       [],
     );
-    const note = writeNote(tx, { userId, itemId }, { party, asDriver: true }, { kind: "Decision", text }, now);
+    const note = writeNote(tx, { userId, itemId }, { party, sessionId }, { kind: "Decision", text }, now);
     const saved = tx
       .insert(workDecisions)
       .values({ userId, questionId, answerId, itemId, noteSeq: note.seq, text, authorKind, authorId, decidedAt: now })
@@ -4121,7 +4093,7 @@ const inboxThreadReader = (tx: TenantTx, caller: Caller, sessionId?: string) => 
   const sender = and(eq(question.partyKind, partyKind), eq(question.partyId, partyId));
   const target = or(
     and(eq(question.targetKind, partyKind), eq(question.targetId, partyId)),
-    checkDriver(tx, caller, sessionId) === null ? eq(question.targetKind, "driver_seat") : undefined,
+    partyKind === "chat_agent" ? eq(question.targetKind, "you") : undefined,
   );
   const readThrough = sql`coalesce(${receipt.readThrough}, 0)`;
   const unreadReply = exists(
@@ -4347,9 +4319,7 @@ export const markThreadRead = (
     const question = retainedInboxMessage(tx, userId, id);
     if (question?.kind !== "question" || question.replyTo !== null) return inboxRefusal(404, "no such inbox thread");
     const party = resolveParty(tx, caller, sessionId);
-    const seat = checkDriver(tx, caller, sessionId);
-    if (!takesPart(question, party, seat === null))
-      return inboxRefusal(403, "only the question's sender and target may mark it read");
+    if (!takesPart(question, party)) return inboxRefusal(403, "only the question's sender and target may mark it read");
     const { latest } = tx.get<{ latest: number }>(sql`
       ${inboxThreads(userId)} SELECT max(id) AS latest FROM thread_members WHERE root_id = ${id}
     `);
@@ -4412,13 +4382,12 @@ export const archiveThreads = (
   db.transaction((tx) => {
     const { userId } = caller;
     const party = resolveParty(tx, caller, session_id);
-    const seat = checkDriver(tx, caller, session_id);
     const threads = readInboxBatch(tx, userId, ids, (question, reject) => {
-      if (!takesPart(question, party, seat === null)) {
+      if (!takesPart(question, party)) {
         reject(403, "only the thread's sender and target may archive it");
       } else if (archived) {
         const targets: InboxTarget[] = JSON.parse(question.openTargets);
-        if (targets.some((target) => targetsParty(target, party, seat === null))) {
+        if (targets.some((target) => targetsParty(target, party))) {
           reject(409, "an open question targets this reader");
         }
       }
