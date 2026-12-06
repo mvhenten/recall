@@ -135,7 +135,6 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
     )
 `;
 
-// Pin the reverse index so each lookup seeks by tenant, type, and target.
 const blockers = (userId: string, limit: number) => sql`
   (SELECT json_object(
      'count', COALESCE(MAX(blocker_count), 0),
@@ -143,11 +142,9 @@ const blockers = (userId: string, limit: number) => sql`
    )
    FROM (
      SELECT COUNT(*) OVER () AS blocker_count, i.item_seq, i.item_id, i.kind, i.title
-     FROM work_references r INDEXED BY work_references_by_target
-     JOIN work_reference_targets t USING (user_id, target_id)
+     FROM work_references r
      JOIN work_items i ON i.user_id = r.user_id AND i.item_id = r.item_id
      WHERE r.user_id = ${userId} AND r.type = 'Blocks' AND r.target_id = page.itemId
-       AND json_extract(t.target, '$.target') = 'Item'
        AND page.state NOT IN ('DoneMet', 'DoneDropped') AND i.state NOT IN ('DoneMet', 'DoneDropped')
      ORDER BY i.item_seq
      LIMIT ${limit}
