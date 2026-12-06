@@ -1,16 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, Outlet, useMatch, useParams, useSearch } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
-import { type FormEvent, useState } from "react";
-import { api, type Schemas, settled, useSignedOut } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { ApiFailure, api, type Schemas, settled, useSignedOut } from "../api";
 import { one } from "../app";
+import { Composer } from "../components/composer";
 import { EmptyState, Loading, Note, PageHeader, Problem } from "../components/parts";
 import { Badge, Dot } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { fieldClass } from "../components/ui/input";
 import { age, moment } from "../format";
-import { type InboxBox, inboxList, inboxLists } from "../inbox-queries";
+import { type InboxBox, inboxList } from "../inbox-queries";
 import { cn } from "../lib";
+import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
 
 const boxes = [
   { value: "to-me", label: "To me" },
@@ -20,12 +21,6 @@ const boxes = [
 
 type Message = Schemas["InboxMessage"];
 type Action = "answer" | "reply" | "withdraw";
-
-declare module "@tanstack/react-router" {
-  interface HistoryState {
-    inboxOpened?: { id: number; sender: boolean };
-  }
-}
 
 const targetName = (target: Message["target"]): string => {
   switch (target?.kind) {
@@ -44,7 +39,6 @@ const targetName = (target: Message["target"]): string => {
   }
 };
 
-const threadKey = (id: number) => ["pm", "thread", id] as const;
 const isOpen = (message: Message) => !message.answerId && !message.withdrawnAt;
 
 const ThreadActions = ({
@@ -57,11 +51,10 @@ const ThreadActions = ({
   participant: boolean;
 }) => {
   const signedOut = useSignedOut();
-  const client = useQueryClient();
-  const [body, setBody] = useState("");
   const id = message.id;
   const target = message.target?.kind === "You";
   const open = isOpen(message);
+  const canAnswer = open && target;
   const write = useMutation({
     mutationFn: async ({ action, body }: { action: Action; body: string }) => {
       if (action === "withdraw") {
@@ -74,23 +67,7 @@ const ThreadActions = ({
         );
       }
     },
-    onSuccess: (_, sent) => {
-      if (sent.action !== "withdraw") setBody((draft) => (draft === sent.body ? "" : draft));
-      return Promise.all([
-        client.invalidateQueries({ queryKey: threadKey(id) }),
-        client.invalidateQueries({ queryKey: inboxLists }),
-      ]);
-    },
   });
-  const denied = new TextEncoder().encode(body).length > 4096;
-  const locked = write.isPending || signedOut;
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const action =
-      (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "answer" ? "answer" : "reply";
-    if (locked || denied || body.trim() === "" || (action === "answer" && !(open && target))) return;
-    write.mutate({ action, body });
-  };
   return (
     <div className="grid gap-3 border-t border-border pt-4">
       {write.isError && (
@@ -100,58 +77,50 @@ const ThreadActions = ({
       )}
       {message.withdrawnAt ? (
         <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>
-      ) : participant || target ? (
+      ) : participant ? (
         <>
           {sender && open && !target && (
             <p className="text-muted-foreground">Waiting on {targetName(message.target)}.</p>
           )}
-          <form onSubmit={submit} className="grid gap-3">
-            <label className="grid min-w-0 gap-1.5">
-              <span className="font-pm-label">Message</span>
-              <textarea
-                className={cn(fieldClass, "min-h-24 w-full resize-y py-2")}
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-                rows={3}
-              />
-            </label>
-            {denied && <p className="text-destructive">A message holds up to 4,096 bytes.</p>}
-            <div className="flex flex-wrap gap-2">
-              {open && target && (
-                <Button
-                  className="h-11 sm:h-8"
-                  size="sm"
-                  type="submit"
-                  value="answer"
-                  disabled={locked || denied || !body.trim()}
-                >
-                  Answer
+          <Composer
+            label="Message"
+            placeholder="Write a message"
+            memory={`recall-thread-${id}`}
+            limit={MAX_INBOX_MESSAGE_BYTES}
+            busy={write.isPending}
+            send={(body) => write.mutateAsync({ action: canAnswer ? "answer" : "reply", body })}
+            actions={(ready, submit) => (
+              <>
+                <Button className="h-11 sm:h-8" size="sm" type="submit" disabled={!ready}>
+                  {canAnswer ? "Answer" : "Reply"}
                 </Button>
-              )}
-              <Button
-                className="h-11 sm:h-8"
-                size="sm"
-                variant="outline"
-                type="submit"
-                value="reply"
-                disabled={locked || denied || !body.trim()}
-              >
-                Reply
-              </Button>
-              {sender && open && (
-                <Button
-                  className="h-11 sm:h-8"
-                  size="sm"
-                  variant="destructive"
-                  type="button"
-                  disabled={locked}
-                  onClick={() => write.mutate({ action: "withdraw", body: "" })}
-                >
-                  Withdraw
-                </Button>
-              )}
-            </div>
-          </form>
+                {canAnswer && (
+                  <Button
+                    className="h-11 sm:h-8"
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    disabled={!ready}
+                    onClick={() => submit((body) => write.mutateAsync({ action: "reply", body }))}
+                  >
+                    Reply
+                  </Button>
+                )}
+                {sender && open && (
+                  <Button
+                    className="h-11 sm:h-8"
+                    size="sm"
+                    variant="destructive"
+                    type="button"
+                    disabled={write.isPending || signedOut}
+                    onClick={() => write.mutate({ action: "withdraw", body: "" })}
+                  >
+                    Withdraw
+                  </Button>
+                )}
+              </>
+            )}
+          />
         </>
       ) : (
         <p className="text-muted-foreground">Only the sender and target can post here.</p>
@@ -160,17 +129,35 @@ const ThreadActions = ({
   );
 };
 
-const Thread = ({ id, opened }: { id: number; opened: { id: number; sender: boolean } | undefined }) => {
+const Thread = ({ id }: { id: number }) => {
+  const started = useRef(false);
+  const [receipt, setReceipt] = useState<{ participant: boolean } | { error: unknown }>();
+  useEffect(() => {
+    // The receipt belongs to this opening, so live refetches only read the thread.
+    if (started.current) return;
+    started.current = true;
+    void settled(api.POST("/dashboard/api/v2/inbox/{id}/read", { params: { path: { id } } })).then(
+      () => setReceipt({ participant: true }),
+      (error: unknown) =>
+        setReceipt(error instanceof ApiFailure && error.status === 403 ? { participant: false } : { error }),
+    );
+  }, [id]);
+
   const thread = useQuery({
-    queryKey: threadKey(id),
+    queryKey: ["pm", "thread", id],
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/inbox/{id}", { params: { path: { id } }, signal })),
+    enabled: receipt !== undefined && "participant" in receipt,
   });
+  if (receipt === undefined) return <Loading />;
+  if ("error" in receipt) return <Problem error={receipt.error} />;
   if (thread.isPending) return <Loading />;
   if (thread.isError && !thread.data) return <Problem error={thread.error} />;
   const { message, replies } = thread.data;
   const answer = replies.find((reply) => reply.id === message.answerId);
   const messages = [message, ...(answer ? [answer] : []), ...replies.filter((reply) => reply.id !== message.answerId)];
-  const participant = opened?.id === id;
+  const { participant } = receipt;
+  const target = message.target?.kind;
+  const sender = participant && target !== undefined && target !== "You" && target !== "DriverSeat";
 
   return (
     <article aria-labelledby="thread-subject" className="grid gap-4">
@@ -216,38 +203,13 @@ const Thread = ({ id, opened }: { id: number; opened: { id: number; sender: bool
           About this work item
         </Link>
       )}
-      <ThreadActions message={message} sender={participant && opened.sender} participant={participant} />
+      <ThreadActions message={message} sender={sender} participant={participant} />
     </article>
   );
 };
 
-const ThreadList = ({ box, cursor, selected }: { box: InboxBox; cursor?: string; selected: number }) => {
+const ThreadList = ({ box, cursor, selected }: { box: InboxBox; cursor?: string; selected?: string }) => {
   const list = useQuery(inboxList(box, cursor));
-  const client = useQueryClient();
-  const navigate = useNavigate({ from: "/inbox" });
-  const markRead = useMutation({
-    mutationFn: (id: number) => settled(api.POST("/dashboard/api/v2/inbox/{id}/read", { params: { path: { id } } })),
-  });
-  const open = (thread: Message) => {
-    markRead.mutate(thread.id, {
-      onSuccess: async () => {
-        // List membership proves participation. For non-seat questions with a
-        // different target, that makes the dashboard reader the sender.
-        await navigate({
-          search: { box, cursor, thread: String(thread.id) },
-          state: {
-            inboxOpened: {
-              id: thread.id,
-              sender:
-                box === "from-me" ||
-                (thread.target !== undefined && thread.target.kind !== "You" && thread.target.kind !== "DriverSeat"),
-            },
-          },
-        });
-        await client.invalidateQueries({ queryKey: inboxLists });
-      },
-    });
-  };
   return (
     <>
       <nav
@@ -271,7 +233,6 @@ const ThreadList = ({ box, cursor, selected }: { box: InboxBox; cursor?: string;
           </Button>
         ))}
       </nav>
-      {markRead.isError && <Problem error={markRead.error} />}
       {list.isPending ? (
         <div className="p-3">
           <Loading />
@@ -285,16 +246,17 @@ const ThreadList = ({ box, cursor, selected }: { box: InboxBox; cursor?: string;
           {list.data.threads.map((thread) => {
             const newReply = box === "to-me" && !isOpen(thread);
             const seat = thread.target?.kind === "DriverSeat";
+            const id = String(thread.id);
             return (
               <li key={thread.id}>
-                <button
-                  type="button"
-                  aria-current={selected === thread.id ? "true" : undefined}
-                  disabled={markRead.isPending || selected === thread.id}
-                  onClick={() => open(thread)}
+                <Link
+                  to="/inbox/$id"
+                  params={{ id }}
+                  search={{ box, cursor }}
+                  aria-current={selected === id ? "true" : undefined}
                   className={cn(
                     "grid h-11 w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 px-2.5 text-left hover:bg-muted sm:h-9",
-                    selected === thread.id && "tint [--c:var(--pm-state-open)]",
+                    selected === id && "tint [--c:var(--pm-state-open)]",
                   )}
                 >
                   <span className="w-2">{newReply && <Dot tone="accent" />}</span>
@@ -310,7 +272,7 @@ const ThreadList = ({ box, cursor, selected }: { box: InboxBox; cursor?: string;
                       <span>{[newReply && "New reply", seat && "Driver seat"].filter(Boolean).join(" · ")}</span>
                     ) : null}
                   </span>
-                </button>
+                </Link>
               </li>
             );
           })}
@@ -340,11 +302,9 @@ const ThreadList = ({ box, cursor, selected }: { box: InboxBox; cursor?: string;
 
 export const InboxPage = () => {
   const search = useSearch({ from: "/inbox" });
-  const opened = useLocation({ select: (location) => location.state.inboxOpened });
+  const selected = useMatch({ from: "/inbox/$id", shouldThrow: false, select: (match) => match.params.id });
   const box = boxes.find(({ value }) => value === one(search.box))?.value ?? "to-me";
   const cursor = one(search.cursor) || undefined;
-  const id = Number(one(search.thread));
-  const selected = Number.isSafeInteger(id) && id > 0;
   return (
     <>
       <div className={cn(selected && "hidden sm:block")}>
@@ -358,7 +318,7 @@ export const InboxPage = () => {
             selected && "hidden sm:block",
           )}
         >
-          <ThreadList key={`${box}:${cursor ?? ""}`} box={box} cursor={cursor} selected={id} />
+          <ThreadList box={box} cursor={cursor} selected={selected} />
         </section>
         <section
           aria-label="Thread preview"
@@ -374,7 +334,7 @@ export const InboxPage = () => {
                   <ArrowLeftIcon /> Back to inbox
                 </Link>
               </Button>
-              <Thread key={id} id={id} opened={opened} />
+              <Outlet />
             </>
           ) : (
             <EmptyState headline="Select a question" hint="Its conversation will appear here." />
@@ -383,4 +343,13 @@ export const InboxPage = () => {
       </div>
     </>
   );
+};
+
+export const InboxThreadPage = () => {
+  const { id } = useParams({ from: "/inbox/$id" });
+  const questionId = Number(id);
+  if (!/^\d+$/.test(id) || !Number.isSafeInteger(questionId) || questionId < 1) {
+    return <p role="alert">This address has an invalid question ID.</p>;
+  }
+  return <Thread key={questionId} id={questionId} />;
 };

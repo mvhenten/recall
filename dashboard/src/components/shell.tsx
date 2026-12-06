@@ -16,6 +16,7 @@ import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
 import { inboxList } from "../inbox-queries";
 import { cn } from "../lib";
+import { PM_COUNT_LIMIT } from "../limits";
 import { PAGES, PM_TABS } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
 import { useWorkEvents } from "../use-work-events";
@@ -31,7 +32,6 @@ import { Toaster } from "./ui/sonner";
 import { Tooltip, TooltipProvider } from "./ui/tooltip";
 
 const COLLAPSED_KEY = "recall-sidebar-collapsed";
-const PM_COUNT_LIMIT = 100;
 
 const mod = (event: KeyboardEvent): boolean => event.metaKey || event.ctrlKey;
 
