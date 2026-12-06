@@ -2492,13 +2492,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   // caller names rather than the fixed ones those pages hold. The recall_usage and
   // recall_session_usage tools answer with them, and so do `GET /v2/usage` and `/v2/usage/sessions`.
   const usage = async (db: TenantDb, userId: string, args: Record<string, unknown>): Promise<Parsed<UsageReport>> => {
-    const now = deps.now();
-    const asked = parseUsageArgs(args, now);
+    const asked = parseUsageArgs(args, deps.now());
     if (!asked.ok) return asked;
     const repo = await forRepo(db, userId, asked.value.repo);
     if (!repo.ok) return repo;
     const query = { ...asked.value, repo: repo.value };
-    return { ok: true, value: usageReport(query, await readUsage(db, userId, query, now)) };
+    return { ok: true, value: usageReport(query, await readUsage(db, userId, query)) };
   };
 
   const sessionUsage = async (

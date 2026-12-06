@@ -1007,8 +1007,7 @@ export const findSession = async (
 ): Promise<FoundSession | null> => {
   const found = findSessionRow(db, userId, target, now);
   if (found === null) return null;
-  const [session] = timedSessions(db, userId, [found.row], { since: 0, until: now });
-  if (session === undefined) throw new Error(`session ${found.row.sessionId} has no history row`);
+  const [session] = timedSessions(db, userId, [found.row], { since: 0, until: now }) as [PastSession];
   return { session, matches: found.matches };
 };
 
@@ -1223,18 +1222,16 @@ const sessionsPerDay = (db: TenantTx, userId: string, since: number) => {
 };
 
 type TimeWindow = Pick<DayBounds, "since" | "until">;
-
-const timeWindow = (window: DayBounds | null, now: number): TimeWindow =>
-  window === null
-    ? { since: 0, until: now }
-    : { since: window.since, until: window.to === usageDay(now) ? now : window.until };
-
 type TimeSessions = { ids: string[] } | { repo: string | null };
-type SessionTimeRow = SessionTime & { sessionId: string; repo: string; window: number; inWindow: number };
+type SessionTimeRow = SessionTime & { sessionId: string; repo: string; window: number };
 
-const timeOverlap = (since: number, until: number) =>
-  sql`${sessionHistory.lastActivityAt} >= ${since - TURN_GAP_MS}
-    AND ${sessionHistory.startedAt} <= ${until + TURN_GAP_MS}`;
+const widenedOverlap = (
+  history: { lastActivityAt: SQLiteColumn; startedAt: SQLiteColumn },
+  since: number | SQL,
+  until: number | SQL,
+) =>
+  sql`${history.lastActivityAt} >= ${since} - ${TURN_GAP_MS}
+    AND ${history.startedAt} <= ${until} + ${TURN_GAP_MS}`;
 
 // Both chunk tables are probed once per selected session. The outer bounds keep every step
 // that could overlap any window, and the sums share the resulting order of moments.
@@ -1243,6 +1240,7 @@ const sessionTime = (tx: TenantDb | TenantTx, userId: string, sessions: TimeSess
   const until = Math.max(...windows.map((window) => window.until));
   const range = sql`${since - TURN_GAP_MS} AND ${until + TURN_GAP_MS}`;
   const byId = "ids" in sessions;
+  const history = alias(sessionHistory, "h");
   const bounds = sql.join(
     windows.map((window, index) => sql`(${index}, ${window.since}, ${window.until})`),
     sql`, `,
@@ -1259,7 +1257,7 @@ const sessionTime = (tx: TenantDb | TenantTx, userId: string, sessions: TimeSess
         AND ${
           byId
             ? sql`h.session_id IN ${jsonEach(sessions.ids)}`
-            : sql`h.last_activity_at >= ${since - TURN_GAP_MS} AND h.started_at <= ${until + TURN_GAP_MS}
+            : sql`${widenedOverlap(history, since, until)}
                  ${sessions.repo === null ? sql`` : sql`AND h.repo = ${sessions.repo}`}`
         }
     ),
@@ -1286,12 +1284,10 @@ const sessionTime = (tx: TenantDb | TenantTx, userId: string, sessions: TimeSess
     SELECT h.session_id AS sessionId, h.repo, w.id AS window,
            CASE WHEN h.archived THEN COALESCE(t.ms, 0) END AS estimatedTurnMs,
            CASE WHEN NOT h.archived THEN MAX(MIN(h.last_activity_at, w.until) - MAX(h.started_at, w.since), 0)
-           END AS openMs,
-           CASE WHEN h.archived THEN
-             h.last_activity_at >= w.since - ${TURN_GAP_MS} AND h.started_at <= w.until + ${TURN_GAP_MS}
-           ELSE h.last_activity_at >= w.since AND h.started_at <= w.until END AS inWindow
+           END AS openMs
     FROM chosen AS h CROSS JOIN windows AS w
     LEFT JOIN turn_time AS t ON t.session_id = h.session_id AND t.id = w.id
+    ${byId ? sql`` : sql`WHERE ${widenedOverlap(history, sql`w.since`, sql`w.until`)}`}
   `);
 };
 
@@ -1299,7 +1295,7 @@ const repoHours = (rows: SessionTimeRow[], window: number) => {
   const repos = new Map<string, RepoHours>();
   const total: SessionHours = { estimatedTurnMs: 0, openMs: 0, sessions: 0 };
   for (const row of rows) {
-    if (row.window !== window || !row.inWindow) continue;
+    if (row.window !== window) continue;
     const repo = repos.get(row.repo) ?? { repo: row.repo, estimatedTurnMs: 0, openMs: 0, sessions: 0 };
     const estimated = row.estimatedTurnMs ?? 0;
     const open = row.openMs ?? 0;
@@ -1424,7 +1420,7 @@ export const usageRepos = async (db: TenantDb, userId: string): Promise<string[]
 // The usage tools read the same rollup the stats page draws, under a window, a grain and a repo
 // the caller names rather than the fixed windows the page holds. The rows come back per bucket,
 // repo and model, and the caller folds them into whichever breakdown it is answering.
-export const readUsage = async (db: TenantDb, userId: string, query: UsageQuery, now: number): Promise<UsageReading> =>
+export const readUsage = async (db: TenantDb, userId: string, query: UsageQuery): Promise<UsageReading> =>
   db.transaction((tx) => {
     const bucket = BUCKETS[query.period];
     const results = tx
@@ -1449,7 +1445,7 @@ export const readUsage = async (db: TenantDb, userId: string, query: UsageQuery,
       .all();
     return {
       rows: results.map((row) => ({ bucket: row.bucket, repo: row.repo, ...toModelTotals(row) })),
-      ...repoHours(sessionTime(tx, userId, { repo: query.repo }, [timeWindow(query.window, now)]), 0),
+      ...repoHours(sessionTime(tx, userId, { repo: query.repo }, [query.window]), 0),
     };
   });
 
@@ -1463,14 +1459,14 @@ export const readSessionUsage = async (
   query: SessionUsageQuery,
   now: number,
 ): Promise<SessionUsage[]> => {
-  const window = timeWindow(query.window, now);
+  const window = query.window ?? { since: 0, until: now };
   const found = pastSessionsFrom(db, now - SESSION_TTL_MS)
     .where(
       and(
         eq(sessionHistory.userId, userId),
         query.repo === null ? undefined : eq(sessionHistory.repo, query.repo),
         query.sessionId === "" ? undefined : eq(sessionHistory.sessionId, query.sessionId),
-        query.window === null ? undefined : timeOverlap(window.since, window.until),
+        query.window === null ? undefined : widenedOverlap(sessionHistory, window.since, window.until),
       ),
     )
     .orderBy(desc(sessionHistory.lastActivityAt), desc(sessionHistory.sessionId))
