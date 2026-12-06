@@ -79,6 +79,7 @@ export const MAX_FILES = 200;
 export const MAX_TITLE_CHARS = 200;
 export const MAX_DESCRIPTION_CHARS = 500;
 export const MAX_PATH_BYTES = 512;
+export const MAX_CONTENT_TYPE_CHARS = 255;
 
 // How much of a document's source the raw view inlines. The page escapes what it prints and
 // concatenates it into one HTML string, so inlining a 32 MB file would hold three copies of it in
@@ -166,7 +167,7 @@ const WRITE_MESSAGE = `write must be one of ${writePermissions.join(", ")}`;
 const META_MESSAGE = `title must hold at most ${MAX_TITLE_CHARS} characters and description at most ${MAX_DESCRIPTION_CHARS}`;
 const FILES_MESSAGE = `files must name 1 to ${MAX_FILES} files`;
 const PATH_MESSAGE = `a file path is segments joined by /, with no leading /, no empty, . or .. segment, no control character, and at most ${MAX_PATH_BYTES} UTF-8 bytes`;
-const CONTENT_TYPE_MESSAGE = "contentType must be a media type without parameters, such as image/png";
+const CONTENT_TYPE_MESSAGE = `contentType must be a media type without parameters, such as image/png, of at most ${MAX_CONTENT_TYPE_CHARS} characters`;
 const BYTES_MESSAGE = "each file must declare bytes as a whole number of zero or more, or keep: true";
 const MANIFEST_MESSAGE = "the manifest must name type, title, description, read, write and files";
 
@@ -223,7 +224,9 @@ const parseManifestFiles = (value: unknown): Parsed<ManifestFile[]> => {
     if (!isInteger(file.bytes, 0, Number.MAX_SAFE_INTEGER)) return fail(BYTES_MESSAGE);
     if (
       file.contentType !== undefined &&
-      (typeof file.contentType !== "string" || !MEDIA_TYPE.test(file.contentType))
+      (typeof file.contentType !== "string" ||
+        file.contentType.length > MAX_CONTENT_TYPE_CHARS ||
+        !MEDIA_TYPE.test(file.contentType))
     ) {
       return fail(CONTENT_TYPE_MESSAGE);
     }

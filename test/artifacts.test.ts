@@ -698,7 +698,10 @@ describe("adopting what was published before a row carried a type", () => {
     const page = await listed(alice);
     expect(page.artifacts.map((one) => one.name)).toEqual(["old-page"]);
     expect(page.artifacts[0]?.type).toBe("site");
-    expect(await (await h.openArtifact("/a/old-page", assertion)).text()).toBe("<p>from before</p>");
+    const adoptedPage = await h.sendToArtifactHost("/a/old-page", assertion);
+    expect(adoptedPage.status).toBe(200);
+    expect(adoptedPage.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(await adoptedPage.text()).toBe("<p>from before</p>");
 
     const again = await alice.request("POST", "/v2/artifacts/adopt");
     expect(await again.json()).toEqual({ adopted: 0 });
@@ -861,6 +864,44 @@ describe("a site of several files", () => {
       files: [{ path: "index.html", body: big }],
     });
     expect(published.status).toBe(200);
+  });
+
+  it("stops serving an account reader's view address once the reader's account is removed", async () => {
+    const { h, email, alice, assertion } = await publisher();
+    expect((await alice.publishArtifact("mockup", { files: SITE })).status).toBe(200);
+    const base = await viewBase(h, "/a/mockup", assertion);
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(200);
+    await env.DB.prepare("DELETE FROM principals WHERE email = ?").bind(email).run();
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(404);
+  });
+
+  it("serves the account-readable site a reader opened when an invite names another artifact of that name", async () => {
+    const h = await harness();
+    const sign = async (label: string) => {
+      const email = await h.invite(`${label}-${crypto.randomUUID()}@example.com`);
+      return { email, client: h.clientWithToken(await h.login(email)) };
+    };
+    const alice = await sign("alice");
+    const carol = await sign("carol");
+    const bob = await sign("bob");
+    expect((await alice.client.publishArtifact("plan", { read: "account", files: SITE })).status).toBe(200);
+    await carol.client.publishArtifact("plan", { type: "document", files: [{ path: "plan.md", body: "# carol" }] });
+    const invited = await carol.client.request("POST", "/v2/artifacts/plan/shares", {
+      mode: "invite",
+      address: bob.email,
+    });
+    expect(invited.status).toBe(200);
+    const opened = await h.openArtifact("/a/plan/f/css/site.css", await h.assertionFor(bob.email, ARTIFACT_AUDIENCE));
+    expect([opened.status, await opened.text()]).toEqual([200, SITE[1]?.body]);
+  });
+
+  it("takes a manifest of 200 files with long paths", async () => {
+    const { alice } = await publisher();
+    const files = [
+      { path: "index.html", body: "<p>x</p>" },
+      ...Array.from({ length: 199 }, (_, at) => ({ path: `img/${"p".repeat(400)}-${at}.jpg`, body: "x" })),
+    ];
+    expect((await alice.publishArtifact("long-paths", { files })).status).toBe(200);
   });
 
   it("deletes the keys of an unpublish in batches of 1,000", async () => {

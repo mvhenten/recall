@@ -138,7 +138,7 @@ export class Tenant extends DurableObject<Env> {
     return replaceArtifact(this.db, commit, from);
   }
 
-  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<string[] | null> {
+  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<number[] | null> {
     return beginUnpublish(this.db, userId, name, artifactId, rev, at);
   }
 

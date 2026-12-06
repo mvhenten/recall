@@ -2187,6 +2187,7 @@ model ArtifactManifestFile {
   path: string;
 
   @doc("A media type without parameters. Absent, the extension decides.")
+  @maxLength(255)
   contentType?: string;
 
   @doc("Exact byte length of the part that carries this file.")

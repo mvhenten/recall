@@ -352,9 +352,10 @@ const secrets =
         }),
       );
 const secretsPath = join(WORK, "secrets.json");
+// The key never outlives the run that ships it, whether the deploy succeeds or dies.
+process.on("exit", () => rmSync(secretsPath, { force: true }));
 if (secrets !== null) writeFileSync(secretsPath, JSON.stringify(secrets), { mode: 0o600 });
 run(["deploy", "-c", configPath, ...(secrets === null ? [] : ["--secrets-file", secretsPath])]);
-rmSync(secretsPath, { force: true });
 
 const probe = async () => {
   const deadline = Date.now() + 120_000;

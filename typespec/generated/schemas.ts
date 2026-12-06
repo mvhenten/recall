@@ -1394,7 +1394,7 @@ export const ArtifactShareExtendedSchema = z.object({
 
 export const ArtifactManifestFileSchema = z.strictObject({
   path: z.string().max(512),
-  contentType: z.string().optional(),
+  contentType: z.string().max(255).optional(),
   bytes: z.int(),
 });
 

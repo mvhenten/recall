@@ -9,6 +9,7 @@ import {
 } from "./artifacts";
 import { type InboxPage, type InboxQuery, type InboxResult, parseInboxWait } from "./inbox";
 import { parseName } from "./model";
+import { base64url } from "./shares";
 import { TOOLS, toolArguments } from "./tools";
 
 // The remote MCP endpoint, on streamable HTTP. It answers both eras of the transport: a client that
@@ -215,13 +216,14 @@ interface ReadCursor {
   contentType: string;
 }
 
-const encodeReadCursor = (cursor: ReadCursor): string =>
-  btoa(JSON.stringify(cursor)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+// The cursor's JSON goes through UTF-8 bytes, so a path outside Latin-1 survives the base64 step.
+const encodeReadCursor = (cursor: ReadCursor): string => base64url(new TextEncoder().encode(JSON.stringify(cursor)));
 
 const decodeReadCursor = (text: string): ReadCursor | null => {
   const parsed: unknown = (() => {
     try {
-      return JSON.parse(atob(text.replaceAll("-", "+").replaceAll("_", "/")));
+      const bytes = Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
+      return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
     } catch {
       return null;
     }

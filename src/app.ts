@@ -195,6 +195,7 @@ import {
   pendingAuthorization,
   protectedResourceMetadata,
   REGISTER_PATH,
+  REVOKE_PATH,
   readAuthorizeAsk,
   readRegistration,
   redeemCode,
@@ -204,6 +205,7 @@ import {
   registerClient,
   registrationResponse,
   resourceMetadataUrl,
+  revokeSignIn,
   signInForAccessToken,
   signInLive,
   startAuthorization,
@@ -355,6 +357,7 @@ import {
   readPeek,
   readSessionUsage,
   readStats,
+  readsOwnersArtifact,
   readUsage,
   recall,
   recordDelivery,
@@ -742,9 +745,10 @@ export const HEAD_BYTES = 8_192;
 const CHUNK_MATCHES = 100;
 export const CHUNK_RECENT = 500;
 
-// The largest manifest a publish may send. It carries a title, a description, two permissions and
-// at most fifty paths, so a body past this is not a manifest.
-const MANIFEST_BYTES = 64 * 1024;
+// The largest manifest a publish may send: a title, a description, two permissions and 200 files,
+// each a path of up to 512 UTF-8 bytes that JSON escaping can double, a media type of up to 255
+// characters and a byte count. A body past this is not a manifest.
+const MANIFEST_BYTES = 512 * 1024;
 
 const MAX_INT32 = 2_147_483_647;
 const DEFAULT_REVIEW_PAGE = 20;
@@ -1570,15 +1574,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     name: string,
     upload: { sessionId: string | null } | null,
   ): Promise<Response> => {
-    const tooLarge = (): Response =>
-      error(413, `a file holds at most ${MAX_FILE_BYTES} bytes and an artifact at most ${MAX_ARTIFACT_BYTES}`);
     const boundary = boundaryOf(request.headers.get("content-type") ?? "");
     if (boundary === null || request.body === null) {
       return error(400, "a publish sends multipart/form-data: a manifest part, then one part per file");
     }
-    const declared = Number(request.headers.get("content-length"));
-    if (Number.isFinite(declared) && declared > MAX_ARTIFACT_BYTES) return tooLarge();
     const parts = readMultipart(request.body, boundary);
+
     const head = await parts.nextPart();
     if (head === null || head.name !== "manifest") return error(400, "the first part must be named manifest");
     const text = await parts.text(MANIFEST_BYTES);
@@ -1793,10 +1794,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       await releaseArtifactName(account, owner, name, deletion.artifactId);
       await store.markReleased(owner, deletion.artifactId);
     };
+    const revisions = async (): Promise<void> => {
+      for (const rev of deletion.revs) await deleteRevision(bucket, owner, name, rev);
+    };
     return release()
       .then(() => (first === undefined ? undefined : bucket.delete(first)))
       .then(() => deleteKeys(bucket, rest))
-
+      .then(revisions)
       .then(() => store.finishDeletion(owner, deletion.artifactId))
       .then(
         () => new Response(null, { status: 204 }),
@@ -1817,6 +1821,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     bucket: R2Bucket,
     caller: Caller,
     name: string,
+    ownOnly: boolean,
   ): Promise<Response> => {
     // A caller with no row of its own finishes its own pending deletion before anything else, so
     // a retry never reaches another account's writable artifact that took the name since. A caller
@@ -1827,7 +1832,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const pending = await store.pendingDeletion(caller.userId, name);
       if (pending !== null) return finishUnpublish(account, store, bucket, caller.userId, name, pending);
     }
-    const target = own ?? (await writeTarget(account, store, caller.userId, name, true));
+    // The connector unpublishes the caller's own row and nothing the name resolves to after it.
+    if (own === null && ownOnly && (await resolveArtifact(account, store, caller.userId, name)) !== null) {
+      return error(403, `${name} belongs to another account; recall_unpublish removes only your own artifacts`);
+    }
+    const target = own ?? (ownOnly ? null : await writeTarget(account, store, caller.userId, name, true));
     if (target instanceof Response) return target;
     if (target === null) {
       // An artifact published before a row carried its type has bytes and no row, and unpublishing
@@ -1838,11 +1847,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return new Response(null, { status: 204 });
     }
     const owner = target.ownerUserId;
-    const keys = await store.beginUnpublish(owner, name, target.artifactId, target.rev, deps.now());
-    if (keys === null) return error(409, `${name} changed while unpublishing; run unpublish again`);
+    const revs = await store.beginUnpublish(owner, name, target.artifactId, target.rev, deps.now());
+    if (revs === null) return error(409, `${name} changed while unpublishing; run unpublish again`);
     return finishUnpublish(account, store, bucket, owner, name, {
       artifactId: target.artifactId,
-      keys,
+      revs,
+      keys: [],
       released: false,
     });
   };
@@ -2357,7 +2367,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (word === "comments") return commentRoutes(request, url, account, store, caller, name.value, tail, now);
     if (word !== undefined) return error(404, "not found");
     if (request.method === "PUT") return publish(request, url, account, store, host, caller, name.value, null);
-    if (request.method === "DELETE") return unpublish(account, store, bucket, caller, name.value);
+    if (request.method === "DELETE") return unpublish(account, store, bucket, caller, name.value, false);
+
     if (request.method !== "GET") return error(405, "method not allowed");
     // The same artifact a read of one of its files names, so a shared artifact never answers its
     // files over the API while refusing to say anything about itself.
@@ -4023,12 +4034,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     async unpublishOwn(account, store, caller, name) {
       const host = deps.artifacts;
       if (host === null) return noArtifacts();
-      if ((await store.artifact(caller.userId, name)) === null) {
-        const shared = await resolveArtifact(account, store, caller.userId, name);
-        if (shared !== null)
-          return error(403, `${name} belongs to another account; recall_unpublish removes only your own artifacts`);
-      }
-      return unpublish(account, store, host.bucket, caller, name);
+      return unpublish(account, store, host.bucket, caller, name, true);
     },
     async listArtifacts(account, store, caller, params) {
       const host = deps.artifacts;
@@ -4293,7 +4299,9 @@ export const createApp = (deps: Deps): App => {
     if (route.kind === "script") return playerScript();
     if (route.kind === "editor") return editorScript();
     if (route.kind === "page" && url.searchParams.get("view") === FILES_VIEW) return filesPage(record, chrome);
-    if (record.type === "site" && (route.kind === "page" || route.kind === "file")) {
+    // An adopted revision-0 site is one bare object with no content type of its own, so it keeps
+    // the serving it had before view addresses.
+    if (record.type === "site" && record.rev > 0 && (route.kind === "page" || route.kind === "file")) {
       const token = await signViewToken(host.siteKey, {
         ownerUserId: record.ownerUserId,
         name: record.name,
@@ -4326,10 +4334,10 @@ export const createApp = (deps: Deps): App => {
     const store = artifactStoreFor(env);
     const { lane, ownerUserId, name } = claims;
     if (lane.kind === "account") {
-      const readable = await resolveReadable(env.DB, store, lane.userId, name, now);
-      if (readable.kind !== "found" || readable.record.ownerUserId !== ownerUserId) return null;
-      return { record: readable.record, accountOnly: readable.accountOnly };
+      if ((await emailForUser(env.DB, lane.userId)) === "") return null;
+      return readsOwnersArtifact(env.DB, store, lane.userId, ownerUserId, name, now);
     }
+
     const share = await viewShare(env.DB, lane.shareId);
     if (share === null || share.expiresAt <= now || share.userId !== ownerUserId || share.name !== name) return null;
     const record = await store.artifact(ownerUserId, name);
@@ -4782,10 +4790,19 @@ export const createApp = (deps: Deps): App => {
   // The connector's OAuth surface, which every deployment serves, as it serves /mcp. Everything
   // but the consent path carries no credential of this host at all, which is why only that one
   // sits behind the Access application.
+  const oauthRevoke = async (request: Request, db: AccountDb): Promise<Response> => {
+    if (request.method !== "POST") return oauthError("invalid_request", `${REVOKE_PATH} answers a POST`, 405);
+    const params = await readParams(request);
+    const read = (name: string): string => (typeof params[name] === "string" ? params[name] : "");
+    if (read("token") === "") return oauthError("invalid_request", "token is required");
+    await revokeSignIn(db, read("token"), read("client_id"));
+    return new Response(null, { status: 200, headers: { "cache-control": "no-store" } });
+  };
+
   const oauth = async (request: Request, url: URL, env: WorkerEnv): Promise<Response | null> => {
     const path = url.pathname;
     const document = metadataFor(path);
-    const endpoints = [REGISTER_PATH, TOKEN_PATH, AUTHORIZE_PATH, CONSENT_PATH];
+    const endpoints = [REGISTER_PATH, TOKEN_PATH, REVOKE_PATH, AUTHORIZE_PATH, CONSENT_PATH];
     if (document === null && !endpoints.includes(path)) return null;
     if (request.method === "OPTIONS") return preflight(request);
     if (document !== null) {
@@ -4797,6 +4814,7 @@ export const createApp = (deps: Deps): App => {
     }
     if (path === REGISTER_PATH) return withHeaders(await registerOauthClient(request, env.DB), corsHeaders(request));
     if (path === TOKEN_PATH) return withHeaders(await oauthToken(request, url, env.DB), corsHeaders(request));
+    if (path === REVOKE_PATH) return withHeaders(await oauthRevoke(request, env.DB), corsHeaders(request));
     if (path === AUTHORIZE_PATH) return authorize(request, url, env.DB);
     return consent(request, url, env, deps.mcpHost);
   };

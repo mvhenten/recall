@@ -1836,10 +1836,16 @@ describe("publishing every artifact type from the connector", () => {
     );
 
     const fresh = await ticketFor(mcp, "only-this");
-    await env.DB.prepare("DELETE FROM oauth_tokens WHERE user_id = ?")
-      .bind(await h.userIdFor(email))
-      .run();
+    const other = await h.connector(email);
+    const revoked = await h.send("/oauth/revoke", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: mcp.refreshToken, client_id: mcp.clientId }).toString(),
+    });
+    expect(revoked.status).toBe(200);
     expect((await send(h, fresh, "site", [{ path: "index.html", body: "x" }])).status).toBe(401);
+    expect((await h.rpc({ id: 1, method: "tools/list" }, mcp.headers)).status).toBe(401);
+    expect((await h.rpc({ id: 1, method: "tools/list" }, other.headers)).status).toBe(200);
   });
 
   it("replaces its own artifact of the same type and keeps its permissions and shares", async () => {
@@ -1969,6 +1975,19 @@ describe("artifact parity on the connector", () => {
       ["comment.posted", data],
       ["comment.replied", data],
     ]);
+  });
+
+  it("pages a read of a file whose name is outside Latin-1", async () => {
+    const h = await harness();
+    const email = await h.invite(`owner-${crypto.randomUUID()}@example.com`);
+    const owner = h.clientWithToken(await h.login(email));
+    const body = `# 資料\n${"x".repeat(70_000)}`;
+    await owner.publishArtifact("records", { type: "document", files: [{ path: "資料.md", body }] });
+    const mcp = await h.connector(email);
+    const first = await mcp.json("recall_read", { name: "records", path: "資料.md" });
+    expect(first.nextCursor).not.toBe("");
+    const rest = await mcp.json("recall_read", { name: "records", cursor: first.nextCursor });
+    expect(first.text + rest.text).toBe(body);
   });
 
   it("saves a comment of 32,768 characters", async () => {

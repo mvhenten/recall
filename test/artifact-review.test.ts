@@ -589,6 +589,40 @@ describe("unpublish", () => {
     expect((await fileText(other, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# other's");
   });
 
+  it("unpublishes from the connector only the row it read, never another account's writable artifact", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const other = await account("other");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# owner's");
+    const mcp = await h.connector(owner.email);
+    storeCall("artifact", "after", async () => {
+      expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+      await publishDoc(other, name, "# other's", { read: "account", write: "account" });
+    });
+    await expect(mcp.tool("recall_unpublish", { name })).rejects.toThrow("changed while unpublishing");
+    vi.restoreAllMocks();
+    expect((await fileText(other, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# other's");
+  });
+
+  it("journals revision numbers and deletes every revision's prefix", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    for (let commit = 1; commit <= 3; commit += 1) await publishDoc(owner, name, `# v${commit}`);
+    vi.spyOn(env.ARTIFACTS, "list").mockRejectedValueOnce(new Error("R2 answered 503"));
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
+    vi.restoreAllMocks();
+    const journal = await tenantRows<{ keys: string }>(
+      owner.userId,
+      "SELECT keys FROM artifact_deletions WHERE user_id = ?",
+      owner.userId,
+    );
+    expect(journal.map((row) => row.keys)).toEqual(["[0,1,2,3]"]);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect(await keysUnder(owner.userId, name)).toEqual([]);
+  });
+
   it("revokes a link minted while the unpublish was in flight, so it never opens a recreation", async () => {
     const { h, account } = await world();
     const owner = await account("owner");
@@ -757,6 +791,39 @@ describe("unpublish", () => {
     expect(await env.ARTIFACTS.head(`${owner.userId}/${name}`)).toBeNull();
     const assertion = await h.assertionFor(owner.email, ARTIFACT_AUDIENCE);
     expect((await h.sendToArtifactHost(`/a/${name}`, assertion)).status).toBe(404);
+  });
+});
+
+describe("comments past a hundred versions", () => {
+  it("lists, replies to and resolves comments on an artifact holding 150 versions", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("history");
+    await publishDoc(owner, name, "# plan");
+    const posted = await call(owner, "POST", `/v2/artifacts/${name}/comments`, { body: "on version one" });
+    expect(posted.status).toBe(201);
+    const { artifactId, artifactVersion } = await viewOf(owner, name);
+    await tenantRows(
+      owner.userId,
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150)
+       INSERT INTO artifact_versions (artifact_id, rev, user_id, name, type, files, bytes, last_writer, created_at)
+       SELECT ?, ? + 1000 + i, ?, ?, 'document', '[]', 0, '', i FROM n`,
+      artifactId,
+      artifactVersion,
+      owner.userId,
+      name,
+    );
+    const id = posted.body.comment.artifactCommentId;
+    expect((await call(owner, "GET", `/v2/artifacts/${name}/comments`)).body.total).toBe(1);
+    expect((await call(owner, "POST", `/v2/artifacts/${name}/comments/${id}/replies`, { body: "ok" })).status).toBe(
+      201,
+    );
+    expect((await call(owner, "PATCH", `/v2/artifacts/${name}/comments/${id}`, { status: "Resolved" })).status).toBe(
+      200,
+    );
+    const kept = await call(owner, "GET", `/v2/artifacts/${name}/comments?artifactVersion=${artifactVersion + 1100}`);
+    expect([kept.status, kept.body.total]).toEqual([200, 0]);
+    expect((await call(owner, "GET", `/v2/artifacts/${name}/comments?artifactVersion=999999`)).status).toBe(404);
   });
 });
 

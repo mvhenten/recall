@@ -42,7 +42,6 @@ import {
   type ArtifactVersionRecord,
   artifactTypes,
   contentTypeFor,
-  fileKey,
   type ReadPermission,
   type WritePermission,
 } from "./artifacts";
@@ -1887,7 +1886,7 @@ export interface ArtifactStore extends ArtifactReads {
   createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null>;
   replaceArtifact(commit: ArtifactCommit, from: ArtifactRecord): Promise<ReplaceOutcome>;
 
-  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<string[] | null>;
+  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<number[] | null>;
   pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null>;
   markReleased(userId: string, artifactId: string): Promise<void>;
   finishDeletion(userId: string, artifactId: string): Promise<void>;
@@ -2538,15 +2537,13 @@ const REPLIES_PER_COMMENT = 10;
 
 export const newArtifactId = (): string => crypto.randomUUID().replaceAll("-", "");
 
-export interface RevisionFiles {
-  rev: number;
-  files: ArtifactFile[];
-}
-
 export type ReplaceOutcome = { kind: "replaced"; record: ArtifactRecord } | { kind: "raced" };
 
+// An unpublish left to finish: the revisions whose prefixes R2 still holds, the bare revision 0
+// first, and the exact keys a journal written before revisions were recorded names.
 export interface PendingDeletion {
   artifactId: string;
+  revs: number[];
   keys: string[];
   released: boolean;
 }
@@ -2687,21 +2684,15 @@ const liveRow = (tx: TenantTx | TenantDb, target: ReviewTarget): ArtifactRow | u
     )
     .get();
 
-const visibleRevs = (tx: TenantTx | TenantDb, row: ArtifactRow): number[] => [
-  row.rev,
-  ...keptVersions(tx, row.artifactId).map((version) => version.rev),
-];
-
-// The R2 keys of every revision one incarnation holds, the bare revision 0 key first: the legacy
-// fallback serves that key alone, so deleting it first leaves nothing readable after a partial run.
-export const revisionKeys = (userId: string, name: string, revisions: RevisionFiles[]): string[] => {
-  const keys = new Set<string>();
-  const ordered = [...revisions].sort((left, right) => left.rev - right.rev);
-  for (const revision of ordered) {
-    for (const file of revision.files) keys.add(fileKey(userId, name, revision.rev, file.path));
-  }
-  return [...keys];
-};
+// Every version stays until unpublish, so a comment on the live incarnation is on a version it
+// keeps, and a version named outright is checked by its key rather than against a list of them.
+const keepsVersion = (tx: TenantTx | TenantDb, row: ArtifactRow, rev: number): boolean =>
+  rev === row.rev ||
+  tx
+    .select({ rev: artifactVersions.rev })
+    .from(artifactVersions)
+    .where(and(eq(artifactVersions.artifactId, row.artifactId), eq(artifactVersions.rev, rev)))
+    .get() !== undefined;
 
 // The first half of an unpublish. The row, its versions and its review history go in one
 // transaction, conditioned on the incarnation and revision the caller was authorized against, and
@@ -2713,23 +2704,23 @@ export const beginUnpublish = async (
   artifactId: string,
   rev: number,
   at: number,
-): Promise<string[] | null> =>
+): Promise<number[] | null> =>
   db.transaction((tx) => {
     const row = liveRow(tx, { userId, name, artifactId, accountOnly: false });
     if (row === undefined || row.rev !== rev) return null;
-    const versions = tx
-      .select({ rev: artifactVersions.rev, files: artifactVersions.files })
+    const kept = tx
+      .select({ rev: artifactVersions.rev })
       .from(artifactVersions)
       .where(eq(artifactVersions.artifactId, artifactId))
       .all()
-      .map((version) => ({ rev: version.rev, files: JSON.parse(version.files) as ArtifactFile[] }));
-    // The bare key goes whatever the incarnation holds: an unadopted legacy object under the name
-    // would otherwise answer on the hostname again once the row is gone.
-    const keys = [
-      ...new Set([
-        fileKey(userId, name, 0, ""),
-        ...revisionKeys(userId, name, [{ rev: row.rev, files: JSON.parse(row.files) as ArtifactFile[] }, ...versions]),
-      ]),
+      .map((version) => version.rev);
+    // The journal names revisions rather than keys, so its row stays small however many versions
+    // the artifact kept. Revision 0 is the bare key, and it goes first whatever the incarnation
+    // holds: an unadopted legacy object under the name would otherwise answer on the hostname again
+    // once the row is gone.
+    const revs = [
+      0,
+      ...[...new Set([row.rev, ...kept])].filter((one) => one !== 0).sort((left, right) => left - right),
     ];
     tx.delete(artifactCommentReplies).where(eq(artifactCommentReplies.artifactId, artifactId)).run();
     tx.delete(artifactCommentAnchors).where(eq(artifactCommentAnchors.artifactId, artifactId)).run();
@@ -2740,9 +2731,9 @@ export const beginUnpublish = async (
       .where(and(eq(artifacts.userId, userId), eq(artifacts.name, name), eq(artifacts.artifactId, artifactId)))
       .run();
     tx.insert(artifactDeletions)
-      .values({ artifactId, userId, name, keys: JSON.stringify(keys), createdAt: at, released: false })
+      .values({ artifactId, userId, name, keys: JSON.stringify(revs), createdAt: at, released: false })
       .run();
-    return keys;
+    return revs;
   });
 
 export const pendingDeletion = async (db: TenantDb, userId: string, name: string): Promise<PendingDeletion | null> => {
@@ -2757,9 +2748,14 @@ export const pendingDeletion = async (db: TenantDb, userId: string, name: string
     .orderBy(asc(artifactDeletions.createdAt), asc(artifactDeletions.artifactId))
     .limit(1)
     .get();
-  return row === undefined
-    ? null
-    : { artifactId: row.artifactId, keys: JSON.parse(row.keys) as string[], released: row.released };
+  if (row === undefined) return null;
+  const journal = JSON.parse(row.keys) as Array<number | string>;
+  return {
+    artifactId: row.artifactId,
+    revs: journal.filter((entry): entry is number => typeof entry === "number"),
+    keys: journal.filter((entry): entry is string => typeof entry === "string"),
+    released: row.released,
+  };
 };
 
 export const markReleased = async (db: TenantDb, userId: string, artifactId: string): Promise<void> => {
@@ -2932,11 +2928,7 @@ const visibleComment = (tx: TenantTx, row: ArtifactRow, artifactCommentId: strin
     .select()
     .from(artifactComments)
     .where(
-      and(
-        eq(artifactComments.artifactId, row.artifactId),
-        eq(artifactComments.artifactCommentId, artifactCommentId),
-        inArray(artifactComments.rev, visibleRevs(tx, row)),
-      ),
+      and(eq(artifactComments.artifactId, row.artifactId), eq(artifactComments.artifactCommentId, artifactCommentId)),
     )
     .get();
 
@@ -3099,15 +3091,15 @@ export const commentPage = async (db: TenantDb, input: CommentPageInput): Promis
   db.transaction((tx): ReviewOutcome<ArtifactCommentPage> => {
     const row = liveRow(tx, input);
     if (row === undefined) return noArtifact(input.name);
-    const visible = visibleRevs(tx, row);
-    if (input.artifactVersion !== null && !visible.includes(input.artifactVersion)) {
+    if (input.artifactVersion !== null && !keepsVersion(tx, row, input.artifactVersion)) {
       return refusal(404, `${input.name} keeps no version ${input.artifactVersion}`);
     }
     const after = keysetAfter(artifactComments.createdAt, artifactComments.artifactCommentId, input.cursor);
     if (after === null) return refusal(400, BAD_CURSOR);
     const filters = and(
       eq(artifactComments.artifactId, row.artifactId),
-      inArray(artifactComments.rev, input.artifactVersion === null ? visible : [input.artifactVersion]),
+      input.artifactVersion === null ? undefined : eq(artifactComments.rev, input.artifactVersion),
+
       input.status === null ? undefined : eq(artifactComments.status, input.status),
     );
     const rows = tx
@@ -3288,6 +3280,39 @@ export type Readable =
 // live row on every use, and one whose incarnation is gone is deleted by its id and incarnation,
 // so a renewal written in between survives. Two valid invites for one name answer ambiguous,
 // because picking one would be a tie-break the reader never sees.
+// Whether a reader still reads one owner's artifact under a name: as its owner, through a live
+// invite to that incarnation, or through the account read permission that owner's claim holds. A
+// view token names its owner, so another artifact the reader could open under the same name never
+// stands in for it.
+export const readsOwnersArtifact = async (
+  account: AccountDb,
+  store: ArtifactReads,
+  readerUserId: string,
+  ownerUserId: string,
+  name: string,
+  now: number,
+): Promise<{ record: ArtifactRecord; accountOnly: boolean } | null> => {
+  const record = await store.artifact(ownerUserId, name);
+  if (record === null) return null;
+  if (readerUserId === ownerUserId) return { record, accountOnly: false };
+  const invite = await account
+    .select({ artifactInviteId: artifactInvites.artifactInviteId })
+    .from(artifactInvites)
+    .where(
+      and(
+        eq(artifactInvites.name, name),
+        eq(artifactInvites.userId, ownerUserId),
+        eq(artifactInvites.artifactId, record.artifactId),
+        eq(artifactInvites.inviteeUserId, readerUserId),
+        gt(artifactInvites.expiresAt, now),
+      ),
+    )
+    .get();
+  if (invite !== undefined) return { record, accountOnly: false };
+  const shared = await resolveArtifact(account, store, readerUserId, name);
+  return shared?.ownerUserId === ownerUserId ? { record: shared, accountOnly: true } : null;
+};
+
 export const resolveReadable = async (
   account: AccountDb,
   store: ArtifactReads,

@@ -26,6 +26,7 @@ export const AUTHORIZE_PATH = "/oauth/authorize";
 export const CONSENT_PATH = "/oauth/consent";
 export const TOKEN_PATH = "/oauth/token";
 export const REGISTER_PATH = "/oauth/register";
+export const REVOKE_PATH = "/oauth/revoke";
 
 // RFC 9728 names the document after the resource's own path, and RFC 8414 names the authorization
 // server's after its issuer. The issuer here is the origin and carries no path, so the second
@@ -85,6 +86,9 @@ export const authorizationServerMetadata = (origin: string): unknown => ({
   authorization_endpoint: `${origin}${AUTHORIZE_PATH}`,
   token_endpoint: `${origin}${TOKEN_PATH}`,
   registration_endpoint: `${origin}${REGISTER_PATH}`,
+  revocation_endpoint: `${origin}${REVOKE_PATH}`,
+  revocation_endpoint_auth_methods_supported: ["none"],
+
   scopes_supported: [SCOPE],
   response_types_supported: ["code"],
   response_modes_supported: ["query"],
@@ -600,4 +604,21 @@ export const signInLive = async (db: AccountDb, userId: string, signInId: string
     .limit(1)
     .get();
   return row !== undefined;
+};
+
+// RFC 7009 revocation, which a client calls when the connector is removed. Either token of a pair
+// ends its whole sign-in: every token minted under it goes, so an upload ticket that sign-in asked
+// for answers 401 too. A token this server does not know, or one issued to another client, changes
+// nothing, and the caller is answered the same either way.
+export const revokeSignIn = async (db: AccountDb, token: string, clientId: string): Promise<void> => {
+  const row = await db
+    .select({ signInId: oauthTokens.signInId, userId: oauthTokens.userId, clientId: oauthTokens.clientId })
+    .from(oauthTokens)
+    .where(eq(oauthTokens.tokenSha256, await sha256Hex(token)))
+    .get();
+  if (row === undefined || row.clientId !== clientId) return;
+  await db
+    .delete(oauthTokens)
+    .where(and(eq(oauthTokens.userId, row.userId), eq(oauthTokens.signInId, row.signInId)))
+    .run();
 };

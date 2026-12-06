@@ -14737,6 +14737,7 @@
           },
           "contentType": {
             "type": "string",
+            "maxLength": 255,
             "description": "A media type without parameters. Absent, the extension decides."
           },
           "bytes": {

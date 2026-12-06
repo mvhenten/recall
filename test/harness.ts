@@ -446,7 +446,7 @@ export const harness = async ({
       });
     // The wire format a publish really takes: FormData, so the Request sets the boundary itself
     // and the Worker reads the same body a CLI sends.
-    const publishArtifact = (name: string, input: Partial<PublishInput>): Promise<Response> => {
+    const publishArtifact = async (name: string, input: Partial<PublishInput>): Promise<Response> => {
       const files = input.files ?? [{ path: "index.html", body: "<p>published</p>" }];
       const sized = files.map((file) => ({ ...file, blob: new Blob([file.body]) }));
       const form = new FormData();
@@ -467,7 +467,18 @@ export const harness = async ({
       );
       for (const file of sized) form.append("file", file.blob, file.path);
       const replace = input.replace === true ? "?replace=true" : "";
-      return send(`/v2/artifacts/${name}${replace}`, { method: "PUT", headers: { ...headers }, body: form });
+      // Sent with its whole length declared, the way curl and the CLI send a publish.
+      const encoded = new Request("https://recall/encode", { method: "PUT", body: form });
+      const body = await encoded.blob();
+      return send(`/v2/artifacts/${name}${replace}`, {
+        method: "PUT",
+        headers: {
+          ...headers,
+          "content-type": encoded.headers.get("content-type") ?? "",
+          "content-length": String(body.size),
+        },
+        body,
+      });
     };
     const v2: V2Client = {
       request: (method, path, body) =>
