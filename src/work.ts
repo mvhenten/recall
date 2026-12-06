@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { TenantTx } from "./db";
 import type { Caller } from "./device";
-import { workDriverSeat, workSessionCredentials } from "./schema/work";
+import { workChangeSeq, workDriverSeat, workSessionCredentials } from "./schema/work";
 
 type ResolvedParty =
   | { partyKind: "session"; partyId: string }
@@ -58,3 +58,11 @@ export const checkDriver = (
   const holder = seat === undefined ? "You" : `chat agent sign-in ${seat.signInId}`;
   return actorRefusal(`Driver action: the Driver seat is held by ${holder}`);
 };
+
+export const bumpWorkChangeSeq = (tx: TenantTx, userId: string): number =>
+  tx
+    .insert(workChangeSeq)
+    .values({ userId, seq: 1 })
+    .onConflictDoUpdate({ target: workChangeSeq.userId, set: { seq: sql`${workChangeSeq.seq} + 1` } })
+    .returning({ seq: workChangeSeq.seq })
+    .get().seq;

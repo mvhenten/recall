@@ -80,6 +80,7 @@ import {
   type Outcome,
   type Sender,
   type SendInput,
+  SOCKET_PROTOCOL_HEADER,
 } from "./mailbox";
 import { render } from "./markdown";
 import {
@@ -571,6 +572,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/sessions\/[^/]+(\/(usage|manifest|reach|transcript))?$/,
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
+  /^GET \/v2\/work\/events$/,
   /^GET \/v2\/inbox\/\d+$/,
   /^POST \/v2\/inbox(\/\d+\/withdraw)?$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
@@ -3332,16 +3334,13 @@ export const createApp = (deps: Deps): App => {
     return grantError(outcome.error, GRANT_ERRORS[outcome.error]);
   };
 
-  const listen = (request: Request, env: WorkerEnv, caller: Caller): Promise<Response> => {
-    const upgrade = new Request(request.url, {
-      headers: {
-        upgrade: "websocket",
-        [DEVICE_HEADER]: caller.deviceId,
-        [ORDERS_HEADER]: request.headers.get(ORDERS_HEADER) ?? "",
-      },
-    });
-    return mailboxFor(env, caller.userId).fetch(upgrade);
-  };
+  const listen = (
+    request: Request,
+    env: WorkerEnv,
+    userId: string,
+    headers: Record<string, string>,
+  ): Promise<Response> =>
+    mailboxFor(env, userId).fetch(new Request(request.url, { headers: { upgrade: "websocket", ...headers } }));
 
   const approver = async (
     request: Request,
@@ -4033,7 +4032,10 @@ export const createApp = (deps: Deps): App => {
       if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
         return error(426, "/v2/messages/listen only answers a WebSocket upgrade; send Upgrade: websocket");
       }
-      return listen(request, env, caller);
+      return listen(request, env, caller.userId, {
+        [DEVICE_HEADER]: caller.deviceId,
+        [ORDERS_HEADER]: request.headers.get(ORDERS_HEADER) ?? "",
+      });
     }
     if (collection === "artifacts") {
       return account.artifacts(request, url, env.DB, artifactStoreFor(env), caller, rawName, rest);
@@ -4052,6 +4054,7 @@ export const createApp = (deps: Deps): App => {
   // changes something must also name this origin.
   const dashboardApi = async (request: Request, url: URL, env: WorkerEnv): Promise<Response> => {
     const path = url.pathname.slice(DASHBOARD_API_PATH.length);
+    const workEvents = path === "/v2/work/events";
     if (!DASHBOARD_OPERATIONS.some((operation) => operation.test(`${request.method} ${path}`))) {
       return error(404, "the dashboard calls no such operation");
     }
@@ -4061,6 +4064,24 @@ export const createApp = (deps: Deps): App => {
     const userId = await invited(env.DB, email, refuse);
     if (userId instanceof Response) return userId;
     const cookie = readCookie(request.headers.get("cookie"), CSRF_COOKIE) ?? "";
+    if (workEvents) {
+      if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
+        return error(426, "/v2/work/events only answers a WebSocket upgrade; send Upgrade: websocket");
+      }
+      const protocol = `${CSRF_META}.${cookie}`;
+      const offered = (request.headers.get(SOCKET_PROTOCOL_HEADER) ?? "").split(",");
+      if (
+        request.headers.get("origin") !== url.origin ||
+        !TOKEN_PATTERN.test(cookie) ||
+        !offered.some((value) => sameSecret(protocol, value.trim()))
+      ) {
+        return error(
+          403,
+          "the work socket requires this origin and a recall-csrf subprotocol matching the dashboard's",
+        );
+      }
+      return listen(request, env, userId, { [SOCKET_PROTOCOL_HEADER]: protocol });
+    }
     const token = request.headers.get(CSRF_HEADER) ?? "";
     const reading = request.method === "GET" || request.method === "HEAD";
     if (
