@@ -5,7 +5,7 @@ variable "account_id" {
 
 variable "hostname" {
   type        = string
-  description = "Hostname the Worker serves; only /device, /dashboard and /oauth/consent sit behind a Cloudflare Access login."
+  description = "Hostname the Worker serves, covered by Cloudflare Access with bypass prefixes for the API, MCP and OAuth outside consent."
 }
 
 variable "artifact_hostname" {

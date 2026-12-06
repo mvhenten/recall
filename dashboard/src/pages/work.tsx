@@ -43,7 +43,7 @@ export const cardsQuery = (kind: Level, scope: { project?: string; parent?: stri
       let cursor: string | undefined;
       do {
         const page: Schemas["ItemPage"] = await settled(
-          api.GET("/dashboard/api/v2/work/items", {
+          api.GET("/api/v2/work/items", {
             params: { query: { kind, ...scope, cursor } },
             signal,
           }),
@@ -58,8 +58,7 @@ export const cardsQuery = (kind: Level, scope: { project?: string; parent?: stri
 const projectsQuery = (level: Level) =>
   queryOptions({
     queryKey: [...boardKey, "projects", level],
-    queryFn: ({ signal }) =>
-      settled(api.GET("/dashboard/api/v2/work/projects", { params: { query: { level } }, signal })),
+    queryFn: ({ signal }) => settled(api.GET("/api/v2/work/projects", { params: { query: { level } }, signal })),
   });
 
 const openColumnColors = ["todo", "planned", "progress", "review"];
@@ -108,8 +107,8 @@ const FilterLink = ({ filter, search, children }: { filter: Filter; search: Sear
 };
 
 export const WorkPage = () => {
-  const search = useSearch({ from: "/work" });
-  const itemId = useMatch({ from: "/work/items/$id", shouldThrow: false, select: (match) => match.params.id });
+  const search = useSearch({ from: "/_work" });
+  const itemId = useMatch({ from: "/_work/items/$id", shouldThrow: false, select: (match) => match.params.id });
   const navigate = useNavigate();
   const boardHeading = useRef<HTMLHeadingElement>(null);
   const boardScroll = useRef<HTMLDivElement>(null);
@@ -126,7 +125,7 @@ export const WorkPage = () => {
   const collapsed = ({ holds, columnId }: WorkColumn) => holds === "Done" && !expanded.has(columnId);
   const columns = useQuery({
     queryKey: [...boardKey, "columns"],
-    queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/columns", { signal })),
+    queryFn: ({ signal }) => settled(api.GET("/api/v2/work/columns", { signal })),
   });
   const projects = useQuery(projectsQuery(level));
   const epics = useQuery({ ...cardsQuery("Epic", {}), enabled: byEpic });
@@ -166,7 +165,7 @@ export const WorkPage = () => {
   const move = useMutation({
     mutationFn: ({ item, column }: { item: Schemas["Item"]; column: WorkColumn }) =>
       settled(
-        api.PUT("/dashboard/api/v2/work/items/{itemId}/column", {
+        api.PUT("/api/v2/work/items/{itemId}/column", {
           params: { path: { itemId: item.itemId } },
           body: { columnId: column.columnId, itemVersion: item.itemVersion },
         }),
@@ -188,7 +187,7 @@ export const WorkPage = () => {
   };
   const closeSheet = () => setSheet((current) => (current === sheet ? undefined : current));
   const closeItem = useCallback(
-    () => void navigate({ to: "/work", search: true, replace: true, resetScroll: false }),
+    () => void navigate({ to: "/", search: true, replace: true, resetScroll: false }),
     [navigate],
   );
   const focusBoard = useCallback(() => {
@@ -387,7 +386,7 @@ export const WorkPage = () => {
                           {lane.project ? (
                             lane.title
                           ) : (
-                            <Link to="/work/items/$id" params={{ id: lane.id }} search className="hover:underline">
+                            <Link to="/items/$id" params={{ id: lane.id }} search className="hover:underline">
                               {lane.title}
                             </Link>
                           )}

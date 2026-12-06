@@ -60,7 +60,7 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
   const refused = (error: Error) => toast.error(`${error.message}. Nothing was changed.`);
   const share = useMutation({
     mutationFn: (body: Schemas["ArtifactShareCreate"]) =>
-      settled(api.POST("/dashboard/api/v2/artifacts/{name}/shares", { params: { path: { name } }, body })),
+      settled(api.POST("/api/v2/artifacts/{name}/shares", { params: { path: { name } }, body })),
     onSuccess: (made) => {
       if ("share" in made) {
         setAsking(null);
@@ -88,7 +88,7 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
   const extend = useMutation({
     mutationFn: (one: Share) =>
       settled(
-        api.PATCH("/dashboard/api/v2/artifacts/{name}/shares/{shareId}", {
+        api.PATCH("/api/v2/artifacts/{name}/shares/{shareId}", {
           params: { path: { name, shareId: one.shareId } },
         }),
       ),
@@ -98,7 +98,7 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
   const revoke = useMutation({
     mutationFn: (one: Share) =>
       settled(
-        api.DELETE("/dashboard/api/v2/artifacts/{name}/shares/{shareId}", {
+        api.DELETE("/api/v2/artifacts/{name}/shares/{shareId}", {
           params: { path: { name, shareId: one.shareId } },
         }),
       ),
@@ -111,9 +111,7 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
   });
   const revokeAll = useMutation({
     mutationFn: () =>
-      settled(
-        api.DELETE("/dashboard/api/v2/artifacts/{name}/shares", { params: { path: { name }, query: { all: true } } }),
-      ),
+      settled(api.DELETE("/api/v2/artifacts/{name}/shares", { params: { path: { name }, query: { all: true } } })),
     onSuccess: () => {
       setMinted(null);
       return refresh(`Every share on ${name} is revoked.`);
@@ -123,7 +121,7 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
   const uninvite = useMutation({
     mutationFn: (address: string) =>
       settled(
-        api.DELETE("/dashboard/api/v2/artifacts/{name}/shares", {
+        api.DELETE("/api/v2/artifacts/{name}/shares", {
           params: { path: { name }, query: { invite: address } },
         }),
       ),
@@ -298,11 +296,11 @@ export const SharesPage = () => {
   const me = useMe();
   const artifact = useQuery({
     queryKey: ["artifact", name],
-    queryFn: () => settled(api.GET("/dashboard/api/v2/artifacts/{name}", { params: { path: { name } } })),
+    queryFn: () => settled(api.GET("/api/v2/artifacts/{name}", { params: { path: { name } } })),
   });
   const listed = useQuery({
     queryKey: ["shares", name],
-    queryFn: () => settled(api.GET("/dashboard/api/v2/artifacts/{name}/shares", { params: { path: { name } } })),
+    queryFn: () => settled(api.GET("/api/v2/artifacts/{name}/shares", { params: { path: { name } } })),
   });
   const refused = listed.error instanceof ApiFailure ? listed.error : null;
   const view = artifact.data?.artifact;

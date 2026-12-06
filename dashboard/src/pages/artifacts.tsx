@@ -37,7 +37,7 @@ export const ArtifactsPage = () => {
     enabled: me?.artifacts === true,
     queryFn: () =>
       settled(
-        api.GET("/dashboard/api/v2/artifacts", {
+        api.GET("/api/v2/artifacts", {
           params: {
             query: {
               q,

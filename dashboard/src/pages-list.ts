@@ -12,16 +12,18 @@ import {
   TagIcon,
 } from "lucide-react";
 
+export const WORK_ROUTE_ID = "/_work";
+
 export const PM_TABS = [
-  { to: "/work", label: "Work", icon: KanbanIcon },
+  { to: "/", label: "Work", icon: KanbanIcon },
   { to: "/inbox", label: "Inbox", icon: InboxIcon },
   { to: "/decisions", label: "Decisions", icon: ListChecksIcon },
 ] as const;
 
 // Every page the sidebar and the quick switcher offer, in the order the sidebar draws them.
 export const PAGES = [
-  { to: "/", label: "Sessions", icon: DiscIcon },
   ...PM_TABS,
+  { to: "/sessions", label: "Sessions", icon: DiscIcon },
   { to: "/board", label: "Board", icon: MessageSquareIcon },
   { to: "/history", label: "History", icon: ClockIcon },
   { to: "/memory", label: "Memory", icon: BookmarkIcon },

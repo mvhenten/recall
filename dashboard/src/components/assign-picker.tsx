@@ -50,7 +50,7 @@ export const AssignPicker = ({ itemId, foreman, close }: { itemId: string; forem
   const write = useMutation({
     mutationFn: (assignment: Schemas["ItemAssignment"]) =>
       settled(
-        api.PUT("/dashboard/api/v2/work/items/{itemId}/assignment", {
+        api.PUT("/api/v2/work/items/{itemId}/assignment", {
           params: { path: { itemId } },
           body: { assignment },
         }),

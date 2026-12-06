@@ -23,22 +23,22 @@ type Edit =
 const saveColumn = async (edit: Edit) => {
   switch (edit.kind) {
     case "add":
-      await settled(api.POST("/dashboard/api/v2/work/columns", { body: edit.body }));
+      await settled(api.POST("/api/v2/work/columns", { body: edit.body }));
       break;
     case "rename":
       await settled(
-        api.PUT("/dashboard/api/v2/work/columns/{columnId}/name", {
+        api.PUT("/api/v2/work/columns/{columnId}/name", {
           params: { path: { columnId: edit.columnId } },
           body: { name: edit.name },
         }),
       );
       break;
     case "move":
-      await settled(api.PUT("/dashboard/api/v2/work/columns/order", { body: { columnIds: edit.columnIds } }));
+      await settled(api.PUT("/api/v2/work/columns/order", { body: { columnIds: edit.columnIds } }));
       break;
     case "visibility":
       await settled(
-        api.PUT("/dashboard/api/v2/work/columns/{columnId}/hidden", {
+        api.PUT("/api/v2/work/columns/{columnId}/hidden", {
           params: { path: { columnId: edit.columnId } },
           body: { hidden: edit.hidden },
         }),

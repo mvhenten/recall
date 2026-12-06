@@ -108,8 +108,8 @@ const Unpriced = ({ models }: { models: Priced[] }) => {
 // model, the token classes, what a prompt and a session cost, and the month split by account,
 // host and repo.
 export const StatsPage = () => {
-  const stats = useQuery({ queryKey: ["stats"], queryFn: () => settled(api.GET("/dashboard/api/v2/stats")) });
-  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/dashboard/api/v2/labels")) });
+  const stats = useQuery({ queryKey: ["stats"], queryFn: () => settled(api.GET("/api/v2/stats")) });
+  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/api/v2/labels")) });
   if (stats.error) return <Problem error={stats.error} />;
   if (stats.data === undefined) return <Loading />;
   const { windows, usage, splits, sessions } = stats.data;

@@ -20,7 +20,7 @@ export const useWorkEvents = (enabled: boolean) => {
     };
 
     const connect = () => {
-      socket = new WebSocket("/dashboard/api/v2/work/events", `recall-csrf.${dashboardCsrf}`);
+      socket = new WebSocket("/api/v2/work/events", `recall-csrf.${dashboardCsrf}`);
       socket.onopen = refresh;
       socket.onmessage = refresh;
       socket.onclose = () => {

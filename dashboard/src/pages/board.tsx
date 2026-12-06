@@ -36,13 +36,13 @@ export const BoardPage = () => {
   const [to, setTo] = useState(FLEET);
   const board = useQuery({
     queryKey: ["board", cursor],
-    queryFn: () => settled(api.GET("/dashboard/api/v2/board", { params: { query: { cursor } } })),
+    queryFn: () => settled(api.GET("/api/v2/board", { params: { query: { cursor } } })),
   });
-  const devices = useQuery({ queryKey: ["devices"], queryFn: () => settled(api.GET("/dashboard/api/v2/devices")) });
+  const devices = useQuery({ queryKey: ["devices"], queryFn: () => settled(api.GET("/api/v2/devices")) });
   const sessions = useQuery(sessionList);
   const post = useMutation({
     mutationFn: (body: string) =>
-      settled(api.POST("/dashboard/api/v2/board", { body: { address: addressOf(to), fromSessionId: "", body } })),
+      settled(api.POST("/api/v2/board", { body: { address: addressOf(to), fromSessionId: "", body } })),
     onSuccess: () => {
       toast("Posted. The first session at that address to start reads it.");
       return client.invalidateQueries({ queryKey: ["board"] });
