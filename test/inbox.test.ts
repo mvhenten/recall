@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { InboxMessage, InboxPage } from "../src/inbox";
+import type { InboxMessage, InboxPage, InboxThreadPage } from "../src/inbox";
 import { INBOX_RETENTION_MS } from "../src/inbox";
 import { type Client, harness, tenantRows } from "./harness";
 
@@ -120,6 +120,43 @@ describe("/v2/inbox", () => {
 });
 
 describe("/v2/inbox questions", () => {
+  it("reads a question to You through its answer for You and other chat agents", async () => {
+    const h = await harness();
+    const email = await h.invite("inbox-target@example.com", "inbox-target-owner");
+    const owner = h.clientWithToken(await h.login(email));
+    const answerer = h.clientWithToken((await h.connect(email)).accessToken);
+    const otherAgent = h.clientWithToken((await h.connect(email)).accessToken);
+    const toMe = async (reader: Client): Promise<InboxMessage[]> => {
+      const { threads }: InboxThreadPage = await (await reader.request("GET", "/v2/inbox/threads?box=to-me")).json();
+      return threads;
+    };
+
+    const existing = await posted(owner, { ...post, kind: "question" });
+    await posted(answerer, { ...post, reply_to: existing.id, as: "answer" });
+    await posted(answerer, { ...post, reply_to: existing.id, as: "reply" });
+
+    const question = await posted(owner, { ...post, kind: "question" });
+    for (const reader of [owner, otherAgent]) {
+      expect(await toMe(reader)).toMatchObject([{ id: question.id }, { id: existing.id, unread: true }]);
+    }
+
+    await posted(answerer, { ...post, reply_to: question.id, as: "answer" });
+    for (const reader of [owner, otherAgent]) {
+      expect(await toMe(reader)).toMatchObject([{ id: existing.id, unread: true }]);
+      expect(await (await reader.request("GET", `/v2/inbox/${question.id}`)).json()).toMatchObject({
+        message: { unread: false },
+      });
+    }
+
+    await posted(answerer, { ...post, reply_to: question.id, as: "reply" });
+    for (const reader of [owner, otherAgent]) {
+      expect(await toMe(reader)).toMatchObject([
+        { id: question.id, unread: true },
+        { id: existing.id, unread: true },
+      ]);
+    }
+  });
+
   it("answers a question by reply and reads the thread by the question's id", async () => {
     const h = await harness();
     const client = await h.user("owner");

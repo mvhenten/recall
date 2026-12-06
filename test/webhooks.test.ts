@@ -2,7 +2,7 @@ import { Webhook as StandardWebhook } from "standardwebhooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { INBOX_RETENTION_MS, type InboxMessage } from "../src/inbox";
 import type { Webhook, WebhookDelivery } from "../src/webhooks";
-import { type Client, harness } from "./harness";
+import { type Client, harness, tenantRows } from "./harness";
 
 const post = { sender: "build agent", subject: "Which database?", body: "Postgres or SQLite for the cache?" };
 const HOOK = "https://hooks.example.com/recall";
@@ -124,6 +124,53 @@ describe("an answer.posted delivery", () => {
     });
     return { delivered, state };
   };
+
+  it("marks the tied asking session read on delivery or redelivery and leaves an untied asker alone", async () => {
+    const h = await harness();
+    const client = await h.user("owner");
+    const sessionId = "asking-session";
+    expect((await client.v2.sync(sessionId)).status).toBe(204);
+    const { id } = await register(client, `${HOOK}/down`);
+    const { delivered, state } = hooked(h.now());
+    const deliveriesPath = `/v2/webhooks/${id}/deliveries`;
+    const toMe = () => client.request("GET", `/v2/inbox/threads?box=to-me&session_id=${sessionId}`);
+    const thread = (id: number) => client.request("GET", `/v2/inbox/${id}?session_id=${sessionId}`);
+    const deliveries = async (): Promise<WebhookDelivery[]> =>
+      ((await (await client.request("GET", deliveriesPath)).json()) as { deliveries: WebhookDelivery[] }).deliveries;
+
+    const question = await posted(client, { ...post, kind: "question", session_id: sessionId });
+    await posted(client, { ...post, reply_to: question.id });
+    const [failed] = await deliveries();
+    expect(failed).toMatchObject({ status: "failed" });
+    expect(await (await toMe()).json()).toMatchObject({ threads: [{ id: question.id, unread: true }] });
+    expect(await (await thread(question.id)).json()).toMatchObject({ message: { unread: true } });
+
+    state.down = false;
+    const redelivery = await client.request("POST", `${deliveriesPath}/${failed?.id}/redeliver`);
+    expect(await redelivery.json()).toMatchObject({ status: "delivered" });
+    expect(await (await toMe()).json()).toMatchObject({ threads: [] });
+    expect(await (await thread(question.id)).json()).toMatchObject({ message: { unread: false } });
+
+    const next = await posted(client, { ...post, kind: "question", session_id: sessionId });
+    await posted(client, { ...post, reply_to: next.id });
+    expect(await (await toMe()).json()).toMatchObject({ threads: [] });
+    expect(await (await thread(next.id)).json()).toMatchObject({ message: { unread: false } });
+
+    const untied = await posted(client, { ...post, kind: "question", session_id: "untied-session" });
+    await posted(client, { ...post, reply_to: untied.id });
+    expect(delivered).toHaveLength(4);
+    expect(await deliveries()).toContainEqual(
+      expect.objectContaining({ id: delivered.at(-1)?.headers["webhook-id"], status: "delivered" }),
+    );
+    expect(
+      await tenantRows(
+        client.userId,
+        "SELECT * FROM inbox_thread_reads WHERE user_id = ? AND question_id = ?",
+        client.userId,
+        untied.id,
+      ),
+    ).toEqual([]);
+  });
 
   it("signs one Standard Webhooks delivery per webhook, only when a question is answered", async () => {
     const h = await harness();

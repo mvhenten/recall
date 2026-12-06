@@ -210,7 +210,7 @@ Q2: Every message carries an envelope: sender, target, kind (question, answer or
 
 Q3: Recall sets every sender from the caller as [Parties](#parties) reads it. A chat agent's message names its client, and readers see it as that client acting for you. The answering party is the sender of the answer.
 
-Q4: Delivery rule: a question that carries a session id, its wake address, is delivered, as today, whoever posted it; the wake address is a label that routes the delivery and grants nothing. For it, recall delivers `answer.posted` once for its answer and once for each later reply not posted with that same session id, to the webhooks the account registered for `answer.posted`, signed per [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) as today. Each delivery carries the question's session and the new message, so the provider that started that session wakes it with no change to its receiver. A question without a session id has nothing to wake, and its thread is read in the inbox. Recall wakes no session itself.
+Q4: Delivery rule: a question that carries a session id, its wake address, is delivered, as today, whoever posted it; the wake address is a label that routes the delivery and grants nothing. For it, recall delivers `answer.posted` once for its answer and once for each later reply not posted with that same session id, to the webhooks the account registered for `answer.posted`, signed per [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) as today. Each delivery carries the question's session and the new message, so the provider that started that session wakes it with no change to its receiver. A question without a session id has nothing to wake, and its thread is read in the inbox. Recall wakes no session itself. A delivery the receiver accepts (2xx) marks the thread read through the delivered message for the asking session, when that session asked it as a tied Session party.
 
 Q5: You, a session or a chat agent asks. Ask the owner on an item targets its owner or foreman at the moment of asking.
 
@@ -220,7 +220,7 @@ Q7: A question stays open until answered or withdrawn. Any caller withdraws it. 
 
 Q8: Every thread a reader takes part in sits in one inbox list, checked in this order:
 
-1. To me: it is open and targets the reader, or you when the reader is a chat agent. Or it holds a reply the reader has not read.
+1. To me: it is open and targets the reader, or you when the reader is a chat agent. Or it holds a reply the reader has not read. The target reads through the answer.
 2. From me: the reader sent it and it is open.
 3. Answered: every other thread.
 
