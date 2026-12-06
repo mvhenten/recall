@@ -1214,6 +1214,17 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 2147483647
+        },
+        "lastRecalledAt": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When a session last recalled it, or null where none ever has."
         }
       },
       "required": [
@@ -1225,7 +1236,8 @@
         "tags",
         "createdAt",
         "updatedAt",
-        "recallCount"
+        "recallCount",
+        "lastRecalledAt"
       ]
     },
     "MemoryDescription": {
@@ -3967,6 +3979,11 @@
         "mode": {
           "type": "string",
           "const": "link"
+        },
+        "replace": {
+          "type": "boolean",
+          "default": true,
+          "description": "Retire a live link to mint this one. False refuses with 409 where a live link is held."
         }
       },
       "required": ["mode"]

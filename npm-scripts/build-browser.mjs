@@ -15,7 +15,6 @@ import { build } from "esbuild";
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 const BUNDLES = [
-  { entry: "view.ts", out: "transcript-view.generated.ts", name: "TRANSCRIPT_SCRIPT" },
   { entry: "player.ts", out: "player-view.generated.ts", name: "PLAYER_SCRIPT" },
   { entry: "editor.ts", out: "editor-view.generated.ts", name: "EDITOR_SCRIPT" },
 ];

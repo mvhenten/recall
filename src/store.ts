@@ -2052,15 +2052,6 @@ export const accountReadableElsewhere = async (db: AccountDb, userId: string, na
   return route !== null && route.readPerm === "account" && route.userId !== userId;
 };
 
-// One account's own object reading its own rows, for the pages that object draws itself. A user
-// id that is not this object's matches nothing here, which is the split rather than a check.
-export const artifactReadsOf = (db: TenantDb): ArtifactReads => ({
-  artifact: (userId, name) => getArtifact(db, userId, name),
-  artifactPage: (userId, input, cursor) => listArtifactPage(db, userId, input, cursor),
-  artifactMatches: (userId, type, match, limit) => searchArtifacts(db, userId, type, match, limit),
-  artifactTally: (userId) => artifactCounts(db, userId),
-});
-
 // Which artifact a name on the artifact hostname means. The reader's own comes first and is
 // served whatever its read permission says. Otherwise one read of the account store says which
 // account claims the name, and that account's own object is asked for it; a name nothing claims,

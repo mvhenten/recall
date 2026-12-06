@@ -12,11 +12,6 @@ export const CSRF_MAX_AGE_S = 30 * 86_400;
 // and the user would see a refused form with nothing to tell them why.
 export const CONNECT_CSRF_COOKIE = "__Host-recall_connect";
 
-// What a send that worked leaves behind, so the page it redirects to can say so once. The notice
-// belongs to that one navigation and not to the address, which a reader bookmarks, reloads and
-// walks back to; carrying it in the URL would reprint it every time.
-export const SENT_COOKIE = "__Host-recall_sent";
-
 export const escapeHtml = (text: string): string =>
   text.replace(
     /[&<>"']/g,
@@ -58,11 +53,6 @@ const dashboardCsp = (sources: string): string =>
   `default-src 'none'; ${sources}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 
 const BASE_CSP = dashboardCsp("style-src 'unsafe-inline'");
-
-// What a page that runs script sends instead. The script is served by this Worker rather than
-// written into the page, so the policy names the origin and no inline script runs at all; and the
-// only host the page may fetch from is this one, which is where the transcript comes from.
-export const SCRIPT_CSP = `${BASE_CSP}; script-src 'self'; connect-src 'self'`;
 
 // The dashboard app: the session page's sources plus the app's own stylesheets, fonts and inline images.
 export const APP_CSP = dashboardCsp(
