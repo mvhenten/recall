@@ -824,6 +824,13 @@ model ThreadArchive {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ThreadReadContext {
+  @doc("The caller's session for party resolution.")
+  session_id?: InboxSessionId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
 model InboxReadResult {
   @minValue(0)
   @maxValue(1000)
@@ -3424,7 +3431,7 @@ interface WorkOperations<Mount = void> {
 
   @get
   @route("/inbox/{id}")
-  op getThread(@path id: InboxId): InboxThread | Refusal;
+  op getThread(@path id: InboxId, @query session_id?: InboxSessionId): InboxThread | Refusal;
 
   @get
   @route("/inbox/threads")
@@ -3456,7 +3463,7 @@ interface WorkOperations<Mount = void> {
   @doc("Record the sender's or target's read receipt for this thread.")
   @post
   @route("/inbox/{id}/read")
-  op markThreadRead(@path id: InboxId): NoContentResponse | Refusal;
+  op markThreadRead(@path id: InboxId, @body context?: ThreadReadContext): NoContentResponse | Refusal;
 }
 
 @useAuth(BearerAuth)

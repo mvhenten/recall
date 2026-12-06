@@ -10,8 +10,8 @@ import {
   InboxThreadPageSchema,
   InboxUnreadSchema,
   InboxWaitSchema,
-  ThreadArchiveSchema,
-  ThreadDeleteSchema,
+  type ThreadArchiveSchema,
+  type ThreadDeleteSchema,
 } from "../typespec/generated/schemas";
 import { DAY_MS } from "./model";
 
@@ -130,14 +130,9 @@ export const parseThreadList = (params: URLSearchParams): InboxResult<ThreadList
   return parsed.success ? { ok: true, value: parsed.data } : inboxRefusal(400, parsed.error.message);
 };
 
-export const parseThreadBatch = (
-  input: unknown,
-  action: "archive" | "delete",
-): InboxResult<ThreadArchive | ThreadDelete> => {
-  const parsed = (action === "archive" ? ThreadArchiveSchema : ThreadDeleteSchema).safeParse(input);
+export const parseThreadBatch = <T extends ThreadDelete>(input: unknown, schema: z.ZodType<T>): InboxResult<T> => {
+  const parsed = schema.safeParse(input);
   if (!parsed.success) return inboxRefusal(400, parsed.error.message);
-  const invalid = parsed.data.ids.filter((id) => !Number.isSafeInteger(id));
-  if (invalid.length) return inboxRefusal(400, `thread ids must be positive JSON safe integers: ${invalid.join(", ")}`);
   const duplicates = parsed.data.ids.filter((id, index, ids) => ids.indexOf(id) !== index);
   return duplicates.length
     ? inboxRefusal(400, `thread ids must be distinct: ${[...new Set(duplicates)].join(", ")}`)

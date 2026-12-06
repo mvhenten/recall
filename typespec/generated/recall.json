@@ -2177,6 +2177,18 @@
       "required": ["ids", "archived"],
       "additionalProperties": false
     },
+    "ThreadReadContext": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ThreadReadContext.json",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "$ref": "InboxSessionId.json",
+          "description": "The caller's session for party resolution."
+        }
+      },
+      "additionalProperties": false
+    },
     "InboxReadResult": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "InboxReadResult.json",

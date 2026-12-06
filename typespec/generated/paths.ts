@@ -3980,6 +3980,10 @@ export interface components {
       ids: components["schemas"]["InboxId"][];
       session_id?: components["schemas"]["InboxSessionId"];
     };
+    ThreadReadContext: {
+      /** @description The caller's session for party resolution. */
+      session_id?: components["schemas"]["InboxSessionId"];
+    };
     TimelineCursor: string;
     TimelineEntry:
       | components["schemas"]["NoteEntry"]
@@ -5604,7 +5608,9 @@ export interface operations {
   };
   dashboardGetThread: {
     parameters: {
-      query?: never;
+      query?: {
+        session_id?: components["schemas"]["InboxSessionId"];
+      };
       header?: never;
       path: {
         id: components["schemas"]["InboxId"];
@@ -5767,7 +5773,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["ThreadReadContext"];
+      };
+    };
     responses: {
       /** @description There is no content to send for this request, but the headers may be useful. */
       204: {
@@ -11149,7 +11159,9 @@ export interface operations {
   };
   getThread: {
     parameters: {
-      query?: never;
+      query?: {
+        session_id?: components["schemas"]["InboxSessionId"];
+      };
       header?: never;
       path: {
         id: components["schemas"]["InboxId"];
@@ -11312,7 +11324,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["ThreadReadContext"];
+      };
+    };
     responses: {
       /** @description There is no content to send for this request, but the headers may be useful. */
       204: {

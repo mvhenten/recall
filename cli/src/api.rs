@@ -517,6 +517,10 @@ pub struct InboxThreadQuery {
     /// The message whose thread to read.
     #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
     pub id: u64,
+    /// The caller's session for party resolution.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 64))]
+    pub session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -1603,7 +1607,11 @@ impl Client {
             bail!("id must be a positive JSON safe integer");
         }
         let response = self
-            .authed(self.agent.get(self.url(&format!("/v2/inbox/{}", query.id))))
+            .authed(
+                self.agent
+                    .get(self.url(&format!("/v2/inbox/{}", query.id)))
+                    .query_pairs(query.session_id.as_deref().into_iter().map(|id| ("session_id", id))),
+            )
             .call()?;
         Ok(check(response, "reading an inbox thread")?.body_mut().read_json()?)
     }
@@ -2863,7 +2871,12 @@ mod tests {
         };
         let posted = client.inbox_post(&post).unwrap();
         assert_eq!(serde_json::to_value(&posted.message).unwrap(), expected_message);
-        let thread = client.inbox_thread(&InboxThreadQuery { id: 1 }).unwrap();
+        let thread = client
+            .inbox_thread(&InboxThreadQuery {
+                id: 1,
+                session_id: None,
+            })
+            .unwrap();
         assert_eq!(serde_json::to_value(&thread.message).unwrap(), expected_message);
         assert!(thread.replies.is_empty());
         let page = client

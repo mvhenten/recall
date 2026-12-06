@@ -1727,6 +1727,15 @@
             "schema": {
               "$ref": "#/components/schemas/InboxId"
             }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/InboxSessionId"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -1988,6 +1997,16 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadReadContext"
               }
             }
           }
@@ -8951,6 +8970,15 @@
             "schema": {
               "$ref": "#/components/schemas/InboxId"
             }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/InboxSessionId"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -9210,6 +9238,16 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadReadContext"
               }
             }
           }
@@ -19537,6 +19575,16 @@
           },
           "session_id": {
             "$ref": "#/components/schemas/InboxSessionId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ThreadReadContext": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "$ref": "#/components/schemas/InboxSessionId",
+            "description": "The caller's session for party resolution."
           }
         },
         "additionalProperties": false

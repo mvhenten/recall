@@ -242,7 +242,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
     name: "recall_inbox_thread",
     description:
       "Read one retained inbox message and its replies, oldest first. Returns {message,replies}; reading acknowledges nothing. An asking agent reads its question's answers here by the question's id. An absent or expired id is an error.",
-    inputSchema: schema({ id: inboxCursor("The message whose thread to read.", 1) }, ["id"]),
+    inputSchema: schema({ id: inboxCursor("The message whose thread to read.", 1), session_id: inboxSession }, ["id"]),
   },
   {
     name: "recall_inbox_wait",
