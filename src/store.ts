@@ -3835,7 +3835,7 @@ export const postInbox = async (
   caller: Caller,
   input: unknown,
   now: number,
-): Promise<InboxResult<{ message: InboxRow; question?: InboxRow; change?: InboxChange }>> => {
+): Promise<InboxResult<{ message: InboxRow; wake?: { sessionId: string; questionId: number }; change?: InboxChange }>> => {
   const parsed = parseInboxPost(input);
   if (!parsed.ok) return parsed;
   const post = parsed.value;
@@ -3937,7 +3937,13 @@ export const postInbox = async (
     }
     const threads = [question, message].filter((row): row is InboxRow => row?.kind === "question");
     const change = threads.length ? inboxChange(tx, userId, threads) : undefined;
-    return { ok: true, value: { message, question, change } };
+    const wake =
+      question &&
+      question.sessionId !== null &&
+      (answers || partyKind !== "session" || partyId !== question.sessionId)
+        ? { sessionId: question.sessionId, questionId: question.id }
+        : undefined;
+    return { ok: true, value: { message, wake, change } };
   });
 };
 
