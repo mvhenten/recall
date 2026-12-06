@@ -40,7 +40,8 @@ export const referenceState = (state: Schemas["TargetState"]): string | undefine
       return `Version ${state.version} · ${plural(state.openComments, "open comment", "open comments")}`;
     case "File":
       return "File";
-    default:
+    case "Issue":
+    case "PullRequest":
       return undefined;
   }
 };

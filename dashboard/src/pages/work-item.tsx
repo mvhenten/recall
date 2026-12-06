@@ -58,7 +58,7 @@ const References = ({
                 : target.target === "Artifact"
                   ? target.name
                   : href.hostname + href.pathname;
-              const status = github ? undefined : referenceState(state);
+              const status = referenceState(state);
               return (
                 <li key={reference.referenceId} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   {target.target === "Item" ? (

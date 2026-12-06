@@ -56,25 +56,28 @@ const QuestionPreview = ({ entry, driver }: { entry: Schemas["QuestionEntry"]; d
         <section aria-label="References" className="grid gap-1.5">
           <h3 className="font-pm-label">References</h3>
           <ul className="divide-y divide-border">
-            {entry.links.map(({ reference, state }) => (
-              <li key={reference.referenceId} className="flex flex-wrap items-baseline gap-x-2 py-1.5">
-                <span className="text-muted-foreground">{reference.type}</span>
-                {reference.target.target === "Item" ? (
-                  <Link
-                    to="/work/items/$id"
-                    params={{ id: reference.target.itemId }}
-                    className="text-link hover:underline"
-                  >
-                    Work item
-                  </Link>
-                ) : (
-                  <a href={reference.target.uri} className="text-link wrap-anywhere hover:underline">
-                    {reference.target.uri}
-                  </a>
-                )}
-                <span>{referenceState(state)}</span>
-              </li>
-            ))}
+            {entry.links.map(({ reference, state }) => {
+              const status = referenceState(state);
+              return (
+                <li key={reference.referenceId} className="flex flex-wrap items-baseline gap-x-2 py-1.5">
+                  <span className="text-muted-foreground">{reference.type}</span>
+                  {reference.target.target === "Item" ? (
+                    <Link
+                      to="/work/items/$id"
+                      params={{ id: reference.target.itemId }}
+                      className="text-link hover:underline"
+                    >
+                      Work item
+                    </Link>
+                  ) : (
+                    <a href={reference.target.uri} className="text-link wrap-anywhere hover:underline">
+                      {reference.target.uri}
+                    </a>
+                  )}
+                  {status && <Badge>{status}</Badge>}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
