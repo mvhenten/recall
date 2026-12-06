@@ -182,7 +182,6 @@ const readCards = <Row extends ReadCard>(
   `;
   const { columns } = listBoardColumns(db, userId);
   const column = itemColumn(userId, sql`page.itemId`, sql`page.state`, columns);
-  const itemIds = detail === undefined ? sql`(SELECT itemId FROM page)` : [detail.itemId];
 
   return db.all<Row>(sql`
     WITH RECURSIVE
@@ -212,7 +211,7 @@ const readCards = <Row extends ReadCard>(
       ORDER BY f.itemSeq DESC, f.itemId DESC
       LIMIT ${detail === undefined ? ITEM_PAGE + 1 : 1}
     ),
-    ${workAncestry(userId, itemIds)}
+    ${workAncestry(userId, sql`(SELECT itemId FROM page)`)}
     SELECT page.*,
       ${column.id} AS column,
       (SELECT COUNT(*) FROM content JOIN stalls s ON s.itemId = content.item_id

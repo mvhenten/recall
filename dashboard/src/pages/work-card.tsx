@@ -1,8 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { EllipsisIcon } from "lucide-react";
-import { type CSSProperties, useId, useState } from "react";
+import { useId, useState } from "react";
 import type { Schemas } from "../api";
+import { Note } from "../components/parts";
 import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
@@ -12,13 +13,12 @@ import {
 } from "../components/ui/dropdown-menu";
 import { age } from "../format";
 import { cn } from "../lib";
-import { MembershipRefusal, removeProjectItem } from "./work-membership";
+import { AddToProjectButton, MembershipChip, removeProjectItem, WorkTag } from "./work-membership";
 
 export type WorkCardData = Schemas["ItemCard"];
 export type WorkColumn = Schemas["BoardColumn"];
 export type MoveCard = (card: WorkCardData, column: WorkColumn) => void;
 
-const kindColors = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
 const stallReasons = {
   WaitingOnQuestion: "Waiting on a question",
   PastReviewDate: "Past review date",
@@ -26,12 +26,6 @@ const stallReasons = {
 };
 
 export const rollupText = ({ metTasks, allTasks }: Schemas["Rollup"]) => `${metTasks} of ${allTasks} tasks met`;
-
-const CardTag = ({ color, children }: { color: string; children: string }) => (
-  <span className="work-pill" style={{ "--work-color": `var(${color})` } as CSSProperties}>
-    {children}
-  </span>
-);
 
 const CardDetail = ({
   card,
@@ -51,7 +45,6 @@ const CardDetail = ({
       : item.kind === "Story" && item.parent.kind === "Epic"
         ? item.parent.epicItemId
         : undefined;
-  const projects = memberships.filter((project) => project.projectId !== projectId);
   const now = Date.now();
 
   return (
@@ -73,11 +66,14 @@ const CardDetail = ({
           {titleOf(parent) ?? "Parent item"}
         </Link>
       )}
-      {projects.length > 0 && (
-        <p>
-          {projectId ? "Also in " : "Projects · "}
-          {projects.map(({ name }) => name).join(", ")}
-        </p>
+      {memberships.length > 0 && (
+        <ul aria-label="Projects" className="flex flex-wrap gap-1">
+          {memberships.map((membership) => (
+            <li key={membership.projectId}>
+              <MembershipChip membership={membership} titleOf={titleOf} onOpen={onOpen} />
+            </li>
+          ))}
+        </ul>
       )}
       {references.implements && (
         <p>
@@ -107,6 +103,7 @@ export const canMoveTo = (card: WorkCardData, column: WorkColumn) =>
 export const WorkCard = ({
   card,
   projectId,
+  level,
   titleOf,
   onOpen,
   columns,
@@ -117,6 +114,7 @@ export const WorkCard = ({
 }: {
   card: WorkCardData;
   projectId?: string;
+  level: Schemas["ItemLevel"];
   titleOf: (itemId: string) => string | undefined;
   onOpen?: () => void;
   columns: WorkColumn[];
@@ -162,9 +160,9 @@ export const WorkCard = ({
         className="work-card-face"
       >
         <div className="flex flex-wrap gap-1.5 pr-8">
-          <CardTag color={kindColors[item.kind]}>{item.kind}</CardTag>
-          {stall.reason !== "None" && <CardTag color="--pm-state-stalled">Stalled</CardTag>}
-          {item.state.state === "Blocked" && <CardTag color="--pm-state-blocked">Blocked</CardTag>}
+          <WorkTag>{item.kind}</WorkTag>
+          {stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
+          {item.state.state === "Blocked" && <WorkTag color="--pm-state-blocked">Blocked</WorkTag>}
         </div>
         <h3 className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">{item.title}</h3>
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -187,10 +185,10 @@ export const WorkCard = ({
           <DropdownMenuItem onSelect={() => setDetail(!detail)}>
             {detail ? "Hide details" : "Show details"}
           </DropdownMenuItem>
-          {projectId && (
+          {membership?.kind === "Direct" && membership.state === "Open" && (
             <DropdownMenuItem
               disabled={remove.isPending}
-              onSelect={() => remove.mutate({ projectId, itemId: item.itemId })}
+              onSelect={() => remove.mutate({ projectId: membership.projectId, itemId: item.itemId })}
             >
               Remove from this project
             </DropdownMenuItem>
@@ -214,10 +212,13 @@ export const WorkCard = ({
       </DropdownMenu>
       <div id={detailId} className={cn("work-card-detail", detail && "work-card-detail-open")}>
         <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={onOpen} />
+        <div className="mt-2">
+          <AddToProjectButton card={card} level={level} titleOf={titleOf} onOpen={onOpen} />
+        </div>
       </div>
       {remove.error && (
-        <div className="px-3 pb-3 wrap-anywhere">
-          <MembershipRefusal error={remove.error} membership={membership} onOpen={onOpen} />
+        <div role="alert" className="px-3 pb-3 wrap-anywhere">
+          <Note tone="bad">{remove.error.message}</Note>
         </div>
       )}
       {error && (

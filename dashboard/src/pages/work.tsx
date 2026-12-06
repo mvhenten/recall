@@ -17,13 +17,14 @@ import { plural } from "../format";
 import { cn } from "../lib";
 import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
 import { ColumnsSheet } from "./work-columns";
-import { AddWorkSheet, itemLevels as levels, projectDateRange } from "./work-membership";
+import { AddWorkSheet, projectDateRange } from "./work-membership";
 import { ArchiveProjectSheet, NewProjectSheet } from "./work-project";
 import "./work.css";
 
 const boardKey = ["pm", "work-board"] as const;
 const doneKey = "recall-work-done-open";
-type Level = keyof typeof levels;
+const itemLevels = { Epic: "Epics", Story: "Stories", Task: "Tasks" };
+type Level = keyof typeof itemLevels;
 type Filter = "stalled" | "questions";
 type Lane = {
   id: string;
@@ -51,6 +52,13 @@ const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =
       } while (cursor);
       return cards;
     },
+  });
+
+export const projectsQuery = (level: Level) =>
+  queryOptions({
+    queryKey: [...boardKey, "projects", level],
+    queryFn: ({ signal }) =>
+      settled(api.GET("/dashboard/api/v2/work/projects", { params: { query: { level } }, signal })),
   });
 
 const openColumnColors = ["todo", "planned", "progress", "review"];
@@ -113,12 +121,7 @@ export const WorkPage = () => {
     queryKey: [...boardKey, "seat"],
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/seat", { signal })),
   });
-  const projects = useQuery({
-    queryKey: [...boardKey, "projects", level],
-    queryFn: ({ signal }) =>
-      settled(api.GET("/dashboard/api/v2/work/projects", { params: { query: { level } }, signal })),
-    enabled: !byEpic,
-  });
+  const projects = useQuery({ ...projectsQuery(level), enabled: !byEpic });
   const epics = useQuery({ ...cardsQuery("Epic", {}), enabled: byEpic });
   const lanes: Lane[] = byEpic
     ? (epics.data ?? []).map(({ item, rollup }) => ({ id: item.itemId, title: item.title, rollup }))
@@ -148,7 +151,7 @@ export const WorkPage = () => {
       const delay = Math.min(2_147_483_647, Math.max(0, nextStall - Date.now()));
       timer = window.setTimeout(() => {
         if (Date.now() < nextStall) schedule();
-        else void client.refetchQueries({ queryKey: boardKey, type: "active" });
+        else void client.invalidateQueries({ queryKey: boardKey });
       }, delay);
     };
     schedule();
@@ -185,6 +188,7 @@ export const WorkPage = () => {
     if (card && canMoveTo(card, column) && !move.isPending) move.mutate({ item: card.item, column });
   };
 
+  const titleOf = (itemId: string) => cardsById.get(itemId)?.item.title;
   const renderCard = (card: WorkCardData, lane: Lane, onOpen?: () => void) => (
     <WorkCard
       key={card.item.itemId}
@@ -193,7 +197,8 @@ export const WorkPage = () => {
       columns={visible}
       driver={driver}
       projectId={lane.project?.project.projectId}
-      titleOf={(itemId) => cardsById.get(itemId)?.item.title}
+      level={level}
+      titleOf={titleOf}
       moving={move.isPending}
       error={move.variables?.item.itemId === card.item.itemId ? move.error?.message : undefined}
       move={({ item }, column) => move.mutate({ item, column })}
@@ -222,7 +227,7 @@ export const WorkPage = () => {
         <Toggles
           label="Card level"
           active={level}
-          choices={Object.entries(levels)
+          choices={Object.entries(itemLevels)
             .filter(([value]) => !byEpic || value !== "Epic")
             .map(([value, label]) => ({ value, label }))}
           to={(level) => ({ group: byEpic ? "epics" : "", filter, level })}
@@ -431,7 +436,7 @@ export const WorkPage = () => {
         ))}
       {sheet === "new" && <NewProjectSheet close={closeSheet} />}
       {typeof sheet === "object" && "add" in sheet && (
-        <AddWorkSheet project={sheet.add} level={level} close={closeSheet} />
+        <AddWorkSheet project={sheet.add} titleOf={titleOf} close={closeSheet} />
       )}
       {typeof sheet === "object" && "archive" in sheet && (
         <ArchiveProjectSheet project={sheet.archive} close={closeSheet} />

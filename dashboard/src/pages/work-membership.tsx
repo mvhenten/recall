@@ -1,18 +1,16 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { ApiFailure, api, type Schemas, settled } from "../api";
+import { PlusIcon } from "lucide-react";
+import { type CSSProperties, useState } from "react";
+import { api, type Schemas, settled } from "../api";
 import { Note, Problem } from "../components/parts";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Sheet, SheetContent } from "../components/ui/sheet";
+import { projectsQuery } from "./work";
 
-type Membership = Schemas["ProjectMembership"];
-type ItemLevel = Schemas["ItemLevel"];
+type TitleOf = (itemId: string) => string | undefined;
 type MembershipKey = { itemId: string; projectId: string };
-
-export const itemLevels = { Epic: "Epics", Story: "Stories", Task: "Tasks" };
-const levelChoices = Object.entries(itemLevels) as [ItemLevel, string][];
 
 const addProjectItem = ({ itemId, projectId }: MembershipKey) =>
   settled(
@@ -29,13 +27,13 @@ export const removeProjectItem = ({ itemId, projectId }: MembershipKey) =>
     }),
   );
 
-export const AncestorLink = ({
+const AncestorLink = ({
   membership,
-  children,
+  titleOf,
   onOpen,
 }: {
   membership: Schemas["InheritedMembership"];
-  children: string;
+  titleOf: TitleOf;
   onOpen?: () => void;
 }) => (
   <Link
@@ -45,58 +43,62 @@ export const AncestorLink = ({
     onClick={onOpen}
     className="underline underline-offset-2"
   >
-    {children}
+    {titleOf(membership.ancestorItemId) ?? "ancestor"}
   </Link>
 );
 
-export const MembershipRefusal = ({
-  error,
+export const MembershipChip = ({
   membership,
+  titleOf,
   onOpen,
 }: {
-  error: Error;
-  membership?: Membership;
+  membership: Schemas["ProjectMembership"];
+  titleOf: TitleOf;
   onOpen?: () => void;
 }) => (
-  <div role="alert">
-    <Note tone="bad">
-      {error.message}
-      {error instanceof ApiFailure &&
-        error.status === 409 &&
-        membership?.kind === "Inherited" &&
-        membership.state === "Open" && (
-          <>
-            {" "}
-            ·{" "}
-            <AncestorLink membership={membership} onOpen={onOpen}>
-              Open ancestor
-            </AncestorLink>
-          </>
-        )}
-    </Note>
-  </div>
+  <span className="rounded-full bg-muted px-2 py-1 wrap-anywhere">
+    {membership.name}
+    {membership.kind === "Inherited" && (
+      <>
+        {" "}
+        via <AncestorLink membership={membership} titleOf={titleOf} onOpen={onOpen} />
+      </>
+    )}
+    {membership.state === "Archived" && " · Archived"}
+  </span>
+);
+
+export const WorkTag = ({
+  children,
+  color = `--pm-kind-${children.toLowerCase()}`,
+}: {
+  children: string;
+  color?: string;
+}) => (
+  <span className="work-pill" style={{ "--work-color": `var(${color})` } as CSSProperties}>
+    {children}
+  </span>
 );
 
 export const AddWorkSheet = ({
   project,
-  level,
+  titleOf,
   close,
 }: {
   project: Schemas["Project"];
-  level: ItemLevel;
+  titleOf: TitleOf;
   close: () => void;
 }) => {
-  const [kind, setKind] = useState(level);
   const [search, setSearch] = useState("");
   const q = search.trim();
   const { projectId, name } = project;
   const items = useInfiniteQuery({
-    queryKey: ["pm", "project-item-search", kind, q],
+    queryKey: ["pm", "project-item-search", q],
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) =>
       settled(
         api.GET("/dashboard/api/v2/work/items", {
-          params: { query: { kind, q, cursor: pageParam || undefined } },
+          params: { query: { q, cursor: pageParam || undefined } },
           signal,
         }),
       ),
@@ -114,22 +116,11 @@ export const AddWorkSheet = ({
           value={search}
           onChange={(event) => setSearch(event.currentTarget.value)}
         />
-        <fieldset className="flex flex-wrap gap-1">
-          <legend className="sr-only">Item kind</legend>
-          {levelChoices.map(([value, label]) => (
-            <Button
-              key={value}
-              size="sm"
-              variant={value === kind ? "outline" : "ghost"}
-              aria-pressed={value === kind}
-              className="max-sm:h-11"
-              onClick={() => setKind(value)}
-            >
-              {label}
-            </Button>
-          ))}
-        </fieldset>
-        {add.error && <MembershipRefusal error={add.error} />}
+        {add.error && (
+          <div role="alert">
+            <Note tone="bad">{add.error.message}</Note>
+          </div>
+        )}
         {items.error && <Problem error={items.error} />}
         {items.isPending && <p role="status">Loading items…</p>}
         {items.data && (
@@ -140,11 +131,22 @@ export const AddWorkSheet = ({
                 const inProject = memberships.some((member) => member.projectId === projectId);
                 return (
                   <li key={item.itemId} className="flex items-start justify-between gap-3 border-b pb-3">
-                    <div className="min-w-0 wrap-anywhere">
-                      <p className="text-sm">{item.title}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {memberships.length ? `In ${memberships.map(({ name }) => name).join(", ")}` : "In no project"}
-                      </p>
+                    <div className="grid min-w-0 gap-1 wrap-anywhere">
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <WorkTag>{item.kind}</WorkTag>
+                        {item.title}
+                      </div>
+                      <div className="flex flex-wrap gap-1 text-xs text-muted-foreground">
+                        {memberships.length === 0 && "In no project"}
+                        {memberships.map((membership) => (
+                          <MembershipChip
+                            key={membership.projectId}
+                            membership={membership}
+                            titleOf={titleOf}
+                            onOpen={close}
+                          />
+                        ))}
+                      </div>
                     </div>
                     {inProject ? (
                       <span className="text-sm text-muted-foreground">In</span>
@@ -190,19 +192,26 @@ const projectDates = new Intl.DateTimeFormat(undefined, { month: "short", day: "
 export const projectDateRange = (project: Schemas["Project"]) =>
   projectDates.formatRange(new Date(project.startsAt), new Date(project.endsAt));
 
-export const AddToProjectSheet = ({ detail, close }: { detail: Schemas["ItemDetail"]; close: () => void }) => {
+const AddToProjectSheet = ({
+  card,
+  level,
+  titleOf,
+  onOpen,
+  close,
+}: {
+  card: Schemas["ItemCard"];
+  level: Schemas["ItemLevel"];
+  titleOf: TitleOf;
+  onOpen?: () => void;
+  close: () => void;
+}) => {
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState("");
-  const projects = useQuery({
-    queryKey: ["pm", "open-projects"],
-    queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/projects", { signal })),
-  });
+  const projects = useQuery({ ...projectsQuery(level), staleTime: Infinity });
   const add = useMutation({ mutationFn: addProjectItem, onSuccess: close });
-  const { item, memberships, ancestors } = detail;
+  const { item, memberships } = card;
   const matches =
     projects.data?.projects.filter(({ project }) => project.name.toLowerCase().includes(search.trim().toLowerCase())) ??
     [];
-  const submit = (projectId: string) => add.mutate({ itemId: item.itemId, projectId });
 
   return (
     <Sheet open onOpenChange={close}>
@@ -213,82 +222,85 @@ export const AddToProjectSheet = ({ detail, close }: { detail: Schemas["ItemDeta
           value={search}
           onChange={(event) => setSearch(event.currentTarget.value)}
         />
-        {add.error && <MembershipRefusal error={add.error} />}
+        {add.error && (
+          <div role="alert">
+            <Note tone="bad">{add.error.message}</Note>
+          </div>
+        )}
         {projects.error && <Problem error={projects.error} />}
         {projects.isPending && <p role="status">Loading projects…</p>}
         {projects.data && matches.length === 0 && (
           <p className="text-sm text-muted-foreground">No matching open projects.</p>
         )}
-        <form
-          className="grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit(selected);
-          }}
-        >
-          <fieldset className="grid gap-2">
-            <legend className="sr-only">Destination project</legend>
-            {matches.map(({ project }) => {
-              const { projectId, name } = project;
-              const membership = memberships.find((member) => member.projectId === projectId);
-              const ancestor =
-                membership?.kind === "Inherited"
-                  ? ancestors.find(({ itemId }) => itemId === membership.ancestorItemId)
-                  : undefined;
-              return (
-                <div key={projectId} className="flex items-center justify-between gap-3 border-b pb-2">
-                  {!membership && (
-                    <input
-                      type="radio"
-                      name="project"
-                      id={projectId}
-                      value={projectId}
-                      checked={selected === projectId}
-                      className="max-sm:hidden"
-                      onChange={() => setSelected(projectId)}
-                    />
-                  )}
-                  <div className="grid min-w-0 flex-1 text-sm wrap-anywhere">
-                    {membership ? name : <label htmlFor={projectId}>{name}</label>}
-                    <span className="text-xs text-muted-foreground">
-                      {ancestor ? `Holds it through ${ancestor.title}` : projectDateRange(project)}
-                    </span>
-                  </div>
-                  {membership ? (
-                    <span className="text-sm text-muted-foreground">In</span>
-                  ) : (
-                    <Button
-                      type="button"
-                      className="h-11 sm:hidden"
-                      size="sm"
-                      variant="outline"
-                      aria-label={`Add to ${name}`}
-                      disabled={add.isPending}
-                      onClick={() => submit(projectId)}
-                    >
-                      Add
-                    </Button>
-                  )}
+        <ul className="grid gap-2">
+          {matches.map(({ project }) => {
+            const { projectId, name } = project;
+            const membership = memberships.find((member) => member.projectId === projectId);
+            return (
+              <li key={projectId} className="flex items-center justify-between gap-3 border-b pb-2">
+                <div className="grid min-w-0 flex-1 text-sm wrap-anywhere">
+                  {name}
+                  <span className="text-xs text-muted-foreground">
+                    {membership?.kind === "Inherited" ? (
+                      <>
+                        Holds it through{" "}
+                        <AncestorLink
+                          membership={membership}
+                          titleOf={titleOf}
+                          onOpen={() => {
+                            close();
+                            onOpen?.();
+                          }}
+                        />
+                      </>
+                    ) : (
+                      projectDateRange(project)
+                    )}
+                  </span>
                 </div>
-              );
-            })}
-          </fieldset>
-          <div className="flex gap-2 max-sm:hidden">
-            <Button type="button" variant="outline" onClick={close}>
-              Cancel
-            </Button>
-            <Button
-              disabled={
-                add.isPending ||
-                !matches.some(({ project }) => project.projectId === selected) ||
-                memberships.some(({ projectId }) => projectId === selected)
-              }
-            >
-              Add
-            </Button>
-          </div>
-        </form>
+                {membership ? (
+                  <span className="text-sm text-muted-foreground">In</span>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="max-sm:h-11"
+                    aria-label={`Add to ${name}`}
+                    disabled={add.isPending}
+                    onClick={() => add.mutate({ itemId: item.itemId, projectId })}
+                  >
+                    Add
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </SheetContent>
     </Sheet>
+  );
+};
+
+export const AddToProjectButton = ({
+  card,
+  level,
+  titleOf,
+  onOpen,
+}: {
+  card: Schemas["ItemCard"];
+  level: Schemas["ItemLevel"];
+  titleOf: TitleOf;
+  onOpen?: () => void;
+}) => {
+  const [adding, setAdding] = useState(false);
+  return (
+    <>
+      <Button size="sm" variant="outline" className="justify-self-start max-sm:h-11" onClick={() => setAdding(true)}>
+        <PlusIcon /> Add to project
+      </Button>
+      {adding && (
+        <AddToProjectSheet card={card} level={level} titleOf={titleOf} onOpen={onOpen} close={() => setAdding(false)} />
+      )}
+    </>
   );
 };
