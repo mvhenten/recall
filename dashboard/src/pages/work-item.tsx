@@ -3,10 +3,11 @@ import { Link } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
 import { type ReactNode, type Ref, useState } from "react";
 import { api, type Schemas, settled } from "../api";
+import { ItemQuestions } from "../components/item-questions";
 import { Eyebrow, Loading, Note, Problem } from "../components/parts";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { age, moment, plural } from "../format";
+import { age, moment } from "../format";
 import { cardsQuery } from "./work";
 import {
   canMoveTo,
@@ -274,9 +275,11 @@ const ItemContent = ({
   titleOf,
   editing,
   editable,
+  focusQuestions,
 }: {
   editing: ItemEditing;
   editable: boolean;
+  focusQuestions: boolean;
   detail: Schemas["ItemDetail"];
   columns: WorkColumn[] | undefined;
   projectId: string;
@@ -287,7 +290,7 @@ const ItemContent = ({
     mutationFn: removeProjectItem,
     onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
   });
-  const { item, sessions, memberships, ancestors, links, waitingOn, openQuestions, rollup, stall } = detail;
+  const { item, sessions, memberships, ancestors, links, waitingOn, openQuestions, questions, rollup, stall } = detail;
   const statement =
     item.kind === "Task" ? item.definitionOfDone : item.kind === "Story" ? item.outcome : item.endCondition;
   const sessionId =
@@ -413,6 +416,13 @@ const ItemContent = ({
           </dd>
         </div>
       </dl>
+      <ItemQuestions
+        itemId={itemId}
+        questions={questions}
+        openCount={openQuestions}
+        sessionName={sessionName}
+        focus={focusQuestions}
+      />
       {sessions.length > 0 && (
         <Section title="Bound sessions">
           <ul className="grid gap-2">
@@ -458,11 +468,6 @@ const ItemContent = ({
         <AddToProjectButton card={detail} projects={projects} titleOf={referenceTitle} />
       </Section>
       <References itemId={item.itemId} links={links} titleOf={referenceTitle} />
-      {openQuestions > 0 && (
-        <Section title="Questions">
-          <p>{plural(openQuestions, "open question", "open questions")}</p>
-        </Section>
-      )}
       {item.kind !== "Task" && <Children item={item} rollup={rollup} columns={columns} />}
       <Timeline itemId={itemId} sessionName={sessionName} composer={<ItemNote item={item} ownsItem={you} />} />
     </>
@@ -476,6 +481,7 @@ export const WorkItemPanel = ({
   columns,
   titleOf,
   headingRef,
+  focusQuestions,
   close,
 }: {
   itemId: string;
@@ -484,6 +490,7 @@ export const WorkItemPanel = ({
   columns: WorkColumn[] | undefined;
   titleOf: (id: string) => string | undefined;
   headingRef: Ref<HTMLHeadingElement>;
+  focusQuestions: boolean;
   close: () => void;
 }) => {
   const item = useQuery({
@@ -568,6 +575,7 @@ export const WorkItemPanel = ({
               titleOf={titleOf}
               editing={editing}
               editable={editable}
+              focusQuestions={focusQuestions}
             />
           )}
         </div>
