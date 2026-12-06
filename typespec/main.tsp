@@ -130,6 +130,11 @@ model SessionFocus {
   latest: FocusText;
 }
 
+@format("uri")
+@maxLength(2048)
+@pattern("^https://[^/\\s?#]+/dashboard/work/items/itm_[0-9a-f]{32}$")
+scalar ItemUri extends string;
+
 model SessionSync {
   @minLength(1)
   host: SessionText;
@@ -147,6 +152,8 @@ model SessionSync {
 
   @minValue(0)
   pid: safeint;
+
+  spineItem?: ItemUri;
 }
 
 model UsageDelta {
@@ -649,15 +656,20 @@ model InboxPostFields {
 model InboxMessagePost {
   ...InboxPostFields;
   kind?: "message";
+
+  @doc("Requires reply_to. When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.")
+  as?: "answer" | "reply";
 }
 
-@doc("A question names the session that asks it, which an answer's delivery wakes.")
+@doc("A question may name the session that an answer's delivery wakes.")
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model InboxQuestionPost {
   ...InboxPostFields;
   kind: "question";
-  session_id: InboxSessionId;
+  session_id?: InboxSessionId;
+  target?: QuestionTarget;
+  about?: ItemId;
 }
 
 union InboxPost {
@@ -718,6 +730,15 @@ model InboxMessage {
   expiresAt: safeint;
   @doc("Epoch milliseconds, null until explicitly acknowledged.")
   readAt: safeint | null;
+
+  @doc("On a question, the id of its answer, or null until answered.")
+  answerId?: InboxId | null;
+  @doc("On a question, when it was withdrawn in epoch milliseconds, or null.")
+  withdrawnAt?: safeint | null;
+  @doc("On a question, the resolved target.")
+  target?: QuestionTarget;
+  @doc("On a question, its subject item, or null.")
+  about?: ItemId | null;
 }
 
 @extension("additionalProperties", false)
@@ -741,6 +762,20 @@ model InboxPage {
   @maxItems(20)
   messages: InboxMessage[];
   nextCursor: InboxCursor;
+}
+
+@maxLength(2048)
+scalar ThreadCursor extends string;
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model InboxThreadPage {
+  @doc("Question messages. Read a thread to get its replies.")
+  @maxItems(maxListRows)
+  threads: InboxMessage[];
+
+  @doc("Opaque cursor for the next page. Empty on the last page.")
+  nextCursor: ThreadCursor;
 }
 
 @extension("additionalProperties", false)
@@ -3241,6 +3276,41 @@ interface WorkOperations<Mount = void> {
   @put
   @route("/inbox/{id}/decision")
   op decide(@path id: InboxId, @body input: DecideInput): Decision | Refusal;
+
+  @post
+  @route("/inbox")
+  op postInbox(@body post: InboxPost): {
+    @statusCode statusCode: 201;
+    @body posted: InboxPosted;
+  } | Refusal | {
+    @statusCode statusCode: 429;
+    @body problem: Problem;
+  };
+
+  @get
+  @route("/inbox/{id}")
+  op getThread(@path id: InboxId): InboxThread | Refusal;
+
+  @get
+  @route("/inbox/threads")
+  op listThreads(
+    @query box: "to-me" | "from-me" | "answered",
+    @query about?: ItemId,
+    @query targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat",
+    @query targetId?: string,
+    @query cursor?: ThreadCursor,
+    @query @minValue(1) @maxValue(maxListRows) limit?: int32,
+  ): InboxThreadPage | Refusal;
+
+  @doc("Withdraw an unanswered question as its sender. A repeat succeeds.")
+  @post
+  @route("/inbox/{id}/withdraw")
+  op withdrawQuestion(@path id: InboxId): InboxMessage | Refusal;
+
+  @doc("Record the sender's or target's read receipt for this thread.")
+  @post
+  @route("/inbox/{id}/read")
+  op markThreadRead(@path id: InboxId): NoContentResponse | Refusal;
 }
 
 @useAuth(BearerAuth)
@@ -3318,3 +3388,14 @@ interface DashboardWork extends WorkOperations {
 @@TypeSpec.OpenAPI.operationId(Work.decide, "decide");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.decide, "dashboardDecide");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.workEvents, "dashboardWorkEvents");
+
+@@TypeSpec.OpenAPI.operationId(Work.postInbox, "postInbox");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.postInbox, "dashboardPostInbox");
+@@TypeSpec.OpenAPI.operationId(Work.getThread, "getThread");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.getThread, "dashboardGetThread");
+@@TypeSpec.OpenAPI.operationId(Work.listThreads, "listThreads");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listThreads, "dashboardListThreads");
+@@TypeSpec.OpenAPI.operationId(Work.withdrawQuestion, "withdrawQuestion");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.withdrawQuestion, "dashboardWithdrawQuestion");
+@@TypeSpec.OpenAPI.operationId(Work.markThreadRead, "markThreadRead");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.markThreadRead, "dashboardMarkThreadRead");

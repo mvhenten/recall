@@ -56,7 +56,7 @@ export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
     ["subject", post.subject, 160],
     ["body", post.body, 4096],
   ];
-  if (post.kind === "question") labels.push(["session_id", post.session_id, 64]);
+  if (post.kind === "question" && post.session_id !== undefined) labels.push(["session_id", post.session_id, 64]);
   for (const [key, value, max] of labels) {
     if (value.trim() === "" || new TextEncoder().encode(value).length > max) {
       return inboxRefusal(400, `${key} must be nonblank and at most ${max} UTF-8 bytes`);

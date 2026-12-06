@@ -3716,7 +3716,7 @@ export const postInbox = async (
   const parsed = parseInboxPost(input);
   if (!parsed.ok) return parsed;
   const { reply_to, kind = "message", ...post } = parsed.value;
-  const sessionId = parsed.value.kind === "question" ? parsed.value.session_id : null;
+  const sessionId = parsed.value.kind === "question" ? (parsed.value.session_id ?? null) : null;
   return db.transaction((tx) => {
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
@@ -3754,7 +3754,7 @@ export const postInbox = async (
         )
         .run();
     }
-    const message: InboxMessage = {
+    const message = {
       sender: post.sender,
       subject: post.subject,
       body: post.body,
@@ -3766,7 +3766,7 @@ export const postInbox = async (
       createdAt: now,
       expiresAt: now + INBOX_RETENTION_MS,
       readAt: null,
-    };
+    } satisfies InboxMessage;
     tx.insert(inboxCounters)
       .values({ userId, highWater: message.id })
       .onConflictDoUpdate({ target: inboxCounters.userId, set: { highWater: message.id } })
