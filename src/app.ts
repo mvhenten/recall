@@ -1,3 +1,4 @@
+import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
 import {
@@ -292,7 +293,6 @@ import {
   findSessionRow,
   getMemory,
   historyCursorDirection,
-  type InboxWake,
   type IndexedChunk,
   inboxMessageOf,
   inboxThread,
@@ -306,6 +306,7 @@ import {
   listSessionHistory,
   listSessionHistoryIds,
   listSessions,
+  listWebhookEvents,
   listWebhooks,
   liveSessionDevice,
   liveTally,
@@ -317,6 +318,7 @@ import {
   nameSession,
   openChunks,
   type PendingDeletion,
+  pendingWorkDeliveries,
   postBoardMessage,
   postInbox,
   purgeInbox,
@@ -361,7 +363,6 @@ import {
   unreadInbox,
   usageRepos,
   vectorCandidates,
-  webhookTargets,
   withdrawInboxQuestion,
   writeInvite,
   writeLabels,
@@ -431,12 +432,9 @@ import {
   type V2Session,
 } from "./v2";
 import {
-  type AnswerPosted,
-  newDeliveryId,
   newWebhookSecret,
   parseWebhookCreate,
   sendDelivery,
-  WEBHOOK_LIMIT,
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
@@ -522,6 +520,7 @@ export interface TenantDeps {
   embedder: Embedder;
   artifacts: ArtifactSurface | null;
   now: () => number;
+  waitUntil: (promise: Promise<unknown>) => void;
 }
 
 // The Worker's bindings. `DB` is D1, which holds what a request reads before it knows whose
@@ -924,59 +923,60 @@ const attemptDelivery = async (
   target: WebhookTarget,
   delivery: Omit<DeliveryAttempt, "webhookId" | "responseCode" | "attemptedAt">,
   now: number,
-): Promise<WebhookDelivery> => {
-  const { delivery: recorded, change } = await recordDelivery(env.DB, userId, {
+): Promise<WebhookDelivery | null> => {
+  const recorded = await recordDelivery(env.DB, userId, {
     ...delivery,
     webhookId: target.id,
     responseCode: await sendDelivery(target, delivery.id, delivery.body, now),
     attemptedAt: now,
   });
-  await publishInboxChange(env, userId, change);
-  return recorded;
+  if (recorded === null) return null;
+  await publishInboxChange(env, userId, recorded.change);
+  return recorded.delivery;
 };
 
 const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxChange | undefined): Promise<void> => {
   if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
-// The post commits before any signed wake delivery. Failed deliveries are logged.
-const deliverInboxAnswer = async (
-  env: TenantEnv,
-  userId: string,
-  message: Pick<InboxMessage, "id" | "createdAt">,
-  wake: InboxWake | undefined,
-  now: number,
-): Promise<void> => {
-  if (wake) {
-    const payload: AnswerPosted = {
-      type: "answer.posted",
-      timestamp: new Date(message.createdAt).toISOString(),
-      data: { ...wake, answerId: message.id },
-    };
-    const body = JSON.stringify(payload);
-    await Promise.all(
-      (await webhookTargets(env.DB, userId, payload.type)).map((target) =>
-        attemptDelivery(env, userId, target, { id: newDeliveryId(), event: payload.type, body, createdAt: now }, now),
-      ),
-    );
-  }
-};
-
-const postToInbox = async (
-  env: TenantEnv,
-  caller: Caller,
-  input: unknown,
-  now: number,
-): Promise<InboxResult<{ message: InboxMessage }>> => {
-  const posted = await postInbox(env.DB, caller, input, now);
-  if (!posted.ok) return posted;
-  const { message, wake, change } = posted.value;
-  await publishInboxChange(env, caller.userId, change);
-  await deliverInboxAnswer(env, caller.userId, message, wake, now);
-  return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
-};
-
 export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
+  const deliverWorkEvent = (env: TenantEnv, userId: string, seq: number): void => {
+    const pending = pendingWorkDeliveries(env.DB, userId, seq);
+    if (pending.length > 0) {
+      const now = deps.now();
+      deps.waitUntil(
+        Promise.all(
+          pending.map(({ target, delivery: { id, event, body, createdAt } }) =>
+            attemptDelivery(env, userId, target, { id, event, body, createdAt }, now),
+          ),
+        ),
+      );
+    }
+  };
+
+  const publishWorkEvent = async (
+    env: TenantEnv,
+    userId: string,
+    change: InboxChange | null | undefined,
+  ): Promise<void> => {
+    if (!change) return;
+    await publishInboxChange(env, userId, change);
+    deliverWorkEvent(env, userId, change.seq);
+  };
+
+  const postToInbox = async (
+    env: TenantEnv,
+    caller: Caller,
+    input: unknown,
+    now: number,
+  ): Promise<InboxResult<{ message: InboxMessage }>> => {
+    const posted = await postInbox(env.DB, caller, input, now);
+    if (!posted.ok) return posted;
+    const { message, change } = posted.value;
+    await publishWorkEvent(env, caller.userId, change);
+    return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
+  };
+
   // The chunks with their vectors, embedded in batches the provider takes in one call.
   const embedChunks = async (closed: readonly Chunk[]): Promise<IndexedChunk[]> => {
     const indexed: IndexedChunk[] = [];
@@ -1125,7 +1125,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
       if (!withdrawn.ok) return inboxResponse(withdrawn);
       const { message, archived, change } = withdrawn.value;
-      await publishInboxChange(env, caller.userId, change);
+      await publishWorkEvent(env, caller.userId, change);
       return json(await inboxMessageOf(env.ACCOUNT, message, archived));
     }
     if (rest.length) return error(404, "not found");
@@ -1138,10 +1138,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
           return input.ok ? archiveThreads(env.DB, caller, input.value, now) : input;
         }
         const input = parseThreadBatch(body, ThreadDeleteSchema);
-        return input.ok ? deleteThreads(env.DB, caller, input.value) : input;
+        return input.ok ? deleteThreads(env.DB, caller, input.value, now) : input;
       })();
       if (!changed.ok) return inboxResponse(changed);
-      await publishInboxChange(env, caller.userId, changed.value.change);
+      await publishWorkEvent(env, caller.userId, changed.value.change);
       return new Response(null, { status: 204 });
     }
     if (segment === "threads") {
@@ -1178,10 +1178,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return inboxResponse(await unreadInbox(env.DB, caller.userId, query));
   };
 
-  // Where a client registers to be told of an answer, reads what was sent and sends a failed
-  // delivery again. The secret is handed out at registration and never again.
+  const webhookEventsQuery = z.strictObject({
+    after: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative()),
+  });
+
+  // Registration, event catch-up and delivery history. The secret is handed out at registration.
   const v2Webhooks = async (
     request: Request,
+    url: URL,
     env: TenantEnv,
     caller: Caller,
     id: string | undefined,
@@ -1195,9 +1199,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = parseWebhookCreate(await readJson(request));
       if (!input.ok) return error(400, input.error);
       const secret = newWebhookSecret();
-      const created = await createWebhook(db, userId, input.value, secret, deps.now());
-      if (created === null) return error(409, `an account registers at most ${WEBHOOK_LIMIT} webhooks`);
-      return json({ id: created, secret }, 201);
+      const id = createWebhook(db, userId, input.value, secret, deps.now());
+      return json({ id, secret }, 201);
     }
     const [word, deliveryId, verb, ...beyond] = rest;
     if (word === undefined) {
@@ -1205,6 +1208,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return (await deleteWebhook(db, userId, id))
         ? new Response(null, { status: 204 })
         : error(404, "no such webhook");
+    }
+    if (word === "events" && deliveryId === undefined) {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      const query = parseQuery(url.searchParams, webhookEventsQuery);
+      if (!query.ok) return inboxResponse(query);
+      const events = listWebhookEvents(db, userId, id, query.value.after);
+      return events === null ? error(404, "no such webhook") : json({ events });
     }
     if (word !== "deliveries" || beyond.length > 0 || (deliveryId !== undefined && verb !== "redeliver")) {
       return error(404, "not found");
@@ -1219,7 +1229,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (found === null) return error(404, "no such delivery");
     const { target, delivery } = found;
     const { event, body, createdAt } = delivery;
-    return json(await attemptDelivery(env, userId, target, { id: deliveryId, event, body, createdAt }, deps.now()));
+    const recorded = await attemptDelivery(env, userId, target, { id: deliveryId, event, body, createdAt }, deps.now());
+    return recorded === null ? error(404, "no such webhook") : json(recorded);
   };
 
   const readBoard = async (url: URL, db: TenantDb, userId: string): Promise<Response> => {
@@ -3247,8 +3258,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (request.method === "PUT") {
       const sync = parseSessionSync(await readJson(request));
       if (!sync.ok) return error(400, sync.error);
-      const { input, spineItem } = sync.value;
-      return answerWork(env, caller, putSession(db, caller, sessionId.value, input, deps.now(), spineItem), 204);
+      const { input, spineItem, providerSessionId } = sync.value;
+      return answerWork(
+        env,
+        caller,
+        putSession(db, caller, sessionId.value, input, deps.now(), spineItem, providerSessionId),
+        204,
+      );
     }
     if (request.method !== "DELETE") return error(405, "method not allowed");
     await closeSession(bucket, db, caller.userId, sessionId.value);
@@ -3301,7 +3317,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       liveTally(env.DB, userId, deps.now()),
     ]);
     const host = deps.artifacts;
-    return json({ email, artifacts: host !== null, sharing: host?.sharing ?? false, live: liveView(live) });
+    return json({
+      accountId: userId,
+      email,
+      artifacts: host !== null,
+      sharing: host?.sharing ?? false,
+      live: liveView(live),
+    });
   };
 
   const v2Stats = async (request: Request, db: TenantDb, caller: Caller, rawName: string | undefined) => {
@@ -3403,7 +3425,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
     if (!write.ok) return error(write.status, write.error);
-    if (write.change !== null) await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
+    await publishWorkEvent(env, caller.userId, write.change);
     return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
   };
 
@@ -3430,12 +3452,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return error(409, `already decided by ${author}: ${prior.text}`);
     }
 
-    const response = await answerWork(env, caller, result, 200, ({ decision }) => viewDecision(env.ACCOUNT, decision));
-    if (result.ok && result.value.posted) {
-      const { message, wake } = result.value.posted;
-      await deliverInboxAnswer(env, caller.userId, message, wake, now);
-    }
-    return response;
+    return answerWork(env, caller, result, 200, ({ decision }) => viewDecision(env.ACCOUNT, decision));
   };
 
   const workReferences = async (
@@ -3699,18 +3716,34 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(
         env,
         caller,
-        editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, deps.now()),
+        editProjectItems(
+          db,
+          caller,
+          projectId.data,
+          { add: input.data.itemIds, sessionId: input.data.sessionId },
+          deps.now(),
+        ),
       );
     }
     const body = await request.text();
     const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
     if (!context.success) return error(400, firstIssue(context.error.issues));
     if (rawItemId === undefined) {
-      return answerWork(env, caller, archiveProject(db, caller, projectId.data));
+      return answerWork(env, caller, archiveProject(db, caller, projectId.data, context.data.sessionId, deps.now()));
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
     if (!itemId.success) return error(400, "itemId must be an item id");
-    return answerWork(env, caller, editProjectItems(db, caller, projectId.data, { remove: itemId.data }, deps.now()));
+    return answerWork(
+      env,
+      caller,
+      editProjectItems(
+        db,
+        caller,
+        projectId.data,
+        { remove: itemId.data, sessionId: context.data.sessionId },
+        deps.now(),
+      ),
+    );
   };
 
   // The tenant half of the API, which is every collection below the device token. The Worker
@@ -3737,7 +3770,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return workReferenceTargets(request, url, env, caller);
     if (collection === "work" && rawName === "columns") return workColumns(request, env, caller, rest);
     if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
-    if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
+    if (collection === "webhooks") return v2Webhooks(request, url, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
     if (collection === "history") {
@@ -4522,6 +4555,7 @@ export const createApp = (deps: Deps): App => {
             sharing: deps.artifactHost.sharing !== null,
           },
     now: deps.now,
+    waitUntil,
   });
 
   // What a tenant object is handed on every call: the clock the Worker read, the embedder it was

@@ -163,18 +163,20 @@ import {
   webhookDeliveries,
   webhooks as webhooksTable,
 } from "./schema/tenant";
-import { workDecisions, workForemen, workItems, workOwners } from "./schema/work";
+import { workDecisions, workEvents, workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
+import type { AnswerPosted, Webhook, WebhookCreate, WebhookDelivery, WebhookTarget } from "./webhooks";
 import {
-  type AnswerPosted,
-  WEBHOOK_LIMIT,
-  type Webhook,
-  type WebhookCreate,
-  type WebhookDelivery,
-  type WebhookTarget,
-} from "./webhooks";
-import { bumpWorkChangeSeq, resolveParty, settleBinding, tieSession, type WorkWrite, writeNote } from "./work";
+  bumpWorkChangeSeq,
+  newId,
+  recordWorkEvent,
+  resolveParty,
+  settleBinding,
+  tieSession,
+  type WorkWrite,
+  writeNote,
+} from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -571,10 +573,11 @@ export const putSession = (
   input: SessionInput,
   now: number,
   spineItem?: string,
+  providerSessionId?: string,
 ): WorkWrite<null> =>
   db.transaction((tx) => {
     const { userId } = caller;
-    tieSession(tx, caller, sessionId);
+    tieSession(tx, caller, sessionId, providerSessionId);
     expireSessions(tx, userId, now);
     tx.insert(sessions)
       .values({
@@ -636,15 +639,26 @@ export const putSession = (
         ${sessions.focusLatest}, ${sessions.mode}, ${sessions.agentName}
       FROM ${sessions}
       WHERE ${sessions.userId} = ${caller.userId} AND ${sessions.sessionId} = ${sessionId}`);
-    const itemId =
-      spineItem !== undefined && resolveParty(tx, caller, sessionId).partyKind === "session"
-        ? settleBinding(tx, caller, sessionId, spineItem, now)
-        : undefined;
-    const seq = itemId === undefined ? undefined : bumpWorkChangeSeq(tx, userId);
+    if (spineItem === undefined) return { ok: true, value: null, change: null };
+    const actor = resolveParty(tx, caller, sessionId);
+    const itemId = actor.partyKind === "session" ? settleBinding(tx, caller, sessionId, spineItem, now) : undefined;
     return {
       ok: true,
       value: null,
-      change: seq === undefined ? null : { seq, items: itemId === undefined ? [] : [itemId], threads: [] },
+      change:
+        itemId === undefined
+          ? null
+          : recordWorkEvent(
+              tx,
+              userId,
+              {
+                type: "session.bound",
+                actor,
+                change: { items: [itemId], threads: [] },
+                sessions: [],
+              },
+              now,
+            ),
     };
   });
 
@@ -3784,12 +3798,13 @@ const threadMembers = (tx: TenantTx, userId: string) => tx.$with("thread_members
 
 const inboxRootId = (id: number): SQL => sql`(SELECT root_id FROM thread_members WHERE id = ${id})`;
 
-const removeInboxRoots = (tx: TenantTx, userId: string, roots: SQL): InboxThreadChange[] => {
-  const removed = tx.all<InboxThreadChange & Pick<InboxRow, "kind">>(sql`
+const removeInboxRoots = (tx: TenantTx, userId: string, roots: SQL): (InboxThreadChange & QuestionRoute)[] => {
+  const removed = tx.all<InboxThreadChange & QuestionRoute & Pick<InboxRow, "kind">>(sql`
     ${inboxThreads(userId)}
     DELETE FROM inbox_messages
     WHERE user_id = ${userId} AND id IN (SELECT id FROM thread_members WHERE root_id IN (${roots}))
-    RETURNING id, kind, about_item_id AS aboutItemId
+    RETURNING id, kind, about_item_id AS aboutItemId, session_id AS sessionId,
+      target_kind AS targetKind, target_id AS targetId
   `);
   if (removed.length) {
     const ids = jsonEach(removed.map((row) => row.id));
@@ -3969,14 +3984,43 @@ const isThreadArchived = (tx: TenantTx, userId: string, id: number, party: Retur
     .where(archiveKey(userId, inboxRootId(id), party))
     .get() !== undefined;
 
+const inboxChangeFields = (threads: InboxThreadChange[], evicted: InboxThreadChange[] = []) => ({
+  items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
+  threads: [...new Set([...evicted, ...threads].map((thread) => thread.id))],
+});
+
 const inboxChange = (tx: TenantTx, userId: string, threads: InboxThreadChange[]): InboxChange | undefined =>
-  threads.length
-    ? {
-        seq: bumpWorkChangeSeq(tx, userId),
-        items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
-        threads: [...new Set(threads.map((thread) => thread.id))],
-      }
-    : undefined;
+  threads.length ? { seq: bumpWorkChangeSeq(tx, userId), ...inboxChangeFields(threads) } : undefined;
+
+type QuestionRoute = Pick<InboxRow, "sessionId" | "targetKind" | "targetId">;
+
+const targetSessions = ({ targetKind, targetId }: QuestionRoute): string[] =>
+  targetKind === "session" ? [targetId] : [];
+
+const questionSessions = (question: QuestionRoute): string[] => [
+  ...(question.sessionId === null ? [] : [question.sessionId]),
+  ...targetSessions(question),
+];
+
+const nearestInboxQuestion = (
+  tx: TenantTx,
+  userId: string,
+  parentId: number,
+): (InboxThreadChange & QuestionRoute) | undefined =>
+  tx.get<(InboxThreadChange & QuestionRoute) | undefined>(sql`
+    WITH RECURSIVE ancestors(id, about_item_id, kind, reply_to, session_id, target_kind, target_id) AS (
+      SELECT id, about_item_id, kind, reply_to, session_id, target_kind, target_id
+      FROM inbox_messages WHERE user_id = ${userId} AND id = ${parentId}
+      UNION ALL
+      SELECT parent.id, parent.about_item_id, parent.kind, parent.reply_to,
+        parent.session_id, parent.target_kind, parent.target_id
+      FROM ancestors
+      JOIN inbox_messages AS parent ON parent.user_id = ${userId} AND parent.id = ancestors.reply_to
+      WHERE ancestors.kind <> 'question'
+    )
+    SELECT id, about_item_id AS aboutItemId, session_id AS sessionId, target_kind AS targetKind, target_id AS targetId
+    FROM ancestors WHERE kind = 'question'
+  `);
 
 export const postInbox = async (
   db: TenantDb,
@@ -3996,7 +4040,6 @@ export const postInbox = async (
     if (replyTo !== undefined && parent === undefined) return inboxRefusal(404, "no such inbox message to reply to");
     const question = parent?.kind === "question" ? parent : undefined;
     const party = resolveParty(tx, caller, sessionId);
-    const { partyKind, partyId } = party;
     let answers = false;
     if (question) {
       if (question.withdrawnAt) return inboxRefusal(409, "this question was withdrawn");
@@ -4023,8 +4066,6 @@ export const postInbox = async (
         {
           userId,
           id: highWater + 1,
-          partyKind,
-          partyId,
           ...target?.value,
           sender: post.sender,
           subject: post.subject,
@@ -4036,23 +4077,26 @@ export const postInbox = async (
           sessionId: post.kind === "question" ? sessionId : undefined,
           createdAt: now,
         },
+        party,
         question,
         answers,
         evicted,
+        "reply.posted",
       ),
     };
   });
 };
 
-export type InboxWake = { sessionId: string; questionId: number };
-type InboxPostWrite = { message: InboxRow; wake?: InboxWake; change?: InboxChange };
+type InboxPostWrite = { message: InboxRow; change?: InboxChange };
 
 const writeInboxPost = (
   tx: TenantTx,
-  row: Omit<typeof inboxMessages.$inferInsert, "expiresAt">,
+  row: Omit<typeof inboxMessages.$inferInsert, "expiresAt" | "partyKind" | "partyId">,
+  actor: ReturnType<typeof resolveParty>,
   question: InboxRow | undefined,
   answers: boolean,
   evicted: InboxThreadChange[],
+  otherwise: "reply.posted" | "item.decided",
 ): InboxPostWrite => {
   const { userId, id, createdAt } = row;
   tx.insert(inboxCounters)
@@ -4061,7 +4105,7 @@ const writeInboxPost = (
     .run();
   const message = tx
     .insert(inboxMessages)
-    .values({ ...row, expiresAt: createdAt + INBOX_RETENTION_MS })
+    .values({ ...row, ...actor, expiresAt: createdAt + INBOX_RETENTION_MS })
     .returning()
     .get();
   if (answers && question) {
@@ -4092,20 +4136,40 @@ const writeInboxPost = (
       .where(and(eq(inboxThreadArchives.userId, userId), eq(inboxThreadArchives.questionId, root.id)))
       .run();
   }
-  const threads = [root, question, message.kind === "question" ? message : undefined].filter(
-    (row): row is InboxThreadChange => row !== undefined,
-  );
-  const change = inboxChange(tx, userId, [...evicted, ...threads]);
-  const selfReply = !answers && row.partyKind === "session" && row.partyId === question?.sessionId;
+  const selfReply = !answers && actor.partyKind === "session" && actor.partyId === question?.sessionId;
   const wake =
     question && question.sessionId !== null && !selfReply
       ? { sessionId: question.sessionId, questionId: question.id }
       : undefined;
-  return { message, wake, change };
+  if (message.kind !== "question" && replyTo === undefined) {
+    return { message, change: inboxChange(tx, userId, evicted) };
+  }
+
+  const event = wake
+    ? { type: "answer.posted" as const, data: { ...wake, answerId: id } }
+    : { type: message.kind === "question" ? ("question.asked" as const) : otherwise };
+  const ancestor =
+    question ??
+    (event.type !== "question.asked" && replyTo !== undefined ? nearestInboxQuestion(tx, userId, replyTo) : undefined);
+  const threads = [root, ancestor, message.kind === "question" ? message : undefined].filter(
+    (row): row is InboxThreadChange => row !== undefined,
+  );
+  const change = recordWorkEvent(
+    tx,
+    userId,
+    {
+      ...event,
+      actor,
+      change: inboxChangeFields(threads, evicted),
+      sessions: event.type === "question.asked" ? targetSessions(message) : ancestor ? questionSessions(ancestor) : [],
+    },
+    createdAt,
+  );
+  return { message, change };
 };
 
 type DecisionRow = typeof workDecisions.$inferSelect;
-type DecisionWrite = WorkWrite<{ decision: DecisionRow; posted?: InboxPostWrite }>;
+type DecisionWrite = WorkWrite<{ decision: DecisionRow }>;
 
 export const decideInboxQuestion = (
   db: TenantDb,
@@ -4139,22 +4203,22 @@ export const decideInboxQuestion = (
     const party = resolveParty(tx, caller, sessionId);
     const { partyKind: authorKind, partyId: authorId } = party;
     const answerId = highWater + 1;
-    const posted = writeInboxPost(
+    const { change } = writeInboxPost(
       tx,
       {
         userId,
         id: answerId,
-        partyKind: authorKind,
-        partyId: authorId,
         sender: authorKind === "session" ? authorId : authorKind === "chat_agent" ? clientName : "You",
         subject: question.subject,
         body: text,
         replyTo: questionId,
         createdAt: now,
       },
+      party,
       question,
       true,
       [],
+      "item.decided",
     );
     const note = writeNote(tx, { userId, itemId }, { party, sessionId }, { kind: "Decision", text }, now);
     const saved = tx
@@ -4162,7 +4226,7 @@ export const decideInboxQuestion = (
       .values({ userId, questionId, answerId, itemId, noteSeq: note.seq, text, authorKind, authorId, decidedAt: now })
       .returning()
       .get();
-    return { ok: true, value: { decision: saved, posted }, change: posted.change ?? null };
+    return { ok: true, value: { decision: saved }, change: change ?? null };
   });
 
 export const withdrawInboxQuestion = (
@@ -4187,7 +4251,18 @@ export const withdrawInboxQuestion = (
       .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
       .returning()
       .get();
-    return { ok: true, value: { message, archived, change: inboxChange(tx, userId, [message]) } };
+    const change = recordWorkEvent(
+      tx,
+      userId,
+      {
+        type: "thread.withdrawn",
+        actor: party,
+        change: inboxChangeFields([message]),
+        sessions: [],
+      },
+      now,
+    );
+    return { ok: true, value: { message, archived, change } };
   });
 
 const inboxThreadReader = (tx: TenantTx, caller: Caller, sessionId?: string) => {
@@ -4497,20 +4572,45 @@ export const archiveThreads = (
           .run();
       }
     }
-    return { ok: true, value: { change: inboxChange(tx, userId, threads.value) } };
+    const change = archived
+      ? recordWorkEvent(
+          tx,
+          userId,
+          {
+            type: "thread.archived",
+            actor: party,
+            change: inboxChangeFields(threads.value),
+            sessions: [],
+          },
+          now,
+        )
+      : inboxChange(tx, userId, threads.value);
+    return { ok: true, value: { change } };
   });
 
 export const deleteThreads = (
   db: TenantDb,
   caller: Caller,
-  { ids }: ThreadDelete,
+  { ids, session_id }: ThreadDelete,
+  now: number,
 ): InboxResult<{ change?: InboxChange }> =>
   db.transaction((tx) => {
     const { userId } = caller;
     const threads = readInboxBatch(tx, userId, ids, true);
     if (!threads.ok) return threads;
     const removed = removeInboxRoots(tx, userId, sql`SELECT value FROM json_each(${JSON.stringify(ids)})`);
-    return { ok: true, value: { change: inboxChange(tx, userId, removed) } };
+    const change = recordWorkEvent(
+      tx,
+      userId,
+      {
+        type: "thread.deleted",
+        actor: resolveParty(tx, caller, session_id),
+        change: inboxChangeFields(removed),
+        sessions: removed.flatMap(questionSessions),
+      },
+      now,
+    );
+    return { ok: true, value: { change } };
   });
 
 export const unreadInbox = async (db: TenantDb, userId: string, input: unknown): Promise<InboxResult<InboxPage>> => {
@@ -4574,23 +4674,19 @@ const webhookOf = (row: typeof webhooksTable.$inferSelect): Webhook => ({
   createdAt: row.createdAt,
 });
 
-// The registration's id, or null where the account already holds `WEBHOOK_LIMIT` of them.
-export const createWebhook = async (
+export const createWebhook = (
   db: TenantDb,
   userId: string,
   input: WebhookCreate,
   secret: string,
   now: number,
-): Promise<string | null> =>
-  db.transaction((tx) => {
-    const held = tx.select({ n: count() }).from(webhooksTable).where(eq(webhooksTable.userId, userId)).get()?.n ?? 0;
-    if (held >= WEBHOOK_LIMIT) return null;
-    const id = crypto.randomUUID();
-    tx.insert(webhooksTable)
-      .values({ userId, id, url: input.url, events: JSON.stringify(input.events), secret, createdAt: now })
-      .run();
-    return id;
-  });
+): string => {
+  const id = newId("whk_");
+  db.insert(webhooksTable)
+    .values({ userId, id, url: input.url, events: JSON.stringify(input.events), secret, createdAt: now })
+    .run();
+  return id;
+};
 
 export const listWebhooks = async (db: TenantDb, userId: string): Promise<Webhook[]> =>
   (
@@ -4612,16 +4708,58 @@ export const deleteWebhook = async (db: TenantDb, userId: string, id: string): P
     );
   });
 
-export const webhookTargets = async (db: TenantDb, userId: string, event: string): Promise<WebhookTarget[]> =>
+const webhookTargetColumns = { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret };
+
+const webhookSubscribesTo = (
+  event: WebhookDelivery["event"] | typeof workEvents.type,
+  subscriptions: string | typeof webhooksTable.events = webhooksTable.events,
+) => sql`EXISTS (SELECT 1 FROM json_each(${subscriptions}) WHERE value = ${event})`;
+
+export const webhookTargets = (
+  db: TenantDb | TenantTx,
+  userId: string,
+  event: WebhookDelivery["event"],
+): WebhookTarget[] =>
   db
-    .select({ id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret })
+    .select(webhookTargetColumns)
     .from(webhooksTable)
+    .where(and(eq(webhooksTable.userId, userId), webhookSubscribesTo(event)))
+    .all();
+
+export const listWebhookEvents = (
+  db: TenantDb,
+  userId: string,
+  webhookId: string,
+  after: number,
+): components["schemas"]["WorkEvent"][] | null => {
+  const webhook = db
+    .select({ events: webhooksTable.events })
+    .from(webhooksTable)
+    .where(and(eq(webhooksTable.userId, userId), eq(webhooksTable.id, webhookId)))
+    .get();
+  if (webhook === undefined) return null;
+  return db
+    .select({
+      seq: workEvents.seq,
+      type: workEvents.type,
+      actor: { kind: workEvents.actorKind, id: workEvents.actorId },
+      items: workEvents.items,
+      threads: workEvents.threads,
+      projectId: workEvents.projectId,
+      sessions: workEvents.sessions,
+    })
+    .from(workEvents)
     .where(
       and(
-        eq(webhooksTable.userId, userId),
-        sql`EXISTS (SELECT 1 FROM json_each(${webhooksTable.events}) WHERE value = ${event})`,
+        eq(workEvents.userId, userId),
+        gt(workEvents.seq, after),
+        webhookSubscribesTo(workEvents.type, webhook.events),
       ),
-    );
+    )
+    .orderBy(asc(workEvents.seq))
+    .all()
+    .map(({ projectId, ...event }) => ({ ...event, projectId: projectId ?? undefined }));
+};
 
 const deliveryColumns = {
   id: webhookDeliveries.id,
@@ -4634,7 +4772,7 @@ const deliveryColumns = {
 export interface DeliveryAttempt {
   id: string;
   webhookId: string;
-  event: WebhookDelivery["event"];
+  event: (typeof webhookDeliveries.$inferInsert)["event"];
   body: string;
   responseCode: number | null;
   createdAt: number;
@@ -4653,21 +4791,27 @@ export const recordDelivery = async (
   db: TenantDb,
   userId: string,
   attempt: DeliveryAttempt,
-): Promise<{ delivery: WebhookDelivery; change?: InboxChange }> =>
+): Promise<{ delivery: WebhookDelivery; change?: InboxChange } | null> =>
   db.transaction((tx) => {
     purgeDeliveries(tx, userId, attempt.attemptedAt);
     const { responseCode, attemptedAt } = attempt;
     const status = responseCode !== null && responseCode >= 200 && responseCode < 300 ? "delivered" : "failed";
     const [row] = tx
       .insert(webhookDeliveries)
-      .values({ userId, ...attempt, status })
+      .select(sql`
+        SELECT ${webhooksTable.userId}, ${attempt.id}, ${webhooksTable.id}, ${attempt.event},
+          ${attempt.body}, ${status}, ${responseCode}, ${attempt.createdAt}, ${attemptedAt}
+        FROM ${webhooksTable}
+        WHERE ${webhooksTable.userId} = ${userId} AND ${webhooksTable.id} = ${attempt.webhookId}
+      `)
       .onConflictDoUpdate({
         target: [webhookDeliveries.userId, webhookDeliveries.id],
         set: { status, responseCode, attemptedAt },
+        setWhere: eq(webhookDeliveries.webhookId, attempt.webhookId),
       })
       .returning(deliveryColumns)
       .all();
-    if (row === undefined) throw new Error("the delivery upsert returned no row");
+    if (row === undefined) return null;
     if (status !== "delivered" || attempt.event !== "answer.posted") return { delivery: row };
 
     const { data } = JSON.parse(attempt.body) as AnswerPosted;
@@ -4714,6 +4858,38 @@ export const listDeliveries = async (
       .all();
   });
 
+const deliveryRows = (db: TenantDb | TenantTx) =>
+  db
+    .select({
+      target: webhookTargetColumns,
+      delivery: webhookDeliveries,
+    })
+    .from(webhookDeliveries)
+    .innerJoin(
+      webhooksTable,
+      and(eq(webhooksTable.userId, webhookDeliveries.userId), eq(webhooksTable.id, webhookDeliveries.webhookId)),
+    );
+
+export const workDeliveryId = (webhookId: string | typeof webhooksTable.id, seq: number) =>
+  sql<string>`'msg_' || ${webhookId} || '_' || CAST(${seq} AS INTEGER)`;
+
+export const workDeliveryBody = (
+  type: WebhookDelivery["event"],
+  createdAt: number,
+  data: (typeof workEvents.$inferSelect)["data"],
+): string => JSON.stringify({ type, timestamp: new Date(createdAt).toISOString(), data });
+
+export const pendingWorkDeliveries = (db: TenantDb, userId: string, seq: number) =>
+  deliveryRows(db)
+    .where(
+      and(
+        eq(webhooksTable.userId, userId),
+        eq(webhookDeliveries.id, workDeliveryId(webhooksTable.id, seq)),
+        eq(webhookDeliveries.status, "pending"),
+      ),
+    )
+    .all();
+
 // What a redelivery sends: the webhook it goes to and the delivery as it was first sent.
 export const deliveryOf = async (
   db: TenantDb,
@@ -4721,19 +4897,10 @@ export const deliveryOf = async (
   webhookId: string,
   deliveryId: string,
   now: number,
-): Promise<{ target: WebhookTarget; delivery: typeof webhookDeliveries.$inferSelect } | null> =>
+): Promise<{ target: WebhookTarget; delivery: Pick<DeliveryAttempt, "event" | "body" | "createdAt"> } | null> =>
   db.transaction((tx) => {
     purgeDeliveries(tx, userId, now);
-    const row = tx
-      .select({
-        target: { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret },
-        delivery: webhookDeliveries,
-      })
-      .from(webhookDeliveries)
-      .innerJoin(
-        webhooksTable,
-        and(eq(webhooksTable.userId, webhookDeliveries.userId), eq(webhooksTable.id, webhookDeliveries.webhookId)),
-      )
+    const row = deliveryRows(tx)
       .where(
         and(
           eq(webhookDeliveries.userId, userId),
@@ -4742,5 +4909,30 @@ export const deliveryOf = async (
         ),
       )
       .get();
-    return row ?? null;
+    if (row !== undefined) return row;
+
+    const prefix = `msg_${webhookId}_`;
+    const seq = Number(deliveryId.slice(prefix.length));
+    if (!Number.isSafeInteger(seq) || seq < 1 || deliveryId !== `${prefix}${seq}`) return null;
+    const stored = tx
+      .select({
+        target: webhookTargetColumns,
+        event: workEvents.type,
+        createdAt: workEvents.createdAt,
+        data: workEvents.data,
+      })
+      .from(webhooksTable)
+      .innerJoin(workEvents, and(eq(workEvents.userId, webhooksTable.userId), eq(workEvents.seq, seq)))
+      .where(
+        and(
+          eq(webhooksTable.userId, userId),
+          eq(webhooksTable.id, webhookId),
+          gte(workEvents.createdAt, webhooksTable.createdAt),
+          webhookSubscribesTo(workEvents.type),
+        ),
+      )
+      .get();
+    if (stored === undefined) return null;
+    const { target, event, createdAt, data } = stored;
+    return { target, delivery: { event, createdAt, body: workDeliveryBody(event, createdAt, data) } };
   });

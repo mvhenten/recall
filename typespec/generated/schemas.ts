@@ -67,6 +67,7 @@ export const SessionSyncSchema = z.object({
     .regex(/^https:\/\/[^/\s?#]+(\/[^\s?#]*)?\/items\/itm_[0-9a-f]{32}$/)
     .max(2048)
     .optional(),
+  providerSessionId: z.string().optional(),
   agentName: z.string().max(500).optional(),
 });
 
@@ -635,7 +636,32 @@ export const WebhookCreateSchema = z.strictObject({
     .string()
     .regex(/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/\S*)?$/)
     .max(2048),
-  events: z.array(z.literal("answer.posted")).min(1).max(1),
+  events: z
+    .array(
+      z.union([
+        z.union([
+          z.literal("item.created"),
+          z.literal("item.assigned"),
+          z.literal("item.edited"),
+          z.literal("item.transitioned"),
+          z.literal("item.placed"),
+          z.literal("item.noted"),
+          z.literal("item.referenced"),
+          z.literal("item.unreferenced"),
+          z.literal("column.changed"),
+          z.literal("project.changed"),
+          z.literal("session.bound"),
+          z.literal("question.asked"),
+          z.literal("reply.posted"),
+          z.literal("item.decided"),
+          z.literal("thread.withdrawn"),
+          z.literal("thread.archived"),
+          z.literal("thread.deleted"),
+        ]),
+        z.literal("answer.posted"),
+      ]),
+    )
+    .min(1),
 });
 
 export const WebhookSchema = z.strictObject({
@@ -644,7 +670,30 @@ export const WebhookSchema = z.strictObject({
     .string()
     .regex(/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/\S*)?$/)
     .max(2048),
-  events: z.array(z.literal("answer.posted")),
+  events: z.array(
+    z.union([
+      z.union([
+        z.literal("item.created"),
+        z.literal("item.assigned"),
+        z.literal("item.edited"),
+        z.literal("item.transitioned"),
+        z.literal("item.placed"),
+        z.literal("item.noted"),
+        z.literal("item.referenced"),
+        z.literal("item.unreferenced"),
+        z.literal("column.changed"),
+        z.literal("project.changed"),
+        z.literal("session.bound"),
+        z.literal("question.asked"),
+        z.literal("reply.posted"),
+        z.literal("item.decided"),
+        z.literal("thread.withdrawn"),
+        z.literal("thread.archived"),
+        z.literal("thread.deleted"),
+      ]),
+      z.literal("answer.posted"),
+    ]),
+  ),
   createdAt: z.int(),
 });
 
@@ -659,8 +708,29 @@ export const WebhookListSchema = z.strictObject({
 
 export const WebhookDeliverySchema = z.strictObject({
   id: z.string(),
-  event: z.literal("answer.posted"),
-  status: z.union([z.literal("delivered"), z.literal("failed")]),
+  event: z.union([
+    z.union([
+      z.literal("item.created"),
+      z.literal("item.assigned"),
+      z.literal("item.edited"),
+      z.literal("item.transitioned"),
+      z.literal("item.placed"),
+      z.literal("item.noted"),
+      z.literal("item.referenced"),
+      z.literal("item.unreferenced"),
+      z.literal("column.changed"),
+      z.literal("project.changed"),
+      z.literal("session.bound"),
+      z.literal("question.asked"),
+      z.literal("reply.posted"),
+      z.literal("item.decided"),
+      z.literal("thread.withdrawn"),
+      z.literal("thread.archived"),
+      z.literal("thread.deleted"),
+    ]),
+    z.literal("answer.posted"),
+  ]),
+  status: z.union([z.literal("pending"), z.literal("delivered"), z.literal("failed")]),
   responseCode: z.union([z.int(), z.null()]),
   attemptedAt: z.int(),
 });
@@ -679,6 +749,82 @@ export const AnswerPostedSchema = z.strictObject({
   type: z.literal("answer.posted"),
   timestamp: z.string().datetime(),
   data: AnswerPostedDataSchema,
+});
+
+export const WorkEventBellDataSchema = z.strictObject({
+  seq: z.int(),
+});
+
+export const WorkEventBellSchema = z.strictObject({
+  type: z.union([
+    z.literal("item.created"),
+    z.literal("item.assigned"),
+    z.literal("item.edited"),
+    z.literal("item.transitioned"),
+    z.literal("item.placed"),
+    z.literal("item.noted"),
+    z.literal("item.referenced"),
+    z.literal("item.unreferenced"),
+    z.literal("column.changed"),
+    z.literal("project.changed"),
+    z.literal("session.bound"),
+    z.literal("question.asked"),
+    z.literal("reply.posted"),
+    z.literal("item.decided"),
+    z.literal("thread.withdrawn"),
+    z.literal("thread.archived"),
+    z.literal("thread.deleted"),
+  ]),
+  timestamp: z.string().datetime(),
+  data: WorkEventBellDataSchema,
+});
+
+export const WorkEventActorSchema = z.strictObject({
+  kind: z.union([z.literal("you"), z.literal("session"), z.literal("chat_agent")]),
+  id: z.string(),
+});
+
+export const WorkEventSessionSchema = z.strictObject({
+  sessionId: z.string(),
+  providerSessionId: z.string().optional(),
+});
+
+export const WorkEventSchema = z.strictObject({
+  seq: z.int(),
+  type: z.union([
+    z.union([
+      z.literal("item.created"),
+      z.literal("item.assigned"),
+      z.literal("item.edited"),
+      z.literal("item.transitioned"),
+      z.literal("item.placed"),
+      z.literal("item.noted"),
+      z.literal("item.referenced"),
+      z.literal("item.unreferenced"),
+      z.literal("column.changed"),
+      z.literal("project.changed"),
+      z.literal("session.bound"),
+      z.literal("question.asked"),
+      z.literal("reply.posted"),
+      z.literal("item.decided"),
+      z.literal("thread.withdrawn"),
+      z.literal("thread.archived"),
+      z.literal("thread.deleted"),
+    ]),
+    z.literal("answer.posted"),
+  ]),
+  actor: WorkEventActorSchema,
+  items: z.array(z.string().regex(/^itm_[0-9a-f]{32}$/)),
+  threads: z.array(z.int().min(1).max(9007199254740991)),
+  projectId: z
+    .string()
+    .regex(/^prj_[0-9a-f]{32}$/)
+    .optional(),
+  sessions: z.array(WorkEventSessionSchema),
+});
+
+export const WorkEventListSchema = z.strictObject({
+  events: z.array(WorkEventSchema),
 });
 
 export const ProblemSchema = z.object({
@@ -1076,6 +1222,7 @@ export const LiveTallySchema = z.object({
 });
 
 export const MeSchema = z.object({
+  accountId: z.string(),
   email: z.string(),
   artifacts: z.boolean(),
   sharing: z.boolean(),

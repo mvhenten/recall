@@ -33,6 +33,30 @@ const account = async (h: Harness): Promise<{ laptop: Client; tower: Client }> =
 };
 
 describe("sessions", () => {
+  it("fills a previously tied session's provider id once, from its tied credential", async () => {
+    const h = await harness();
+    const { laptop, tower } = await account(h);
+    const sessionId = "preexisting";
+    const tie = (id = sessionId) =>
+      tenantRows(
+        laptop.userId,
+        "SELECT provider_session_id FROM work_session_credentials WHERE user_id = ? AND session_id = ?",
+        laptop.userId,
+        id,
+      );
+
+    expect((await laptop.v2.sync(sessionId)).status).toBe(204);
+    expect(await tie()).toEqual([{ provider_session_id: null }]);
+    expect((await tower.v2.sync(sessionId, { providerSessionId: "other-provider" })).status).toBe(204);
+    expect(await tie()).toEqual([{ provider_session_id: null }]);
+    expect((await laptop.v2.sync(sessionId, { providerSessionId: "provider-session" })).status).toBe(204);
+    expect((await laptop.v2.sync(sessionId, { providerSessionId: "replacement" })).status).toBe(204);
+    expect(await tie()).toEqual([{ provider_session_id: "provider-session" }]);
+
+    expect((await laptop.v2.sync("new", { providerSessionId: "new-provider-session" })).status).toBe(204);
+    expect(await tie("new")).toEqual([{ provider_session_id: "new-provider-session" }]);
+  });
+
   it("carries the label a host was given, and leaves the raw host beside it", async () => {
     const h = await harness();
     const userId = `user-${crypto.randomUUID()}`;

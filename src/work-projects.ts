@@ -6,10 +6,11 @@ import { refusal } from "./refusal";
 import { workItems, workProjectItems, workProjects } from "./schema/work";
 import { jsonEach } from "./store";
 import {
-  bumpWorkChangeSeq,
   itemColumn,
   listBoardColumns,
   newId,
+  recordWorkEvent,
+  resolveParty,
   type WorkWrite,
   workAncestry,
   workContent,
@@ -120,11 +121,28 @@ export const createProject = (
     return {
       ok: true,
       value: projectView(project),
-      change: { seq: bumpWorkChangeSeq(tx, userId), items: [], threads: [] },
+      change: recordWorkEvent(
+        tx,
+        userId,
+        {
+          type: "project.changed",
+          actor: resolveParty(tx, caller, input.sessionId),
+          projectId: project.projectId,
+          change: { items: [], threads: [] },
+          sessions: [],
+        },
+        now,
+      ),
     };
   });
 
-export const archiveProject = (db: TenantDb, caller: Caller, projectId: string): WorkWrite<Project> =>
+export const archiveProject = (
+  db: TenantDb,
+  caller: Caller,
+  projectId: string,
+  sessionId: string | undefined,
+  now: number,
+): WorkWrite<Project> =>
   db.transaction((tx) => {
     const { userId } = caller;
     const key = projectKey(userId, projectId);
@@ -146,7 +164,18 @@ export const archiveProject = (db: TenantDb, caller: Caller, projectId: string):
     return {
       ok: true,
       value: projectView(archived),
-      change: { seq: bumpWorkChangeSeq(tx, userId), items, threads: [] },
+      change: recordWorkEvent(
+        tx,
+        userId,
+        {
+          type: "project.changed",
+          actor: resolveParty(tx, caller, sessionId),
+          projectId,
+          change: { items, threads: [] },
+          sessions: [],
+        },
+        now,
+      ),
     };
   });
 
@@ -168,7 +197,7 @@ export const editProjectItems = (
   db: TenantDb,
   caller: Caller,
   projectId: string,
-  edit: MembershipEdit,
+  edit: MembershipEdit & components["schemas"]["WorkWriteContext"],
   now: number,
 ): WorkWrite<ProjectLane> =>
   db.transaction((tx) => {
@@ -220,5 +249,20 @@ export const editProjectItems = (
     const value = laneOf(tx, project, now);
     if (editedIds.length === 0) return { ok: true, value, change: null };
     const items = contentOf(tx, userId, editedIds);
-    return { ok: true, value, change: { seq: bumpWorkChangeSeq(tx, userId), items, threads: [] } };
+    return {
+      ok: true,
+      value,
+      change: recordWorkEvent(
+        tx,
+        userId,
+        {
+          type: "project.changed",
+          actor: resolveParty(tx, caller, edit.sessionId),
+          projectId,
+          change: { items, threads: [] },
+          sessions: [],
+        },
+        now,
+      ),
+    };
   });

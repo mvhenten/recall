@@ -12,6 +12,7 @@ import tenant0011 from "../migrations/tenant/0011_session_seen.sql";
 import tenant0012 from "../migrations/tenant/0012_session_chunks_by_time.sql";
 import tenant0013 from "../migrations/tenant/0013_work_no_dates.sql";
 import tenant0014 from "../migrations/tenant/0014_item_uris.sql";
+import tenant0015 from "../migrations/tenant/0015_work_events.sql";
 import type { Migration } from "./durable-migrate";
 
 // What `migrateDurableObject` applies, in order. A tenant migration runs from here and not from
@@ -32,4 +33,5 @@ export const TENANT_MIGRATIONS: readonly Migration[] = [
   { name: "0012_session_chunks_by_time", sql: tenant0012 },
   { name: "0013_work_no_dates", sql: tenant0013 },
   { name: "0014_item_uris", sql: tenant0014 },
+  { name: "0015_work_events", sql: tenant0015 },
 ];

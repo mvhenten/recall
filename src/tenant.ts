@@ -217,6 +217,7 @@ export class Tenant extends DurableObject<Env> {
       embedder: { embed: (texts: string[]): Promise<Float32Array[]> => call.embed(texts) },
       artifacts: call.artifacts === null || bucket === undefined ? null : { ...call.artifacts, bucket },
       now: (): number => call.now,
+      waitUntil: (promise) => this.ctx.waitUntil(promise),
     });
   }
 }

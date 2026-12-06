@@ -140,6 +140,9 @@
         "spineItem": {
           "$ref": "ItemUri.json"
         },
+        "providerSessionId": {
+          "type": "string"
+        },
         "agentName": {
           "$ref": "SessionText.json"
         }
@@ -2322,8 +2325,7 @@
           "items": {
             "$ref": "WebhookEvent.json"
           },
-          "minItems": 1,
-          "maxItems": 1
+          "minItems": 1
         }
       },
       "required": ["url", "events"],
@@ -2342,11 +2344,88 @@
       "$id": "WebhookEvent.json",
       "anyOf": [
         {
+          "$ref": "WorkEventBellType.json"
+        },
+        {
           "type": "string",
           "const": "answer.posted"
         }
       ],
-      "description": "What a webhook is told of. An answer is a reply to an inbox question."
+      "description": "What a webhook is told of."
+    },
+    "WorkEventBellType": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WorkEventBellType.json",
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "item.created"
+        },
+        {
+          "type": "string",
+          "const": "item.assigned"
+        },
+        {
+          "type": "string",
+          "const": "item.edited"
+        },
+        {
+          "type": "string",
+          "const": "item.transitioned"
+        },
+        {
+          "type": "string",
+          "const": "item.placed"
+        },
+        {
+          "type": "string",
+          "const": "item.noted"
+        },
+        {
+          "type": "string",
+          "const": "item.referenced"
+        },
+        {
+          "type": "string",
+          "const": "item.unreferenced"
+        },
+        {
+          "type": "string",
+          "const": "column.changed"
+        },
+        {
+          "type": "string",
+          "const": "project.changed"
+        },
+        {
+          "type": "string",
+          "const": "session.bound"
+        },
+        {
+          "type": "string",
+          "const": "question.asked"
+        },
+        {
+          "type": "string",
+          "const": "reply.posted"
+        },
+        {
+          "type": "string",
+          "const": "item.decided"
+        },
+        {
+          "type": "string",
+          "const": "thread.withdrawn"
+        },
+        {
+          "type": "string",
+          "const": "thread.archived"
+        },
+        {
+          "type": "string",
+          "const": "thread.deleted"
+        }
+      ]
     },
     "Webhook": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2426,6 +2505,10 @@
           "anyOf": [
             {
               "type": "string",
+              "const": "pending"
+            },
+            {
+              "type": "string",
               "const": "delivered"
             },
             {
@@ -2449,7 +2532,7 @@
         },
         "attemptedAt": {
           "type": "integer",
-          "description": "Epoch milliseconds of the latest attempt."
+          "description": "Epoch milliseconds of the latest attempt, or of creation while pending."
         }
       },
       "required": ["id", "event", "status", "responseCode", "attemptedAt"],
@@ -2511,6 +2594,140 @@
       },
       "required": ["type", "timestamp", "data"],
       "description": "The body of an answer.posted delivery, in the Standard Webhooks shape. Each delivery carries the webhook-id, webhook-timestamp and webhook-signature headers.",
+      "additionalProperties": false
+    },
+    "WorkEventBellData": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WorkEventBellData.json",
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": ["seq"],
+      "additionalProperties": false
+    },
+    "WorkEventBell": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WorkEventBell.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "WorkEventBellType.json"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "data": {
+          "$ref": "WorkEventBellData.json"
+        }
+      },
+      "required": ["type", "timestamp", "data"],
+      "additionalProperties": false
+    },
+    "WorkEventActor": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WorkEventActor.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "you"
+            },
+            {
+              "type": "string",
+              "const": "session"
+            },
+            {
+              "type": "string",
+              "const": "chat_agent"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "id"],
+      "additionalProperties": false
+    },
+    "WorkEventSession": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WorkEventSession.json",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "providerSessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["sessionId"],
+      "additionalProperties": false
+    },
+    "WorkEvent": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WorkEvent.json",
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer"
+        },
+        "type": {
+          "$ref": "WebhookEvent.json"
+        },
+        "actor": {
+          "$ref": "WorkEventActor.json"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "ItemId.json"
+          }
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxId.json"
+          }
+        },
+        "projectId": {
+          "$ref": "ProjectId.json"
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "WorkEventSession.json"
+          }
+        }
+      },
+      "required": ["seq", "type", "actor", "items", "threads", "sessions"],
+      "additionalProperties": false
+    },
+    "ProjectId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ProjectId.json",
+      "type": "string",
+      "pattern": "^prj_[0-9a-f]{32}$"
+    },
+    "WorkEventList": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WorkEventList.json",
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "WorkEvent.json"
+          }
+        }
+      },
+      "required": ["events"],
       "additionalProperties": false
     },
     "Problem": {
@@ -4022,6 +4239,9 @@
       "$id": "Me.json",
       "type": "object",
       "properties": {
+        "accountId": {
+          "type": "string"
+        },
         "email": {
           "type": "string",
           "description": "The signed-in email, or the account's first address for a token."
@@ -4038,7 +4258,7 @@
           "$ref": "LiveTally.json"
         }
       },
-      "required": ["email", "artifacts", "sharing", "live"],
+      "required": ["accountId", "email", "artifacts", "sharing", "live"],
       "description": "Who is signed in, what this deployment serves, and the line on now every dashboard page carries."
     },
     "LabelEntry": {
@@ -5166,12 +5386,6 @@
       },
       "required": ["kind", "projectId", "name", "state"],
       "additionalProperties": false
-    },
-    "ProjectId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ProjectId.json",
-      "type": "string",
-      "pattern": "^prj_[0-9a-f]{32}$"
     },
     "ProjectState": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

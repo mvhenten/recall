@@ -4,13 +4,17 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { type TenantDb, tenantStoreOf } from "../src/db";
 import { type HistoryInput, PEEK_HISTORY } from "../src/model";
-import { labels } from "../src/schema/tenant";
+import { labels, webhookDeliveries, webhooks } from "../src/schema/tenant";
+import { workEvents, workOwners, workSessionBindings, workSessionCredentials } from "../src/schema/work";
 import {
   chunkMatches,
   createArtifact,
+  decideInboxQuestion,
+  deleteThreads,
   endSession,
   getMemory,
   listPeeks,
+  postInbox,
   purgeInbox,
   putSession,
   requestPeek,
@@ -23,6 +27,7 @@ import {
   writePeek,
 } from "../src/store";
 import { TENANT_MIGRATIONS } from "../src/tenant-migrations";
+import { createItem, recordWorkEvent, resolveParty, writeNote } from "../src/work";
 import { tenantRows } from "./harness";
 
 const storeOf = (userId: string) => env.TENANT.get(env.TENANT.idFromName(userId));
@@ -262,6 +267,85 @@ describe("the tenant store", () => {
     expect(await tenantRows(userId, "SELECT value FROM labels")).toEqual([{ value: "a" }]);
   });
 
+  it("records one note event and one pending delivery per subscribing webhook", async () => {
+    const userId = "work-event-note";
+    const writer = caller(userId);
+    const key = { userId, itemId: "itm_0123456789abcdef0123456789abcdef" };
+    await inStore(userId, async (db) => {
+      db.insert(workSessionCredentials)
+        .values(
+          ["writer", "owner"].map((sessionId) => ({
+            userId,
+            sessionId,
+            viaKind: writer.via.kind,
+            credentialId: writer.deviceId,
+            providerSessionId: `provider-${sessionId}`,
+          })),
+        )
+        .run();
+      db.insert(workSessionBindings)
+        .values([
+          { ...key, sessionId: "writer", outcome: "Bound", boundAt: NOW },
+          { ...key, sessionId: "owner", outcome: "Owner", boundAt: NOW },
+          { ...key, sessionId: "bound", outcome: "Bound", boundAt: NOW },
+          { ...key, sessionId: "unbound", outcome: "Done", boundAt: NOW },
+        ])
+        .run();
+      db.insert(workOwners)
+        .values({ ...key, partyKind: "session", partyId: "owner" })
+        .run();
+      db.insert(webhooks)
+        .values(
+          [
+            { id: "whk_first", events: '["item.noted"]' },
+            { id: "whk_second", events: '["item.created","item.noted"]' },
+            { id: "whk_other", events: '["item.created"]' },
+          ].map((hook) => ({ ...hook, userId, url: "https://hooks.example.com", secret: "unused", createdAt: NOW })),
+        )
+        .run();
+
+      const change = db.transaction((tx) => {
+        const actor = resolveParty(tx, writer, "writer");
+        writeNote(tx, key, { party: actor }, { kind: "Supervisor", text: "The note" }, NOW);
+        return recordWorkEvent(
+          tx,
+          userId,
+          { type: "item.noted", actor, change: { items: [key.itemId], threads: [] }, sessions: [] },
+          NOW,
+        );
+      });
+
+      expect(change).toEqual({ seq: 1, items: [key.itemId], threads: [] });
+      expect(db.select().from(workEvents).all()).toEqual([
+        {
+          ...change,
+          userId,
+          type: "item.noted",
+          actorKind: "session",
+          actorId: "writer",
+          projectId: null,
+          data: { seq: 1 },
+          sessions: [{ sessionId: "bound" }, { sessionId: "owner", providerSessionId: "provider-owner" }],
+          createdAt: NOW,
+        },
+      ]);
+      const deliveries = db.select().from(webhookDeliveries).orderBy(webhookDeliveries.id).all();
+      expect(deliveries).toEqual(
+        ["whk_first", "whk_second"].map((webhookId) => ({
+          userId,
+          webhookId,
+          id: `msg_${webhookId}_1`,
+          event: "item.noted",
+          status: "pending",
+          responseCode: null,
+          body: JSON.stringify({ type: "item.noted", timestamp: new Date(NOW).toISOString(), data: { seq: 1 } }),
+          createdAt: NOW,
+          attemptedAt: NOW,
+        })),
+      );
+    });
+  });
+
   it("ranks a history search the way bm25 ranks it", async () => {
     const userId = `user-${crypto.randomUUID()}`;
     for (const [sessionId, first, latest, subject, agent] of CORPUS) {
@@ -357,6 +441,92 @@ describe("the user inbox", () => {
     if (!result.ok) throw new Error(result.error);
     return result.value;
   };
+
+  it("routes a reply to an answer to the nearest question's asker and session target", async () => {
+    const userId = "work-event-reply";
+    const author = caller(userId);
+    await inStore(userId, async (db) => {
+      const send = async (input: Record<string, unknown>) =>
+        value(await postInbox(db, author, { ...post, ...input }, NOW));
+      const item = value(createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW));
+      const outer = await send({});
+      const question = await send({
+        kind: "question",
+        reply_to: outer.message.id,
+        about: item.itemId,
+        session_id: "asker",
+        target: { kind: "Session", sessionId: "target" },
+      });
+      const answer = await send({ reply_to: question.message.id, as: "answer" });
+      await send({ reply_to: answer.message.id });
+
+      const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
+      const change = { items: [item.itemId], threads: [question.message.id] };
+      expect(events.map(({ type, items, threads, sessions }) => ({ type, items, threads, sessions }))).toEqual([
+        { type: "item.created", items: change.items, threads: [], sessions: [] },
+        { type: "question.asked", ...change, sessions: [{ sessionId: "target" }] },
+        { type: "answer.posted", ...change, sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
+        { type: "reply.posted", ...change, sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
+      ]);
+    });
+  });
+
+  it("records one event for a decision with or without a wake", async () => {
+    const userId = "work-event-decision";
+    const author = caller(userId);
+    await inStore(userId, async (db) => {
+      const item = value(createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW));
+      for (const session_id of [undefined, "asker"]) {
+        const { message } = value(
+          await postInbox(db, author, { ...post, kind: "question", about: item.itemId, session_id }, NOW),
+        );
+        const { decision } = value(decideInboxQuestion(db, author, message.id, { text: "Approved" }, "", NOW));
+        const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
+        expect(events.at(-1)?.data).toEqual(
+          session_id === undefined
+            ? { seq: events.length }
+            : { sessionId: session_id, questionId: message.id, answerId: decision.answerId },
+        );
+      }
+      const events = db.select({ type: workEvents.type }).from(workEvents).orderBy(workEvents.seq).all();
+      expect(events.map(({ type }) => type)).toEqual([
+        "item.created",
+        "question.asked",
+        "item.decided",
+        "question.asked",
+        "answer.posted",
+      ]);
+    });
+  });
+
+  it("routes deletion of a closed question without an item to its asker and session target", async () => {
+    const userId = "work-event-delete";
+    const author = caller(userId);
+    await inStore(userId, async (db) => {
+      const { message } = value(
+        await postInbox(
+          db,
+          author,
+          {
+            ...post,
+            kind: "question",
+            session_id: "asker",
+            target: { kind: "Session", sessionId: "target" },
+          },
+          NOW,
+        ),
+      );
+      value(await postInbox(db, author, { ...post, reply_to: message.id, as: "answer" }, NOW));
+      value(deleteThreads(db, author, { ids: [message.id] }, NOW));
+      const events = db.select().from(workEvents).where(eq(workEvents.type, "thread.deleted")).all();
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        items: [],
+        threads: [message.id],
+        sessions: [{ sessionId: "asker" }, { sessionId: "target" }],
+      });
+    });
+  });
 
   it("orders pages, shares acknowledgements, and keeps newer messages unread", async () => {
     const userId = crypto.randomUUID();

@@ -1043,6 +1043,7 @@ mod tests {
                 host: "laptop".to_string(),
                 repo: "repo:github.com/mvhenten/recall".to_string(),
                 spine_item: None,
+                provider_session_id: None,
                 agent_name: None,
                 branch: "work".to_string(),
                 commit: "feat(sessions): list every host's sessions".to_string(),
