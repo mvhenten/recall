@@ -140,7 +140,7 @@ export const workReferences = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.referenceId] }),
     unique().on(table.userId, table.itemId, table.type, table.targetId),
-    index("work_references_by_target").on(table.userId, table.type, table.targetId),
+    index("work_references_by_target").on(table.userId, table.type, table.targetId, table.itemId),
   ],
 );
 

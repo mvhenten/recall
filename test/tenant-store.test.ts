@@ -235,7 +235,7 @@ describe("the tenant store", () => {
         expect(card.blockedBy).toEqual({ count: 0, first: null });
       }
       expect(plan.join("\n")).toMatch(
-        /SEARCH r USING INDEX work_references_by_target \(user_id=\? AND type=\? AND target_id=\?\)/,
+        /SEARCH r USING COVERING INDEX work_references_by_target \(user_id=\? AND type=\? AND target_id=\?\)/,
       );
       expect(plan.join("\n")).not.toMatch(/\bSCAN (?:r|work_references)\b/);
 

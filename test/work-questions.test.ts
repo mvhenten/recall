@@ -150,6 +150,8 @@ describe("item questions", () => {
         const { questionId } = question;
         const path = `/work/items/${itemId}/questions/${questionId}/answer`;
         const text = "Publish it";
+        const malformed = await request("PUT", `/work/items/${itemId}/questions/${questionId}e0/answer`, { text });
+        expect(malformed.status).toBe(mount === "/v2" ? 400 : 404);
         const response = await request("PUT", path, { text });
         expect(response.status).toBe(200);
         const answered: ItemQuestion = await response.json();

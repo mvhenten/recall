@@ -3636,6 +3636,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (subresource === "questions" && rawEntryId !== undefined) {
       if (action !== "answer" && action !== "withdraw") return error(404, "not found");
       if (method !== (action === "answer" ? "PUT" : "POST")) return error(405, "method not allowed");
+      if (!/^\d+$/.test(rawEntryId)) return error(400, "questionId must contain only digits");
       const id = parseInboxThread({ id: Number(rawEntryId) });
       if (!id.ok) return inboxResponse(id);
       const scope = { questionId: id.value, itemId: itemId.data, now: deps.now() };
