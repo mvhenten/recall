@@ -33,7 +33,11 @@ export const states = {
   DoneDropped: { label: "Dropped", color: "--pm-state-dropped" },
 };
 
-export const referenceState = (state: Schemas["TargetState"]): string | undefined => {
+export const referenceKindLabel = (kind: Schemas["UrlPick"]["kind"]) =>
+  kind === "PullRequest" ? "Pull request" : kind;
+
+export const referenceBadge = ({ reference: { target }, state }: Schemas["ReferenceView"]): string | undefined => {
+  if (target.target === "Issue" || target.target === "PullRequest") return referenceKindLabel(target.target);
   switch (state.kind) {
     case "Unknown":
       return "Unknown";
@@ -43,9 +47,6 @@ export const referenceState = (state: Schemas["TargetState"]): string | undefine
       return `Version ${state.version} · ${plural(state.openComments, "open comment", "open comments")}`;
     case "File":
       return "File";
-    case "Issue":
-    case "PullRequest":
-      return undefined;
   }
 };
 
