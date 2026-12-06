@@ -3686,28 +3686,35 @@ type InboxThreadChange = Pick<InboxRow, "id" | "aboutItemId">;
 
 const openInboxQuestion = sql`kind = 'question' AND answer_id = 0 AND withdrawn_at = 0`;
 
-const closedInboxRoots = (userId: string): SQL => sql`
-  SELECT root.id, root.expires_at FROM inbox_messages AS root
-  WHERE root.user_id = ${userId}
-    AND NOT (${openInboxQuestion})
-    AND NOT EXISTS (
-      SELECT 1 FROM inbox_messages AS parent
-      WHERE parent.user_id = root.user_id AND parent.id = root.reply_to
-    )`;
-
-// Every retained reply follows its root, including replies to other replies.
-const inboxTree = (userId: string, roots: SQL): SQL => sql`
-  WITH RECURSIVE tree(root_id, id) AS (
-    SELECT id, id FROM (${roots})
+// Find each question's root, then collect all its descendants. Ordinary messages
+// outside those threads keep their individual deadlines and eviction order.
+const inboxThreads = (userId: string): SQL => sql`
+  WITH RECURSIVE ancestors(id, reply_to) AS (
+    SELECT id, reply_to FROM inbox_messages WHERE user_id = ${userId} AND kind = 'question'
+    UNION
+    SELECT parent.id, parent.reply_to FROM ancestors
+    JOIN inbox_messages AS parent ON parent.user_id = ${userId} AND parent.id = ancestors.reply_to
+  ),
+  tree(root_id, id) AS (
+    SELECT id, id FROM ancestors WHERE NOT EXISTS (
+      SELECT 1 FROM inbox_messages AS parent WHERE parent.user_id = ${userId} AND parent.id = ancestors.reply_to
+    )
     UNION ALL
     SELECT tree.root_id, reply.id FROM tree
     JOIN inbox_messages AS reply ON reply.user_id = ${userId} AND reply.reply_to = tree.id
+  ),
+  members(root_id, id) AS (
+    SELECT root_id, id FROM tree
+    UNION ALL
+    SELECT message.id, message.id FROM inbox_messages AS message
+    WHERE message.user_id = ${userId} AND NOT EXISTS (SELECT 1 FROM tree WHERE tree.id = message.id)
   )`;
 
 const removeInboxRoots = (tx: TenantTx, userId: string, roots: SQL): InboxThreadChange[] => {
   const removed = tx.all<InboxThreadChange & Pick<InboxRow, "kind">>(sql`
-    ${inboxTree(userId, roots)}
-    DELETE FROM inbox_messages WHERE user_id = ${userId} AND id IN (SELECT id FROM tree)
+    ${inboxThreads(userId)}
+    DELETE FROM inbox_messages
+    WHERE user_id = ${userId} AND id IN (SELECT id FROM members WHERE root_id IN (${roots}))
     RETURNING id, kind, about_item_id AS aboutItemId
   `);
   const questions = removed.filter((row) => row.kind === "question");
@@ -3725,7 +3732,13 @@ const removeInboxRoots = (tx: TenantTx, userId: string, roots: SQL): InboxThread
 };
 
 const purgeInbox = (tx: TenantTx, userId: string, now: number): InboxThreadChange[] =>
-  removeInboxRoots(tx, userId, sql`SELECT id FROM (${closedInboxRoots(userId)}) WHERE expires_at <= ${now}`);
+  removeInboxRoots(
+    tx,
+    userId,
+    sql`
+    SELECT id FROM inbox_messages WHERE user_id = ${userId} AND expires_at <= ${now} AND NOT (${openInboxQuestion})
+  `,
+  );
 
 const admitInboxPost = (
   tx: TenantTx,
@@ -3743,12 +3756,13 @@ const admitInboxPost = (
   if (needed <= 0) return [];
 
   const readRoots = tx.all<{ id: number; slots: number }>(sql`
-    ${inboxTree(userId, closedInboxRoots(userId))}
-    SELECT tree.root_id AS id, count(*) + count(*) FILTER (WHERE ${openInboxQuestion}) AS slots
-    FROM tree JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = tree.id
-    GROUP BY tree.root_id
+    ${inboxThreads(userId)}
+    SELECT members.root_id AS id, count(*) + count(*) FILTER (WHERE ${openInboxQuestion}) AS slots
+    FROM members JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = members.id
+    WHERE members.root_id IN (SELECT id FROM inbox_messages WHERE user_id = ${userId} AND NOT (${openInboxQuestion}))
+    GROUP BY members.root_id
     HAVING count(message.read_at) = count(*) AND count(*) FILTER (WHERE message.id = ${parentId ?? null}) = 0
-    ORDER BY tree.root_id
+    ORDER BY members.root_id
   `);
   const evicted: number[] = [];
   for (const root of readRoots) {
