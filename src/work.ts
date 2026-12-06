@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, max } from "drizzle-orm";
+import { and, eq, getTableColumns, max, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { components } from "../typespec/generated/paths";
 import type { TenantDb, TenantTx } from "./db";
@@ -6,6 +6,7 @@ import type { Caller } from "./device";
 import { SESSION_TTL_MS } from "./model";
 import { sessions } from "./schema/tenant";
 import {
+  workChangeSeq,
   workDriverSeat,
   workEpicReviews,
   workForemen,
@@ -67,6 +68,14 @@ export const checkDriver = (
   return { ok: false, status: 403, error: `Driver action: the Driver seat is held by ${holder}` };
 };
 
+export const bumpWorkChangeSeq = (tx: TenantTx, userId: string): number =>
+  tx
+    .insert(workChangeSeq)
+    .values({ userId, seq: 1 })
+    .onConflictDoUpdate({ target: workChangeSeq.userId, set: { seq: sql`${workChangeSeq.seq} + 1` } })
+    .returning({ seq: workChangeSeq.seq })
+    .get().seq;
+
 type Item = components["schemas"]["Item"];
 type ItemState = components["schemas"]["ItemState"];
 type CreateItemRequest = components["schemas"]["CreateItemRequest"];
@@ -75,7 +84,7 @@ type ItemTransition = components["schemas"]["ItemTransition"];
 type ItemAssignment = components["schemas"]["ItemAssignment"];
 
 type WorkRefusal = { ok: false; status: 400 | 403 | 404 | 409; error: string };
-export type ItemWrite = { ok: true; item: Item } | WorkRefusal;
+export type ItemWrite = { ok: true; item: Item; seq: number | null } | WorkRefusal;
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -201,7 +210,7 @@ const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, en
 const writtenItem = (tx: TenantTx, key: ItemKey, now: number): ItemWrite => {
   const row = readItem(tx, key);
   if (row === undefined) throw new Error(`item ${key.itemId} vanished inside its write`);
-  return { ok: true, item: itemView(row, now) };
+  return { ok: true, item: itemView(row, now), seq: bumpWorkChangeSeq(tx, key.userId) };
 };
 
 const newItemId = (): string => {
@@ -372,7 +381,7 @@ export const patchItem = (db: TenantDb, caller: Caller, itemId: string, patch: I
         tx.update(workEpicReviews).set({ reviewAt }).where(forItem(workEpicReviews, key)).run();
     }
 
-    if (edits.length === 0) return { ok: true, item: itemView(item, now) };
+    if (edits.length === 0) return { ok: true, item: itemView(item, now), seq: null };
     tx.update(workItems)
       .set({ title: patch.title, statement, itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))

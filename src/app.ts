@@ -89,6 +89,7 @@ import {
   type Outcome,
   type Sender,
   type SendInput,
+  SOCKET_PROTOCOL_HEADER,
 } from "./mailbox";
 import { render } from "./markdown";
 import {
@@ -466,6 +467,8 @@ interface WorkerEnv extends Omit<AppEnv, "DB"> {
 
 const workerEnv = (env: AppEnv): WorkerEnv => ({ ...env, DB: accountStoreOf(env.DB) });
 
+type PublishWorkChanged = (change: Parameters<Mailbox["publishWorkChanged"]>[0]) => Promise<void>;
+
 // What the tenant half reads. `DB` is this account's own store and nobody else's; `ACCOUNT` is the
 // account store, which holds the rows a request reads before it knows whose it is — the
 // invitations, the devices, the claim on an artifact name and the shares on it. The copy that
@@ -475,6 +478,7 @@ export interface TenantEnv {
   ACCOUNT: AccountDb;
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TRANSCRIPTS: R2Bucket;
+  publishWorkChanged?: PublishWorkChanged;
 }
 
 // What crosses to a tenant object on every call. The clock is the one the Worker read, so one
@@ -483,6 +487,7 @@ export interface TenantEnv {
 export interface TenantCall {
   now: number;
   embed(texts: string[]): Promise<Float32Array[]>;
+  publishWorkChanged?: PublishWorkChanged;
   artifacts: { hostname: string; dashboard: string; sharing: boolean } | null;
 }
 
@@ -583,6 +588,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/sessions\/[^/]+(\/(usage|manifest|reach|transcript))?$/,
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
+  /^GET \/v2\/work\/events$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
@@ -3166,14 +3172,21 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
   const workItems = async (
     request: Request,
-    db: TenantDb,
+    env: TenantEnv,
     caller: Caller,
     path: readonly string[],
   ): Promise<Response> => {
     const [rawItemId, subresource] = path;
     const { method } = request;
-    const answer = (write: ItemWrite, status = 200): Response =>
-      write.ok ? json(write.item, status) : error(write.status, write.error);
+    const { DB: db, publishWorkChanged } = env;
+    if (publishWorkChanged === undefined) throw new Error("work item writes require a WorkChanged publisher");
+    const answer = async (write: ItemWrite, status = 200): Promise<Response> => {
+      if (!write.ok) return error(write.status, write.error);
+      if (write.seq !== null) {
+        await publishWorkChanged({ seq: write.seq, items: [write.item.itemId], threads: [] });
+      }
+      return json(write.item, status);
+    };
     if (rawItemId === undefined) {
       if (method !== "POST") return error(405, "method not allowed");
       const input = CreateItemRequestSchema.safeParse(await readJson(request));
@@ -3214,7 +3227,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
-    if (collection === "work" && rawName === "items") return workItems(request, db, caller, rest);
+    if (collection === "work" && rawName === "items") return workItems(request, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
@@ -3367,16 +3380,13 @@ export const createApp = (deps: Deps): App => {
     return grantError(outcome.error, GRANT_ERRORS[outcome.error]);
   };
 
-  const listen = (request: Request, env: WorkerEnv, caller: Caller): Promise<Response> => {
-    const upgrade = new Request(request.url, {
-      headers: {
-        upgrade: "websocket",
-        [DEVICE_HEADER]: caller.deviceId,
-        [ORDERS_HEADER]: request.headers.get(ORDERS_HEADER) ?? "",
-      },
-    });
-    return mailboxFor(env, caller.userId).fetch(upgrade);
-  };
+  const listen = (
+    request: Request,
+    env: WorkerEnv,
+    userId: string,
+    headers: Record<string, string>,
+  ): Promise<Response> =>
+    mailboxFor(env, userId).fetch(new Request(request.url, { headers: { upgrade: "websocket", ...headers } }));
 
   const approver = async (
     request: Request,
@@ -3968,7 +3978,7 @@ export const createApp = (deps: Deps): App => {
                 request.signal,
                 deps.now,
               )
-            : tenant.tool(made, caller, handed()),
+            : tenant.tool(made, caller, handed(workPublisher(env, caller.userId))),
       );
     });
     return withHeaders(answered, corsHeaders(request));
@@ -3990,12 +4000,18 @@ export const createApp = (deps: Deps): App => {
     now: deps.now,
   });
 
+  const workPublisher =
+    (env: WorkerEnv, userId: string): PublishWorkChanged =>
+    (change) =>
+      mailboxFor(env, userId).publishWorkChanged(change);
+
   // What a tenant object is handed on every call: the clock the Worker read, the embedder it was
   // built with, and the artifact surface of this deployment. They are built once, here, so the
   // object has nothing of its own to construct and nothing to disagree with the Worker about.
-  const handed = (): TenantCall => ({
+  const handed = (publishWorkChanged?: PublishWorkChanged): TenantCall => ({
     now: deps.now(),
     embed: (texts: string[]): Promise<Float32Array[]> => deps.embedder.embed(texts),
+    publishWorkChanged,
     artifacts:
       deps.artifactHost === null
         ? null
@@ -4074,12 +4090,16 @@ export const createApp = (deps: Deps): App => {
       if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
         return error(426, "/v2/messages/listen only answers a WebSocket upgrade; send Upgrade: websocket");
       }
-      return listen(request, env, caller);
+      return listen(request, env, caller.userId, {
+        [DEVICE_HEADER]: caller.deviceId,
+        [ORDERS_HEADER]: request.headers.get(ORDERS_HEADER) ?? "",
+      });
     }
     if (collection === "artifacts") {
       return account.artifacts(request, url, env.DB, artifactStoreFor(env), caller, rawName, rest);
     }
-    return tenantOf(env, caller.userId).api(request, caller, handed());
+    const publish = collection === "work" ? workPublisher(env, caller.userId) : undefined;
+    return tenantOf(env, caller.userId).api(request, caller, handed(publish));
   };
 
   // The dashboard app calling the API under the dashboard's Access application, which proves the
@@ -4093,6 +4113,7 @@ export const createApp = (deps: Deps): App => {
   // changes something must also name this origin.
   const dashboardApi = async (request: Request, url: URL, env: WorkerEnv): Promise<Response> => {
     const path = url.pathname.slice(DASHBOARD_API_PATH.length);
+    const workEvents = path === "/v2/work/events";
     if (!DASHBOARD_OPERATIONS.some((operation) => operation.test(`${request.method} ${path}`))) {
       return error(404, "the dashboard calls no such operation");
     }
@@ -4102,6 +4123,24 @@ export const createApp = (deps: Deps): App => {
     const userId = await invited(env.DB, email, refuse);
     if (userId instanceof Response) return userId;
     const cookie = readCookie(request.headers.get("cookie"), CSRF_COOKIE) ?? "";
+    if (workEvents) {
+      if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
+        return error(426, "/v2/work/events only answers a WebSocket upgrade; send Upgrade: websocket");
+      }
+      const protocol = `${CSRF_META}.${cookie}`;
+      const offered = (request.headers.get(SOCKET_PROTOCOL_HEADER) ?? "").split(",");
+      if (
+        request.headers.get("origin") !== url.origin ||
+        !TOKEN_PATTERN.test(cookie) ||
+        !offered.some((value) => sameSecret(protocol, value.trim()))
+      ) {
+        return error(
+          403,
+          "the work socket requires this origin and a recall-csrf subprotocol matching the dashboard's",
+        );
+      }
+      return listen(request, env, userId, { [SOCKET_PROTOCOL_HEADER]: protocol });
+    }
     const token = request.headers.get(CSRF_HEADER) ?? "";
     const reading = request.method === "GET" || request.method === "HEAD";
     if (

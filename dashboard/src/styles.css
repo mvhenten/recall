@@ -1,8 +1,9 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
 
-/* recall's palette, as the approved mock draws it, and a "refresh" layer that turns any of its
-   colours into a pastel tint with deep text over it. The theme module writes data-theme on <html>,
-   resolving "system" itself, so dark mode is this one rule. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   color-scheme: light;
   --bg: #f5f6f8;
@@ -36,10 +37,53 @@
   --t-project: #157a62;
   --t-reference: #7a56c9;
   --t-feedback: #b4541f;
-  --tint: 15%;
-  --deep: 78%;
+  --chart-1: #2866b1;
+  --chart-2: #a74720;
+  --chart-3: #087858;
+  --chart-4: #8d6308;
+  --chart-5: #14735f;
+  --chart-6: #a33a68;
+  --chart-7: #7047a8;
+  --chart-8: #287381;
+  --primary: color-mix(in srgb, var(--accent) 78%, var(--ink));
+  --pm-state-open: var(--primary);
+  --pm-state-blocked: var(--warn);
+  --pm-state-met: var(--good);
+  --pm-state-dropped: var(--dim);
+  --pm-state-stalled: var(--bad);
+  --pm-lane-1: var(--chart-1);
+  --pm-lane-2: var(--chart-2);
+  --pm-lane-3: var(--chart-3);
+  --pm-lane-4: var(--chart-4);
+  --pm-lane-5: var(--chart-5);
+  --pm-lane-6: var(--chart-6);
+  --pm-lane-7: var(--chart-7);
+  --pm-lane-8: var(--chart-8);
+  --pm-kind-epic: var(--chart-7);
+  --pm-kind-story: var(--chart-1);
+  --pm-kind-task: var(--chart-3);
+  --pm-col-todo: var(--dim);
+  --pm-col-planned: var(--chart-1);
+  --pm-col-progress: var(--chart-4);
+  --pm-col-review: var(--chart-2);
+  --pm-col-done: var(--good);
+  --pm-col-extra-1: var(--chart-3);
+  --pm-col-extra-2: var(--chart-5);
+  --pm-col-extra-3: var(--chart-6);
+  --pm-col-extra-4: var(--chart-7);
+  --pm-col-extra-5: var(--chart-8);
+  --pm-tint: 15%;
+  --pm-tint-soft: 6%;
+  --pm-deep: 78%;
+  --pm-radius: 18px;
+  --pm-radius-sm: 12px;
+  --pm-wash:
+    radial-gradient(1100px 520px at 8% -8%, color-mix(in srgb, var(--chart-1) 20%, transparent), transparent 70%),
+    radial-gradient(900px 480px at 96% -4%, color-mix(in srgb, var(--chart-7) 13%, transparent), transparent 70%),
+    radial-gradient(800px 600px at 60% 110%, color-mix(in srgb, var(--chart-3) 8%, transparent), transparent 70%),
+    var(--bg);
 }
-:root[data-theme="dark"] {
+:root.dark {
   color-scheme: dark;
   --bg: #111318;
   --surface: #1a1d24;
@@ -72,25 +116,49 @@
   --t-project: #45c0a0;
   --t-reference: #a98ff0;
   --t-feedback: #e08a4e;
-  --tint: 17%;
-  --deep: 62%;
+  --primary: color-mix(in srgb, var(--accent) 62%, var(--ink));
+  --chart-1: #80b5f5;
+  --chart-2: #eea386;
+  --chart-3: #65cda8;
+  --chart-4: #dec077;
+  --chart-5: #6ccdba;
+  --chart-6: #ee9bc0;
+  --chart-7: #bea6ee;
+  --chart-8: #7dccdb;
+  --pm-tint: 24%;
+  --pm-tint-soft: 9%;
+  --pm-deep: 70%;
 }
 
 /* shadcn's semantic colours, named from the palette. */
 @theme inline {
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-sans: "Inter Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", monospace;
+  --font-weight-pm-body: 400;
+  --font-weight-pm-label: 500;
+  --font-weight-pm-title: 300;
+  --font-weight-pm-heading: 400;
+  --leading-pm-body: 1.7;
+  --leading-pm-title: 1.35;
+  --tracking-pm-body: 0.012em;
+  --tracking-pm-title: 0.005em;
+  --tracking-pm-label: 0.1em;
+  --text-pm-dense: 13px;
+  --leading-pm-dense: 1.4;
+  --tracking-pm-dense: 0;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 18px;
   --radius-xl: 24px;
+  --radius-pm: var(--pm-radius);
+  --radius-pm-sm: var(--pm-radius-sm);
   --color-background: var(--bg);
   --color-foreground: var(--ink);
   --color-card: var(--surface);
   --color-card-foreground: var(--ink);
   --color-popover: var(--surface);
   --color-popover-foreground: var(--ink);
-  --color-primary: color-mix(in srgb, var(--accent) var(--deep), var(--ink));
+  --color-primary: var(--primary);
   --color-primary-foreground: var(--on-accent);
   --color-secondary: var(--surface2);
   --color-secondary-foreground: var(--ink);
@@ -109,6 +177,32 @@
   --color-field: color-mix(in srgb, var(--surface2) 40%, var(--surface));
   --color-ring: var(--accent);
   --color-scrim: color-mix(in srgb, var(--ink) 25%, transparent);
+  --color-pm-state-open: var(--pm-state-open);
+  --color-pm-state-blocked: var(--pm-state-blocked);
+  --color-pm-state-met: var(--pm-state-met);
+  --color-pm-state-dropped: var(--pm-state-dropped);
+  --color-pm-state-stalled: var(--pm-state-stalled);
+  --color-pm-lane-1: var(--pm-lane-1);
+  --color-pm-lane-2: var(--pm-lane-2);
+  --color-pm-lane-3: var(--pm-lane-3);
+  --color-pm-lane-4: var(--pm-lane-4);
+  --color-pm-lane-5: var(--pm-lane-5);
+  --color-pm-lane-6: var(--pm-lane-6);
+  --color-pm-lane-7: var(--pm-lane-7);
+  --color-pm-lane-8: var(--pm-lane-8);
+  --color-pm-kind-epic: var(--pm-kind-epic);
+  --color-pm-kind-story: var(--pm-kind-story);
+  --color-pm-kind-task: var(--pm-kind-task);
+  --color-pm-col-todo: var(--pm-col-todo);
+  --color-pm-col-planned: var(--pm-col-planned);
+  --color-pm-col-progress: var(--pm-col-progress);
+  --color-pm-col-review: var(--pm-col-review);
+  --color-pm-col-done: var(--pm-col-done);
+  --color-pm-col-extra-1: var(--pm-col-extra-1);
+  --color-pm-col-extra-2: var(--pm-col-extra-2);
+  --color-pm-col-extra-3: var(--pm-col-extra-3);
+  --color-pm-col-extra-4: var(--pm-col-extra-4);
+  --color-pm-col-extra-5: var(--pm-col-extra-5);
   --shadow-soft:
     0 1px 2px color-mix(in srgb, var(--ink) 4%, transparent), 0 8px 28px color-mix(in srgb, var(--ink) 6%, transparent);
   --shadow-lift:
@@ -123,15 +217,10 @@
     @apply border-border outline-ring;
   }
   body {
-    font: 400 15px / 1.7 var(--font-sans);
-    letter-spacing: 0.012em;
+    @apply font-sans font-pm-body leading-pm-body tracking-pm-body text-foreground;
+    font-size: 15px;
     -webkit-font-smoothing: antialiased;
-    color: var(--ink);
-    background:
-      radial-gradient(1100px 520px at 8% -8%, color-mix(in srgb, var(--h2) 20%, transparent), transparent 70%),
-      radial-gradient(900px 480px at 96% -4%, color-mix(in srgb, var(--t-reference) 13%, transparent), transparent 70%),
-      radial-gradient(800px 600px at 60% 110%, color-mix(in srgb, var(--s3) 8%, transparent), transparent 70%),
-      var(--bg);
+    background: var(--pm-wash);
     background-attachment: fixed;
   }
   :focus-visible {
@@ -142,8 +231,8 @@
 
 /* A pastel tint of whatever colour --c names: a soft fill and deep text over it. */
 @utility tint {
-  background: color-mix(in srgb, var(--c, var(--faint)) var(--tint), var(--surface));
-  color: color-mix(in srgb, var(--c, var(--faint)) var(--deep), var(--ink));
+  background: color-mix(in srgb, var(--c, var(--faint)) var(--pm-tint), var(--surface));
+  color: color-mix(in srgb, var(--c, var(--faint)) var(--pm-deep), var(--ink));
 }
 @utility tint-dot {
   background: color-mix(in srgb, var(--c, var(--faint)) 70%, var(--surface));

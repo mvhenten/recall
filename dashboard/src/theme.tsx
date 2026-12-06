@@ -14,10 +14,8 @@ const saved = (): ThemeChoice => {
 const resolve = (choice: ThemeChoice, systemDark: boolean): "light" | "dark" =>
   choice === "system" ? (systemDark ? "dark" : "light") : choice;
 
-// The palette reads data-theme on <html>, always set to light or dark, so the stylesheet has one
-// dark rule and never asks the system itself.
 const apply = (theme: "light" | "dark"): void => {
-  document.documentElement.dataset.theme = theme;
+  document.documentElement.classList.toggle("dark", theme === "dark");
 };
 
 // Called before the first render, so a dark page never paints light first.
