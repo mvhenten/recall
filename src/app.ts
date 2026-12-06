@@ -3332,7 +3332,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
     // A refused action can still revoke a connector grant when it names a session.
-    if (write.change !== null) {
+    if ("change" in write && write.change !== null) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
     if (!write.ok) return error(write.status, write.error);
@@ -3359,7 +3359,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         itemId,
         input.data,
         {
-          origin: new URL(request.url).origin,
+          origin: `https://${new URL(request.url).hostname}`,
           artifactHostname: deps.artifacts?.hostname,
         },
         clientName,

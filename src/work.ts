@@ -200,14 +200,10 @@ type ReferenceTarget = Reference["target"];
 type ReferenceType = Reference["type"];
 
 type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
-type WorkRefusal = Refusal & { change: WorkChange | null };
-export type WorkWrite<T> = { ok: true; value: T; change: WorkChange | null } | WorkRefusal;
-
-export const workRefusal = (
-  status: WorkRefusal["status"],
-  error: string,
-  change: WorkChange | null = null,
-): WorkRefusal => ({ ...refusal(status, error), change });
+export type WorkWrite<T> =
+  | { ok: true; value: T; change: WorkChange | null }
+  | Refusal
+  | (Refusal & { change: WorkChange });
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -520,8 +516,8 @@ const editableItem = (
   { rule, allowDone = false }: { rule?: ItemActorRule; allowDone?: boolean } = {},
 ) => {
   const item = readItem(tx, key);
-  if (item === undefined) return workRefusal(404, `no item ${key.itemId}`);
-  if (!allowDone && done(item)) return workRefusal(409, "item is done (S7)");
+  if (item === undefined) return refusal(404, `no item ${key.itemId}`);
+  if (!allowDone && done(item)) return refusal(409, "item is done (S7)");
   const party = resolveParty(tx, caller, sessionId);
   const parent =
     rule && item.kind === "Task" && item.parentItemId !== null
@@ -530,7 +526,7 @@ const editableItem = (
   const asDriver = !(rule?.allows(item, parent, party) ?? ownsOrDirects(item, party));
   const actor = { party, asDriver, sessionId };
   const denied = checkItemRule(tx, caller, actor, item.kind, rule);
-  return denied === null ? ({ ok: true, item, actor } as const) : { ...denied, change: null };
+  return denied === null ? ({ ok: true, item, actor } as const) : denied;
 };
 
 export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): WorkWrite<Item> =>
@@ -547,15 +543,15 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
           : null;
     const parent = parentId === null ? undefined : readItem(tx, { userId, itemId: parentId });
     if (kind === "Task" && parent?.kind !== "Story" && parent?.kind !== "Epic") {
-      return workRefusal(400, "a task's parent must be a story or an epic (S1)");
+      return refusal(400, "a task's parent must be a story or an epic (S1)");
     }
     if (kind === "Story" && parentId !== null && parent?.kind !== "Epic") {
-      return workRefusal(400, "a story's parent must be an epic or absent (S1)");
+      return refusal(400, "a story's parent must be an epic or absent (S1)");
     }
 
     const reviewAt = kind === "Epic" ? epochOf(item.reviewAt) : null;
     if (reviewAt !== null && !(reviewAt > now)) {
-      return workRefusal(400, "reviewAt must be in the future (K10)");
+      return refusal(400, "reviewAt must be in the future (K10)");
     }
 
     const party = resolveParty(tx, caller, sessionId);
@@ -567,7 +563,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
           : kind === "Story"
             ? "a session creates a story only under an epic it owns"
             : "a session creates a task only under an item it owns or directs";
-      return workRefusal(403, rule);
+      return refusal(403, rule);
     }
 
     const roles = { kind, owner: null, foremanId: null };
@@ -575,7 +571,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     const assignmentActor = { party, asDriver: rule !== undefined && !rule.allows(roles, parent, party), sessionId };
     if (rule) {
       const refused = checkItemRule(tx, caller, assignmentActor, kind, rule);
-      if (refused) return { ...refused, change: null };
+      if (refused) return refused;
     }
 
     const key = { userId, itemId: newId("itm_") };
@@ -640,9 +636,9 @@ export const patchItem = (
     const editable = editableItem(tx, caller, key, patch.sessionId);
     if (!editable.ok) return editable;
     const { item, actor } = editable;
-    if (patch.kind !== item.kind) return workRefusal(400, `patch kind must be ${item.kind} (K10)`);
+    if (patch.kind !== item.kind) return refusal(400, `patch kind must be ${item.kind} (K10)`);
     if (patch.itemVersion !== item.itemVersion) {
-      return workRefusal(409, `stale itemVersion: current version is ${item.itemVersion} (K10)`);
+      return refusal(409, `stale itemVersion: current version is ${item.itemVersion} (K10)`);
     }
 
     const edits: TimelineWrite[] = [];
@@ -663,7 +659,7 @@ export const patchItem = (
     if (kind === "Task" && patch.parentItemId !== undefined) {
       const parent = readItem(tx, { ...key, itemId: patch.parentItemId });
       if (parent?.kind !== "Story" && parent?.kind !== "Epic") {
-        return workRefusal(400, "a task's parent must be a story or an epic (S1)");
+        return refusal(400, "a task's parent must be a story or an epic (S1)");
       }
       edit("parentItemId", item.parentItemId, patch.parentItemId);
       if (item.parentItemId !== patch.parentItemId) setTaskParent(tx, key, patch.parentItemId);
@@ -671,14 +667,14 @@ export const patchItem = (
     if (kind === "Story" && patch.parent !== undefined) {
       const epicId = patch.parent.kind === "Epic" ? patch.parent.epicItemId : null;
       if (epicId !== null && readItem(tx, { ...key, itemId: epicId })?.kind !== "Epic") {
-        return workRefusal(400, "a story's parent must be an epic or absent (S1)");
+        return refusal(400, "a story's parent must be an epic or absent (S1)");
       }
       edit("parent", item.epicItemId, epicId);
       if (item.epicItemId !== epicId) setStoryParent(tx, key, epicId);
     }
     if (kind === "Epic" && patch.reviewAt !== undefined) {
       const reviewAt = epochOf(patch.reviewAt);
-      if (!(reviewAt > now)) return workRefusal(400, "reviewAt must be in the future (K10)");
+      if (!(reviewAt > now)) return refusal(400, "reviewAt must be in the future (K10)");
       edit("reviewAt", item.reviewAt === null ? null : isoOf(item.reviewAt), isoOf(reviewAt));
       if (item.reviewAt !== reviewAt)
         tx.update(workEpicReviews).set({ reviewAt }).where(forItem(workEpicReviews, key)).run();
@@ -705,10 +701,10 @@ const applyTransition = (
   actor: Actor,
   transition: ItemTransition,
   now: number,
-): WorkRefusal | undefined => {
+): Refusal | undefined => {
   const { to } = transition;
   if (!transitions[item.state]?.includes(to)) {
-    return workRefusal(409, `cannot transition from ${item.state} to ${to} (K11)`);
+    return refusal(409, `cannot transition from ${item.state} to ${to} (K11)`);
   }
   const reason = "reason" in transition ? transition.reason : "";
   tx.update(workItems)
@@ -790,23 +786,23 @@ export const editBoardColumns = (
 ): WorkWrite<BoardColumn | BoardColumns> =>
   db.transaction((tx): WorkWrite<BoardColumn | BoardColumns> => {
     const refused = checkDriver(tx, caller, edit.sessionId);
-    if (refused) return workRefusal(refused.status, refused.error);
+    if (refused) return refused;
     const { userId } = caller;
     let { columns } = listBoardColumns(tx, userId);
     const byId = new Map(columns.map((column) => [column.columnId, column]));
-    const unknownColumn = (columnId: string) => workRefusal(404, `no column ${columnId}`);
+    const unknownColumn = (columnId: string) => refusal(404, `no column ${columnId}`);
 
     let column: BoardColumn | undefined;
     if (edit.kind === "create") {
       const afterIndex = edit.after === undefined ? -1 : columns.findIndex((column) => column.columnId === edit.after);
       if (edit.after !== undefined && afterIndex === -1) return unknownColumn(edit.after);
-      if (columns.length >= 12) return workRefusal(409, "a board may have at most 12 columns (F4)");
+      if (columns.length >= 12) return refusal(409, "a board may have at most 12 columns (F4)");
       column = { columnId: newId("col_"), name: edit.name, holds: edit.holds, hidden: false };
       columns.splice(afterIndex + 1, 0, column);
     } else if (edit.kind === "reorder") {
       const { columnIds } = edit;
       if (columnIds.length !== columns.length || new Set(columnIds).size !== columns.length) {
-        return workRefusal(400, "columnIds must list every column exactly once (K35)");
+        return refusal(400, "columnIds must list every column exactly once (K35)");
       }
       const ordered: BoardColumn[] = [];
       for (const columnId of columnIds) {
@@ -821,13 +817,13 @@ export const editBoardColumns = (
       column = edit.kind === "rename" ? { ...current, name: edit.name } : { ...current, hidden: edit.hidden };
       columns[columns.indexOf(current)] = column;
       if (!columns.some(({ holds, hidden }) => holds === current.holds && !hidden)) {
-        return workRefusal(409, `cannot hide the last visible ${current.holds} column (F4)`);
+        return refusal(409, `cannot hide the last visible ${current.holds} column (F4)`);
       }
     }
 
     const changed = column;
     if (changed && columns.some((other) => other.columnId !== changed.columnId && other.name === changed.name)) {
-      return workRefusal(409, `column name "${changed.name}" is already in use (F4)`);
+      return refusal(409, `column name "${changed.name}" is already in use (F4)`);
     }
     tx.insert(workBoardColumns)
       .values(columns.map((value, position) => ({ ...value, userId, position, createdAt: now })))
@@ -856,16 +852,16 @@ export const placeItem = (
     if (!editable.ok) return editable;
     const { item, actor } = editable;
     if (input.itemVersion !== item.itemVersion) {
-      return workRefusal(409, `stale itemVersion: current version is ${item.itemVersion} (K10)`);
+      return refusal(409, `stale itemVersion: current version is ${item.itemVersion} (K10)`);
     }
 
     const { columns } = listBoardColumns(tx, key.userId);
     const { columnId } = input;
     const target = columns.find((column) => column.columnId === columnId);
-    if (target === undefined) return workRefusal(404, `no column ${columnId}`);
-    if (target.hidden) return workRefusal(409, "cannot place an item in a hidden column (F6)");
+    if (target === undefined) return refusal(404, `no column ${columnId}`);
+    if (target.hidden) return refusal(409, "cannot place an item in a hidden column (F6)");
     if (target.holds === "Open" && done(item)) {
-      return workRefusal(409, "item is done (S7)");
+      return refusal(409, "item is done (S7)");
     }
 
     if (target.holds !== columnClass(item.state)) {
@@ -907,8 +903,10 @@ export const appendNote = (
     const { userId } = caller;
     const key = { userId, itemId };
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const refuse = (status: WorkRefusal["status"], error: string): WorkRefusal =>
-      workRefusal(status, error, evidence === undefined ? null : { seq: evidence, items: [], threads: [] });
+    const refuse = (status: Refusal["status"], error: string) => {
+      const denied = refusal(status, error);
+      return evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
+    };
     const item = readItem(tx, key);
     if (item === undefined) return refuse(404, `no item ${itemId}`);
 
@@ -1065,7 +1063,7 @@ export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: nu
     return { ok: true, value: { itemId, text, omittedChoiceNotes } };
   });
 
-type TargetRead<T> = { ok: true; value: T } | WorkRefusal;
+type TargetRead<T> = { ok: true; value: T } | Refusal;
 
 export const acceptsReferenceKind = (type: ReferenceType | undefined, kind: ReferencePick["kind"]): boolean => {
   if (type === undefined || type === "Mentions") return true;
@@ -1084,7 +1082,7 @@ const referenceTarget = (
   site: ReferenceSite,
 ): TargetRead<ReferenceTarget> => {
   const { kind } = pick;
-  if (!acceptsReferenceKind(type, kind)) return workRefusal(400, `${type} does not accept a ${kind} target (R1)`);
+  if (!acceptsReferenceKind(type, kind)) return refusal(400, `${type} does not accept a ${kind} target (R1)`);
   if (kind === "Item") {
     return {
       ok: true,
@@ -1093,8 +1091,8 @@ const referenceTarget = (
   }
   if (kind === "Artifact") {
     const name = parseName(pick.name);
-    if (!name.ok) return workRefusal(400, name.error);
-    if (site.artifactHostname === undefined) return workRefusal(404, "this recall publishes no artifacts");
+    if (!name.ok) return refusal(400, name.error);
+    if (site.artifactHostname === undefined) return refusal(404, "this recall publishes no artifacts");
     return {
       ok: true,
       value: { target: kind, name: name.value, uri: `https://${site.artifactHostname}${artifactBase(name.value)}` },
@@ -1106,38 +1104,28 @@ const referenceTarget = (
     const number = Number(id);
     const segment = kind === "Issue" ? "issues" : "pull";
     if (repository === undefined || resource !== segment || number > 2_147_483_647) {
-      return workRefusal(400, `a ${kind} target must be https://github.com/<owner>/<repo>/${segment}/<n> (K27)`);
+      return refusal(400, `a ${kind} target must be https://github.com/<owner>/<repo>/${segment}/<n> (K27)`);
     }
     return { ok: true, value: { target: kind, uri: pick.url, repository, number } };
   }
   const url = URL.parse(pick.url);
-  if (url === null || url.protocol !== "https:") return workRefusal(400, "a reference URL must use https (K27)");
+  if (url === null || url.protocol !== "https:") return refusal(400, "a reference URL must use https (K27)");
   const hostname = url.hostname.replace(/\.$/, "");
   if (
     hostname === new URL(site.origin).hostname.replace(/\.$/, "") ||
     hostname === site.artifactHostname?.toLowerCase().replace(/\.$/, "")
   ) {
-    return workRefusal(400, "a Doc or File cannot point at recall or its artifact hostname (K27)");
+    return refusal(400, "a Doc or File cannot point at recall or its artifact hostname (K27)");
   }
   return { ok: true, value: { target: kind, uri: pick.url } };
 };
 
-const referenceActor = (
-  tx: TenantTx,
-  caller: Caller,
-  key: ItemKey,
-  sessionId: string | undefined,
-  change: WorkChange | null,
-) => {
+const referenceActor = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId: string | undefined) => {
   const item = readItem(tx, key);
-  if (item === undefined) return workRefusal(404, `no item ${key.itemId}`, change);
+  if (item === undefined) return refusal(404, `no item ${key.itemId}`);
   const party = resolveParty(tx, caller, sessionId);
   if (party.partyKind === "session" && !ownsOrDirects(item, party)) {
-    return workRefusal(
-      403,
-      "only You, a chat agent, or the item's owner or foreman may add or remove a reference (R6)",
-      change,
-    );
+    return refusal(403, "only You, a chat agent, or the item's owner or foreman may add or remove a reference (R6)");
   }
   return { ok: true, actor: { party, asDriver: false, sessionId } } as const;
 };
@@ -1236,23 +1224,26 @@ export const addReference = async (
   const key = { userId: caller.userId, itemId };
   return db.transaction((tx): WorkWrite<Reference> => {
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const change = evidence === undefined ? null : { seq: evidence, items: [], threads: [] };
-    if (!prepared.ok) return workRefusal(prepared.status, prepared.error, change);
+    const refusalChange = evidence === undefined ? {} : { change: { seq: evidence, items: [], threads: [] } };
+    if (!prepared.ok) return { ...prepared, ...refusalChange };
     const { referenceId, targetId, target } = prepared.value;
-    const allowed = referenceActor(tx, caller, key, sessionId, change);
-    if (!allowed.ok) return allowed;
+    const allowed = referenceActor(tx, caller, key, sessionId);
+    if (!allowed.ok) return { ...allowed, ...refusalChange };
     if (target.target === "Item" && readItem(tx, { userId: key.userId, itemId: target.itemId }) === undefined) {
-      return workRefusal(404, `no target item ${target.itemId} (K27)`, change);
+      return { ...refusal(404, `no target item ${target.itemId} (K27)`), ...refusalChange };
     }
     if (target.target === "Artifact" && getArtifact(tx, key.userId, target.name) === null) {
-      return workRefusal(404, `no artifact named ${target.name} in this account (K27)`, change);
+      return { ...refusal(404, `no artifact named ${target.name} in this account (K27)`), ...refusalChange };
     }
     const existing = readReference(tx, key, referenceId);
-    if (existing !== undefined) return { ok: true, value: existing, change };
+    if (existing !== undefined) return { ok: true, value: existing, change: refusalChange.change ?? null };
     const targetKey = and(eq(workReferenceTargets.userId, key.userId), eq(workReferenceTargets.targetId, targetId));
     const stored = tx.select({ target: workReferenceTargets.target }).from(workReferenceTargets).where(targetKey).get();
     if (stored !== undefined && targetOf(stored.target).target !== target.target) {
-      return workRefusal(409, "this URI already has a reference target of another kind in this account", change);
+      return {
+        ...refusal(409, "this URI already has a reference target of another kind in this account"),
+        ...refusalChange,
+      };
     }
     const full = tx
       .select({ id: workReferences.referenceId })
@@ -1261,7 +1252,7 @@ export const addReference = async (
       .limit(1)
       .offset(99)
       .get();
-    if (full !== undefined) return workRefusal(409, "an item holds at most 100 references (K27)", change);
+    if (full !== undefined) return { ...refusal(409, "an item holds at most 100 references (K27)"), ...refusalChange };
 
     if (stored === undefined) {
       tx.insert(workReferenceTargets)
@@ -1308,12 +1299,12 @@ export const removeReference = (
   db.transaction((tx) => {
     const key = { userId: caller.userId, itemId };
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const change = evidence === undefined ? null : { seq: evidence, items: [], threads: [] };
-    const allowed = referenceActor(tx, caller, key, sessionId, change);
-    if (!allowed.ok) return allowed;
+    const refusalChange = evidence === undefined ? {} : { change: { seq: evidence, items: [], threads: [] } };
+    const allowed = referenceActor(tx, caller, key, sessionId);
+    if (!allowed.ok) return { ...allowed, ...refusalChange };
     const reference = readReference(tx, key, referenceId);
     if (reference === undefined) {
-      return workRefusal(404, `no reference ${referenceId} on item ${itemId}`, change);
+      return { ...refusal(404, `no reference ${referenceId} on item ${itemId}`), ...refusalChange };
     }
     tx.delete(workReferences).where(referenceKey(key, referenceId)).run();
     return {
