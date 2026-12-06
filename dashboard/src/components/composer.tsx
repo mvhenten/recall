@@ -8,7 +8,6 @@ import { fieldClass } from "./ui/input";
 
 // The last message each box sent, for ↑ to bring back while the tab is open.
 const lastSent = new Map<string, string>();
-type Send = (body: string) => Promise<unknown>;
 
 // A message box the way a chat app has one: ⌘Enter sends, ":" offers emoji, and ↑ in an empty box
 // brings back the last message sent from it, to change and send again. Nothing recall sends can be
@@ -23,26 +22,28 @@ export const Composer = ({
   children,
   actions,
   memory,
+  submitLabel,
 }: {
   label: string;
   placeholder: string;
   limit: number;
   busy: boolean;
   disabled?: boolean;
-  send: Send;
+  send: (body: string) => Promise<unknown>;
   children?: ReactNode;
-  actions?: (ready: boolean, submit: (send?: Send) => void) => ReactNode;
+  actions?: ReactNode;
+  submitLabel?: string;
   memory: string;
 }) => {
   const [body, setBody] = useState("");
   const lapsed = useSignedOut();
   const tooLong = new TextEncoder().encode(body).byteLength > limit;
   const ready = body.trim() !== "" && !tooLong && !busy && !disabled && !lapsed;
-  const submit = async (sendDraft = send) => {
+  const submit = async () => {
     if (!ready) return;
     // A refused send keeps the typing in the box; the page says why it was refused.
     const sending = body;
-    const sent = await sendDraft(sending).then(
+    const sent = await send(sending).then(
       () => true,
       () => false,
     );
@@ -89,19 +90,15 @@ export const Composer = ({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        {actions ? (
-          actions(ready, submit)
-        ) : (
-          <>
-            <span className="ml-auto hidden text-xs text-faint sm:inline">
-              ⌘Enter sends · ↑ brings back the last one
-            </span>
-            <Button type="submit" disabled={!ready}>
-              <SendHorizonalIcon />
-              Send
-            </Button>
-          </>
-        )}
+        {actions}
+        <span className="ml-auto hidden text-xs text-faint sm:inline">⌘Enter sends · ↑ brings back the last one</span>
+        <Button type="submit" disabled={!ready} className="h-11 sm:h-8">
+          {submitLabel ?? (
+            <>
+              <SendHorizonalIcon /> Send
+            </>
+          )}
+        </Button>
       </div>
     </form>
   );

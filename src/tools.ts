@@ -1,14 +1,21 @@
 import { z } from "zod";
 import {
   AssignItemRequestSchema,
+  BlockSchema,
   CreateItemRequestSchema,
+  CreateProjectRequestSchema,
+  DropSchema,
+  EpicPatchSchema,
   ItemLevelSchema,
+  MeetSchema,
   NoteKindSchema,
   ProjectStateSchema,
   ReferenceAddSchema,
   ReferenceTypeSchema,
-  StoryCreateSchema,
+  StoryPatchSchema,
+  TaskPatchSchema,
   TimelineEntryKindSchema,
+  UnblockSchema,
 } from "../typespec/generated/schemas";
 import type { Device } from "./device";
 import { inboxTargetNames, threadBoxes } from "./inbox";
@@ -109,6 +116,7 @@ export interface ToolSchema {
   required?: string[];
   additionalProperties: false;
   oneOf?: Array<{ required: string[] }>;
+  anyOf?: ToolSchema[];
 }
 
 export interface ToolDefinition {
@@ -231,6 +239,16 @@ const INBOX_TOOLS: ToolDefinition[] = [
       },
       ["box"],
     ),
+  },
+  {
+    name: "recall_inbox_withdraw",
+    description: "Withdraw an unanswered question as its sender. A repeat succeeds.",
+    inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
+  },
+  {
+    name: "recall_inbox_thread_read",
+    description: "Mark a thread read for yourself. Only its sender or target can record a read receipt.",
+    inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
   },
   {
     name: "recall_inbox_unread",
@@ -394,16 +412,27 @@ const workSession = text("Your session ID. Omit it for Driver actions.");
 const itemId = text("The item's ID.");
 const projectId = text("The project's ID.");
 const itemKind = z.toJSONSchema(ItemLevelSchema);
+const transitions = [UnblockSchema, BlockSchema, MeetSchema, DropSchema];
+const itemState = z.toJSONSchema(z.enum(transitions.map(({ shape }) => shape.to.value)));
 const noteKind = z.toJSONSchema(NoteKindSchema);
 const referenceType = z.toJSONSchema(ReferenceTypeSchema);
 const itemVersion = { type: "integer", description: "The item's current version." };
 const cursor = text("The nextCursor from the preceding page.");
 const queryText = text("Search text.");
-const dateTime = { type: "string", format: "date-time" };
 const trackerRead = (properties: Record<string, unknown>, required?: string[]) =>
   schema({ ...properties, session_id: text("Your session ID.") }, required);
 const trackerWrite = (properties: Record<string, unknown>, required: string[]) =>
   schema({ ...properties, session_id: workSession }, required);
+const contractWrite = (body: z.ZodObject) => {
+  const { properties, required = [] } = z.toJSONSchema(body.omit({ sessionId: true }));
+  if (properties === undefined) throw new Error("work request schema has no properties");
+  return trackerWrite(properties, required);
+};
+const itemWrite = (variants: z.ZodObject[], discriminator: Record<string, unknown>, required: string[]): ToolSchema => {
+  const anyOf = variants.map((body) => contractWrite(body.extend({ itemId: z.string().describe("The item's ID.") })));
+  const properties = Object.assign({}, ...anyOf.map((variant) => variant.properties), discriminator);
+  return { ...schema(properties, ["itemId", ...required]), anyOf };
+};
 
 const TRACKER_TOOLS: ToolDefinition[] = [
   {
@@ -418,7 +447,7 @@ const TRACKER_TOOLS: ToolDefinition[] = [
       kind: itemKind,
       q: queryText,
       parent: itemId,
-      state: { type: "string", enum: ["Open", "Blocked", "DoneMet", "DoneDropped"] },
+      state: itemState,
       stalled: flag("Filter by stalled status."),
       questions: flag("Filter by whether the item has open questions."),
       project: projectId,
@@ -450,11 +479,7 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   {
     name: "recall_work_project_create",
     description: "Create a project with a date range. Only You or a chat agent may create a project.",
-    inputSchema: trackerWrite({ name: text("The project's name."), startsAt: dateTime, endsAt: dateTime }, [
-      "name",
-      "startsAt",
-      "endsAt",
-    ]),
+    inputSchema: contractWrite(CreateProjectRequestSchema),
   },
   {
     name: "recall_work_project_archive",
@@ -489,33 +514,15 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   {
     name: "recall_work_item_edit",
     description: "Edit an item as its owner, foreman or the Driver. Omitted fields keep their values.",
-    inputSchema: trackerWrite(
-      {
-        itemId,
-        itemVersion,
-        kind: itemKind,
-        title: text("The new title."),
-        definitionOfDone: text("The task's definition of done."),
-        parentItemId: text("The task's new parent item ID."),
-        outcome: text("The story's outcome."),
-        parent: z.toJSONSchema(StoryCreateSchema.shape.parent),
-        endCondition: text("The epic's end condition."),
-        reviewAt: dateTime,
-      },
-      ["itemId", "itemVersion", "kind"],
-    ),
+    inputSchema: itemWrite([TaskPatchSchema, StoryPatchSchema, EpicPatchSchema], { kind: itemKind }, [
+      "kind",
+      "itemVersion",
+    ]),
   },
   {
     name: "recall_work_transition",
     description: "Change an item's state as its owner, foreman or the Driver.",
-    inputSchema: trackerWrite(
-      {
-        itemId,
-        to: { type: "string", enum: ["Open", "Blocked", "DoneMet", "DoneDropped"] },
-        reason: text("Required when blocking or dropping an item."),
-      },
-      ["itemId", "to"],
-    ),
+    inputSchema: itemWrite(transitions, { to: itemState }, ["to"]),
   },
   {
     name: "recall_work_assign",
@@ -612,6 +619,51 @@ export const TOOLS: ToolDefinition[] = [
   ...INBOX_TOOLS,
   ...COLUMN_TOOLS,
   ...TRACKER_TOOLS,
+  {
+    name: "recall_work_decisions",
+    description: "Read the Driver's decision queue and its past seven days of decisions. Every party can read it.",
+    inputSchema: schema({}),
+  },
+  {
+    name: "recall_work_seat",
+    description: "Read who holds the Driver seat. Every party can read it.",
+    inputSchema: schema({}),
+  },
+  {
+    name: "recall_work_seat_grants",
+    description: "List Driver seat grants. Only the current Driver can call this tool.",
+    inputSchema: schema({}),
+  },
+  {
+    name: "recall_work_decide",
+    description: "Answer a question addressed to the Driver seat and record the decision. Only the Driver can decide.",
+    inputSchema: schema(
+      {
+        id: inboxCursor("The question id.", 1),
+        text: { ...text("The decision text, at most 4,096 UTF-8 bytes."), minLength: 1, maxLength: 4096 },
+      },
+      ["id", "text"],
+    ),
+  },
+  {
+    name: "recall_work_seat_transfer",
+    description:
+      "Transfer the Driver seat to You or a granted connector sign-in. Only the current Driver can call this tool.",
+    inputSchema: schema(
+      {
+        to: {
+          oneOf: [
+            schema({ kind: { type: "string", const: "You" } }, ["kind"]),
+            schema({ kind: { type: "string", const: "ChatAgent" }, signInId: text("The target grant's sign-in id.") }, [
+              "kind",
+              "signInId",
+            ]),
+          ],
+        },
+      },
+      ["to"],
+    ),
+  },
   {
     name: "recall_publish",
     description:

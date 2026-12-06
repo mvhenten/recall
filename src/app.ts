@@ -2584,6 +2584,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
         return routed("GET", `/v2/inbox/threads?${query}`);
       }
+      if (call.name === "recall_inbox_withdraw") {
+        const { id, session_id: sessionId } = args.value;
+        return routed("POST", `/v2/inbox/${encodeURIComponent(String(id))}/withdraw`, { sessionId });
+      }
+      if (call.name === "recall_inbox_thread_read") {
+        const { id, ...context } = args.value;
+        return routed("POST", `/v2/inbox/${encodeURIComponent(String(id))}/read`, context, { done: true });
+      }
       if (call.name === "recall_inbox_unread") {
         const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
         return routed("GET", `/v2/inbox?${query}`);
@@ -2633,6 +2641,18 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
             return routed("POST", `${item}/references`, body);
           case "recall_work_reference_remove":
             return routed("DELETE", `${item}/references/${segment(referenceId)}`, body, { done: true });
+          case "recall_work_decisions":
+            return routed("GET", "/v2/work/decisions");
+          case "recall_work_seat":
+            return routed("GET", "/v2/work/seat");
+          case "recall_work_seat_grants":
+            return routed("GET", "/v2/work/seat/grants");
+          case "recall_work_decide": {
+            const { id, ...decision } = input;
+            return routed("PUT", `/v2/inbox/${segment(id)}/decision`, decision);
+          }
+          case "recall_work_seat_transfer":
+            return routed("POST", "/v2/work/seat/transfer", input);
           case "recall_work_columns":
             return routed("GET", "/v2/work/columns");
           case "recall_work_column_create":

@@ -58,7 +58,7 @@ function modeOf(result) {
 }
 
 function registerSession(input, repoTag) {
-  if (!input.session_id) return "no-session";
+  if (!input.session_id) return { state: "no-session" };
   const session = {
     cwd: input.cwd,
     repo: repoTag,
@@ -67,16 +67,16 @@ function registerSession(input, repoTag) {
   };
   try {
     if (messagingEnabled()) return register(input.session_id, session);
-    record(input.session_id, { state: "off" }, session);
-    return "off";
+    return record(input.session_id, { state: "off" }, session);
   } catch (error) {
     const state = { state: "failed", error: firstLine(error.message) };
     try {
-      record(input.session_id, state, session);
+      const { spineItem } = record(input.session_id, state, session);
+      return { state: `failed:${state.error}`, spineItem };
     } catch {
       // The registry is unwritable, so the hooks log is the only place left to say so.
+      return { state: `failed:${state.error}` };
     }
-    return `failed:${state.error}`;
   }
 }
 
@@ -86,7 +86,7 @@ function registerSession(input, repoTag) {
 // `recall sessions` prints.
 //
 // This is also where a session picks up its board messages: the injected context is the only hook
-// that runs at start, so what the pickup took leads the context and the memory crib follows it. A
+// that runs at start, so the brief and what the pickup took lead the memory crib. A
 // pickup that never reached the service takes nothing, and the next session's start reads the board
 // again. One that timed out after the service wrote the claim is read back by this same session,
 // since `SessionStart` fires again on resume and on compact and a pickup hands a session what it
@@ -94,14 +94,16 @@ function registerSession(input, repoTag) {
 async function run(input) {
   const repo = await recall(["repo"], { cwd: input.cwd, timeout: TIMEOUT_MS });
   const repoTag = repo.ok ? repo.stdout.trim() : "";
-  const messaging = registerSession(input, repoTag);
+  const { state: messaging, spineItem } = registerSession(input, repoTag);
   const listening = messaging === "registered";
+  const options = { cwd: input.cwd, timeout: TIMEOUT_MS };
   const work = [
-    recall(["config", "get", "mode"], { cwd: input.cwd, timeout: TIMEOUT_MS }),
-    listening ? recall(["pickup", "--session", input.session_id], { cwd: input.cwd, timeout: TIMEOUT_MS }) : null,
-    recall(["listen", "--ensure"], { cwd: input.cwd, timeout: TIMEOUT_MS }),
+    recall(["config", "get", "mode"], options),
+    listening ? recall(["pickup", "--session", input.session_id], options) : null,
+    spineItem ? recall(["work", "brief", spineItem], options) : null,
+    recall(["listen", "--ensure"], options),
   ];
-  const [config, picked] = await Promise.all(work);
+  const [config, picked, brief] = await Promise.all(work);
   if (!config.ok && config.error.includes("recall CLI not found")) {
     sessionContext(INSTALL_HINT);
     return "not-installed";
@@ -112,9 +114,11 @@ async function run(input) {
     return `error:${firstLine(error)}`;
   }
   const board = picked?.ok ? picked.stdout.trim() : "";
-  sessionContext(board === "" ? context(mode, repoTag) : `${board}\n\n${context(mode, repoTag)}`);
+  const spine = brief?.ok ? brief.stdout.trim() : "";
+  sessionContext([spine, board, context(mode, repoTag)].filter(Boolean).join("\n\n"));
   const took = board === "" ? "" : ":board";
-  return `crib:${mode}:${repoTag ? "repo" : "global"}:messaging:${messaging}${took}`;
+  const briefFailure = brief && !brief.ok ? `:brief-failed:${firstLine(brief.error)}` : "";
+  return `crib:${mode}:${repoTag ? "repo" : "global"}:messaging:${messaging}${took}${briefFailure}`;
 }
 
 const started = Date.now();

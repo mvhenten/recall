@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../../lib";
 
 export const Sheet = SheetPrimitive.Root;
+export const SheetTrigger = SheetPrimitive.Trigger;
 
 // A side panel on wide screens and a bottom sheet on a phone. Escape and the scrim close it.
 export const SheetContent = ({

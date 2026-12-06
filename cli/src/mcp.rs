@@ -1,4 +1,4 @@
-use crate::api::{self, Client, SaveBody, WorkMethod, work_item_path, work_project_path, work_reference_path};
+use crate::api::{self, Client, SaveBody};
 use crate::{config, markdown, repo};
 use anyhow::{Result, bail};
 use rmcp::handler::server::router::tool::ToolRouter;
@@ -18,319 +18,6 @@ const ORDER_TOOL: &str = "recall_order";
 const PEEK_TOOL: &str = "recall_peek";
 
 const INSTRUCTIONS: &str = "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. Where the deployment hosts artifacts, recall_publish puts a site of self-contained HTML, a markdown document or a set of audio files at a URL the user can open. At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, always call recall_inbox_post with kind \"question\", enough context to be answered cold, numbered options with your recommendation first, and your session_id. Never ask in your chat, a plain message or any other channel instead. An answer is a post with reply_to set to the question's id. When recall processes an answer, it attempts one answer.posted delivery, carrying the asking session's id, to each webhook registered for that event at that moment, so a webhook registered later never receives it. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists the event in its webhooks map. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before you post the question. Then end your turn and read the answer with recall_inbox_thread when the delivery arrives. Otherwise read the answer later with recall_inbox_thread.";
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-enum WorkItemKind {
-    Epic,
-    Story,
-    Task,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-enum WorkItemState {
-    Open,
-    Blocked,
-    DoneMet,
-    DoneDropped,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-enum WorkProjectState {
-    Open,
-    Archived,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-enum WorkEntryKind {
-    Note,
-    Transition,
-    Edit,
-    Assignment,
-    Reference,
-    Bind,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-enum WorkNoteKind {
-    Supervisor,
-    Choice,
-    Decision,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-enum WorkReferenceType {
-    Implements,
-    Blocks,
-    Reviews,
-    Mentions,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
-enum StoryParent {
-    None,
-    Epic { epic_item_id: String },
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
-enum WorkItemCreate {
-    Task {
-        title: String,
-        definition_of_done: String,
-        parent_item_id: String,
-    },
-    Story {
-        title: String,
-        outcome: String,
-        parent: StoryParent,
-    },
-    Epic {
-        title: String,
-        end_condition: String,
-        review_at: String,
-    },
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
-enum WorkOwner {
-    You,
-    Session { session_id: String },
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
-enum WorkAssignment {
-    Owner { owner: WorkOwner },
-    Foreman { session_id: String },
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
-enum WorkReferenceTarget {
-    Item { item_id: String },
-    Artifact { name: String },
-    Issue { url: String },
-    PullRequest { url: String },
-    Doc { url: String },
-    File { url: String },
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkProjectsQuery {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    state: Option<WorkProjectState>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    level: Option<WorkItemKind>,
-    /// Your session ID.
-    #[serde(rename = "session_id", skip_serializing)]
-    _session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkItemsQuery {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    kind: Option<WorkItemKind>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    q: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parent: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    state: Option<WorkItemState>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    stalled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    questions: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    project: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cursor: Option<String>,
-    /// Your session ID.
-    #[serde(rename = "session_id", skip_serializing)]
-    _session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkItemQuery {
-    #[serde(skip_serializing)]
-    item_id: String,
-    /// Your session ID.
-    #[serde(rename = "session_id", skip_serializing)]
-    _session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkTimelineQuery {
-    #[serde(skip_serializing)]
-    item_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    entry: Option<WorkEntryKind>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    kind: Option<WorkNoteKind>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cursor: Option<String>,
-    /// Your session ID.
-    #[serde(rename = "session_id", skip_serializing)]
-    _session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkTargetsQuery {
-    q: String,
-    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
-    reference_type: Option<WorkReferenceType>,
-    /// Your session ID.
-    #[serde(rename = "session_id", skip_serializing)]
-    _session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkProjectCreate {
-    name: String,
-    starts_at: String,
-    ends_at: String,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkProjectArchive {
-    #[serde(skip_serializing)]
-    project_id: String,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkProjectAdd {
-    #[serde(skip_serializing)]
-    project_id: String,
-    item_ids: Vec<String>,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkProjectRemove {
-    #[serde(skip_serializing)]
-    project_id: String,
-    #[serde(skip_serializing)]
-    item_id: String,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkCreate {
-    item: WorkItemCreate,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    assignment: Option<WorkAssignment>,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkItemEdit {
-    #[serde(skip_serializing)]
-    item_id: String,
-    kind: WorkItemKind,
-    item_version: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    definition_of_done: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parent_item_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    outcome: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parent: Option<StoryParent>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    end_condition: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    review_at: Option<String>,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkTransition {
-    #[serde(skip_serializing)]
-    item_id: String,
-    to: WorkItemState,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkAssign {
-    #[serde(skip_serializing)]
-    item_id: String,
-    assignment: WorkAssignment,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkNote {
-    #[serde(skip_serializing)]
-    item_id: String,
-    kind: WorkNoteKind,
-    text: String,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkReferenceAdd {
-    #[serde(skip_serializing)]
-    item_id: String,
-    #[serde(rename = "type")]
-    reference_type: WorkReferenceType,
-    target: WorkReferenceTarget,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct WorkReferenceRemove {
-    #[serde(skip_serializing)]
-    item_id: String,
-    #[serde(skip_serializing)]
-    reference_id: String,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -939,20 +626,6 @@ fn publish_paths(params: &PublishParams) -> Result<Vec<std::path::PathBuf>> {
     Ok(paths)
 }
 
-fn read_work(path: &str, filters: &impl Serialize) -> Result<String> {
-    let filters = serde_json::to_value(filters)?;
-    let fields = filters.as_object().expect("work filters are an object");
-    let values: Vec<_> = fields
-        .iter()
-        .map(|(key, value)| {
-            let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
-            (key.as_str(), text)
-        })
-        .collect();
-    let pairs: Vec<_> = values.iter().map(|(key, value)| (*key, Some(value.as_str()))).collect();
-    to_json(&client()?.work_read(path, &pairs)?)
-}
-
 fn to_json<T: Serialize>(value: &T) -> Result<String> {
     Ok(serde_json::to_string(value)?)
 }
@@ -1159,184 +832,140 @@ impl Recall {
         name = "recall_work_projects",
         description = "List projects with rollups and counters. Every party can read them."
     )]
-    async fn work_projects(&self, Parameters(params): Parameters<WorkProjectsQuery>) -> Result<String, String> {
-        blocking(move || read_work("/v2/work/projects", &params)).await
+    async fn work_projects(&self, Parameters(params): Parameters<api::ProjectListQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_projects(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_items",
         description = "List item cards. Every party can read them. With kind set, parent matches descendants of that kind."
     )]
-    async fn work_items(&self, Parameters(params): Parameters<WorkItemsQuery>) -> Result<String, String> {
-        blocking(move || read_work("/v2/work/items", &params)).await
+    async fn work_items(&self, Parameters(params): Parameters<api::ItemListQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_items(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_item",
         description = "Read an item with its memberships, references and sessions. Every party can read it."
     )]
-    async fn work_item(&self, Parameters(params): Parameters<WorkItemQuery>) -> Result<String, String> {
-        blocking(move || read_work(&work_item_path(&params.item_id), &params)).await
+    async fn work_item(&self, Parameters(params): Parameters<api::ItemQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_item(&params.item_id)?)).await
     }
 
     #[tool(
         name = "recall_work_timeline",
         description = "Read an item's timeline, newest first. Every party can read it."
     )]
-    async fn work_timeline(&self, Parameters(params): Parameters<WorkTimelineQuery>) -> Result<String, String> {
-        blocking(move || read_work(&format!("{}/timeline", work_item_path(&params.item_id)), &params)).await
+    async fn work_timeline(&self, Parameters(params): Parameters<api::TimelineQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_timeline(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_brief",
         description = "Read an item's compiled brief. Every party can read it."
     )]
-    async fn work_brief(&self, Parameters(params): Parameters<WorkItemQuery>) -> Result<String, String> {
-        blocking(move || read_work(&format!("{}/brief", work_item_path(&params.item_id)), &params)).await
+    async fn work_brief(&self, Parameters(params): Parameters<api::ItemQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_brief(&params.item_id)?)).await
     }
 
     #[tool(
         name = "recall_work_targets",
         description = "Search item and artifact reference targets for a reference type. Every party can search."
     )]
-    async fn work_targets(&self, Parameters(params): Parameters<WorkTargetsQuery>) -> Result<String, String> {
-        blocking(move || read_work("/v2/work/reference-targets", &params)).await
+    async fn work_targets(&self, Parameters(params): Parameters<api::ReferenceTargetQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_reference_targets(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_project_create",
         description = "Create a project with a date range. Only You or a chat agent may create a project."
     )]
-    async fn work_project_create(&self, Parameters(params): Parameters<WorkProjectCreate>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.work_write(WorkMethod::Post, "/v2/work/projects", &params)?)).await
+    async fn work_project_create(
+        &self,
+        Parameters(params): Parameters<api::CreateProjectRequest>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.create_project(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_project_archive",
         description = "Archive a project. Only You or a chat agent may archive a project."
     )]
-    async fn work_project_archive(&self, Parameters(params): Parameters<WorkProjectArchive>) -> Result<String, String> {
-        blocking(move || {
-            to_json(&client()?.work_write(
-                WorkMethod::Post,
-                &format!("{}/archive", work_project_path(&params.project_id)),
-                &params,
-            )?)
-        })
-        .await
+    async fn work_project_archive(
+        &self,
+        Parameters(params): Parameters<api::ArchiveProjectRequest>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.archive_project(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_project_add",
         description = "Add items to an open project. Only You or a chat agent may edit project membership."
     )]
-    async fn work_project_add(&self, Parameters(params): Parameters<WorkProjectAdd>) -> Result<String, String> {
-        blocking(move || {
-            to_json(&client()?.work_write(
-                WorkMethod::Post,
-                &format!("{}/items", work_project_path(&params.project_id)),
-                &params,
-            )?)
-        })
-        .await
+    async fn work_project_add(
+        &self,
+        Parameters(params): Parameters<api::AddProjectItemsRequest>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.add_project_items(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_project_remove",
         description = "Remove a direct member from an open project. Only You or a chat agent may edit project membership."
     )]
-    async fn work_project_remove(&self, Parameters(params): Parameters<WorkProjectRemove>) -> Result<String, String> {
-        blocking(move || {
-            to_json(&client()?.work_write(
-                WorkMethod::Delete,
-                &format!(
-                    "{}/items/{}",
-                    work_project_path(&params.project_id),
-                    api::encode(&params.item_id)
-                ),
-                &params,
-            )?)
-        })
-        .await
+    async fn work_project_remove(
+        &self,
+        Parameters(params): Parameters<api::RemoveProjectItemRequest>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.remove_project_item(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_item_create",
         description = "Create an open item. You or a chat agent may create any kind. A session may create a story under an epic it owns or a task under an item it owns or directs. An initial assignment follows the assignment rules."
     )]
-    async fn work_item_create(&self, Parameters(params): Parameters<WorkCreate>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.work_write(WorkMethod::Post, "/v2/work/items", &params)?)).await
+    async fn work_item_create(&self, Parameters(params): Parameters<api::CreateItemRequest>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.create_item(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_item_edit",
         description = "Edit an item as its owner, foreman or the Driver. Omitted fields keep their values."
     )]
-    async fn work_item_edit(&self, Parameters(params): Parameters<WorkItemEdit>) -> Result<String, String> {
-        blocking(move || {
-            to_json(&client()?.work_write(WorkMethod::Patch, &work_item_path(&params.item_id), &params)?)
-        })
-        .await
+    async fn work_item_edit(&self, Parameters(params): Parameters<api::ItemPatch>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.patch_item(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_transition",
         description = "Change an item's state as its owner, foreman or the Driver."
     )]
-    async fn work_transition(&self, Parameters(params): Parameters<WorkTransition>) -> Result<String, String> {
-        blocking(move || {
-            to_json(&client()?.work_write(
-                WorkMethod::Post,
-                &format!("{}/transitions", work_item_path(&params.item_id)),
-                &params,
-            )?)
-        })
-        .await
+    async fn work_transition(&self, Parameters(params): Parameters<api::ItemTransition>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.transition_item(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_assign",
         description = "Assign a task owner as its owner, its parent's owner or foreman, or the Driver. An epic's owner or the Driver assigns its owner. Only the Driver assigns a story's foreman."
     )]
-    async fn work_assign(&self, Parameters(params): Parameters<WorkAssign>) -> Result<String, String> {
-        blocking(move || {
-            to_json(&client()?.work_write(
-                WorkMethod::Put,
-                &format!("{}/assignment", work_item_path(&params.item_id)),
-                &params,
-            )?)
-        })
-        .await
+    async fn work_assign(&self, Parameters(params): Parameters<api::AssignItemRequest>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.assign_item(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_note",
         description = "Append a note to an item. Choice is for the owner or foreman, or the Driver on a Driver-owned item. Supervisor is for an ancestor's owner or foreman, the Driver on session-led items, or You or a chat agent on other items. Decision is for the Driver."
     )]
-    async fn work_note(&self, Parameters(params): Parameters<WorkNote>) -> Result<String, String> {
-        blocking(move || {
-            to_json(&client()?.work_write(
-                WorkMethod::Post,
-                &format!("{}/notes", work_item_path(&params.item_id)),
-                &params,
-            )?)
-        })
-        .await
+    async fn work_note(&self, Parameters(params): Parameters<api::NoteCreate>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.append_note(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_reference_add",
         description = "Add a reference as You, a chat agent, or the item's owner or foreman."
     )]
-    async fn work_reference_add(&self, Parameters(params): Parameters<WorkReferenceAdd>) -> Result<String, String> {
-        blocking(move || {
-            to_json(&client()?.work_write(
-                WorkMethod::Post,
-                &format!("{}/references", work_item_path(&params.item_id)),
-                &params,
-            )?)
-        })
-        .await
+    async fn work_reference_add(&self, Parameters(params): Parameters<api::ReferenceAdd>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.add_reference(&params)?)).await
     }
 
     #[tool(
@@ -1345,14 +974,11 @@ impl Recall {
     )]
     async fn work_reference_remove(
         &self,
-        Parameters(params): Parameters<WorkReferenceRemove>,
+        Parameters(params): Parameters<api::RemoveReferenceRequest>,
     ) -> Result<String, String> {
         blocking(move || {
-            to_json(&client()?.work_write(
-                WorkMethod::Delete,
-                &work_reference_path(&params.item_id, &params.reference_id),
-                &params,
-            )?)
+            client()?.remove_reference(&params)?;
+            Ok(r#"{"done":true}"#.to_owned())
         })
         .await
     }
@@ -1371,6 +997,42 @@ impl Recall {
     )]
     async fn work_place(&self, Parameters(params): Parameters<api::ItemPlacement>) -> Result<String, String> {
         blocking(move || to_json(&client()?.place_item(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_inbox_withdraw",
+        description = "Withdraw an unanswered question as its sender. A repeat succeeds."
+    )]
+    async fn inbox_withdraw(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.inbox_withdraw(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_inbox_thread_read",
+        description = "Mark a thread read for yourself. Only its sender or target can record a read receipt."
+    )]
+    async fn inbox_thread_read(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
+        blocking(move || {
+            client()?.inbox_thread_read(&params)?;
+            Ok(r#"{"done":true}"#.to_owned())
+        })
+        .await
+    }
+
+    #[tool(
+        name = "recall_work_decisions",
+        description = "Read the Driver's decision queue and its past seven days of decisions. Every party can read it."
+    )]
+    async fn work_decisions(&self) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_decisions()?)).await
+    }
+
+    #[tool(
+        name = "recall_work_seat",
+        description = "Read who holds the Driver seat. Every party can read it."
+    )]
+    async fn work_seat(&self) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_seat()?)).await
     }
 
     #[tool(
@@ -1861,8 +1523,10 @@ mod tests {
                 "recall_inbox_mark_read",
                 "recall_inbox_post",
                 "recall_inbox_thread",
+                "recall_inbox_thread_read",
                 "recall_inbox_threads",
                 "recall_inbox_unread",
+                "recall_inbox_withdraw",
                 "recall_list",
                 "recall_publish",
                 "recall_read",
@@ -1874,6 +1538,7 @@ mod tests {
                 "recall_work_assign",
                 "recall_work_brief",
                 "recall_work_columns",
+                "recall_work_decisions",
                 "recall_work_item",
                 "recall_work_item_create",
                 "recall_work_item_edit",
@@ -1887,6 +1552,7 @@ mod tests {
                 "recall_work_projects",
                 "recall_work_reference_add",
                 "recall_work_reference_remove",
+                "recall_work_seat",
                 "recall_work_targets",
                 "recall_work_timeline",
                 "recall_work_transition",
