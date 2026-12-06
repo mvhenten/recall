@@ -1,19 +1,20 @@
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { Loading, Note, PageHeader, Problem } from "../components/parts";
-import { firstLine, isClosedThread, isParticipant, ThreadActions, ThreadConversation } from "../components/thread";
+import { ThreadActions, ThreadConversation } from "../components/thread";
 import { ThreadBatch } from "../components/thread-batch";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { NativeSelect } from "../components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
 import { age, moment, plural } from "../format";
-import { decisionQueue, inboxThread, sessionList } from "../inbox-queries";
+import { decisionQueue, inboxThread } from "../inbox-queries";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
+import { sessionList } from "../session-queries";
 
 type Entry = Schemas["QueueEntry"];
 type Assignment = Exclude<Entry, { kind: "Question" }>;
@@ -53,7 +54,7 @@ const referenceState = (state: Schemas["TargetState"]): string => {
   }
 };
 
-const QuestionPreview = ({ entry }: { entry: Schemas["QuestionEntry"] }) => {
+const QuestionPreview = ({ entry, driver }: { entry: Schemas["QuestionEntry"]; driver: boolean }) => {
   const thread = useQuery(inboxThread(entry.questionId));
   if (thread.isPending) return <Loading />;
   if (!thread.data) return <Problem error={thread.error} />;
@@ -95,6 +96,7 @@ const QuestionPreview = ({ entry }: { entry: Schemas["QuestionEntry"] }) => {
           </ul>
         </section>
       )}
+      <ThreadActions message={thread.data.message} participant={driver} driver={driver} />
     </>
   );
 };
@@ -210,7 +212,7 @@ const EntryPreview = ({
         )}
       </header>
       {entry.kind === "Question" ? (
-        <QuestionPreview entry={entry} />
+        <QuestionPreview entry={entry} driver={driver && waiting} />
       ) : (
         <Sheet open={assigning} onOpenChange={setAssigning}>
           {driver && waiting && (
@@ -236,18 +238,8 @@ const History = ({ history }: { history: Schemas["Decision"][] }) => {
   const [picked, setPicked] = useState<number>();
   const [checked, setChecked] = useState<number[]>([]);
   const ids = checked.length ? checked : picked === undefined ? [] : [picked];
-  const queries = useQueries({ queries: ids.map(inboxThread) });
-  const threads = queries.flatMap((query) => (query.isSuccess ? [query.data] : []));
-  const canArchive = threads.length === ids.length && threads.every(({ message }) => isParticipant(message));
-  const archiveLabel = !canArchive
-    ? undefined
-    : threads.every(({ message }) => message.archived)
-      ? "Unarchive"
-      : threads.every(({ message }) => !message.archived)
-        ? "Archive"
-        : undefined;
-  const canDelete = threads.length === ids.length && threads.every(isClosedThread);
   const thread = useQuery({ ...inboxThread(picked ?? 0), enabled: picked !== undefined });
+  const archiveLabel = ids.length === 1 && ids[0] === picked && thread.data?.message.archived ? "Unarchive" : "Archive";
 
   return (
     <details className="rounded-pm-sm border border-border bg-card lg:col-start-1 lg:mt-3">
@@ -262,7 +254,7 @@ const History = ({ history }: { history: Schemas["Decision"][] }) => {
             <ThreadBatch
               ids={ids}
               archiveLabel={archiveLabel}
-              canDelete={canDelete}
+              canDelete
               onDone={(changed) => setChecked((previous) => previous.filter((id) => !changed.includes(id)))}
             />
           </div>
@@ -322,14 +314,10 @@ const History = ({ history }: { history: Schemas["Decision"][] }) => {
 const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
   const [picked, setPicked] = useState<Entry | null | undefined>();
   if (picked === undefined && entries[0]) setPicked(entries[0]);
-  // Keep the preview and its composer mounted when a live event removes the selected entry.
+  // Keep the preview mounted if an event removes its row while a write is in flight.
   const selected = picked && (entries.find((entry) => entryKey(entry) === entryKey(picked)) ?? picked);
   const selectedKey = selected && entryKey(selected);
   const waiting = entries.some((entry) => entryKey(entry) === selectedKey);
-  const rows = selected && !waiting ? [...entries, selected] : entries;
-  const questions = rows.flatMap((entry) => (entry.kind === "Question" ? [entry.questionId] : []));
-  const threads = useQueries({ queries: questions.map(inboxThread) });
-  const messages = new Map(questions.map((id, index) => [id, threads[index]?.data?.message]));
   const preview = selected && (
     <EntryPreview key={`preview-${selectedKey}`} entry={selected} holder={seat.holder} waiting={waiting} />
   );
@@ -337,36 +325,37 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
   return (
     <div
       className="grid gap-y-2 text-pm-dense leading-pm-dense tracking-pm-dense lg:grid-cols-[minmax(320px,min(36%,420px))_minmax(0,1fr)] lg:grid-rows-(--queue-rows) lg:gap-x-4 lg:gap-y-0"
-      style={{ "--queue-rows": `repeat(${Math.max(1, rows.length)}, auto) auto 1fr` } as CSSProperties}
+      style={{ "--queue-rows": `repeat(${Math.max(1, entries.length)}, auto) auto 1fr` } as CSSProperties}
     >
       {entries.length === 0 && (
         <p className="rounded-pm-sm border border-border bg-card p-4 text-muted-foreground lg:col-start-1">
           Nothing is waiting on the Driver.
         </p>
       )}
-      {rows.flatMap((entry) => {
-        const key = entryKey(entry);
-        const item = itemOf(entry);
-        const expanded = key === selectedKey;
-        const message = entry.kind === "Question" ? messages.get(entry.questionId) : undefined;
-        return [
-          <div key={key} className="min-w-0 rounded-pm-sm border border-border bg-card lg:col-start-1 lg:rounded-none">
+      {[
+        ...entries.flatMap((entry, index) => {
+          const key = entryKey(entry);
+          const item = itemOf(entry);
+          const expanded = key === selectedKey;
+          return [
             <button
+              key={key}
               type="button"
               aria-expanded={expanded}
               aria-controls={expanded ? "decision-preview" : undefined}
               onClick={() => setPicked(expanded ? null : entry)}
               className={cn(
-                "grid min-h-11 w-full min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 px-3 text-left hover:bg-muted sm:h-9 sm:min-h-9",
+                "grid min-h-11 w-full min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-pm-sm border border-border bg-card px-3 text-left hover:bg-muted sm:h-9 sm:min-h-9 lg:col-start-1 lg:rounded-none lg:border-t-0 focus-visible:z-10",
+                index === 0 && "lg:rounded-t-pm-sm lg:border-t",
+                index === entries.length - 1 && "lg:rounded-b-pm-sm",
                 expanded && "tint [--c:var(--pm-state-open)]",
               )}
             >
               <span className="min-w-0">
-                <span className="block truncate font-pm-label">{message ? firstLine(message) : item.title}</span>
+                <span className="block truncate font-pm-label">{item.title}</span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  {entry.kind === "Question"
-                    ? `${partyName(entry.asker)} · ${item.title}`
-                    : `${entryLabel[entry.kind]} · ${item.kind}`}
+                  {entryLabel[entry.kind]}
+                  {entry.kind === "Question" ? ` · ${partyName(entry.asker)}` : ` · ${item.kind}`}
                 </span>
               </span>
               <time className="text-xs text-muted-foreground" dateTime={new Date(entry.enteredAt).toISOString()}>
@@ -376,16 +365,12 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
                 aria-hidden="true"
                 className={cn("size-3.5 text-muted-foreground", expanded && "rotate-90 lg:rotate-0")}
               />
-            </button>
-            {message && (
-              <div className="px-3 has-[button]:pb-1.5" onFocusCapture={() => setPicked(entry)}>
-                <ThreadActions message={message} inline />
-              </div>
-            )}
-          </div>,
-          expanded && preview,
-        ];
-      })}
+            </button>,
+            expanded && preview,
+          ];
+        }),
+        !waiting && preview,
+      ]}
       <History history={history} />
     </div>
   );

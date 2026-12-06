@@ -4,7 +4,7 @@ import { api, settled } from "./api";
 import { PM_COUNT_LIMIT } from "./limits";
 
 type InboxQuery = paths["/dashboard/api/v2/inbox/threads"]["get"]["parameters"]["query"];
-export type InboxFilters = Pick<InboxQuery, "box" | "cursor" | "unread" | "about" | "q" | "targetKind">;
+export type InboxFilters = Pick<InboxQuery, "box" | "cursor" | "unread" | "about" | "q">;
 
 export const inboxList = (filters: InboxFilters) =>
   queryOptions({
@@ -27,9 +27,4 @@ export const inboxThread = (id: number) =>
 export const decisionQueue = queryOptions({
   queryKey: ["pm", "decisions"],
   queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/decisions", { signal })),
-});
-
-export const sessionList = queryOptions({
-  queryKey: ["sessions"],
-  queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/sessions", { signal })),
 });

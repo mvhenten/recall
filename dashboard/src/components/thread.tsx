@@ -29,9 +29,6 @@ const targetName = (target: Message["target"]): string => {
 
 export const isOpen = (message: Message) => message.kind === "question" && !message.answerId && !message.withdrawnAt;
 
-export const isClosedThread = ({ message, replies }: Schemas["InboxThread"]) =>
-  !isOpen(message) && !replies.some(isOpen);
-
 export const isParticipant = ({ readerRole }: Message) => readerRole === "Sender" || readerRole === "Target";
 
 export const firstLine = ({ body, subject }: Message) => body.trim().split("\n", 1)[0] || subject;
@@ -65,94 +62,140 @@ export const ThreadConversation = ({ message, replies }: Schemas["InboxThread"])
 };
 
 const defaultOptions = ["Yes", "No"];
+const actionLabel = { answer: "Answer", decide: "Decide", reply: "Reply" };
 
-export const ThreadActions = ({ message, inline = false }: { message: Message; inline?: boolean }) => {
+const useThreadWrite = ({ id, subject }: Message) =>
+  useMutation({
+    mutationFn: async ({ action, body }: { action: Action; body: string }): Promise<unknown> => {
+      const params = { path: { id } };
+      if (action === "withdraw") return settled(api.POST("/dashboard/api/v2/inbox/{id}/withdraw", { params }));
+      if (action === "decide") {
+        return settled(api.PUT("/dashboard/api/v2/inbox/{id}/decision", { params, body: { text: body } }));
+      }
+      return settled(
+        api.POST("/dashboard/api/v2/inbox", {
+          body: { sender: "You", subject, body, reply_to: id, as: action },
+        }),
+      );
+    },
+  });
+
+const WriteProblem = ({ error }: { error: Error }) => (
+  <Note tone="bad">
+    <span role="alert" className="whitespace-pre-wrap wrap-anywhere">
+      {error.message}
+    </span>
+  </Note>
+);
+
+const OptionButtons = ({
+  options,
+  action,
+  disabled,
+  send,
+}: {
+  options: Message["options"];
+  action: "answer" | "decide";
+  disabled: boolean;
+  send: (body: string) => void;
+}) =>
+  (options?.length ? [...new Set(options)] : defaultOptions).map((body) => (
+    <Button
+      key={body}
+      size="sm"
+      variant="outline"
+      className="h-auto min-h-11 max-w-full whitespace-normal text-left wrap-anywhere sm:min-h-7 sm:px-2"
+      disabled={disabled}
+      aria-label={`${actionLabel[action]}: ${body}`}
+      onClick={() => send(body)}
+    >
+      {body}
+    </Button>
+  ));
+
+export const ThreadOptions = ({ message }: { message: Message }) => {
+  const write = useThreadWrite(message);
   const signedOut = useSignedOut();
-  const id = message.id;
+  return (
+    <div className="grid gap-2 pb-1.5 pl-9">
+      {write.isError && <WriteProblem error={write.error} />}
+      <div className="flex flex-wrap gap-1">
+        <OptionButtons
+          action="answer"
+          options={message.options}
+          disabled={write.isPending || signedOut}
+          send={(body) => write.mutate({ action: "answer", body })}
+        />
+      </div>
+    </div>
+  );
+};
+
+export const ThreadActions = ({
+  message,
+  participant,
+  driver = false,
+}: {
+  message: Message;
+  participant: boolean;
+  driver?: boolean;
+}) => {
+  const signedOut = useSignedOut();
   const open = isOpen(message);
   const sender = message.readerRole === "Sender";
   const primary =
-    open && message.readerRole === "Target" ? (message.target?.kind === "DriverSeat" ? "decide" : "answer") : null;
-  const [mode, setMode] = useState<Exclude<Action, "withdraw"> | null>(inline ? null : (primary ?? "reply"));
-  const modeLabel = { answer: "Answer", decide: "Decide", reply: "Reply" };
-  const write = useMutation({
-    mutationFn: async ({ action, body }: { action: Action; body: string }) => {
-      const params = { path: { id } };
-      if (action === "withdraw") {
-        await settled(api.POST("/dashboard/api/v2/inbox/{id}/withdraw", { params }));
-      } else if (action === "decide") {
-        await settled(api.PUT("/dashboard/api/v2/inbox/{id}/decision", { params, body: { text: body } }));
-      } else {
-        await settled(
-          api.POST("/dashboard/api/v2/inbox", {
-            body: { sender: "You", subject: message.subject, body, reply_to: id, as: action },
-          }),
-        );
-      }
-    },
-  });
-  const canPost = isParticipant(message) && !message.withdrawnAt;
+    open && message.readerRole === "Target" && (driver ? "decide" : message.target?.kind === "You" ? "answer" : null);
+  const [mode, setMode] = useState<Exclude<Action, "withdraw">>(primary || "reply");
+  const write = useThreadWrite(message);
+  const canPost = participant && isParticipant(message) && !message.withdrawnAt;
   const disabled = write.isPending || signedOut;
-  const primaryLabel = primary ? modeLabel[primary] : "Answer";
-  if (inline && !canPost && !write.isError && !write.isPending) return null;
   return (
     <div className="grid gap-2">
-      {write.isError && (
-        <Note tone="bad">
-          <span role="alert" className="whitespace-pre-wrap wrap-anywhere">
-            {write.error.message}
-          </span>
-        </Note>
-      )}
-      {!inline &&
-        (message.withdrawnAt ? (
-          <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>
-        ) : sender && open ? (
-          <p className="text-muted-foreground">Waiting on {targetName(message.target)}.</p>
-        ) : null)}
-      {canPost && inline && (
+      {write.isError && <WriteProblem error={write.error} />}
+      {message.withdrawnAt ? (
+        <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>
+      ) : sender && open ? (
+        <p className="text-muted-foreground">Waiting on {targetName(message.target)}.</p>
+      ) : null}
+      {canPost && (primary || mode !== "reply" || (sender && open)) && (
         <div className="flex flex-wrap items-center gap-1">
-          {primary &&
-            (message.options?.length ? [...new Set(message.options)] : defaultOptions).map((body) => (
-              <Button
-                key={body}
-                size="sm"
-                variant="outline"
-                className="h-auto min-h-11 max-w-full whitespace-normal text-left wrap-anywhere sm:min-h-7 sm:px-2"
-                disabled={disabled}
-                aria-label={`${primaryLabel}: ${body}`}
-                onClick={() => write.mutate({ action: primary, body })}
-              >
-                {body}
-              </Button>
-            ))}
           {primary && (
+            <>
+              <OptionButtons
+                action={primary}
+                options={message.options}
+                disabled={disabled}
+                send={(body) => write.mutate({ action: primary, body })}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-11 sm:h-8"
+                aria-pressed={mode === primary}
+                disabled={disabled}
+                onClick={() => setMode(primary)}
+              >
+                {actionLabel[primary]}
+              </Button>
+            </>
+          )}
+          {(primary || mode !== "reply") && (
             <Button
               size="sm"
               variant="ghost"
-              className="h-11 sm:h-7 sm:px-2"
-              aria-pressed={mode === primary}
+              className="h-11 sm:h-8"
+              aria-pressed={mode === "reply"}
               disabled={disabled}
-              onClick={() => setMode(mode === primary ? null : primary)}
+              onClick={() => setMode("reply")}
             >
-              {primaryLabel}
+              Reply
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-11 sm:h-7 sm:px-2"
-            aria-pressed={mode === "reply"}
-            disabled={disabled}
-            onClick={() => setMode(mode === "reply" ? null : "reply")}
-          >
-            Reply
-          </Button>
-          {sender && open && mode === null && (
+          {sender && open && (
             <Button
               size="sm"
-              variant="ghost"
-              className="h-11 sm:h-7 sm:px-2"
+              variant="destructive"
+              className="h-11 sm:h-8"
               disabled={disabled}
               onClick={() => write.mutate({ action: "withdraw", body: "" })}
             >
@@ -161,62 +204,17 @@ export const ThreadActions = ({ message, inline = false }: { message: Message; i
           )}
         </div>
       )}
-      {mode && (canPost || write.isPending || write.isError) && (
+      {(canPost || write.isPending || write.isError) && (
         <Composer
-          label={modeLabel[mode]}
+          label={actionLabel[mode]}
           placeholder={mode === "decide" ? "Write a decision" : "Write a message"}
-          memory={`recall-thread-${id}`}
+          memory={`recall-thread-${message.id}`}
           limit={MAX_INBOX_MESSAGE_BYTES}
           busy={write.isPending}
           disabled={!canPost || (mode !== "reply" && mode !== primary)}
           send={(body) => write.mutateAsync({ action: mode, body })}
-          submitLabel={mode === "reply" ? "Send reply" : modeLabel[mode]}
-          actions={
-            sender &&
-            open && (
-              <Button
-                className="h-11 sm:h-8"
-                size="sm"
-                variant="destructive"
-                type="button"
-                disabled={disabled}
-                onClick={() => write.mutate({ action: "withdraw", body: "" })}
-              >
-                Withdraw
-              </Button>
-            )
-          }
-        >
-          {!inline && canPost && (primary || mode !== "reply") && (
-            <fieldset className="flex gap-1">
-              <legend className="sr-only">Message action</legend>
-              {primary && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  type="button"
-                  aria-pressed={mode === primary}
-                  className="h-11 sm:h-8"
-                  disabled={disabled}
-                  onClick={() => setMode(primary)}
-                >
-                  {primaryLabel}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                type="button"
-                aria-pressed={mode === "reply"}
-                className="h-11 sm:h-8"
-                disabled={disabled}
-                onClick={() => setMode("reply")}
-              >
-                Reply
-              </Button>
-            </fieldset>
-          )}
-        </Composer>
+          submitLabel={mode === "reply" ? "Send reply" : actionLabel[mode]}
+        />
       )}
     </div>
   );

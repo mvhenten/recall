@@ -1,17 +1,17 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem } from "../components/parts";
 import {
   firstLine,
-  isClosedThread,
   isOpen,
   isParticipant,
   ThreadActions,
   ThreadConversation,
+  ThreadOptions,
 } from "../components/thread";
 import { ThreadBatch } from "../components/thread-batch";
 import { Badge, Dot } from "../components/ui/badge";
@@ -31,28 +31,33 @@ const boxes = [
 
 type Message = Schemas["InboxMessage"];
 
-const Thread = ({ id, row }: { id: number; row?: Message }) => {
-  const [openingRole] = useState(row ? (row.readerRole ?? null) : undefined);
-  const started = useRef(false);
-  const [receipt, setReceipt] = useState<{ error?: unknown }>();
-  const thread = useQuery({ ...inboxThread(id), enabled: openingRole == null || receipt !== undefined });
-  // A list row supplies the role before the read. A direct link learns it from the thread.
-  const role = openingRole === undefined ? thread.data?.message.readerRole : openingRole;
+const Thread = ({ id }: { id: number }) => {
+  const thread = useQuery(inboxThread(id));
+  const participant = thread.data !== undefined && isParticipant(thread.data.message);
+  const {
+    mutate: markRead,
+    isIdle,
+    error: receiptError,
+  } = useMutation({
+    mutationFn: () => settled(api.POST("/dashboard/api/v2/inbox/{id}/read", { params: { path: { id } } })),
+  });
   useEffect(() => {
-    if (started.current || (role !== "Sender" && role !== "Target")) return;
-    started.current = true;
-    void settled(api.POST("/dashboard/api/v2/inbox/{id}/read", { params: { path: { id } } })).then(
-      () => setReceipt({}),
-      (error: unknown) => setReceipt({ error }),
-    );
-  }, [id, role]);
+    if (!participant || !isIdle) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) markRead();
+    });
+    return () => {
+      active = false;
+    };
+  }, [participant, isIdle, markRead]);
 
   if (thread.isPending) return <Loading />;
   if (!thread.data) return <Problem error={thread.error} />;
   const { message } = thread.data;
   return (
     <article aria-labelledby="thread-subject" className="grid gap-3">
-      {receipt?.error !== undefined && <Problem error={receipt.error} />}
+      {receiptError && <Problem error={receiptError} />}
       {thread.isError && <Problem error={thread.error} />}
       <header className="grid gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -75,12 +80,15 @@ const Thread = ({ id, row }: { id: number; row?: Message }) => {
           Work item · {message.about}
         </Link>
       )}
-      {!row &&
-        (isParticipant(message) ? (
-          <ThreadActions message={message} />
-        ) : (
-          <p className="text-muted-foreground">Only the sender and target can post here.</p>
-        ))}
+      {participant ? (
+        <ThreadActions
+          message={message}
+          participant={participant}
+          driver={message.target?.kind === "DriverSeat" && message.readerRole === "Target"}
+        />
+      ) : (
+        <p className="text-muted-foreground">Only the sender and target can post here.</p>
+      )}
     </article>
   );
 };
@@ -90,7 +98,6 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
   const q = one(search.q);
   const about = one(search.about);
   const unread = one(search.unread) === "true";
-  const seat = one(search.targetKind) === "DriverSeat";
   return (
     <div className="grid gap-1 border-b border-border p-2">
       <nav aria-label="Inbox boxes" className="flex flex-wrap gap-1">
@@ -117,7 +124,7 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
       </nav>
       <form
         key={JSON.stringify([q, about])}
-        className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1 sm:flex"
+        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 sm:flex"
         onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -138,7 +145,7 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
           aria-label="Search questions"
           placeholder="Search questions"
           defaultValue={q}
-          className="col-span-2 h-11 min-w-0 flex-1 rounded-pm-sm text-pm-dense sm:h-8"
+          className="h-11 min-w-0 flex-1 rounded-pm-sm text-pm-dense sm:h-8"
         />
         <Input
           name="about"
@@ -148,7 +155,7 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
           defaultValue={about}
           className="col-start-1 row-start-2 h-11 min-w-0 rounded-pm-sm text-pm-dense sm:h-8 sm:w-36"
         />
-        <Button type="submit" variant="outline" size="sm" className="col-start-3 row-start-1 h-11 sm:h-8">
+        <Button type="submit" variant="outline" size="sm" className="col-start-2 row-start-1 h-11 sm:h-8">
           Search
         </Button>
         <Button
@@ -166,21 +173,6 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
         >
           Unread
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-pressed={seat}
-          className={cn("h-11 sm:h-8", seat && "tint [--c:var(--pm-state-open)]")}
-          onClick={() =>
-            void navigate({
-              to: "/inbox",
-              search: { ...search, cursor: undefined, targetKind: seat ? undefined : "DriverSeat" },
-            })
-          }
-        >
-          Driver seat
-        </Button>
       </form>
     </div>
   );
@@ -190,14 +182,12 @@ const ThreadRow = ({
   thread,
   selected,
   checked,
-  leftBox,
   toggle,
   search,
 }: {
   thread: Message;
   selected: boolean;
   checked: boolean;
-  leftBox: boolean;
   toggle: () => void;
   search: Search;
 }) => (
@@ -212,7 +202,6 @@ const ThreadRow = ({
           className="size-4 accent-primary"
           aria-label={`Select: ${firstLine(thread)}`}
           checked={checked}
-          disabled={leftBox}
           onChange={toggle}
         />
       </label>
@@ -230,7 +219,7 @@ const ThreadRow = ({
             {firstLine(thread)}
           </span>
           <span className="block truncate text-xs text-muted-foreground">
-            {leftBox ? "Left this box" : `${thread.sender} · ${thread.subject}`}
+            {thread.sender} · {thread.subject}
           </span>
         </span>
         <span className="text-right text-xs text-muted-foreground">
@@ -242,10 +231,8 @@ const ThreadRow = ({
         </span>
       </Link>
     </div>
-    {(selected || (isOpen(thread) && thread.readerRole === "Target")) && (
-      <div className="pl-9 has-[button]:pb-1.5">
-        <ThreadActions message={thread} inline />
-      </div>
+    {isOpen(thread) && thread.readerRole === "Target" && thread.target?.kind === "You" && (
+      <ThreadOptions message={thread} />
     )}
   </article>
 );
@@ -257,25 +244,12 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
   const [checked, setChecked] = useState<number[]>([]);
   const rows = list.data?.threads ?? noThreads;
   const focused = rows.find(({ id }) => String(id) === selected);
-  const [lastOpened, setLastOpened] = useState<Message>();
-  if (focused && focused.id !== lastOpened?.id) setLastOpened(focused);
-  if (!selected && lastOpened) setLastOpened(undefined);
   const questionId = Number(selected);
   const valid = selected !== undefined && /^\d+$/.test(selected) && Number.isSafeInteger(questionId) && questionId > 0;
-  const opened = useQuery({ ...inboxThread(valid ? questionId : 0), enabled: false });
-  // Keep the focused row's composer mounted if a live update moves the thread out of this box.
-  const retained =
-    !focused && lastOpened?.id === questionId && !opened.isError ? (opened.data?.message ?? lastOpened) : undefined;
-  const display = retained ? [...rows, retained] : rows;
   const picked = rows.filter(({ id }) => checked.includes(id));
   const chosen = picked.length ? picked : focused ? [focused] : [];
   const ids = chosen.map(({ id }) => id);
-  const closedCandidates = chosen.length > 0 && chosen.every((message) => !isOpen(message));
-  const closedThreads = useQueries({
-    queries: closedCandidates ? ids.map((id) => ({ ...inboxThread(id), enabled: id !== focused?.id })) : [],
-  });
-  const canDelete =
-    closedCandidates && closedThreads.every((thread) => thread.isSuccess && isClosedThread(thread.data));
+  const canDelete = chosen.every((message) => !isOpen(message));
   const canArchive =
     chosen.length > 0 &&
     chosen.every(
@@ -307,7 +281,7 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
         </Button>
       )}
       {valid ? (
-        <Thread id={questionId} row={focused ?? retained} />
+        <Thread id={questionId} />
       ) : selected ? (
         <p role="alert">This address has an invalid question ID.</p>
       ) : (
@@ -329,7 +303,7 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
       <div className="max-h-[65dvh] overflow-auto">
         <div
           className="grid items-start lg:grid-cols-[minmax(320px,420px)_minmax(0,1fr)] lg:grid-rows-(--inbox-rows)"
-          style={{ "--inbox-rows": `repeat(${Math.max(1, display.length)}, auto) auto 1fr` } as CSSProperties}
+          style={{ "--inbox-rows": `repeat(${Math.max(1, rows.length)}, auto) auto 1fr` } as CSSProperties}
         >
           {list.isPending && (
             <div className="p-3 lg:col-start-1">
@@ -345,13 +319,12 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
             <p className="px-3 py-5 text-muted-foreground lg:col-start-1">No questions in this box.</p>
           )}
           {[
-            ...display.flatMap((thread) => [
+            ...rows.flatMap((thread) => [
               <ThreadRow
                 key={thread.id}
                 thread={thread}
                 selected={String(thread.id) === selected}
                 search={search}
-                leftBox={thread === retained}
                 checked={checked.includes(thread.id)}
                 toggle={() =>
                   setChecked((previous) =>
@@ -365,7 +338,7 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
               />,
               String(thread.id) === selected && preview,
             ]),
-            !focused && !retained && preview,
+            !focused && preview,
           ]}
           {(filters.cursor || list.data?.nextCursor) && (
             <nav aria-label="Inbox pages" className="flex flex-wrap gap-2 p-2 lg:col-start-1">
@@ -399,7 +372,6 @@ export const InboxPage = () => {
     q: one(search.q).trim() || undefined,
     about: one(search.about).trim() || undefined,
     unread: one(search.unread) === "true" || undefined,
-    targetKind: one(search.targetKind) === "DriverSeat" ? "DriverSeat" : undefined,
     cursor: one(search.cursor) || undefined,
   };
   return (

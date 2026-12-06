@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { BookmarkIcon, ClockIcon, DiscIcon, FileTextIcon } from "lucide-react";
 import { useState } from "react";
-import { sessionList } from "../inbox-queries";
 import { PAGES } from "../pages-list";
+import { sessionList } from "../session-queries";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Dialog, DialogContent } from "./ui/dialog";
 
