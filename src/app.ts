@@ -1,3 +1,4 @@
+import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
 import type { components } from "../typespec/generated/paths";
 import {
@@ -5,7 +6,16 @@ import {
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  BlockSchema,
+  CreateItemRequestSchema,
+  DropSchema,
+  EpicPatchSchema,
+  MeetSchema,
   SeatTransferSchema,
+  StoryPatchSchema,
+  TaskCreateSchema,
+  TaskPatchSchema,
+  UnblockSchema,
 } from "../typespec/generated/schemas";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
@@ -387,8 +397,11 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { readDriverSeat } from "./work";
+import { createItem, type ItemWrite, patchItem, readDriverSeat, transitionItem } from "./work";
 import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
+
+const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
+const itemTransitionSchema = z.discriminatedUnion("to", [BlockSchema, UnblockSchema, MeetSchema, DropSchema]);
 
 // How a surface reads the address off a board post. The two differ only there.
 type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
@@ -577,6 +590,8 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/work\/events$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
+  /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
+  /^PATCH \/v2\/work\/items\/[^/]+$/,
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
@@ -3192,7 +3207,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       await publishSeatChange(env, userId, result.seq);
       return result.ok ? json(driverSeatView(result.seat)) : error(result.status, result.error);
     }
-    if (resource === "grants" && path.length === 2 && rawSignInId !== undefined && method === "DELETE") {
+    if (
+      caller.via.kind === "dashboard" &&
+      resource === "grants" &&
+      path.length === 2 &&
+      rawSignInId !== undefined &&
+      method === "DELETE"
+    ) {
       const signInId = decodeSegment(rawSignInId);
       if (signInId === null) return error(400, "signInId is not a percent-encoded path segment");
       const result = revokeDriverGrant(env.DB, caller, signInId);
@@ -3201,6 +3222,51 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return json(driverSeatView(result.seat));
     }
     return error(404, "not found");
+  };
+
+  const workItems = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    path: readonly string[],
+  ): Promise<Response> => {
+    const [rawItemId, subresource] = path;
+    const { method } = request;
+    const db = env.DB;
+    const answer = async (write: ItemWrite, status = 200): Promise<Response> => {
+      if (!write.ok) return error(write.status, write.error);
+      if (write.seq !== null) {
+        await mailboxFor(env, caller.userId).publishWorkChanged({
+          seq: write.seq,
+          items: [write.item.itemId],
+          threads: [],
+        });
+      }
+      return json(write.item, status);
+    };
+    if (rawItemId === undefined) {
+      if (method !== "POST") return error(405, "method not allowed");
+      const input = CreateItemRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(createItem(db, caller, input.data, deps.now()), 201);
+    }
+
+    if (path.length > 2 || (subresource !== undefined && subresource !== "transitions")) {
+      return error(404, "not found");
+    }
+    const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
+    if (!itemId.success) return error(400, "itemId must be an item id");
+    if (subresource === undefined && method === "PATCH") {
+      const input = itemPatchSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(patchItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "transitions" && method === "POST") {
+      const input = itemTransitionSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(transitionItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    return error(405, "method not allowed");
   };
 
   // The tenant half of the API, which is every collection below the device token. The Worker
@@ -3218,6 +3284,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
+    if (collection === "work" && rawName === "items") return workItems(request, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
@@ -4032,7 +4099,13 @@ export const createApp = (deps: Deps): App => {
     ) {
       return error(404, "not found");
     }
-    if (rest.length > 1 && collection !== "artifacts" && collection !== "sessions" && collection !== "webhooks") {
+    if (
+      rest.length > 1 &&
+      collection !== "artifacts" &&
+      collection !== "sessions" &&
+      collection !== "webhooks" &&
+      collection !== "work"
+    ) {
       return error(404, "not found");
     }
     // The device grant is RFC 8628 and its snake_case is the standard rather than a slip, so it is
