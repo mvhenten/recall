@@ -543,7 +543,10 @@ const referenceChanged = (
   reference: Reference,
   evidenceSeq: number | undefined,
 ): WorkChange => {
-  tx.update(workItems).set({ lastMovementAt: at }).where(forItem(workItems, key)).run();
+  tx.update(workItems)
+    .set({ lastMovementAt: sql`max(${workItems.lastMovementAt}, ${at})` })
+    .where(forItem(workItems, key))
+    .run();
   appendTimeline(tx, key, actor, at, [{ entry: "Reference", detail: { change, reference } }]);
   const items = [key.itemId];
   const { target } = reference;
