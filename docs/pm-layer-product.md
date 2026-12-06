@@ -247,6 +247,14 @@ Q8: Every thread a reader takes part in sits in one inbox list, checked in this 
 
 Opening a thread marks it read for that reader. An answered thread with an unread reply sits in To me until read, then in Answered.
 
+Q9: A question can offer up to 6 options. Its target answers by picking one, or by Yes or No when it offers none, and the pick is the answer's text, under the one-answer rule of Q6. For the Driver seat, the pick is a Decide (D9).
+
+Q10: Dismiss is archive: there is no third primitive. A reader archives a thread it takes part in, for itself alone. The thread leaves that reader's three lists for Archived and is marked read for that reader. A new answer or reply brings it back to every reader who archived it. Archive changes nothing for anyone else and nothing about the thread. Recall refuses to archive an open question that targets the reader, or the Driver seat while the reader holds it, so a question waiting on its reader never drops out of sight; it is answered, decided or withdrawn instead.
+
+Q11: Delete removes a closed thread for everyone: the question, its answer, its replies and every reader's read and archive state. You delete any closed thread, and any other party deletes a closed thread it sent. A thread is closed once answered or withdrawn. Recall refuses to delete an open question, so a deletion never strands a decision queue entry or a session waiting on an answer. A delete delivers nothing, and since nothing can be posted to a deleted thread, it never wakes a session later. A decision made on a deleted thread stays: its Decision note on the item and its row in the decision history.
+
+Q12: Archive and delete take 1 to 100 threads in one call, each named once. Either every one of them succeeds, or nothing changes and recall names each refused thread with its rule.
+
 ### Inbox changes
 
 The inbox as the [README](../README.md#questions-and-answer-webhooks) describes it requires a session id on every question, threads a reply by its parent id, treats any reply as the answer, expires a message after 30 days and evicts read messages past 1,000. The tracker needs these changes to it, which are now recall's own design work rather than a dependency on another service:
@@ -258,6 +266,7 @@ The inbox as the [README](../README.md#questions-and-answer-webhooks) describes 
 5. I5: Each reply that Q4's delivery rule covers sends its own signed `answer.posted` delivery with its own `webhook-id`.
 6. I6: An open question and its thread are neither expired nor evicted until answered or withdrawn (Q7, D6).
 7. I7: Read state is kept per reader, since To me and From me depend on who reads (Q8). The account-wide unread state the inbox commands read today keeps working.
+8. I8: A thread is archived per reader and deleted for everyone, in bulk, and a question can offer options (Q9 to Q12). The thread lists are filtered and searched by text.
 
 A plain message (`kind` unset) and the existing inbox commands keep their behaviour.
 
@@ -360,6 +369,8 @@ Each intent is one operation in `typespec/main.tsp`, with one MCP tool and, wher
 | Reply in a thread                                         | Write | Q6                                  |
 | Withdraw a question                                       | Write | Q7                                  |
 | Mark a thread read                                        | Write | The sender and the target           |
+| Archive or unarchive threads (dismiss)                    | Write | Each party, for itself (Q10)        |
+| Delete threads                                            | Write | You; the sender of each (Q11)       |
 | Decide                                                    | Write | The Driver                          |
 | Transfer the Driver seat                                  | Write | The Driver, you                     |
 | Give or take the Driver grant                             | Write | You, on the consent page and the seat sheet |

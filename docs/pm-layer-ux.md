@@ -14,7 +14,7 @@ The views are pages of recall's existing dashboard, behind the same Access sign-
 
 ## Wide first
 
-The tracker is designed for a wide screen first. It fills the page width, gives every element plenty of space and air, and shows information only when it is relevant: a card stays calm, and the rest appears on hover, on focus or when the item is opened. A phone still works, but it does not drive the layout.
+The tracker is designed for a wide screen first. It fills the page width, gives every element plenty of space and air, and shows information only when it is relevant: a card stays calm, and the rest appears on hover, on focus or when the item is opened. A phone still works, but it does not drive the layout. The inbox and the decision queue are the one exception: they are dense triage views built for speed (see Triage), and the airy rules V1 to V4 do not bind them.
 
 A reviewer checks these rules on the screenshots a dashboard pull request attaches:
 
@@ -88,6 +88,9 @@ These pages drop recall's current dashboard fonts (system-ui and the icon font) 
 | `--tracking-pm-body`     | 0.01em                                        | Body text                          |
 | `--tracking-pm-title`    | 0.005em                                       | Titles                             |
 | `--tracking-pm-label`    | 0.04em                                        | Small labels                       |
+| `--text-pm-dense`        | 13px                                          | Inbox and queue rows (Triage)      |
+| `--leading-pm-dense`     | 1.4                                           | Inbox and queue rows               |
+| `--tracking-pm-dense`    | 0                                             | Inbox and queue rows               |
 
 The base size stays the shared 15 px. No text on these pages is heavier than 500: emphasis comes from size, spacing and a color role, never from bold. Tailwind's `--font-weight-*`, `--leading-*` and `--tracking-*` namespaces make the utilities `font-pm-title`, `leading-pm-body` and `tracking-pm-label`.
 
@@ -137,7 +140,7 @@ The forms with the keyboard open hold as the Tumpel mockup drew them, with two c
 
 ![Sender and outside reader, phone](pm-layer/pm-inbox-waiting-phone.svg)
 
-To me, From me and Answered hold the threads as Q8 assigns them. For the sender or the target, opening a thread row marks the thread read and then shows the thread; for anyone else it only shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. Driver seat marks a question to the seat. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the three lists. The composer follows Q6 and G2:
+The inbox is a triage tool, not an email client: see Triage below. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. For the sender or the target, opening a thread row marks the thread read and then shows the thread; for anyone else it only shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. Driver seat marks a question to the seat. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the three lists. The composer follows Q6 and G2:
 
 | Reader                                 | Composer                       |
 | -------------------------------------- | ------------------------------ |
@@ -162,6 +165,35 @@ The Driver chip opens the seat sheet. It names the holder and lists the candidat
 | You, while a chat agent holds the seat   | Holder      | Shown         | Shown          | Read-only                           |
 
 A chat agent and a session reach the queue through the MCP tools only, so the dashboard has no row for them.
+
+## Triage
+
+The inbox and the decision queue are triage tools built for speed. They are the one dense exception to the airy, calm style of the board (V1 to V4): rows are tight, type is small, and the decision's context sits inline or in a side preview instead of behind a click. Both directions hold, each on its own pages, with the same Color and Typography tokens.
+
+- **Answer in place.** Each open question to the reader shows its options on the row: the question's options (Q9), or Yes and No when it offers none. One press answers, or decides for a seat question (D9). Reply opens an inline composer on the row.
+- **Dismiss, archive and delete.** Dismiss is archive for the reader (Q10). Archive and delete work on the focused row or on a selection of up to 100 (Q12). Delete asks once for confirmation and is offered only on closed threads (Q11). An open question to the reader offers no dismiss: it is answered, decided or withdrawn.
+- **Filters and search always visible.** The box tabs (To me, From me, Answered, Archived), the filters (unread, to the Driver seat, about an item or project, sender) and the search field stay above the list at every scroll position.
+- **Context.** A row shows sender, subject item, age and the question's first line. The focused row's thread, item state and linked references show in a side preview on a wide screen and expand in place on a phone. The queue shows the same for its entries.
+- **Dense type.** Triage rows use `--text-pm-dense` (13 px), `--leading-pm-dense` (1.4) and `--tracking-pm-dense` (0), with the weights of Typography and rows 36 px tall. The phone keeps 44 px rows (V5).
+
+Default keys, active whenever focus is not in a text field, and listed by `?`:
+
+| Key                      | Action                                               |
+| ------------------------ | ---------------------------------------------------- |
+| `j`, `k` or `Down`, `Up` | Next, previous row                                   |
+| `Enter` or `o`           | Open the focused thread in the preview               |
+| `y`, `n`                 | Answer Yes, No; Decide on a seat question            |
+| `1` to `6`               | Pick that option                                     |
+| `r`                      | Reply on the row                                     |
+| `e`                      | Dismiss (archive); `Shift`+`e` unarchive             |
+| `#`                      | Delete, after one confirmation                       |
+| `x`                      | Select the row; `Shift`+`j`, `Shift`+`k` extend      |
+| `*`                      | Select every row shown                               |
+| `/`                      | Focus search                                         |
+| `w`                      | Withdraw, for the sender                             |
+| `g` then `i`, `d`, `w`   | Go to Inbox, Decisions, Work                         |
+| `Ctrl`+`k` or `Cmd`+`k`  | Command menu: every action above, and filters, by name |
+| `Esc`                    | Close the preview, clear the selection               |
 
 ## States
 
@@ -234,6 +266,9 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 | Answer                                                                            | Answer a question                                               |
 | Reply                                                                             | Reply in a thread                                               |
 | Withdraw                                                                          | Withdraw a question                                             |
+| Dismiss, Archive, Unarchive, bulk Archive                                         | Archive or unarchive threads (dismiss)                          |
+| Delete, bulk Delete                                                               | Delete threads                                                  |
+| Yes, No, an option on the row                                                     | Answer a question, or Decide                                    |
 | Queue, History last 7 days, Decisions tab count                                   | Get the decision queue                                          |
 | Decide                                                                            | Decide                                                          |
 | Assign, Transfer                                                                  | Assign or transfer an owner or foreman                          |

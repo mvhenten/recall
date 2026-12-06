@@ -307,7 +307,7 @@ K21: The inbox stays one table, `inbox_messages`, and its wire contract stays as
 
 The same migration backfills what the old rows already say. Each question's `answer_id` becomes the id of its first retained message whose `reply_to` names it, which is what the old inbox treated as its answer, so an answered question never reopens and never takes a second answer. Each question's `party_kind` and `party_id` become `session` and its `session_id` where it has one, keeping the asking session as its sender.
 
-`session_id` stops being required on a question (I2). `InboxQuestionPost` gains `target?: QuestionTarget` and `about?: ItemId`, and a post with `reply_to` gains `as?: "answer" | "reply"`. Responses gain `answerId`, `withdrawnAt`, `target` and `about` on a question; the released CLI ignores fields it does not know, and its `InboxPost` never sends the new ones.
+`session_id` stops being required on a question (I2). `InboxQuestionPost` gains `target?: QuestionTarget`, `about?: ItemId` and `options?: InboxOption[]` (at most 6, each 1 to 200 characters; Q9), and a post with `reply_to` gains `as?: "answer" | "reply"`. Responses gain `answerId`, `withdrawnAt`, `target`, `about`, `options` and the caller's `archived` on a question; the released CLI ignores fields it does not know, and its `InboxPost` never sends the new ones.
 
 K22: The thread operations reuse the inbox's routes:
 
@@ -318,7 +318,9 @@ K22: The thread operations reuse the inbox's routes:
 | `replyToQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "reply"`   | The sender and the target (Q6). Before or after the answer (D12). Withdrawn is 409                                                           |
 | `withdrawQuestion`  | `POST /v2/inbox/{id}/withdraw`                | The sender only. Answered is 409, a repeat succeeds (Q7)                                                                                     |
 | `markThreadRead`    | `POST /v2/inbox/{id}/read`                    | The sender and the target; writes that reader's receipt (I7)                                                                                 |
-| `listThreads`       | `GET /v2/inbox/threads?box=&about=&target=`   | Every party; `box` is `to-me`, `from-me` or `answered`, as Q8 assigns them for the calling party                                             |
+| `listThreads`       | `GET /v2/inbox/threads?box=&about=&target=&q=&unread=` | Every party; `box` is `to-me`, `from-me`, `answered` or `archived`, as Q8 and Q10 assign them for the calling party; `q` matches the question, its replies and the subject item's title|
+| `archiveThreads`    | `POST /v2/inbox/archive`                      | Each party for itself (Q10, K36) |
+| `deleteThreads`     | `POST /v2/inbox/delete`                       | You, or the sender of each thread (Q11, K36)                                             |
 | `getThread`         | `GET /v2/inbox/{id}` (existing)               | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                            |
 
 A post with `reply_to` and no `as` keeps today's meaning: to an open question with no answer, from a party that may answer it, it is the answer; otherwise it is a reply. So `recall inbox post --reply-to` from a released CLI, and a chat agent answering a question to you, work as they do now.
@@ -331,6 +333,18 @@ K23: Capacity and retention, in the inbox's existing post transaction (I4, I6). 
 - Eviction past 1,000 evicts whole read threads, oldest root first, with their receipts, and never an open question's thread. A message outside any thread evicts as it does now.
 
 K24: Webhooks, by the delivery rule of Q4. `answer.posted` keeps its registration, its event name and its payload. It is delivered for a question that carries a `session_id`, the wake address, exactly as today, whatever credential posted it and whether or not that session is tied or bound: for its answer, and for each later reply not sent by that session as a tied Session party, so a reply carrying the id only as context still wakes it, with `data.answerId` naming the new message; `data.questionId` and `data.sessionId` say which session to wake and which thread to read. A question with no `session_id` is never delivered. The wake address routes a delivery and grants nothing (K5). A receiver that already handles `answer.posted` wakes the session on a reply with no change, so neither provider registers anything new. Delivery is unchanged: one attempt with a 10-second timeout, logged, redelivered by hand with the same `webhook-id`. The tracker reads no delivery.
+
+K36: Archive and delete (Q10 to Q12), in the inbox's own code (`src/inbox.ts` and the inbox functions of `src/store.ts`) and outside the memory code (K2). Dismiss is `archiveThreads` for the calling reader; there is no third primitive.
+
+```typespec
+model ThreadArchive { ids: InboxId[]; archived: boolean; } // 1 to 100 distinct question ids
+model ThreadDelete { ids: InboxId[]; }                     // 1 to 100 distinct question ids
+```
+
+- **One transaction, all or nothing.** Each call runs in one Durable Object transaction. An id that names no question answers 404. A thread the caller may not touch answers 403, and an open question answers 409. The `Problem` names every refused id with its rule, and nothing is written. Per item is a call with one id.
+- **Archive.** It writes or deletes the caller's row in `inbox_thread_archives`, keyed by question and reader party, and archiving also writes that reader's receipt (K25). An open question targeting the caller, or the seat while the caller holds it, answers 409, so a decision queue entry never leaves the queue by archive (D6). The answer, reply and Decide posts of K22 and K20 delete the thread's archive rows in their own transaction. Archive leaves K23 as it is: the thread keeps its deadline and its place in the count, and it evicts as any read thread does.
+- **Delete.** It removes the root, its answer, its replies, their receipts and their archive rows in one transaction, for everyone. Only a closed thread (answered or withdrawn) can be deleted, so no open question's reserved answer slot (K23) is ever released by a delete, and the count drops by the thread's messages at once. Delete delivers no webhook (K24). A Decide on a deleted question fails K20's step 3 with 404, and a repeat of a Decide already made still answers its stored decision by step 2. The `work_decisions` row and the Decision note stay (N1, D13), and the queue history shows that decision with its thread gone. Decide is one transaction (K20), so there is never a bound or unfinished Decide for a delete to cut.
+- **Events.** Both bump `work_change_seq` (K30).
 
 K25: Per-reader read state (I7) is a table, `inbox_thread_reads`, keyed by question and reader party, holding the id read through. The purge and the eviction of K23 delete a thread's receipts in the same transaction as its root. The account-wide `read_at` that `recall inbox unread` and `read` use is untouched.
 
@@ -418,7 +432,7 @@ All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in (
 | List an item's timeline                  | `listTimeline`             | `GET /v2/work/items/{itemId}/timeline?entry&kind&cursor` | `recall_work_timeline`         |                          |
 | Read a brief                             | `getBrief`                 | `GET /v2/work/items/{itemId}/brief`                      | `recall_work_brief`            | `recall work brief`      |
 | Search reference targets                 | `searchReferenceTargets`   | `GET /v2/work/reference-targets?q&type`                  | `recall_work_targets`          |                          |
-| List threads                             | `listThreads`              | `GET /v2/inbox/threads?box&about&target`                 | `recall_inbox_threads`         | `recall inbox threads`   |
+| List threads                             | `listThreads`              | `GET /v2/inbox/threads?box&about&target&q&unread`        | `recall_inbox_threads`         | `recall inbox threads`   |
 | Get a thread                             | `getThread`                | `GET /v2/inbox/{id}`                                     | `recall_inbox_thread`          | `recall inbox thread`    |
 | Get the decision queue                   | `getDecisionQueue`         | `GET /v2/work/decisions`                                 | `recall_work_decisions`        |                          |
 | Get the Driver seat                      | `getDriverSeat`            | `GET /v2/work/seat`                                      | `recall_work_seat`             |                          |
@@ -436,6 +450,8 @@ All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in (
 | Remove a reference                       | `removeReference`          | `DELETE /v2/work/items/{itemId}/references/{referenceId}` | `recall_work_reference_remove` |                         |
 | Ask, answer, reply                       | `postInbox` (existing)     | `POST /v2/inbox`                                         | `recall_inbox_post` (existing) | `recall inbox post`      |
 | Withdraw a question                      | `withdrawQuestion`         | `POST /v2/inbox/{id}/withdraw`                           | `recall_inbox_withdraw`        | `recall inbox withdraw`  |
+| Archive or unarchive threads (dismiss)   | `archiveThreads`           | `POST /v2/inbox/archive`                                 | `recall_inbox_archive`         |                          |
+| Delete threads                           | `deleteThreads`            | `POST /v2/inbox/delete`                                  | `recall_inbox_delete`          |                          |
 | Mark a thread read                       | `markThreadRead`           | `POST /v2/inbox/{id}/read`                               | `recall_inbox_thread_read`     |                          |
 | Decide                                   | `decide`                   | `PUT /v2/inbox/{id}/decision`                            | `recall_work_decide`           |                          |
 | Transfer the Driver seat                 | `transferDriverSeat`       | `POST /v2/work/seat/transfer`                            | `recall_work_seat_transfer`    |                          |
@@ -476,7 +492,7 @@ K28: `0009_work.sql` adds these tables to the account's Durable Object. Each car
 | `work_board_columns`      | `column_id`, `name`, `holds`, `position`, `hidden`, `created_at`                         | PK column. `UNIQUE (user_id, name)`, `CHECK (holds IN ('Open','Done'))`. No rows: the defaults (K35) |
 | `work_item_columns`       | `item_id`, `column_id`                                                                   | PK item. No row: the first visible column of the item's class (K35)               |
 
-`0009_work.sql` also adds `work_session_credentials (user_id, session_id, via_kind, credential_id)`, PK session (K5), and `work_harness_sign_ins (user_id, sign_in_id)`, PK sign-in (K16). `0010_inbox_threads.sql` adds the columns of K21 with their backfill, and `inbox_thread_reads (user_id, question_id, reader_kind, reader_id, read_through)`. `0009_work` and `0010_inbox_threads` are registered in `TENANT_MIGRATIONS` in `src/tenant-migrations.ts`, after `0008_artifact_review`, which `npm run migrations:tenant` checks against the journal. The account tables live in D1, which the tenant runner never touches, so `migrations/0028_connector_sign_ins.sql`, adding `sign_in_id` to `oauth_codes` and `oauth_tokens` (K4), is the next file of the D1 sequence after `0027_artifact_invites.sql`, applied by the deploy's D1 migration step like the others.
+`0009_work.sql` also adds `work_session_credentials (user_id, session_id, via_kind, credential_id)`, PK session (K5), and `work_harness_sign_ins (user_id, sign_in_id)`, PK sign-in (K16). `0010_inbox_threads.sql` adds the columns of K21 with their backfill, and `inbox_thread_reads (user_id, question_id, reader_kind, reader_id, read_through)` and `inbox_thread_archives (user_id, question_id, reader_kind, reader_id, archived_at)`, PK question and reader (K36). `0009_work` and `0010_inbox_threads` are registered in `TENANT_MIGRATIONS` in `src/tenant-migrations.ts`, after `0008_artifact_review`, which `npm run migrations:tenant` checks against the journal. The account tables live in D1, which the tenant runner never touches, so `migrations/0028_connector_sign_ins.sql`, adding `sign_in_id` to `oauth_codes` and `oauth_tokens` (K4), is the next file of the D1 sequence after `0027_artifact_invites.sql`, applied by the deploy's D1 migration step like the others.
 
 K29: Derived on read (S13). The tracker stores no rollup, stall, badge or count. One query per page walks descendants with a recursive CTE over `work_task_parents` and `work_story_epics`, and project content from `work_project_items` the same way, then aggregates:
 
@@ -519,8 +535,8 @@ K33: Each view reads only these operations:
 | Column editor   | `listBoardColumns`                                                       | `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn`                                   |
 | Drill-down      | `getItem`, `listItems?parent`, `listTimeline`                            | `transitionItem`, `assignItem`, `patchItem`, `appendNote`, `addReference`, `removeReference`, `addProjectItems`, ask |
 | Pickers         | `listItems?q`, `searchReferenceTargets`, `listProjects`, `listSessions` (K33a), `getItem` | As the form they serve                                                                                              |
-| Inbox           | `listThreads?box`, `getThread`                                           | `markThreadRead` for the sender or target, answer, reply, `withdrawQuestion`, and `decide` for the holder           |
-| Decision queue  | `getDecisionQueue`                                                       | `decide`, reply, `assignItem`                                                                                       |
+| Inbox           | `listThreads?box&q&unread&about&target`, `getThread`                     | `markThreadRead` for the sender or target, answer, reply, `withdrawQuestion`, `archiveThreads`, `deleteThreads`, and `decide` for the holder |
+| Decision queue  | `getDecisionQueue`, `getThread`                                          | `decide`, reply, `assignItem`, and `archiveThreads` and `deleteThreads` on history entries                         |
 | Seat sheet      | `listDriverGrants`                                                       | `transferDriverSeat`, `revokeDriverGrant`                                                                 |
 | Every view      | `GET /v2/work/events` (K30)                                              | None                                                                                                                |
 
@@ -551,6 +567,7 @@ Every dashboard PR for this layer meets these, checked by the reviewer on the sc
 5. The phone stays usable, with no Driver action lost (V5).
 6. Each view calls only the operations of K33 and K33a through the generated client, posts to no browser-only route, and stays current from K30's events with no polling.
 7. Color and type come only from the theme tokens of the views doc's Color and Typography sections: no hex value and no weight above 500 in a PM component, text contrast at least 4.5:1, and every color paired with a word or name.
+8. The inbox and the queue are dense triage views (views doc "Triage"): answer in place, bulk archive and delete, filters and search always visible, and every action reachable by its default key and the command menu.
 
 ## Checks
 
