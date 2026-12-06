@@ -7,6 +7,7 @@ import {
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  AssignItemRequestSchema,
   BlockSchema,
   ColumnCreateSchema,
   ColumnOrderSchema,
@@ -417,6 +418,7 @@ import {
 } from "./webhooks";
 import {
   appendNote,
+  assignItem,
   buildBrief,
   createItem,
   editBoardColumns,
@@ -631,6 +633,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes))?$/,
   /^PATCH \/v2\/work\/items\/[^/]+$/,
+  /^PUT \/v2\/work\/items\/[^/]+\/assignment$/,
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
@@ -3359,7 +3362,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
     if (
       path.length > 2 ||
-      (subresource !== undefined && !["transitions", "notes", "timeline", "brief", "column"].includes(subresource))
+      (subresource !== undefined &&
+        !["transitions", "notes", "timeline", "brief", "column", "assignment"].includes(subresource))
     ) {
       return error(404, "not found");
     }
@@ -3374,6 +3378,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = itemTransitionSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
       return answerWork(env, caller, transitionItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "assignment" && method === "PUT") {
+      const input = AssignItemRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, assignItem(db, caller, itemId.data, input.data, deps.now()));
     }
     if (subresource === "column" && method === "PUT") {
       const input = ItemPlacementSchema.safeParse(await readJson(request));
