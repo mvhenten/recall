@@ -12,7 +12,11 @@ import {
   type DeviceSchema,
   type InjectedMemorySchema,
   InjectMemoriesSchema,
+  type InsightsReportSchema,
+  LabelBookSchema,
   ListMemoriesSchema,
+  type LiveTallySchema,
+  type MemoryCountsSchema,
   type MemoryHitSchema,
   MemoryPathSchema,
   type MemorySchema,
@@ -30,6 +34,7 @@ import {
   type SessionModeSchema,
   type SessionSchema,
   SessionSyncSchema,
+  type StatsReportSchema,
   UsageDeltaSchema,
   WriteLabelSchema,
   WritePeekSchema,
@@ -40,12 +45,18 @@ import {
   DEFAULT_PAGE_ROWS,
   fail,
   type InjectInput,
+  type Insights,
+  type Label,
   type Labels,
+  type LabelTargets,
   type ListInput,
+  type Live,
   type Memory,
+  type MemoryCounts,
   type MemoryHit,
   type MemoryType,
   type Mode,
+  type ModelTotals,
   type Parsed,
   type PastSession,
   type Peek,
@@ -57,8 +68,10 @@ import {
   type SessionHit,
   type SessionInput,
   type SessionMode,
+  type Stats,
   type UsageInput,
 } from "./model";
+import { costOf, tokenReport } from "./usage";
 
 // Everything `/v2` answers with, taken from the contract rather than restated beside it. A client
 // is generated off the same models, so a field the service adds and the contract does not know
@@ -367,19 +380,22 @@ export const parseSaveMemory = (body: unknown): Parsed<SaveInput> => {
 // No `any`. `/v1` took a boolean that had to disagree with the tag list, so the two fields were
 // cross-validated by hand and either one alone was a refusal. Breadth is the default now: an empty
 // `scope` searches every memory, and `preferScope` ranks rather than narrows.
-export const parseSearchMemories = (body: unknown): Parsed<SearchInput> => {
+export const parseSearchMemories = (body: unknown): Parsed<{ search: SearchInput; types: MemoryType[] }> => {
   const read = validated(SearchMemoriesSchema, body);
   if (!read.ok) return read;
   const input = read.value;
   return {
     ok: true,
     value: {
-      query: input.query,
-      scope: tagSet(input.scope),
-      preferScope: tagSet(input.preferScope),
-      limit: input.limit,
-      minScore: input.minScore,
-      mode: SEARCH_MODE_IN[input.mode],
+      search: {
+        query: input.query,
+        scope: tagSet(input.scope),
+        preferScope: tagSet(input.preferScope),
+        limit: input.limit,
+        minScore: input.minScore,
+        mode: SEARCH_MODE_IN[input.mode],
+      },
+      types: [...new Set((input.type ?? []).map((type) => MEMORY_TYPE_IN[type]))],
     },
   };
 };
@@ -436,3 +452,54 @@ export const sendInputOf = (input: V2SendInput, toDeviceId: string): SendInput =
   fromSessionId: input.fromSessionId,
   body: input.body,
 });
+
+// The dashboard's readings. A page prices what it draws, so every row of usage crosses with its
+// cost beside its tokens and no client carries a price table of its own.
+type V2LiveTally = z.infer<typeof LiveTallySchema>;
+type V2MemoryCounts = z.infer<typeof MemoryCountsSchema>;
+type V2StatsReport = z.infer<typeof StatsReportSchema>;
+type V2InsightsReport = z.infer<typeof InsightsReportSchema>;
+type V2LabelBook = z.infer<typeof LabelBookSchema>;
+
+const priced = <T extends ModelTotals>(row: T): T & { cost: number | null } => ({ ...row, cost: costOf(row) });
+
+export const liveView = (live: Live): V2LiveTally => ({
+  sessions: live.sessions,
+  busy: live.busy,
+  sessionsToday: live.sessionsToday,
+  today: tokenReport(live.today),
+});
+
+export const memoryCountsView = (counts: MemoryCounts): V2MemoryCounts => ({
+  ...counts,
+  byType: counts.byType.map((entry) => ({ type: MEMORY_TYPE_OUT[entry.type], count: entry.count })),
+});
+
+export const statsView = (stats: Stats): V2StatsReport => ({
+  windows: stats.windows,
+  usage: stats.usage.map(priced),
+  splits: stats.splits.map(priced),
+  sessions: stats.sessions,
+});
+
+export const insightsView = (insights: Insights): V2InsightsReport => ({
+  ...insights,
+  usage: insights.usage.map(priced),
+  monthly: insights.monthly.map(priced),
+});
+
+export const labelBookView = (
+  targets: LabelTargets,
+  labels: { hosts: Map<string, string>; accounts: Map<string, string> },
+): V2LabelBook => ({
+  hosts: targets.hosts.map((value) => ({ value, label: labels.hosts.get(value) ?? "" })),
+  accounts: targets.accounts.map((value) => ({ value, label: labels.accounts.get(value) ?? "" })),
+});
+
+export const parseWriteLabels = (body: unknown): Parsed<Label[]> => {
+  const read = validated(LabelBookSchema, body);
+  if (!read.ok) return read;
+  const entries = (kind: "host" | "account", book: V2LabelBook["hosts"]): Label[] =>
+    book.map((entry) => ({ kind, value: entry.value, label: entry.label.trim() }));
+  return { ok: true, value: [...entries("host", read.value.hosts), ...entries("account", read.value.accounts)] };
+};

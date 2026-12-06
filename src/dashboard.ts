@@ -1862,7 +1862,7 @@ const linkForm = (page: SharePage, path: string, link: ShareView | undefined): s
   const controls =
     link === undefined
       ? '<button class="sctl" type="submit" name="do" value="link">Create a link</button>'
-      : `<a class="sctl" href="${escapeHtml(`${path}?relink=1`)}">Replace the link</a><button class="sctl" type="submit" name="do" value="extend">Extend by ${SHARE_DAYS} days</button>`;
+      : `<a class="sctl" href="${escapeHtml(`${path}?relink=1`)}">Replace the link</a><input type="hidden" name="share" value="${escapeHtml(link.shareId)}"><button class="sctl" type="submit" name="do" value="extend">Extend by ${SHARE_DAYS} days</button>`;
   return `<form class="scre" method="post" action="${escapeHtml(path)}">${csrfField(page.csrf)}
 <h2>Share with a link</h2>
 <p class="slinks">${controls}</p></form>`;

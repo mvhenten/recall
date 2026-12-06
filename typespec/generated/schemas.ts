@@ -364,6 +364,7 @@ export const SearchMemoriesSchema = z.object({
   limit: z.int().min(1).max(25),
   minScore: z.number().min(-1).max(1),
   mode: SearchModeSchema,
+  type: z.array(MemoryTypeSchema).optional(),
 });
 
 export const MemoryHitSchema = z.object({
@@ -672,4 +673,428 @@ export const ArtifactInviteSchema = z.strictObject({
   address: z.string(),
   createdAt: z.int(),
   expiresAt: z.int(),
+});
+
+export const DashboardSignInSchema = z.object({
+  type: z.literal("apiKey"),
+  in: z.literal("cookie"),
+  name: z.literal("CF_Authorization"),
+});
+
+export const DashboardRequestTokenSchema = z.object({
+  type: z.literal("apiKey"),
+  in: z.literal("header"),
+  name: z.literal("x-recall-csrf"),
+});
+
+export const SessionPathSchema = z.object({
+  sessionId: z.string(),
+});
+
+export const SessionListSchema = z.object({
+  sessions: z.array(SessionSchema),
+});
+
+export const DeviceListSchema = z.object({
+  devices: z.array(DeviceSchema),
+});
+
+export const RecordedFileSchema = z.object({
+  held: z.literal("records"),
+  file: z.string(),
+  bytes: z.int(),
+  records: z.int(),
+});
+
+export const SessionRecordSchema = z.object({
+  session: PastSessionSchema,
+  matches: z.int(),
+  files: z.array(RecordedFileSchema),
+  peeks: z.array(PeekSchema),
+});
+
+export const RecordSpanSchema = z.object({
+  from: z.int(),
+  held: z.int(),
+  bytes: z.int(),
+});
+
+export const TranscriptManifestSchema = z.object({
+  files: z.array(z.string()),
+  file: z.string(),
+  records: z.int(),
+  spans: z.array(RecordSpanSchema),
+});
+
+export const RecordReachSchema = z.object({
+  running: z.boolean(),
+  spans: z.array(RecordSpanSchema),
+});
+
+export const BusMessageSchema = z.object({
+  messageId: z.string(),
+  kind: z.union([z.literal("news"), z.literal("order")]),
+  toDeviceId: z.string(),
+  toSessionId: z.string(),
+  fromDeviceId: z.string(),
+  fromHost: z.string(),
+  fromName: z.string(),
+  body: z.string(),
+  createdAt: z.int(),
+});
+
+export const FanoutOutcomeSchema = z.object({
+  state: z.literal("fanout"),
+});
+
+export const TakenOutcomeSchema = z.object({
+  state: z.literal("taken"),
+  sessionId: z.string(),
+});
+
+export const UntakenOutcomeSchema = z.object({
+  state: z.literal("untaken"),
+  reason: z.string(),
+});
+
+export const SentMessageSchema = z.object({
+  message: BusMessageSchema,
+  outcome: z.union([FanoutOutcomeSchema, TakenOutcomeSchema, UntakenOutcomeSchema]),
+});
+
+export const BoardAddressSchema = z.object({
+  scope: z.union([z.literal("fleet"), z.literal("host"), z.literal("session")]),
+  target: z.string().optional(),
+});
+
+export const BoardPostSchema = z.object({
+  address: BoardAddressSchema,
+  fromSessionId: z.string().optional(),
+  body: z.string().min(1).max(32768),
+});
+
+export const BoardMessageSchema = z.object({
+  messageId: z.string(),
+  scope: z.union([z.literal("fleet"), z.literal("host"), z.literal("session")]),
+  target: z.string(),
+  fromDeviceId: z.string(),
+  fromHost: z.string(),
+  fromName: z.string(),
+  body: z.string(),
+  createdAt: z.int(),
+  expiresAt: z.int(),
+});
+
+export const BoardTakerSchema = z.object({
+  sessionId: z.string(),
+  deviceId: z.string(),
+  host: z.string(),
+  pickedUpAt: z.int(),
+});
+
+export const WaitingBoardEntrySchema = z.object({
+  state: z.literal("waiting"),
+  message: BoardMessageSchema,
+});
+
+export const TakenBoardEntrySchema = z.object({
+  state: z.literal("taken"),
+  message: BoardMessageSchema,
+  takenBy: BoardTakerSchema,
+});
+
+export const BoardPageSchema = z.object({
+  entries: z.array(z.union([WaitingBoardEntrySchema, TakenBoardEntrySchema])),
+  nextCursor: z.string(),
+});
+
+export const HistoryPageSchema = z.object({
+  sessions: z.array(PastSessionSchema),
+  nextCursor: z.string(),
+  cut: z.boolean(),
+});
+
+export const HistoryFiltersSchema = z.object({
+  hosts: z.array(z.string()),
+  repos: z.array(z.string()),
+});
+
+export const MemoryPageSchema = z.object({
+  memories: z.array(MemorySchema),
+  nextCursor: z.string(),
+});
+
+export const MemoryRecordSchema = z.object({
+  memory: MemorySchema,
+});
+
+export const MemoryTypeCountSchema = z.object({
+  type: MemoryTypeSchema,
+  count: z.int(),
+});
+
+export const MemoryCountsSchema = z.object({
+  total: z.int(),
+  recalled: z.int(),
+  fresh: z.int(),
+  byType: z.array(MemoryTypeCountSchema),
+});
+
+export const PricedTotalsSchema = z.object({
+  provider: z.string(),
+  model: z.string(),
+  prompts: z.int(),
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cost: z.union([z.number(), z.null()]),
+});
+
+export const PricedBucketSchema = z.object({
+  provider: z.string(),
+  model: z.string(),
+  prompts: z.int(),
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cost: z.union([z.number(), z.null()]),
+  bucket: z.string(),
+});
+
+export const PricedSplitSchema = z.object({
+  provider: z.string(),
+  model: z.string(),
+  prompts: z.int(),
+  inputTokens: z.int(),
+  outputTokens: z.int(),
+  cacheWriteTokens: z.int(),
+  cacheReadTokens: z.int(),
+  cost: z.union([z.number(), z.null()]),
+  field: z.union([z.literal("account"), z.literal("host"), z.literal("repo")]),
+  value: z.string(),
+});
+
+export const DayWindowSchema = z.object({
+  from: z.string().date(),
+  to: z.string().date(),
+  since: z.int(),
+  until: z.int(),
+  days: z.array(z.string().date()),
+});
+
+export const StatsWindowsSchema = z.object({
+  month: DayWindowSchema,
+  fortnight: DayWindowSchema,
+  week: DayWindowSchema,
+  prior: DayWindowSchema,
+});
+
+export const DaySessionsSchema = z.object({
+  day: z.string().date(),
+  sessions: z.int(),
+});
+
+export const StatsReportSchema = z.object({
+  windows: StatsWindowsSchema,
+  usage: z.array(PricedBucketSchema),
+  splits: z.array(PricedSplitSchema),
+  sessions: z.array(DaySessionsSchema),
+});
+
+export const RecalledMemorySchema = z.object({
+  name: z.string(),
+  recalls: z.int(),
+});
+
+export const WorkingSetSchema = z.object({
+  entries: z.array(RecalledMemorySchema),
+  recalls: z.int(),
+});
+
+export const StaleMemorySchema = z.object({
+  name: z.string(),
+  recalled: z.boolean(),
+  lastRecalledAt: z.int(),
+  createdAt: z.int(),
+});
+
+export const GoingStaleSchema = z.object({
+  entries: z.array(StaleMemorySchema),
+  atRisk: z.int(),
+  total: z.int(),
+});
+
+export const RepoHoursSchema = z.object({
+  repo: z.string(),
+  ms: z.int(),
+  sessions: z.int(),
+});
+
+export const RhythmCellSchema = z.object({
+  weekday: z.int(),
+  hour: z.int(),
+  sessions: z.int(),
+});
+
+export const InsightsReportSchema = z.object({
+  fortnight: DayWindowSchema,
+  usage: z.array(PricedBucketSchema),
+  monthly: z.array(PricedBucketSchema),
+  working: WorkingSetSchema,
+  stale: GoingStaleSchema,
+  repos: z.array(RepoHoursSchema),
+  allTime: z.array(RepoHoursSchema),
+  rhythm: z.array(RhythmCellSchema),
+});
+
+export const LiveTallySchema = z.object({
+  sessions: z.int(),
+  busy: z.int(),
+  sessionsToday: z.int(),
+  today: TokenReportSchema,
+});
+
+export const MeSchema = z.object({
+  email: z.string(),
+  artifacts: z.boolean(),
+  sharing: z.boolean(),
+  live: LiveTallySchema,
+});
+
+export const LabelEntrySchema = z.object({
+  value: z.string().min(1).max(500),
+  label: z.string().max(500),
+});
+
+export const LabelBookSchema = z.object({
+  hosts: z.array(LabelEntrySchema),
+  accounts: z.array(LabelEntrySchema),
+});
+
+export const ArtifactViewSchema = z.object({
+  name: z.string(),
+  url: z.string(),
+  type: ArtifactTypeSchema,
+  title: z.string(),
+  description: z.string(),
+  read: z.union([z.literal("private"), z.literal("account")]),
+  write: z.union([z.literal("owner"), z.literal("account")]),
+  fileCount: z.int(),
+  bytes: z.int(),
+  createdAt: z.int(),
+  updatedAt: z.int(),
+  lastWriter: z.string(),
+  artifactId: z.string(),
+  artifactVersion: z.int(),
+  shareCount: z.int(),
+});
+
+export const LinkShareSchema = z.object({
+  mode: z.literal("link"),
+  shareId: z.string(),
+  name: z.string(),
+  createdAt: z.int(),
+  expiresAt: z.int(),
+  lastUsedAt: z.int(),
+  uses: z.int(),
+});
+
+export const EmailShareSchema = z.object({
+  mode: z.literal("email"),
+  shareId: z.string(),
+  name: z.string(),
+  address: z.string(),
+  createdAt: z.int(),
+  expiresAt: z.int(),
+  lastUsedAt: z.int(),
+  uses: z.int(),
+});
+
+export const ListedArtifactSchema = z.object({
+  name: z.string(),
+  url: z.string(),
+  type: ArtifactTypeSchema,
+  title: z.string(),
+  description: z.string(),
+  read: z.union([z.literal("private"), z.literal("account")]),
+  write: z.union([z.literal("owner"), z.literal("account")]),
+  fileCount: z.int(),
+  bytes: z.int(),
+  createdAt: z.int(),
+  updatedAt: z.int(),
+  lastWriter: z.string(),
+  artifactId: z.string(),
+  artifactVersion: z.int(),
+  shareCount: z.int(),
+  shares: z.array(z.union([LinkShareSchema, EmailShareSchema])).optional(),
+});
+
+export const ArtifactTypeCountSchema = z.object({
+  type: ArtifactTypeSchema,
+  count: z.int(),
+});
+
+export const ArtifactListingSchema = z.object({
+  artifacts: z.array(ListedArtifactSchema),
+  nextCursor: z.string(),
+  total: z.int(),
+  cut: z.boolean(),
+  byType: z.array(ArtifactTypeCountSchema),
+});
+
+export const ArtifactRecordSchema = z.object({
+  artifact: ArtifactViewSchema,
+});
+
+export const ArtifactSharesSchema = z.object({
+  shares: z.array(z.union([LinkShareSchema, EmailShareSchema])),
+  invites: z.array(ArtifactInviteSchema),
+});
+
+export const ArtifactSharesRevokedSchema = z.object({
+  revoked: z.int(),
+  shares: z.array(z.union([LinkShareSchema, EmailShareSchema])),
+  invites: z.array(ArtifactInviteSchema),
+});
+
+export const LinkShareCreateSchema = z.object({
+  mode: z.literal("link"),
+});
+
+export const EmailShareCreateSchema = z.object({
+  mode: z.literal("email"),
+  address: z.string(),
+});
+
+export const InviteCreateSchema = z.object({
+  mode: z.literal("invite"),
+  address: z.string(),
+});
+
+export const LinkShareMintedSchema = z.object({
+  share: LinkShareSchema,
+  address: z.string(),
+  replaced: z.boolean(),
+  invites: z.array(ArtifactInviteSchema),
+});
+
+export const EmailShareMintedSchema = z.object({
+  share: EmailShareSchema,
+  address: z.string(),
+  renewed: z.boolean(),
+  invites: z.array(ArtifactInviteSchema),
+});
+
+export const InviteMintedSchema = z.object({
+  invite: ArtifactInviteSchema,
+  renewed: z.boolean(),
+  invites: z.array(ArtifactInviteSchema),
+});
+
+export const ArtifactShareExtendedSchema = z.object({
+  share: z.union([LinkShareSchema, EmailShareSchema]),
+  shares: z.array(z.union([LinkShareSchema, EmailShareSchema])),
+  invites: z.array(ArtifactInviteSchema),
 });
