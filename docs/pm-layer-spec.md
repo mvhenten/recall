@@ -307,7 +307,7 @@ K21: The inbox stays one table, `inbox_messages`, and its wire contract stays as
 
 The same migration backfills what the old rows already say. Each question's `answer_id` becomes the id of its first retained message whose `reply_to` names it, which is what the old inbox treated as its answer, so an answered question never reopens and never takes a second answer. Each question's `party_kind` and `party_id` become `session` and its `session_id` where it has one, keeping the asking session as its sender.
 
-`session_id` stops being required on a question (I2). `InboxQuestionPost` gains `target?: QuestionTarget`, `about?: ItemId` and `options?: InboxOption[]` (at most 6, each 1 to 200 characters; Q9), and a post with `reply_to` gains `as?: "answer" | "reply"`. Responses gain `answerId`, `withdrawnAt`, `target`, `about`, `options` and the caller's `archived` on a question; the released CLI ignores fields it does not know, and its `InboxPost` never sends the new ones.
+`session_id` stops being required on a question (I2). `InboxQuestionPost` gains `target?: QuestionTarget`, `about?: ItemId` and `options?: InboxOption[]` (at most 6, each 1 to 200 characters; Q9). A reply can carry `as?: "answer" | "reply"` and an optional `session_id` for caller party resolution (K5). Only a question stores its wake address in `session_id`. Responses gain `answerId`, `withdrawnAt`, `target`, `about`, `options` and the caller's `archived` on a question; the released CLI ignores fields it does not know, and its `InboxPost` never sends the new ones.
 
 K22: The thread operations reuse the inbox's routes:
 

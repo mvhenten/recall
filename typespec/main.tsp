@@ -663,6 +663,7 @@ model InboxReplyPost {
   kind?: "message";
   @doc("The retained message this one replies to. A missing or expired one is a 404.")
   reply_to: InboxId;
+  @doc("The caller's session for party resolution.")
   session_id?: InboxSessionId;
   @doc("When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.")
   as?: "answer" | "reply";

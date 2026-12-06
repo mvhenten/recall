@@ -70,7 +70,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import { type InboxMessage, type InboxResult, inboxMessageOf, parseInboxThread } from "./inbox";
+import { type InboxMessage, type InboxResult, parseInboxThread } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -244,6 +244,7 @@ import {
   getMemory,
   historyCursorDirection,
   type IndexedChunk,
+  inboxMessageOf,
   inboxThread,
   labelTargets,
   listBoard,
@@ -842,9 +843,8 @@ const attemptDelivery = async (
     attemptedAt: now,
   });
 
-// A post, and when it answers a question, one signed delivery to every webhook registered for
-// answers. The answer is committed before anything is sent, so a delivery that fails leaves it in
-// the inbox and in the delivery log, and never turns the post into an error a poster retries.
+// Every reply to a question with a wake address sends one signed delivery per registered webhook.
+// The reply commits first, so a failed delivery stays in the delivery log without failing the post.
 const postToInbox = async (
   env: TenantEnv,
   caller: Caller,

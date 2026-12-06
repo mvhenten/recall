@@ -2588,6 +2588,7 @@ export interface components {
       kind?: "message";
       /** @description The retained message this one replies to. A missing or expired one is a 404. */
       reply_to: components["schemas"]["InboxId"];
+      /** @description The caller's session for party resolution. */
       session_id?: components["schemas"]["InboxSessionId"];
       /**
        * @description When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.

@@ -14544,7 +14544,8 @@
             "description": "The retained message this one replies to. A missing or expired one is a 404."
           },
           "session_id": {
-            "$ref": "#/components/schemas/InboxSessionId"
+            "$ref": "#/components/schemas/InboxSessionId",
+            "description": "The caller's session for party resolution."
           },
           "as": {
             "type": "string",

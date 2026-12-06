@@ -59,17 +59,16 @@ import {
   INBOX_PAGE_BYTES,
   INBOX_RETENTION_MS,
   type InboxChange,
+  type InboxMessage,
   type InboxPage,
+  type InboxPost,
   type InboxResult,
-  type InboxRow,
   type InboxThread,
-  inboxMessageOf,
   inboxRefusal,
   parseInboxPost,
   parseInboxQuery,
   parseInboxRead,
   parseInboxThread,
-  resolveInboxTarget,
 } from "./inbox";
 import {
   DAY_MS,
@@ -115,6 +114,7 @@ import {
   usageDay,
   usageDayStart,
 } from "./model";
+import { clientFor } from "./oauth";
 import { artifactInvites, artifactNames, artifactShares } from "./schema/account";
 import { blobOf, toBytes } from "./schema/columns";
 import { artifactsFts, memoriesFts, sessionChunksFts, sessionHistoryFts } from "./schema/fts";
@@ -146,6 +146,7 @@ import {
   webhookDeliveries,
   webhooks as webhooksTable,
 } from "./schema/tenant";
+import { workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
@@ -3675,6 +3676,8 @@ export const commitRecords = async (db: TenantDb, commit: RecordCommit): Promise
   });
 };
 
+type InboxRow = typeof inboxMessages.$inferSelect;
+
 const inboxHighWater = (tx: TenantTx, userId: string): number =>
   tx.select().from(inboxCounters).where(eq(inboxCounters.userId, userId)).get()?.highWater ?? 0;
 
@@ -3704,6 +3707,87 @@ const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxRo
     .from(inboxMessages)
     .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
     .get();
+
+const resolveInboxTarget = (
+  tx: TenantTx,
+  userId: string,
+  post: Extract<InboxPost, { kind: "question" }>,
+): InboxResult<Pick<InboxRow, "targetKind" | "targetId" | "aboutItemId">> => {
+  const { target, about } = post;
+  const aboutItemId = about ?? "";
+  if (target?.kind === "DriverSeat" && about === undefined) {
+    return inboxRefusal(400, "a question to the Driver seat must name its subject item");
+  }
+  if (
+    about !== undefined &&
+    !tx
+      .select({ id: workItems.itemId })
+      .from(workItems)
+      .where(and(eq(workItems.userId, userId), eq(workItems.itemId, about)))
+      .get()
+  ) {
+    return inboxRefusal(404, "no such subject item");
+  }
+  switch (target?.kind) {
+    case "DriverSeat":
+      return { ok: true, value: { targetKind: "driver_seat", targetId: "", aboutItemId } };
+    case "Session":
+      return { ok: true, value: { targetKind: "session", targetId: target.sessionId, aboutItemId } };
+    case "ChatAgent":
+      return { ok: true, value: { targetKind: "chat_agent", targetId: target.clientId, aboutItemId } };
+    case "ItemOwner": {
+      const { itemId } = target;
+      const foreman = tx
+        .select({ sessionId: workForemen.sessionId })
+        .from(workForemen)
+        .where(and(eq(workForemen.userId, userId), eq(workForemen.itemId, itemId)))
+        .get();
+      if (foreman) return { ok: true, value: { targetKind: "session", targetId: foreman.sessionId, aboutItemId } };
+      const owner = tx
+        .select()
+        .from(workOwners)
+        .where(and(eq(workOwners.userId, userId), eq(workOwners.itemId, itemId)))
+        .get();
+      if (!owner) return inboxRefusal(404, "the item has no owner or foreman to ask");
+      return { ok: true, value: { targetKind: owner.partyKind, targetId: owner.partyId, aboutItemId } };
+    }
+    default:
+      return { ok: true, value: { targetKind: "you", targetId: "", aboutItemId } };
+  }
+};
+
+export const inboxMessageOf = async (account: AccountDb, row: InboxRow): Promise<InboxMessage> => {
+  const { id, sender, subject, body, link, kind, replyTo, sessionId, createdAt, expiresAt, readAt } = row;
+  const message = { id, sender, subject, body, link, kind, replyTo, sessionId, createdAt, expiresAt, readAt };
+  if (kind === "message") return message;
+  const { targetKind, targetId } = row;
+  let target: NonNullable<InboxMessage["target"]>;
+  switch (targetKind) {
+    case "you":
+      target = { kind: "You" };
+      break;
+    case "driver_seat":
+      target = { kind: "DriverSeat" };
+      break;
+    case "session":
+      target = { kind: "Session", sessionId: targetId };
+      break;
+    case "chat_agent":
+      target = {
+        kind: "ChatAgent",
+        clientId: targetId,
+        clientName: (await clientFor(account, targetId))?.clientName ?? targetId,
+      };
+      break;
+  }
+  return {
+    ...message,
+    answerId: row.answerId || null,
+    withdrawnAt: row.withdrawnAt || null,
+    target,
+    about: row.aboutItemId || null,
+  };
+};
 
 const sentBy = (row: InboxRow, party: ReturnType<typeof resolveParty>): boolean =>
   row.partyKind === party.partyKind && row.partyId === party.partyId;
@@ -3808,7 +3892,7 @@ export const postInbox = async (
         link: post.link,
         kind: post.kind,
         replyTo,
-        sessionId,
+        sessionId: post.kind === "question" ? sessionId : undefined,
         createdAt: now,
         expiresAt: now + INBOX_RETENTION_MS,
       })
@@ -3822,7 +3906,7 @@ export const postInbox = async (
     }
     const threads = [question, message].filter((row): row is InboxRow => row?.kind === "question");
     const change = threads.length ? inboxChange(tx, userId, threads) : undefined;
-    return { ok: true, value: { message, question: answers ? question : undefined, change } };
+    return { ok: true, value: { message, question, change } };
   });
 };
 
