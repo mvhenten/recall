@@ -194,12 +194,7 @@ declare module "@tanstack/react-router" {
 // Nothing is read again on a timer or on focus: a page reads what it shows when it opens, and the
 // one live box, a session's transcript, follows its own file.
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, staleTime: 0 } },
-});
-
-// Reread cached PM data on mount if an event invalidated it while the view was closed.
-queryClient.setQueryDefaults(["pm"], {
-  refetchOnMount: ({ state }) => state.isInvalidated,
+  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false } },
 });
 
 export const App = () => (

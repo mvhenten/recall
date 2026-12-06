@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { BookmarkIcon, ClockIcon, DiscIcon, FileTextIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { PAGES } from "../pages-list";
 import { sessionList } from "../session-queries";
 import type { TriageCommand } from "./triage";
@@ -22,12 +22,14 @@ export const CommandMenu = ({
   onOpenChange,
   artifacts,
   commands,
+  returnFocus,
   runCommand,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   artifacts: boolean;
   commands: TriageCommand[];
+  returnFocus: RefObject<HTMLElement | null>;
   runCommand: (label: string) => void;
 }) => {
   const navigate = useNavigate();
@@ -42,7 +44,9 @@ export const CommandMenu = ({
     onOpenChange(false);
   };
   const triage = commands.filter(({ label }) => matches(label));
-  const pages = PAGES.filter((page) => (page.to !== "/artifacts" || artifacts) && matches(page.label));
+  const pages = PAGES.filter(
+    (page) => (page.to !== "/artifacts" || artifacts) && (matches(page.label) || matches(`Go to ${page.label}`)),
+  );
   const sessions = (live.data?.sessions ?? []).filter((session) =>
     matches(`${session.label} ${session.hostLabel} ${session.repo} ${session.focus.latest}`),
   );
@@ -52,7 +56,9 @@ export const CommandMenu = ({
         title="Command menu"
         hideTitle
         className="gap-0 p-0"
-        onCloseAutoFocus={() => {
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus.current?.focus();
           const run = afterClose.current;
           afterClose.current = undefined;
           setTyped("");

@@ -103,7 +103,7 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
       label: `Filter: ${label}`,
       run: () => void navigate({ to: "/inbox", search: boxSearch(value) }),
     })),
-    { label: unread ? "Filter: show all read statuses" : "Filter: unread", run: toggleUnread },
+    { label: unread ? "Filter: clear unread" : "Filter: unread", run: toggleUnread },
     { label: "Filter: about an item", run: () => itemField.current?.focus() },
     { label: "Search questions", keys: ["/"], run: () => searchField.current?.focus() },
   ]);

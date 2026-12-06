@@ -11,7 +11,7 @@ import {
   SearchIcon,
   SunIcon,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
 import { decisionQueue, inboxList } from "../inbox-queries";
@@ -236,10 +236,19 @@ export const Shell = () => {
   const navigate = useNavigate();
   const [registry] = useState(() => new Map<string, TriageCommand[]>());
   const [commands, setCommands] = useState<TriageCommand[]>([]);
-  const openMenu = () => {
-    setCommands([...registry.values()].flat());
+  const menuOpener = useRef<HTMLElement>(null);
+  const getCommands = useCallback(
+    () => [
+      ...(triage ? [{ label: "Show triage shortcuts", keys: ["?"], run: () => setKeys(true) }] : []),
+      ...[...registry.values()].flat(),
+    ],
+    [registry, triage],
+  );
+  const openMenu = useCallback(() => {
+    menuOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setCommands(getCommands());
     setSwitching(true);
-  };
+  }, [getCommands]);
   const [phoneNav, setPhoneNav] = useState(false);
   const collapse = (next: boolean) => {
     setCollapsed(next);
@@ -252,10 +261,7 @@ export const Shell = () => {
       if (mod(event) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (switching) setSwitching(false);
-        else {
-          setCommands([...registry.values()].flat());
-          setSwitching(true);
-        }
+        else openMenu();
         return;
       }
       if (mod(event) && event.key === "/") {
@@ -284,19 +290,14 @@ export const Shell = () => {
         void navigate({ to: destinations[pressed] });
         return;
       }
-      if (pressed === "?") {
-        event.preventDefault();
-        setKeys(true);
-        return;
-      }
-      const command = [...registry.values()].flat().find(({ keys }) => keys?.includes(pressed));
+      const command = getCommands().find(({ keys }) => keys?.includes(pressed));
       if (!command) return;
       event.preventDefault();
       if (!event.repeat || ["j", "k", "ArrowDown", "ArrowUp", "Shift+j", "Shift+k"].includes(pressed)) command.run();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [keys, navigate, phoneNav, registry, switching, triage]);
+  }, [getCommands, keys, navigate, openMenu, phoneNav, switching, triage]);
   return (
     <MeContext value={me.data}>
       <TooltipProvider delayDuration={300}>
@@ -364,9 +365,9 @@ export const Shell = () => {
           onOpenChange={setSwitching}
           artifacts={me.data?.artifacts ?? false}
           commands={commands}
+          returnFocus={menuOpener}
           runCommand={(label) =>
-            [...registry.values()]
-              .flat()
+            getCommands()
               .find((command) => command.label === label)
               ?.run()
           }

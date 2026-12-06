@@ -8,9 +8,10 @@ export const useTriageCommands = (commands: TriageCommand[]) => {
   const registry = useContext(TriageCommands);
   const id = useId();
   useLayoutEffect(() => {
-    registry?.set(id, commands);
+    if (!registry || commands.length === 0) return;
+    registry.set(id, commands);
     return () => {
-      registry?.delete(id);
+      registry.delete(id);
     };
   });
 };
@@ -28,7 +29,7 @@ export const triageKey = (event: KeyboardEvent) => {
     )
       return;
   }
-  return event.shiftKey && /^[A-Z]$/.test(event.key) ? `Shift+${event.key.toLowerCase()}` : event.key;
+  return /^[a-z]$/i.test(event.key) ? `${event.shiftKey ? "Shift+" : ""}${event.key.toLowerCase()}` : event.key;
 };
 
 export const useTriageRows = <Id extends number | string>(ids: Id[], opened?: Id) => {

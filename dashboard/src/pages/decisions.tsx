@@ -245,6 +245,7 @@ const History = ({
   expanded,
   setExpanded,
   picked,
+  intent,
   open,
 }: {
   history: Schemas["Decision"][];
@@ -252,18 +253,24 @@ const History = ({
   expanded: boolean;
   setExpanded: (open: boolean) => void;
   picked?: number;
-  open: (id?: number) => void;
+  intent?: ThreadIntent;
+  open: (id?: number, key?: string) => void;
 }) => {
   const chosen = triage.checked.length ? triage.checked : triage.focused ? [triage.focused] : [];
   const selected = history.filter((decision) => chosen.includes(historyKey(decision)));
   const ids = expanded && selected.length === chosen.length ? selected.map(({ questionId }) => questionId) : [];
   const thread = useQuery({ ...inboxThread(picked ?? 0), enabled: picked !== undefined });
   const archiveLabel = ids.length === 1 && ids[0] === picked && thread.data?.message.archived ? "Unarchive" : "Archive";
-  useTriageCommands(
-    history.length
+  const focused = expanded ? history.find((decision) => historyKey(decision) === triage.focused) : undefined;
+  useTriageCommands([
+    ...(history.length
       ? [{ label: expanded ? "Hide decision history" : "Show decision history", run: () => setExpanded(!expanded) }]
-      : [],
-  );
+      : []),
+    ...(focused ? [{ label: "Open history preview", keys: ["Enter", "o"], run: () => open(focused.questionId) }] : []),
+    ...(focused && (focused.questionId !== picked || thread.isPending)
+      ? [{ label: "Reply", keys: ["r"], run: () => open(focused.questionId, "r") }]
+      : []),
+  ]);
 
   return (
     <details
@@ -330,7 +337,11 @@ const History = ({
                     ) : (
                       <>
                         <ThreadConversation {...thread.data} />
-                        <ThreadActions message={thread.data.message} active={triage.focused === historyKey(decision)} />
+                        <ThreadActions
+                          message={thread.data.message}
+                          active={triage.focused === historyKey(decision)}
+                          intent={intent}
+                        />
                       </>
                     )}
                   </div>
@@ -348,7 +359,7 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
   const [picked, setPicked] = useState<Entry | null | undefined>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyPicked, setHistoryPicked] = useState<number>();
-  const [intent, setIntent] = useState<ThreadIntent>();
+  const [intent, setIntent] = useState<ThreadIntent & { row: string }>();
   if (picked === undefined && entries[0]) setPicked(entries[0]);
   // Keep the preview mounted if an event removes its row while a write is in flight.
   const selected = picked && (entries.find((entry) => entryKey(entry) === entryKey(picked)) ?? picked);
@@ -359,10 +370,16 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
     selectedKey || undefined,
   );
   const focused = entries.find((entry) => entryKey(entry) === triage.focused);
-  const focusedHistory = historyOpen ? history.find((decision) => historyKey(decision) === triage.focused) : undefined;
+  const request = (row: string | undefined, key?: string) => {
+    setIntent(row && key ? { row, key, done: () => setIntent(undefined) } : undefined);
+  };
   const open = (entry: Entry | null, key?: string) => {
     setPicked(entry);
-    setIntent(key ? { key, done: () => setIntent(undefined) } : undefined);
+    request(entry ? entryKey(entry) : undefined, key);
+  };
+  const openHistory = (id?: number, key?: string) => {
+    setHistoryPicked(id);
+    request(id === undefined ? undefined : `history-${id}`, key);
   };
   const close = () => {
     open(null);
@@ -371,15 +388,6 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
   };
   useTriageCommands([
     ...(focused ? [{ label: "Open entry preview", keys: ["Enter", "o"], run: () => open(focused) }] : []),
-    ...(focusedHistory
-      ? [
-          {
-            label: "Open history preview",
-            keys: ["Enter", "o"],
-            run: () => setHistoryPicked(focusedHistory.questionId),
-          },
-        ]
-      : []),
     ...(focused?.kind === "Question" && entryKey(focused) !== selectedKey
       ? decisionCommands((key) => open(focused, key))
       : []),
@@ -391,7 +399,7 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
       entry={selected}
       waiting={waiting}
       active={selectedKey === triage.focused}
-      intent={intent}
+      intent={intent?.row === selectedKey ? intent : undefined}
       request={(key) => open(selected, key)}
     />
   );
@@ -468,7 +476,8 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
         expanded={historyOpen}
         setExpanded={setHistoryOpen}
         picked={historyPicked}
-        open={setHistoryPicked}
+        intent={intent?.row === `history-${historyPicked}` ? intent : undefined}
+        open={openHistory}
       />
     </div>
   );

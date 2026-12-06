@@ -37,7 +37,7 @@ export const ThreadBatch = ({
       ? []
       : [
           ...((archiveLabel && archiveLabel !== "Unarchive") || bothArchiveCommands
-            ? [{ label: archiveLabel === "Dismiss" ? "Dismiss" : "Archive", keys: ["e"], run: archive }]
+            ? [{ label: archiveLabel === "Dismiss" ? "Dismiss (archive)" : "Archive", keys: ["e"], run: archive }]
             : []),
           ...(archiveLabel === "Unarchive" || bothArchiveCommands
             ? [{ label: "Unarchive", keys: ["Shift+e"], run: unarchive }]
