@@ -33,7 +33,11 @@ export const states = {
   DoneDropped: { label: "Dropped", color: "--pm-state-dropped" },
 };
 
-export const referenceState = (state: Schemas["TargetState"]): string | undefined => {
+export const referenceKindLabel = (kind: Schemas["UrlPick"]["kind"]) =>
+  kind === "PullRequest" ? "Pull request" : kind;
+
+export const referenceBadge = ({ reference: { target }, state }: Schemas["ReferenceView"]): string | undefined => {
+  if (target.target === "Issue" || target.target === "PullRequest") return referenceKindLabel(target.target);
   switch (state.kind) {
     case "Unknown":
       return "Unknown";
@@ -42,7 +46,7 @@ export const referenceState = (state: Schemas["TargetState"]): string | undefine
     case "Artifact":
       return `Version ${state.version} · ${plural(state.openComments, "open comment", "open comments")}`;
     case "File":
-      return undefined;
+      return "File";
   }
 };
 
@@ -138,6 +142,7 @@ export const WorkCard = ({
   titleOf,
   onOpen,
   columns,
+  driver,
   moving,
   error,
   move,
@@ -147,6 +152,7 @@ export const WorkCard = ({
   titleOf: (itemId: string) => string | undefined;
   onOpen: (opener: HTMLAnchorElement) => void;
   columns: WorkColumn[];
+  driver: boolean;
   moving: boolean;
   error?: string;
   move: MoveCard;
@@ -162,7 +168,8 @@ export const WorkCard = ({
         : item.owner.owner.kind === "You"
           ? "You"
           : item.owner.owner.sessionId;
-  const targets = columns.filter((column) => canMoveTo(card, column));
+  const allowed = driver || (item.kind !== "Story" && item.owner.kind === "Owned" && item.owner.owner.kind === "You");
+  const targets = allowed ? columns.filter((column) => canMoveTo(card, column)) : [];
   const [detail, setDetail] = useState(false);
   const detailId = useId();
   const membership = card.memberships.find((member) => member.projectId === projectId);
