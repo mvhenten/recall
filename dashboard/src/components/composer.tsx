@@ -39,7 +39,8 @@ export const Composer = ({
   const lapsed = useSignedOut();
   const tooLong = new TextEncoder().encode(body).byteLength > limit;
   const ready = body.trim() !== "" && !tooLong && !busy && !disabled && !lapsed;
-  const submit = async () => {
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     if (!ready) return;
     // A refused send keeps the typing in the box; the page says why it was refused.
     const sending = body;
@@ -52,14 +53,10 @@ export const Composer = ({
     // The reader may have typed on while it was in flight; only the text that was sent is cleared.
     setBody((now) => (now === sending ? "" : now));
   };
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    void submit();
-  };
   const key = (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
-      void submit();
+      event.currentTarget.form?.requestSubmit();
       return;
     }
     if (event.key === "ArrowUp" && body === "") {

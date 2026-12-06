@@ -27,7 +27,14 @@ const targetName = (target: Message["target"]): string => {
   }
 };
 
-export const isOpen = (message: Message) => !message.answerId && !message.withdrawnAt;
+export const isOpen = (message: Message) => message.kind === "question" && !message.answerId && !message.withdrawnAt;
+
+export const isClosedThread = ({ message, replies }: Schemas["InboxThread"]) =>
+  !isOpen(message) && !replies.some(isOpen);
+
+export const isParticipant = ({ readerRole }: Message) => readerRole === "Sender" || readerRole === "Target";
+
+export const firstLine = ({ body, subject }: Message) => body.trim().split("\n", 1)[0] || subject;
 
 export const ThreadConversation = ({ message, replies }: Schemas["InboxThread"]) => {
   const answer = replies.find((reply) => reply.id === message.answerId);
@@ -57,23 +64,17 @@ export const ThreadConversation = ({ message, replies }: Schemas["InboxThread"])
   );
 };
 
-export const ThreadActions = ({
-  message,
-  sender = false,
-  participant,
-  driver = false,
-}: {
-  message: Message;
-  sender?: boolean;
-  participant: boolean;
-  driver?: boolean;
-}) => {
+const defaultOptions = ["Yes", "No"];
+
+export const ThreadActions = ({ message, inline = false }: { message: Message; inline?: boolean }) => {
   const signedOut = useSignedOut();
-  const [reply, setReply] = useState(false);
+  const [mode, setMode] = useState<"primary" | "reply" | null>(inline ? null : "primary");
   const id = message.id;
   const open = isOpen(message);
-  const primary = open && (driver ? "decide" : message.target?.kind === "You" ? "answer" : null);
-  const action = primary && !reply ? primary : "reply";
+  const sender = message.readerRole === "Sender";
+  const primary =
+    open && message.readerRole === "Target" ? (message.target?.kind === "DriverSeat" ? "decide" : "answer") : null;
+  const action = primary && mode === "primary" ? primary : "reply";
   const write = useMutation({
     mutationFn: async ({ action, body }: { action: Action; body: string }) => {
       const params = { path: { id } };
@@ -90,10 +91,12 @@ export const ThreadActions = ({
       }
     },
   });
-  const canPost = participant && !message.withdrawnAt;
-  const label = { decide: "Decide", answer: "Answer", reply: "Reply" }[action];
+  const canPost = isParticipant(message) && !message.withdrawnAt;
+  const disabled = write.isPending || signedOut;
+  const primaryLabel = primary === "decide" ? "Decide" : "Answer";
+  if (inline && !canPost && !write.isError && !write.isPending) return null;
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-2">
       {write.isError && (
         <Note tone="bad">
           <span role="alert" className="whitespace-pre-wrap wrap-anywhere">
@@ -101,21 +104,75 @@ export const ThreadActions = ({
           </span>
         </Note>
       )}
-      {message.withdrawnAt ? (
-        <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>
-      ) : sender && open && message.target?.kind !== "You" ? (
-        <p className="text-muted-foreground">Waiting on {targetName(message.target)}.</p>
-      ) : null}
-      {(canPost || write.isPending || write.isError) && (
+      {!inline &&
+        (message.withdrawnAt ? (
+          <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>
+        ) : sender && open ? (
+          <p className="text-muted-foreground">Waiting on {targetName(message.target)}.</p>
+        ) : null)}
+      {canPost && inline && (
+        <div className="flex flex-wrap items-center gap-1">
+          {primary &&
+            (message.options?.length ? [...new Set(message.options)] : defaultOptions).map((body) => (
+              <Button
+                key={body}
+                size="sm"
+                variant="outline"
+                className="h-auto min-h-11 max-w-full whitespace-normal text-left wrap-anywhere sm:min-h-7"
+                disabled={disabled}
+                aria-label={`${primaryLabel}: ${body}`}
+                onClick={() => write.mutate({ action: primary, body })}
+              >
+                {body}
+              </Button>
+            ))}
+          {primary && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-11 sm:h-7"
+              aria-pressed={mode === "primary"}
+              disabled={disabled}
+              onClick={() => setMode(mode === "primary" ? null : "primary")}
+            >
+              {primaryLabel}
+            </Button>
+          )}
+          {
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-11 sm:h-7"
+              aria-pressed={mode === "reply"}
+              disabled={disabled}
+              onClick={() => setMode(mode === "reply" ? null : "reply")}
+            >
+              Reply
+            </Button>
+          }
+          {sender && open && mode === null && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-11 sm:h-7"
+              disabled={disabled}
+              onClick={() => write.mutate({ action: "withdraw", body: "" })}
+            >
+              Withdraw
+            </Button>
+          )}
+        </div>
+      )}
+      {mode && (canPost || write.isPending || write.isError) && (
         <Composer
-          label={label}
+          label={action === "reply" ? "Reply" : primaryLabel}
           placeholder={action === "decide" ? "Write a decision" : "Write a message"}
           memory={`recall-thread-${id}`}
           limit={MAX_INBOX_MESSAGE_BYTES}
           busy={write.isPending}
           disabled={!canPost}
           send={(body) => write.mutateAsync({ action, body })}
-          submitLabel={action === "reply" && primary ? "Send reply" : label}
+          submitLabel={action === "reply" ? "Send reply" : primaryLabel}
           actions={
             sender &&
             open && (
@@ -124,7 +181,7 @@ export const ThreadActions = ({
                 size="sm"
                 variant="destructive"
                 type="button"
-                disabled={write.isPending || signedOut}
+                disabled={disabled}
                 onClick={() => write.mutate({ action: "withdraw", body: "" })}
               >
                 Withdraw
@@ -132,26 +189,31 @@ export const ThreadActions = ({
             )
           }
         >
-          {primary && canPost && (
+          {!inline && primary && canPost && (
             <fieldset className="flex gap-1">
               <legend className="sr-only">Message action</legend>
-              {[
-                { label: primary === "decide" ? "Decision" : "Answer", reply: false },
-                { label: "Reply", reply: true },
-              ].map((mode) => (
-                <Button
-                  key={mode.label}
-                  type="button"
-                  size="sm"
-                  variant={mode.reply === reply ? "outline" : "ghost"}
-                  className="h-11 sm:h-8"
-                  aria-pressed={mode.reply === reply}
-                  disabled={write.isPending}
-                  onClick={() => setReply(mode.reply)}
-                >
-                  {mode.label}
-                </Button>
-              ))}
+              <Button
+                size="sm"
+                variant="ghost"
+                type="button"
+                aria-pressed={mode === "primary"}
+                className="h-11 sm:h-8"
+                disabled={disabled}
+                onClick={() => setMode("primary")}
+              >
+                {primaryLabel}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                type="button"
+                aria-pressed={mode === "reply"}
+                className="h-11 sm:h-8"
+                disabled={disabled}
+                onClick={() => setMode("reply")}
+              >
+                Reply
+              </Button>
             </fieldset>
           )}
         </Composer>

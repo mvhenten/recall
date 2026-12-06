@@ -5,7 +5,7 @@ import { busyAt, SessionCard } from "../components/session-card";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
 import { age, plural, repoAtBranch } from "../format";
-import { sessionList } from "../session-queries";
+import { sessionList } from "../inbox-queries";
 
 // The live sessions of every host, newest activity first, and a line per host above them. A host
 // links to its history.
