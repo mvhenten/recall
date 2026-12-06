@@ -3585,7 +3585,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!itemId.success) return error(400, "itemId must be an item id");
     if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "GET") {
-      const item = getItem(db, caller.userId, itemId.data, itemId.data, deps.now());
+      const item = getItem(db, caller.userId, itemId.data, deps.now());
       return item === null ? error(404, `no item ${itemId.data}`) : json(item);
     }
     if (subresource === undefined && method === "PATCH") {

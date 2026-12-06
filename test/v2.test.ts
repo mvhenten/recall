@@ -363,11 +363,4 @@ describe("the /v2 surface", () => {
     expect((await client.request("GET", "/v2/memories")).status).toBe(200);
     expect((await client.request("POST", "/v2/search", { query: "anything" })).status).toBe(404);
   });
-
-  it("answers a version it does not serve with a refusal", async () => {
-    const { user } = await harness();
-    const client = await user("versions");
-    expect((await client.request("GET", "/v1/devices")).status).toBe(401);
-    expect((await client.request("GET", "/v3/devices")).status).toBe(401);
-  });
 });

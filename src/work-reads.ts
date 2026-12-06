@@ -53,7 +53,7 @@ type ReadCard = CardRow & { aggregateMovementAt: number } & (
     | { stall: Exclude<StallReason, "WaitingOnQuestion">; stallSince: number }
   );
 type DetailRow = ReadCard & { ancestors: string; waitingOn: string; boundSessions: string };
-type DetailKey = { itemId: string; targetId: string };
+type DetailKey = { itemId: string };
 
 const ITEM_PAGE = 100;
 const STALL_MS = 60 * 60 * 1000;
@@ -225,14 +225,14 @@ const readCards = <Row extends ReadCard>(
          JOIN work_projects p USING (user_id, project_id)
          WHERE a.item_id = page.itemId
        ) WHERE nearest = 1) AS memberships
-      ${detail === undefined ? sql`` : itemDetailColumns(userId, detail.targetId)}
+      ${detail === undefined ? sql`` : itemDetailColumns(userId, detail.itemId)}
     FROM page
     ${column.join}
     ORDER BY page.itemSeq DESC, page.itemId DESC
   `);
 };
 
-const itemDetailColumns = (userId: string, targetId: string) => sql`
+const itemDetailColumns = (userId: string, itemId: string) => sql`
   , (SELECT json_group_array(json_object('itemId', i.item_id, 'kind', i.kind, 'title', i.title)
        ORDER BY a.depth)
      FROM ancestors a JOIN work_items i ON i.user_id = ${userId} AND i.item_id = a.ancestor_id
@@ -241,7 +241,7 @@ const itemDetailColumns = (userId: string, targetId: string) => sql`
      FROM work_references r
      JOIN work_reference_targets t USING (user_id, target_id)
      JOIN work_items i ON i.user_id = r.user_id AND i.item_id = r.item_id
-     WHERE r.user_id = ${userId} AND r.type = 'Blocks' AND r.target_id = ${targetId}
+     WHERE r.user_id = ${userId} AND r.type = 'Blocks' AND r.target_id = ${itemId}
        AND json_extract(t.target, '$.target') = 'Item'
        AND page.state NOT IN ('DoneMet', 'DoneDropped') AND i.state NOT IN ('DoneMet', 'DoneDropped')) AS waitingOn
   , (SELECT json_group_array(json_object(
@@ -331,14 +331,8 @@ export const listItems = (
   };
 };
 
-export const getItem = (
-  db: TenantDb,
-  userId: string,
-  itemId: string,
-  targetId: string,
-  now: number,
-): ItemDetail | null => {
-  const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, { itemId, targetId });
+export const getItem = (db: TenantDb, userId: string, itemId: string, now: number): ItemDetail | null => {
+  const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, { itemId });
   if (row === undefined) return null;
   const sessions: SessionRow[] = JSON.parse(row.boundSessions);
   const links = resolveTargets(db, userId, [itemId]).get(itemId) ?? [];
