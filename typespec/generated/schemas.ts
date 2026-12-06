@@ -67,6 +67,7 @@ export const SessionSyncSchema = z.object({
     .regex(/^https:\/\/[^/\s?#]+\/dashboard\/work\/items\/itm_[0-9a-f]{32}$/)
     .max(2048)
     .optional(),
+  agentName: z.string().max(500).optional(),
 });
 
 export const UsageDeltaSchema = z.object({
@@ -115,6 +116,7 @@ export const SessionSchema = z.object({
   mode: SessionModeSchema,
   permissionMode: z.string().max(500),
   pid: z.int().min(0),
+  seenAt: z.string().datetime({ offset: true }),
   current: z.boolean(),
 });
 

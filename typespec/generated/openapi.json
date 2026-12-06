@@ -17947,6 +17947,7 @@
           "mode",
           "permissionMode",
           "pid",
+          "seenAt",
           "current"
         ],
         "properties": {
@@ -18009,6 +18010,10 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          },
+          "seenAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "current": {
             "type": "boolean"
@@ -18176,6 +18181,9 @@
           },
           "spineItem": {
             "$ref": "#/components/schemas/ItemUri"
+          },
+          "agentName": {
+            "$ref": "#/components/schemas/SessionText"
           }
         }
       },

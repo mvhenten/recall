@@ -90,6 +90,7 @@ import {
   type LabelKind,
   type Labels,
   type LabelTargets,
+  LIVE_WITHIN_MS,
   type ListInput,
   type Live,
   type Memory,
@@ -511,6 +512,7 @@ const SESSION_FIELDS = {
   commitSubject: sessions.commitSubject,
   startedAt: sessions.startedAt,
   lastActivityAt: sessions.lastActivityAt,
+  seenAt: sessions.seenAt,
   prompts: sessions.prompts,
   focusFirst: sessions.focusFirst,
   focusLatest: sessions.focusLatest,
@@ -533,6 +535,7 @@ const toSession = (row: SessionRow): Session => ({
   commit: row.commitSubject,
   startedAt: row.startedAt,
   lastActivityAt: row.lastActivityAt,
+  seenAt: row.seenAt,
   prompts: row.prompts,
   focus: { first: row.focusFirst, latest: row.focusLatest },
   mode: row.mode,
@@ -540,9 +543,12 @@ const toSession = (row: SessionRow): Session => ({
   pid: row.pid,
 });
 
+const onRecord = (now: number) =>
+  or(gt(sessions.lastActivityAt, now - SESSION_TTL_MS), gt(sessions.seenAt, now - LIVE_WITHIN_MS));
+
 const expireSessions = (db: TenantTx, userId: string, now: number): void => {
   db.delete(sessions)
-    .where(and(eq(sessions.userId, userId), lte(sessions.lastActivityAt, now - SESSION_TTL_MS)))
+    .where(and(eq(sessions.userId, userId), sql`NOT ${onRecord(now)}`))
     .run();
 };
 
@@ -564,6 +570,10 @@ export const putSession = (
         sessionId,
         deviceId: caller.deviceId,
         deviceName: caller.name,
+        agentName: sql`COALESCE(NULLIF(${input.agentName ?? ""}, ''), (
+          SELECT ${sessionHistory.agentName} FROM ${sessionHistory}
+          WHERE ${sessionHistory.userId} = ${userId} AND ${sessionHistory.sessionId} = ${sessionId}
+        ), '')`,
         host: input.host,
         cwd: input.cwd,
         repo: input.repo,
@@ -571,6 +581,7 @@ export const putSession = (
         commitSubject: input.commit,
         startedAt: input.startedAt,
         lastActivityAt: input.lastActivityAt,
+        seenAt: input.pid > 0 ? now : 0,
         prompts: input.prompts,
         focusFirst: input.focus.first,
         focusLatest: input.focus.latest,
@@ -583,6 +594,7 @@ export const putSession = (
         set: {
           deviceId: sql`excluded.device_id`,
           deviceName: sql`excluded.device_name`,
+          agentName: sql`COALESCE(NULLIF(excluded.agent_name, ''), ${sessions.agentName})`,
           host: sql`excluded.host`,
           cwd: sql`excluded.cwd`,
           repo: sql`excluded.repo`,
@@ -590,6 +602,7 @@ export const putSession = (
           commitSubject: sql`excluded.commit_subject`,
           startedAt: sql`excluded.started_at`,
           lastActivityAt: sql`excluded.last_activity_at`,
+          seenAt: sql`excluded.seen_at`,
           prompts: sql`excluded.prompts`,
           focusFirst: sql`excluded.focus_first`,
           focusLatest: sql`excluded.focus_latest`,
@@ -634,13 +647,13 @@ export const endSession = async (db: TenantDb, userId: string, sessionId: string
   return ended.length === 1;
 };
 
-// The live sessions, which a read only selects: a row past its time is hidden here and deleted by
+// The sessions on record, which a read only selects: a row past its time is hidden here and deleted by
 // the next write, which is putSession.
 export const listSessions = async (db: TenantDb, userId: string, now: number): Promise<Session[]> =>
   db
     .select(SESSION_FIELDS)
     .from(sessions)
-    .where(and(eq(sessions.userId, userId), gt(sessions.lastActivityAt, now - SESSION_TTL_MS)))
+    .where(and(eq(sessions.userId, userId), onRecord(now)))
     .orderBy(desc(sessions.lastActivityAt), asc(sessions.sessionId))
     .all()
     .map(toSession);
@@ -747,8 +760,7 @@ export const readPeek = async (db: TenantDb, userId: string, sessionId: string, 
     .where(peekNamed(userId, sessionId, peekId))
     .get() ?? null;
 
-// `live` is the moment a session counts as gone.
-const pastSessionsFrom = (db: TenantDb, live: number) =>
+const pastSessionsFrom = (db: TenantDb, now: number) =>
   db
     .select({
       sessionId: sessionHistory.sessionId,
@@ -768,11 +780,7 @@ const pastSessionsFrom = (db: TenantDb, live: number) =>
     .from(sessionHistory)
     .leftJoin(
       sessions,
-      and(
-        eq(sessions.userId, sessionHistory.userId),
-        eq(sessions.sessionId, sessionHistory.sessionId),
-        gt(sessions.lastActivityAt, live),
-      ),
+      and(eq(sessions.userId, sessionHistory.userId), eq(sessions.sessionId, sessionHistory.sessionId), onRecord(now)),
     );
 
 interface PastSessionRow {
@@ -842,7 +850,7 @@ export const listSessionHistory = async (
   now: number,
 ): Promise<{ sessions: PastSession[]; nextCursor: string }> => {
   const order = orderFor(HISTORY_ORDERS, input.sort);
-  const results = await pastSessionsFrom(db, now - SESSION_TTL_MS)
+  const results = await pastSessionsFrom(db, now)
     .where(and(eq(sessionHistory.userId, userId), hostAndRepo(input), order.keyset(cursorAt, cursorSessionId)))
     .orderBy(...order.by)
     .limit(input.limit + 1)
@@ -864,7 +872,7 @@ export const searchSessionHistory = async (
   limit: number,
   now: number,
 ): Promise<{ sessions: PastSession[]; cut: boolean }> => {
-  const results = await pastSessionsFrom(db, now - SESSION_TTL_MS)
+  const results = await pastSessionsFrom(db, now)
     .innerJoin(
       sessionHistoryFts,
       and(
@@ -933,8 +941,7 @@ export const findSession = async (
   target: string,
   now: number,
 ): Promise<FoundSession | null> => {
-  const gone = now - SESSION_TTL_MS;
-  const found = pastSessionsFrom(db, gone)
+  const found = pastSessionsFrom(db, now)
     .where(
       and(
         eq(sessionHistory.userId, userId),
@@ -968,7 +975,7 @@ export const findSession = async (
   // dashes of its own; the last dash is the one that splits them.
   const dash = target.lastIndexOf("-");
   if (dash <= 0) return null;
-  const results = pastSessionsFrom(db, gone)
+  const results = pastSessionsFrom(db, now)
     .where(and(eq(sessionHistory.userId, userId), eq(sessionHistory.deviceName, target.slice(0, dash))))
     .orderBy(desc(sessionHistory.lastActivityAt), desc(sessionHistory.sessionId))
     .limit(HANDLE_SCAN)
@@ -984,7 +991,7 @@ export const describeSessions = async (
   sessionIds: string[],
   now: number,
 ): Promise<Map<string, PastSession>> => {
-  const results = pastSessionsFrom(db, now - SESSION_TTL_MS)
+  const results = pastSessionsFrom(db, now)
     .where(and(eq(sessionHistory.userId, userId), sql`${sessionHistory.sessionId} IN ${jsonEach(sessionIds)}`))
     .all();
   return new Map(results.map((row) => [row.sessionId, toPastSession(row)]));
@@ -1266,13 +1273,13 @@ const REPO_BAR_COUNT = 5;
 export const liveTally = async (db: TenantDb, userId: string, now: number): Promise<Live> =>
   db.transaction((tx) => {
     const idle = now - IDLE_AFTER_MS;
-    const gone = now - SESSION_TTL_MS;
+    const live = now - LIVE_WITHIN_MS;
     const tally = tx.get<{ sessions: number; busy: number; sessions_today: number }>(sql`
       SELECT
         (SELECT COUNT(*) FROM ${sessions}
-           WHERE ${sessions.userId} = ${userId} AND ${sessions.lastActivityAt} > ${gone}) AS sessions,
+           WHERE ${sessions.userId} = ${userId} AND ${sessions.seenAt} > ${live}) AS sessions,
         (SELECT COALESCE(SUM(${sessions.lastActivityAt} > ${idle}), 0) FROM ${sessions}
-           WHERE ${sessions.userId} = ${userId} AND ${sessions.lastActivityAt} > ${gone}) AS busy,
+           WHERE ${sessions.userId} = ${userId} AND ${sessions.seenAt} > ${live}) AS busy,
         (SELECT COUNT(*) FROM ${sessionHistory}
            WHERE ${sessionHistory.userId} = ${userId}
              AND ${sessionHistory.startedAt} >= ${usageDayStart(now)}) AS sessions_today`);
@@ -1352,7 +1359,7 @@ export const readSessionUsage = async (
   query: SessionUsageQuery,
   now: number,
 ): Promise<SessionUsage[]> => {
-  const found = await pastSessionsFrom(db, now - SESSION_TTL_MS)
+  const found = await pastSessionsFrom(db, now)
     .where(
       and(
         eq(sessionHistory.userId, userId),
@@ -1437,13 +1444,7 @@ export const liveSessionDevice = async (
   const row = db
     .select({ deviceId: sessions.deviceId })
     .from(sessions)
-    .where(
-      and(
-        eq(sessions.userId, userId),
-        eq(sessions.sessionId, sessionId),
-        gt(sessions.lastActivityAt, now - SESSION_TTL_MS),
-      ),
-    )
+    .where(and(eq(sessions.userId, userId), eq(sessions.sessionId, sessionId), onRecord(now)))
     .get();
   return row === undefined ? null : row.deviceId;
 };
