@@ -182,7 +182,7 @@ export const grantPage = (email: string, clientName: string, requestId: string, 
   page(
     200,
     "Connect recall",
-    `<p><strong>${escapeHtml(clientName)}</strong> asks to use recall as ${escapeHtml(email)}.</p>
+    `<p><strong>${escapeHtml(clientName)}</strong> asks to read and write your recall memories and use the work tracker as ${escapeHtml(email)}.</p>
 <form method="post" action="/oauth/consent">
 <input type="hidden" name="request" value="${escapeHtml(requestId)}"><input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
 <p><label><input type="checkbox" name="driver" value="yes"> This connection may take the Driver seat</label></p>

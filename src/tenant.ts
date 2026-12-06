@@ -55,17 +55,16 @@ import {
   unreadInbox,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
-import { grantDriver } from "./work";
+import { grantDriver } from "./work-seat";
 
-// The embedder comes over as a function, which RPC hands this object as a live capability back
-// into the Worker's request. Held past the answer it keeps the session open until the request that
-// owns it ends, and workerd books every such invocation a client disconnect, so the capability goes
-// back the moment the call is answered. In process there is no stub and nothing to give back.
+// RPC functions stay attached to the Worker's request. Dispose them when the call answers
+// so workerd can close the session. In process there is no stub to dispose.
 const release = (call: TenantCall): void => {
-  const embed: unknown = call.embed;
-  if (typeof embed !== "function" || !(Symbol.dispose in embed)) return;
-  const dispose = embed[Symbol.dispose];
-  if (typeof dispose === "function") dispose.call(embed);
+  for (const capability of [call.embed, call.driverClientName]) {
+    if (typeof capability !== "function" || !(Symbol.dispose in capability)) continue;
+    const dispose = capability[Symbol.dispose];
+    if (typeof dispose === "function") dispose.call(capability);
+  }
 };
 
 // One account's own rows, in one object addressed by its user id. The Worker proves who is asking
@@ -90,7 +89,7 @@ export class Tenant extends DurableObject<Env> {
 
   async api(request: Request, caller: Caller, call: TenantCall): Promise<Response> {
     try {
-      return await this.half(call).api(request, this.store(), caller);
+      return await this.half(call).api(request, this.store(call), caller);
     } finally {
       release(call);
     }
@@ -98,7 +97,7 @@ export class Tenant extends DurableObject<Env> {
 
   async tool(made: ToolCall, caller: Caller, call: TenantCall): Promise<ToolResult> {
     try {
-      return await this.half(call).tool(made, this.store(), caller);
+      return await this.half(call).tool(made, this.store(call), caller);
     } finally {
       release(call);
     }
@@ -213,10 +212,11 @@ export class Tenant extends DurableObject<Env> {
     return markInboxRead(this.db, userId, input, now);
   }
 
-  private store(): TenantEnv {
+  private store(call: TenantCall): TenantEnv {
     return {
       DB: this.db,
       ACCOUNT: accountStoreOf(this.env.DB),
+      driverClientName: (clientId) => call.driverClientName(clientId),
       MAILBOX: this.env.MAILBOX,
       TRANSCRIPTS: this.env.TRANSCRIPTS,
     };

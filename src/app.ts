@@ -139,7 +139,7 @@ import {
   CONNECTOR_ORIGINS,
   CONSENT_PATH,
   clientFor,
-  forgetAuthorization,
+  consumeAuthorization,
   grantCode,
   OPENAPI_PATH,
   PROTECTED_RESOURCE_PATH,
@@ -387,7 +387,8 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { driverRefusalText, listDriverGrants, readDriverSeat, revokeDriverGrant, transferDriverSeat } from "./work";
+import { driverRefusalText, readDriverSeat } from "./work";
+import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
 // How a surface reads the address off a board post. The two differ only there.
 type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
@@ -463,6 +464,7 @@ const workerEnv = (env: AppEnv): WorkerEnv => ({ ...env, DB: accountStoreOf(env.
 export interface TenantEnv {
   DB: TenantDb;
   ACCOUNT: AccountDb;
+  driverClientName: TenantCall["driverClientName"];
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TRANSCRIPTS: R2Bucket;
 }
@@ -473,6 +475,7 @@ export interface TenantEnv {
 export interface TenantCall {
   now: number;
   embed(texts: string[]): Promise<Float32Array[]>;
+  driverClientName(clientId: string): Promise<string>;
   artifacts: { hostname: string; dashboard: string; sharing: boolean } | null;
 }
 
@@ -574,14 +577,14 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
   /^GET \/v2\/work\/events$/,
-  /^GET \/v2\/work\/seat(\/grants)?$/,
-  /^POST \/v2\/work\/seat\/transfer$/,
-  /^DELETE \/v2\/work\/seat\/grants\/[^/]+$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
+  /^GET \/v2\/work\/seat(\/grants)?$/,
+  /^POST \/v2\/work\/seat\/transfer$/,
+  /^DELETE \/v2\/work\/seat\/grants\/[^/]+$/,
 ];
 
 // How many board messages one page of the listing holds, for the dashboard and `recall board`
@@ -732,23 +735,23 @@ const driverClientName = async (db: AccountDb, clientId: string): Promise<string
   (await clientFor(db, clientId))?.clientName ?? "an MCP client";
 
 const driverSeatView = async (
-  db: AccountDb,
+  clientNameOf: TenantCall["driverClientName"],
   seat: ReturnType<typeof readDriverSeat>,
 ): Promise<components["schemas"]["DriverSeat"]> => {
   if (seat?.clientId == null) return { holder: { kind: "You" }, since: seat?.since ?? 0 };
   const { clientId, signInId, since } = seat;
-  return { holder: { kind: "ChatAgent", clientId, signInId, clientName: await driverClientName(db, clientId) }, since };
+  return { holder: { kind: "ChatAgent", clientId, signInId, clientName: await clientNameOf(clientId) }, since };
 };
 
 const driverError = async (
-  db: AccountDb,
+  clientNameOf: TenantCall["driverClientName"],
   refusal: { status: number; error: string; holderClientId?: string },
 ): Promise<Response> =>
   error(
     refusal.status,
     refusal.holderClientId === undefined
       ? refusal.error
-      : driverRefusalText(await driverClientName(db, refusal.holderClientId)),
+      : driverRefusalText(await clientNameOf(refusal.holderClientId)),
   );
 
 // One file of one artifact, streamed. The request's own headers are handed to R2, so the slice is
@@ -3194,17 +3197,17 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const { userId } = caller;
     const [resource, rawSignInId] = path;
     if (path.length === 0 && method === "GET") {
-      return json(await driverSeatView(env.ACCOUNT, readDriverSeat(env.DB, userId)));
+      return json(await driverSeatView(env.driverClientName, readDriverSeat(env.DB, userId)));
     }
     if (resource === "grants" && path.length === 1 && method === "GET") {
       const result = listDriverGrants(env.DB, caller);
-      if (!result.ok) return driverError(env.ACCOUNT, result);
+      if (!result.ok) return driverError(env.driverClientName, result);
       const [seat, grants] = await Promise.all([
-        driverSeatView(env.ACCOUNT, result.seat),
+        driverSeatView(env.driverClientName, result.seat),
         Promise.all(
           result.grants.map(async (grant) => ({
             ...grant,
-            clientName: await driverClientName(env.ACCOUNT, grant.clientId),
+            clientName: await env.driverClientName(grant.clientId),
           })),
         ),
       ]);
@@ -3215,15 +3218,17 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (!input.success) return error(400, firstIssue(input.error.issues));
       const result = transferDriverSeat(env.DB, caller, input.data, deps.now());
       await publishSeatChange(env, userId, result.seq);
-      return result.ok ? json(await driverSeatView(env.ACCOUNT, result.seat)) : driverError(env.ACCOUNT, result);
+      return result.ok
+        ? json(await driverSeatView(env.driverClientName, result.seat))
+        : driverError(env.driverClientName, result);
     }
     if (resource === "grants" && path.length === 2 && rawSignInId !== undefined && method === "DELETE") {
       const signInId = decodeSegment(rawSignInId);
       if (signInId === null) return error(400, "signInId is not a percent-encoded path segment");
       const result = revokeDriverGrant(env.DB, caller, signInId, deps.now());
-      if (!result.ok) return driverError(env.ACCOUNT, result);
+      if (!result.ok) return driverError(env.driverClientName, result);
       await publishSeatChange(env, userId, result.seq);
-      return json(await driverSeatView(env.ACCOUNT, result.seat));
+      return json(await driverSeatView(env.driverClientName, result.seat));
     }
     return error(404, "not found");
   };
@@ -3243,7 +3248,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
-    if (collection === "work" && rawName === "seat") return v2DriverSeat(request, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
@@ -3256,6 +3260,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "insights" && rawName === undefined) return v2Insights(request, db, caller);
     if (collection === "labels" && rawName === undefined) return v2Labels(request, db, caller);
     if (collection === "usage") return v2Readings(request, url, db, caller, rawName);
+    if (collection === "work" && rawName === "seat") return v2DriverSeat(request, env, caller, rest);
     if (collection === "memories") return v2Memories(request, url, env, caller, rawName, rest[0]);
     if (collection !== "messages") return error(404, "not found");
     if (rawName !== undefined) return error(404, "not found");
@@ -3910,7 +3915,7 @@ export const createApp = (deps: Deps): App => {
     if (action !== "approve" && action !== "deny") {
       return messagePage(400, "Bad request", "Choose Connect or Cancel.");
     }
-    if (!(await forgetAuthorization(env.DB, asked.requestId))) return expired();
+    if (!(await consumeAuthorization(env.DB, asked.requestId))) return expired();
     if (action === "deny") {
       return seeOther(
         redirectBack(asked.redirectUri, asked.state, url.origin, {
@@ -3998,7 +4003,7 @@ export const createApp = (deps: Deps): App => {
                 request.signal,
                 deps.now,
               )
-            : tenant.tool(made, caller, handed()),
+            : tenant.tool(made, caller, handed(env.DB)),
       );
     });
     return withHeaders(answered, corsHeaders(request));
@@ -4023,9 +4028,10 @@ export const createApp = (deps: Deps): App => {
   // What a tenant object is handed on every call: the clock the Worker read, the embedder it was
   // built with, and the artifact surface of this deployment. They are built once, here, so the
   // object has nothing of its own to construct and nothing to disagree with the Worker about.
-  const handed = (): TenantCall => ({
+  const handed = (db: AccountDb): TenantCall => ({
     now: deps.now(),
     embed: (texts: string[]): Promise<Float32Array[]> => deps.embedder.embed(texts),
+    driverClientName: (clientId) => driverClientName(db, clientId),
     artifacts:
       deps.artifactHost === null
         ? null
@@ -4106,7 +4112,7 @@ export const createApp = (deps: Deps): App => {
     if (collection === "artifacts") {
       return account.artifacts(request, url, env.DB, artifactStoreFor(env), caller, rawName, rest);
     }
-    return tenantOf(env, caller.userId).api(request, caller, handed());
+    return tenantOf(env, caller.userId).api(request, caller, handed(env.DB));
   };
 
   // The dashboard app calling the API under the dashboard's Access application, which proves the

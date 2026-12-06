@@ -382,7 +382,7 @@ export const pendingAuthorization = async (
   };
 };
 
-export const forgetAuthorization = async (db: AccountDb, requestId: string): Promise<boolean> => {
+export const consumeAuthorization = async (db: AccountDb, requestId: string): Promise<boolean> => {
   const taken = await db
     .delete(oauthRequests)
     .where(eq(oauthRequests.requestId, requestId))
