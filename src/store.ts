@@ -3803,12 +3803,13 @@ const threadMembers = (tx: TenantTx, userId: string) => tx.$with("thread_members
 
 const inboxRootId = (id: number): SQL => sql`(SELECT root_id FROM thread_members WHERE id = ${id})`;
 
-const removeInboxRoots = (tx: TenantTx, userId: string, roots: SQL): InboxThreadChange[] => {
-  const removed = tx.all<InboxThreadChange & Pick<InboxRow, "kind">>(sql`
+const removeInboxRoots = (tx: TenantTx, userId: string, roots: SQL): (InboxThreadChange & QuestionRoute)[] => {
+  const removed = tx.all<InboxThreadChange & QuestionRoute & Pick<InboxRow, "kind">>(sql`
     ${inboxThreads(userId)}
     DELETE FROM inbox_messages
     WHERE user_id = ${userId} AND id IN (SELECT id FROM thread_members WHERE root_id IN (${roots}))
-    RETURNING id, kind, about_item_id AS aboutItemId
+    RETURNING id, kind, about_item_id AS aboutItemId, session_id AS sessionId,
+      target_kind AS targetKind, target_id AS targetId
   `);
   if (removed.length) {
     const ids = jsonEach(removed.map((row) => row.id));
@@ -4251,7 +4252,18 @@ export const withdrawInboxQuestion = (
       .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
       .returning()
       .get();
-    return { ok: true, value: { message, archived, change: inboxChange(tx, userId, [message]) } };
+    const change = recordWorkEvent(
+      tx,
+      userId,
+      {
+        type: "thread.withdrawn",
+        actor: party,
+        change: inboxChangeFields([message]),
+        sessions: [],
+      },
+      now,
+    );
+    return { ok: true, value: { message, archived, change } };
   });
 
 const inboxThreadReader = (tx: TenantTx, caller: Caller, sessionId?: string) => {
@@ -4561,20 +4573,43 @@ export const archiveThreads = (
           .run();
       }
     }
-    return { ok: true, value: { change: inboxChange(tx, userId, threads.value) } };
+    const change = recordWorkEvent(
+      tx,
+      userId,
+      {
+        type: "thread.archived",
+        actor: party,
+        change: inboxChangeFields(threads.value),
+        sessions: [],
+      },
+      now,
+    );
+    return { ok: true, value: { change } };
   });
 
 export const deleteThreads = (
   db: TenantDb,
   caller: Caller,
-  { ids }: ThreadDelete,
+  { ids, session_id }: ThreadDelete,
+  now: number,
 ): InboxResult<{ change?: InboxChange }> =>
   db.transaction((tx) => {
     const { userId } = caller;
     const threads = readInboxBatch(tx, userId, ids, true);
     if (!threads.ok) return threads;
     const removed = removeInboxRoots(tx, userId, sql`SELECT value FROM json_each(${JSON.stringify(ids)})`);
-    return { ok: true, value: { change: inboxChange(tx, userId, removed) } };
+    const change = recordWorkEvent(
+      tx,
+      userId,
+      {
+        type: "thread.deleted",
+        actor: resolveParty(tx, caller, session_id),
+        change: inboxChangeFields(removed),
+        sessions: removed.flatMap(questionSessions),
+      },
+      now,
+    );
+    return { ok: true, value: { change } };
   });
 
 export const unreadInbox = async (db: TenantDb, userId: string, input: unknown): Promise<InboxResult<InboxPage>> => {

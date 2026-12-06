@@ -10,6 +10,7 @@ import {
   chunkMatches,
   createArtifact,
   decideInboxQuestion,
+  deleteThreads,
   endSession,
   getMemory,
   listPeeks,
@@ -491,6 +492,35 @@ describe("the user inbox", () => {
         "question.asked",
         "answer.posted",
       ]);
+    });
+  });
+
+  it("routes deletion of a closed question without an item to its asker and session target", async () => {
+    const userId = "work-event-delete";
+    const author = caller(userId);
+    await inStore(userId, async (db) => {
+      const { message } = value(
+        await postInbox(
+          db,
+          author,
+          {
+            ...post,
+            kind: "question",
+            session_id: "asker",
+            target: { kind: "Session", sessionId: "target" },
+          },
+          NOW,
+        ),
+      );
+      value(await postInbox(db, author, { ...post, reply_to: message.id, as: "answer" }, NOW));
+      value(deleteThreads(db, author, { ids: [message.id] }, NOW));
+      const events = db.select().from(workEvents).where(eq(workEvents.type, "thread.deleted")).all();
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        items: [],
+        threads: [message.id],
+        sessions: [{ sessionId: "asker" }, { sessionId: "target" }],
+      });
     });
   });
 

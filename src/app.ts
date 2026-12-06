@@ -1127,7 +1127,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
           return input.ok ? archiveThreads(env.DB, caller, input.value, now) : input;
         }
         const input = parseThreadBatch(body, ThreadDeleteSchema);
-        return input.ok ? deleteThreads(env.DB, caller, input.value) : input;
+        return input.ok ? deleteThreads(env.DB, caller, input.value, now) : input;
       })();
       if (!changed.ok) return inboxResponse(changed);
       await publishInboxChange(env, caller.userId, changed.value.change);
