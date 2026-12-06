@@ -115,75 +115,73 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
           </Button>
         ))}
       </nav>
-      <div className="flex flex-wrap items-center gap-1">
-        <form
-          key={JSON.stringify([q, about])}
-          className="flex flex-1 flex-wrap items-center gap-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const fields = new FormData(event.currentTarget);
+      <form
+        key={JSON.stringify([q, about])}
+        className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1 sm:flex"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          void navigate({
+            to: "/inbox",
+            search: {
+              ...search,
+              cursor: undefined,
+              q: String(fields.get("q")).trim(),
+              about: String(fields.get("about")).trim(),
+            },
+          });
+        }}
+      >
+        <Input
+          name="q"
+          type="search"
+          aria-label="Search questions"
+          placeholder="Search questions"
+          defaultValue={q}
+          className="col-span-2 h-11 min-w-0 flex-1 rounded-pm-sm text-pm-dense sm:h-8"
+        />
+        <Input
+          name="about"
+          type="search"
+          aria-label="About an item (item ID)"
+          placeholder="About item ID"
+          defaultValue={about}
+          className="col-start-1 row-start-2 h-11 min-w-0 rounded-pm-sm text-pm-dense sm:h-8 sm:w-36"
+        />
+        <Button type="submit" variant="outline" size="sm" className="col-start-3 row-start-1 h-11 sm:h-8">
+          Search
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-pressed={unread}
+          className={cn("h-11 sm:h-8", unread && "tint [--c:var(--pm-state-open)]")}
+          onClick={() =>
             void navigate({
               to: "/inbox",
-              search: {
-                ...search,
-                cursor: undefined,
-                q: String(fields.get("q")).trim(),
-                about: String(fields.get("about")).trim(),
-              },
-            });
-          }}
+              search: { ...search, cursor: undefined, unread: unread ? undefined : "true" },
+            })
+          }
         >
-          <Input
-            name="q"
-            type="search"
-            aria-label="Search questions"
-            placeholder="Search questions"
-            defaultValue={q}
-            className="h-11 min-w-32 flex-1 rounded-pm-sm text-pm-dense sm:h-8"
-          />
-          <Input
-            name="about"
-            type="search"
-            aria-label="About an item (item ID)"
-            placeholder="About item ID"
-            defaultValue={about}
-            className="h-11 w-36 rounded-pm-sm text-pm-dense sm:h-8"
-          />
-          <Button type="submit" variant="outline" size="sm" className="h-11 sm:h-8">
-            Search
-          </Button>
-        </form>
-        <Button
-          size="sm"
-          variant="outline"
-          asChild
-          className={cn("h-11 sm:h-8", unread && "tint [--c:var(--pm-state-open)]")}
-        >
-          <Link
-            to="/inbox"
-            aria-pressed={unread}
-            role="button"
-            search={{ ...search, cursor: undefined, unread: unread ? undefined : "true" }}
-          >
-            Unread
-          </Link>
+          Unread
         </Button>
         <Button
+          type="button"
           size="sm"
           variant="outline"
-          asChild
+          aria-pressed={seat}
           className={cn("h-11 sm:h-8", seat && "tint [--c:var(--pm-state-open)]")}
+          onClick={() =>
+            void navigate({
+              to: "/inbox",
+              search: { ...search, cursor: undefined, targetKind: seat ? undefined : "DriverSeat" },
+            })
+          }
         >
-          <Link
-            to="/inbox"
-            aria-pressed={seat}
-            role="button"
-            search={{ ...search, cursor: undefined, targetKind: seat ? undefined : "DriverSeat" }}
-          >
-            Driver seat
-          </Link>
+          Driver seat
         </Button>
-      </div>
+      </form>
     </div>
   );
 };
@@ -192,16 +190,20 @@ const ThreadRow = ({
   thread,
   selected,
   checked,
+  leftBox,
   toggle,
   search,
 }: {
   thread: Message;
   selected: boolean;
   checked: boolean;
+  leftBox: boolean;
   toggle: () => void;
   search: Search;
 }) => (
   <div
+    role="group"
+    aria-labelledby={`question-${thread.id}-line`}
     className={cn("min-w-0 border-b border-border px-2 lg:col-start-1", selected && "tint [--c:var(--pm-state-open)]")}
   >
     <div className="flex items-center gap-1">
@@ -209,8 +211,9 @@ const ThreadRow = ({
         <input
           type="checkbox"
           className="size-4 accent-primary"
-          aria-label={`Select ${thread.subject}`}
+          aria-label={`Select: ${firstLine(thread)}`}
           checked={checked}
+          disabled={leftBox}
           onChange={toggle}
         />
       </label>
@@ -219,13 +222,16 @@ const ThreadRow = ({
         params={{ id: String(thread.id) }}
         search={search}
         aria-current={selected ? "true" : undefined}
+        aria-controls={selected ? "inbox-thread-preview" : undefined}
         className="grid h-11 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-pm-sm px-1 text-left hover:bg-muted sm:h-9"
       >
         <span className="w-2">{thread.unread && <Dot tone="accent" />}</span>
         <span className="min-w-0">
-          <span className="block truncate font-pm-label">{firstLine(thread)}</span>
+          <span id={`question-${thread.id}-line`} className="block truncate font-pm-label">
+            {firstLine(thread)}
+          </span>
           <span className="block truncate text-xs text-muted-foreground">
-            {thread.sender} · {thread.subject}
+            {leftBox ? "Left this box" : `${thread.sender} · ${thread.subject}`}
           </span>
         </span>
         <span className="text-right text-xs text-muted-foreground">
@@ -252,7 +258,18 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
   const [checked, setChecked] = useState<number[]>([]);
   const rows = list.data?.threads ?? noThreads;
   const focused = rows.find(({ id }) => String(id) === selected);
-  const chosen = checked.length ? rows.filter(({ id }) => checked.includes(id)) : focused ? [focused] : [];
+  const [lastOpened, setLastOpened] = useState<Message>();
+  if (focused && focused.id !== lastOpened?.id) setLastOpened(focused);
+  if (!selected && lastOpened) setLastOpened(undefined);
+  const questionId = Number(selected);
+  const valid = selected !== undefined && /^\d+$/.test(selected) && Number.isSafeInteger(questionId) && questionId > 0;
+  const opened = useQuery({ ...inboxThread(valid ? questionId : 0), enabled: false });
+  // Keep the focused row's composer mounted if a live update moves the thread out of this box.
+  const retained =
+    !focused && lastOpened?.id === questionId && !opened.isError ? (opened.data?.message ?? lastOpened) : undefined;
+  const display = retained ? [...rows, retained] : rows;
+  const picked = rows.filter(({ id }) => checked.includes(id));
+  const chosen = picked.length ? picked : focused ? [focused] : [];
   const ids = chosen.map(({ id }) => id);
   const closedCandidates = chosen.length > 0 && chosen.every((message) => !isOpen(message));
   const closedThreads = useQueries({
@@ -273,11 +290,10 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
         ? "Dismiss"
         : "Archive";
 
-  const questionId = Number(selected);
-  const valid = selected !== undefined && /^\d+$/.test(selected) && Number.isSafeInteger(questionId) && questionId > 0;
   const preview = (
     <section
-      key={selected ?? "preview"}
+      key={`preview-${selected ?? "none"}`}
+      id="inbox-thread-preview"
       aria-label="Thread preview"
       className={cn(
         "min-w-0 self-start p-4 lg:sticky lg:top-0 lg:col-start-2 lg:row-[1/-1] lg:max-h-[65dvh] lg:overflow-y-auto lg:border-l lg:border-border",
@@ -292,7 +308,7 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
         </Button>
       )}
       {valid ? (
-        <Thread id={questionId} row={focused} />
+        <Thread id={questionId} row={focused ?? retained} />
       ) : selected ? (
         <p role="alert">This address has an invalid question ID.</p>
       ) : (
@@ -303,7 +319,7 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
   return (
     <section aria-label="Questions" className="overflow-hidden rounded-pm-sm border border-border bg-card">
       <InboxToolbar search={search} box={filters.box} />
-      <div className={cn("px-2 has-[button]:border-b has-[button]:border-border", ids.length > 0 && "py-1")}>
+      <div className="px-2 has-[button]:border-b has-[button]:border-border has-[button]:py-1">
         <ThreadBatch
           ids={ids}
           archiveLabel={archiveLabel}
@@ -314,7 +330,7 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
       <div className="max-h-[65dvh] overflow-auto">
         <div
           className="grid items-start lg:grid-cols-[minmax(320px,420px)_minmax(0,1fr)] lg:grid-rows-(--inbox-rows)"
-          style={{ "--inbox-rows": `repeat(${Math.max(1, rows.length)}, auto) auto 1fr` } as CSSProperties}
+          style={{ "--inbox-rows": `repeat(${Math.max(1, display.length)}, auto) auto 1fr` } as CSSProperties}
         >
           {list.isPending && (
             <div className="p-3 lg:col-start-1">
@@ -330,12 +346,13 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
             <p className="px-3 py-5 text-muted-foreground lg:col-start-1">No questions in this box.</p>
           )}
           {[
-            ...rows.flatMap((thread) => [
+            ...display.flatMap((thread) => [
               <ThreadRow
                 key={thread.id}
                 thread={thread}
-                selected={focused === thread}
+                selected={String(thread.id) === selected}
                 search={search}
+                leftBox={thread === retained}
                 checked={checked.includes(thread.id)}
                 toggle={() =>
                   setChecked((previous) =>
@@ -347,9 +364,9 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
                   )
                 }
               />,
-              focused === thread && preview,
+              String(thread.id) === selected && preview,
             ]),
-            !focused && preview,
+            !focused && !retained && preview,
           ]}
           {(filters.cursor || list.data?.nextCursor) && (
             <nav aria-label="Inbox pages" className="flex flex-wrap gap-2 p-2 lg:col-start-1">
