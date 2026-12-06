@@ -19,7 +19,7 @@ it("gives the embedder back when the call is answered", async () => {
   await env.TENANT.get(env.TENANT.idFromName(userId)).tool(
     { name: "recall_list", arguments: {} },
     { userId, deviceId: "device-1", name: "laptop", host: "laptop", via: { kind: "device" } },
-    { now: 1_700_000_000_000, embed, artifacts: null },
+    { now: 1_700_000_000_000, embed, driverClientName: async () => "MCP client", artifacts: null },
   );
 
   expect(disposals).toBe(1);
