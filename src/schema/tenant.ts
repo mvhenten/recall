@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
+import type { components } from "../../typespec/generated/paths";
 import { vector } from "./columns";
 
 // One account's own tables, in the Durable Object addressed by its user id. Every table here keeps
@@ -480,6 +481,8 @@ export const webhooks = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.id] })],
 );
 
+type WebhookDelivery = components["schemas"]["WebhookDelivery"];
+
 // Every delivery recall made, with the outcome of its latest attempt. The id is the `webhook-id`
 // it went out with, and the body is kept byte for byte, so a redelivery is the same message a
 // receiver's duplicate guard recognises. Rows go after the inbox's retention, with the answer.
@@ -489,9 +492,9 @@ export const webhookDeliveries = sqliteTable(
     userId: text("user_id").notNull(),
     id: text("id").notNull(),
     webhookId: text("webhook_id").notNull(),
-    event: text("event", { enum: ["answer.posted"] }).notNull(),
+    event: text("event").$type<WebhookDelivery["event"]>().notNull(),
     body: text("body").notNull(),
-    status: text("status", { enum: ["delivered", "failed"] }).notNull(),
+    status: text("status").$type<WebhookDelivery["status"]>().notNull(),
     responseCode: integer("response_code"),
     createdAt: integer("created_at").notNull(),
     attemptedAt: integer("attempted_at").notNull(),

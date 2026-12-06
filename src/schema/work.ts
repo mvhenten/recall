@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
+import type { components } from "../../typespec/generated/paths";
 
 // The INTEGER PRIMARY KEY keeps the FTS content rowid stable across VACUUM.
 export const workItems = sqliteTable(
@@ -173,6 +174,27 @@ export const workChangeSeq = sqliteTable("work_change_seq", {
   seq: integer("seq").notNull(),
 });
 
+type WorkEvent = components["schemas"]["WorkEvent"];
+type WorkEventData = components["schemas"]["AnswerPostedData"] | components["schemas"]["WorkEventBellData"];
+
+export const workEvents = sqliteTable(
+  "work_events",
+  {
+    userId: text("user_id").notNull(),
+    seq: integer("seq").notNull(),
+    type: text("type").$type<WorkEvent["type"]>().notNull(),
+    actorKind: text("actor_kind").$type<WorkEvent["actor"]["kind"]>().notNull(),
+    actorId: text("actor_id").notNull(),
+    items: text("items", { mode: "json" }).$type<WorkEvent["items"]>().notNull(),
+    threads: text("threads", { mode: "json" }).$type<WorkEvent["threads"]>().notNull(),
+    projectId: text("project_id"),
+    data: text("data", { mode: "json" }).$type<WorkEventData>().notNull(),
+    sessions: text("sessions", { mode: "json" }).$type<WorkEvent["sessions"]>().notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.seq] })],
+);
+
 export const workBoardColumns = sqliteTable(
   "work_board_columns",
   {
@@ -208,6 +230,7 @@ export const workSessionCredentials = sqliteTable(
     sessionId: text("session_id").notNull(),
     viaKind: text("via_kind", { enum: ["device", "connector"] }).notNull(),
     credentialId: text("credential_id").notNull(),
+    providerSessionId: text("provider_session_id"),
   },
   (table) => [primaryKey({ columns: [table.userId, table.sessionId] })],
 );
