@@ -1,4 +1,3 @@
-import { inArray } from "drizzle-orm";
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
 import type { components } from "../typespec/generated/paths";
@@ -169,6 +168,7 @@ import {
   grantCode,
   OPENAPI_PATH,
   PROTECTED_RESOURCE_PATH,
+  partiesOf,
   pendingAuthorization,
   protectedResourceMetadata,
   REGISTER_PATH,
@@ -217,7 +217,6 @@ import {
   recordsFault,
   recordsReach,
 } from "./records";
-import { oauthClients } from "./schema/account";
 import {
   ARTIFACT_PREFIX,
   EDITOR_SEGMENT,
@@ -3294,32 +3293,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return write.ok ? json(await view(write.value), status) : error(write.status, write.error);
   };
 
-  const workAuthors = async (account: AccountDb, clientIds: string[]) => {
-    const clients =
-      clientIds.length === 0
-        ? []
-        : await account
-            .select({ id: oauthClients.clientId, name: oauthClients.clientName })
-            .from(oauthClients)
-            .where(inArray(oauthClients.clientId, [...new Set(clientIds)]));
-    const names = new Map(clients.map(({ id, name }) => [id, name]));
-    return (kind: string, id: string): components["schemas"]["Party"] => {
-      switch (kind) {
-        case "you":
-          return { kind: "You" };
-        case "session":
-          return { kind: "Session", sessionId: id };
-        case "chat_agent": {
-          const clientName = names.get(id);
-          if (clientName === undefined) throw new Error(`no OAuth client ${id} for timeline author`);
-          return { kind: "ChatAgent", clientId: id, clientName };
-        }
-        default:
-          throw new Error(`unknown timeline actor ${kind}`);
-      }
-    };
-  };
-
   const workColumns = async (
     request: Request,
     env: TenantEnv,
@@ -3411,9 +3384,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = NoteCreateSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
       const write = appendNote(db, caller, itemId.data, input.data, deps.now());
-      return answerWork(env, caller, write, 200, async ({ author: { partyKind, partyId }, ...note }) => {
-        const authorOf = await workAuthors(env.ACCOUNT, partyKind === "chat_agent" ? [partyId] : []);
-        return { ...note, author: authorOf(partyKind, partyId) };
+      return answerWork(env, caller, write, 200, async ({ author: party, ...note }) => {
+        const [author] = await partiesOf(env.ACCOUNT, [party]);
+        return { ...note, author };
       });
     }
     if (subresource === "timeline" && method === "GET") {
@@ -3436,22 +3409,22 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         key,
       );
       if (page === undefined) return error(404, `no item ${itemId.data}`);
-      const authorOf = await workAuthors(
+      const withActor = page.entries.filter(({ entry }) => entry !== "Bind");
+      const parties = await partiesOf(
         env.ACCOUNT,
-        page.entries.filter(({ actorKind }) => actorKind === "chat_agent").map(({ actorId }) => actorId),
+        withActor.map(({ actorKind, actorId }) => ({ partyKind: actorKind, partyId: actorId })),
       );
+      const actors = new Map(withActor.map(({ seq }, index) => [seq, parties[index]]));
       const schema = TimelinePageSchema.shape.entries.element;
-      const entries = page.entries.map(
-        ({ itemId, entry, kind, text, seq, at, asDriver, actorKind, actorId, detail }) => {
-          if (entry === "Note") {
-            const author = authorOf(actorKind, actorId);
-            return schema.parse({ entry, note: { itemId, seq, kind, text, author, asDriver, createdAt: at } });
-          }
-          const { sessionLabel: _label, ...fields } = JSON.parse(detail) as Record<string, unknown>;
-          if (entry === "Bind") return schema.parse({ ...fields, entry, seq, at });
-          return schema.parse({ ...fields, entry, seq, at, actor: authorOf(actorKind, actorId) });
-        },
-      );
+      const entries = page.entries.map(({ itemId, entry, kind, text, seq, at, asDriver, detail }) => {
+        if (entry === "Note") {
+          const author = actors.get(seq);
+          return schema.parse({ entry, note: { itemId, seq, kind, text, author, asDriver, createdAt: at } });
+        }
+        const { sessionLabel: _label, ...fields } = JSON.parse(detail) as Record<string, unknown>;
+        if (entry === "Bind") return schema.parse({ ...fields, entry, seq, at });
+        return schema.parse({ ...fields, entry, seq, at, actor: actors.get(seq) });
+      });
       return json({ entries, nextCursor: page.nextCursor });
     }
     if (subresource === "brief" && method === "GET") {

@@ -114,7 +114,7 @@ import {
   usageDay,
   usageDayStart,
 } from "./model";
-import { clientFor } from "./oauth";
+import { partiesOf } from "./oauth";
 import { artifactInvites, artifactNames, artifactShares } from "./schema/account";
 import { blobOf, toBytes } from "./schema/columns";
 import { artifactsFts, memoriesFts, sessionChunksFts, sessionHistoryFts } from "./schema/fts";
@@ -3761,25 +3761,10 @@ export const inboxMessageOf = async (account: AccountDb, row: InboxRow): Promise
   const message = { id, sender, subject, body, link, kind, replyTo, sessionId, createdAt, expiresAt, readAt };
   if (kind === "message") return message;
   const { targetKind, targetId } = row;
-  let target: NonNullable<InboxMessage["target"]>;
-  switch (targetKind) {
-    case "you":
-      target = { kind: "You" };
-      break;
-    case "driver_seat":
-      target = { kind: "DriverSeat" };
-      break;
-    case "session":
-      target = { kind: "Session", sessionId: targetId };
-      break;
-    case "chat_agent":
-      target = {
-        kind: "ChatAgent",
-        clientId: targetId,
-        clientName: (await clientFor(account, targetId))?.clientName ?? targetId,
-      };
-      break;
-  }
+  const target =
+    targetKind === "driver_seat"
+      ? { kind: "DriverSeat" as const }
+      : (await partiesOf(account, [{ partyKind: targetKind, partyId: targetId }]))[0];
   return {
     ...message,
     answerId: row.answerId || null,

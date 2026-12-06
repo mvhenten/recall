@@ -266,12 +266,12 @@ const ancestorsOf = (tx: TenantTx, { userId, itemId }: ItemKey) =>
     .all<
       Pick<ItemRow, "itemId" | "kind" | "title" | "statement" | "foremanId"> & {
         ownerKind: NonNullable<ItemRow["owner"]>["kind"] | null;
-        ownerId: string;
+        ownerId: string | null;
       }
     >(sql`
       WITH RECURSIVE ${workAncestry(userId, [itemId])}
       SELECT items.item_id AS itemId, items.kind, items.title, items.statement,
-        owners.party_kind AS ownerKind, coalesce(owners.party_id, '') AS ownerId, foremen.session_id AS foremanId
+        owners.party_kind AS ownerKind, owners.party_id AS ownerId, foremen.session_id AS foremanId
       FROM ancestors
       JOIN ${workItems} AS items ON items.user_id = ${userId} AND items.item_id = ancestors.ancestor_id
       LEFT JOIN ${workOwners} AS owners ON owners.user_id = ${userId} AND owners.item_id = items.item_id
@@ -281,7 +281,7 @@ const ancestorsOf = (tx: TenantTx, { userId, itemId }: ItemKey) =>
     `)
     .map(({ ownerKind, ownerId, ...row }) => ({
       ...row,
-      owner: ownerKind === null ? null : { kind: ownerKind, id: ownerId },
+      owner: ownerKind === null || ownerId === null ? null : { kind: ownerKind, id: ownerId },
     }));
 
 const setTaskParent = (tx: TenantTx, key: ItemKey, parentItemId: string): void => {
