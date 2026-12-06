@@ -95,7 +95,10 @@ export const AddWorkSheet = ({
       ),
     getNextPageParam: (page) => page.nextCursor || undefined,
   });
-  const add = useMutation({ mutationFn: addProjectItem });
+  const add = useMutation({
+    mutationFn: addProjectItem,
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
+  });
 
   return (
     <Sheet open onOpenChange={close}>
@@ -195,7 +198,13 @@ const AddToProjectSheet = ({
   close: () => void;
 }) => {
   const [search, setSearch] = useState("");
-  const add = useMutation({ mutationFn: addProjectItem, onSuccess: close });
+  const add = useMutation({
+    mutationFn: addProjectItem,
+    onSuccess: (_data, _variables, _result, { client }) => {
+      close();
+      return client.invalidateQueries({ queryKey: ["pm", "work-board"] });
+    },
+  });
   const { item, memberships } = card;
   const matches =
     projects.data?.projects.filter(({ project }) => project.name.toLowerCase().includes(search.trim().toLowerCase())) ??

@@ -19,7 +19,10 @@ export const NewProjectSheet = ({ close }: { close: () => void }) => {
           },
         }),
       ),
-    onSuccess: close,
+    onSuccess: (_data, _variables, _result, { client }) => {
+      close();
+      return client.invalidateQueries({ queryKey: ["pm", "work-board"] });
+    },
   });
 
   return (
@@ -68,7 +71,10 @@ export const ArchiveProjectSheet = ({ project, close }: { project: Schemas["Proj
           params: { path: { projectId: project.projectId } },
         }),
       ),
-    onSuccess: close,
+    onSuccess: (_data, _variables, _result, { client }) => {
+      close();
+      return client.invalidateQueries({ queryKey: ["pm", "work-board"] });
+    },
   });
 
   return (

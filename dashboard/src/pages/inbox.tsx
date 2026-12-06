@@ -36,6 +36,11 @@ const Thread = ({ id, active }: { id: number; active: boolean }) => {
   const participant = thread.data !== undefined && isParticipant(thread.data.message);
   const { mutate: markRead, error: receiptError } = useMutation({
     mutationFn: () => settled(api.POST("/dashboard/api/v2/inbox/{id}/read", { params: { path: { id } } })),
+    onSuccess: (_data, _variables, _result, { client }) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ["pm", "inbox"] }),
+        client.invalidateQueries({ queryKey: ["pm", "decisions"] }),
+      ]),
   });
   useEffect(() => {
     if (participant) markRead();

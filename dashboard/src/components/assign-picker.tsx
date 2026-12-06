@@ -55,6 +55,7 @@ export const AssignPicker = ({ itemId, foreman, close }: { itemId: string; forem
           body: { assignment },
         }),
       ),
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
   });
   const disabled = signedOut || write.isPending;
 
