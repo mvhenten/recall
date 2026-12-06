@@ -1,9 +1,9 @@
 # Project-management views
 
-| Field   | Value                                                                                                     |
-| ------- | --------------------------------------------------------------------------------------------------------- |
-| Status  | Proposed                                                                                                  |
-| Scope   | Layout, navigation, breadcrumbs, URLs and the intent behind each control of the project-management views |
+| Field   | Value                                                                                                                     |
+| ------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Status  | Proposed                                                                                                                  |
+| Scope   | Layout, navigation, breadcrumbs, URLs and the intent behind each control of the project-management views                  |
 | Related | [Product behaviour](pm-layer-product.md), [Technical spec](pm-layer-spec.md), [README: Dashboard](../README.md#dashboard) |
 
 ## Summary
@@ -68,17 +68,17 @@ Columns, in the board header, opens the column editor as a sheet for the Driver,
 
 Color tells things apart: per state, per row (lane) and per item kind. It is never the only signal. Every role is a token on the shared shadcn/Tailwind theme: #210's palette in `src/tokens.ts`, exposed through the `@theme inline` block of `web/src/styles.css`. Each role is defined there for light and dark; `--chart-1` to `--chart-8` are pastel tokens the first PM pull request adds beside the existing ones, and no component holds a hex value. Each `--pm-*` role is exposed as `--color-pm-*`, so Tailwind makes `bg-pm-lane-1` and `text-pm-state-blocked`.
 
-| Role                       | Token                                   | Defined as                                            | Always paired with                       |
-| -------------------------- | --------------------------------------- | ----------------------------------------------------- | ---------------------------------------- |
-| State Open                 | `--pm-state-open`                       | `var(--primary)`                                      | The word Open                            |
-| State Blocked              | `--pm-state-blocked`                    | `var(--warning)`                                      | The word Blocked                         |
-| State Done, Met            | `--pm-state-met`                        | `var(--success)`                                      | The word Met                             |
-| State Done, Dropped        | `--pm-state-dropped`                    | `var(--muted-foreground)`                             | The word Dropped                         |
-| Stalled                    | `--pm-state-stalled`                    | `var(--destructive)`                                  | The word stalled, and its reason on hover |
-| Row (lane) 1 to 8, cycling | `--pm-lane-1` to `--pm-lane-8`          | `var(--chart-1)` to `var(--chart-8)`                  | The project or epic name                 |
-| Kind Epic, Story, Task     | `--pm-kind-epic`, `--pm-kind-story`, `--pm-kind-task` | `var(--chart-7)`, `var(--chart-1)`, `var(--chart-3)` | The kind's name, on its tag            |
-| Column To do, Planned, In progress, Review, Done | `--pm-col-todo`, `--pm-col-planned`, `--pm-col-progress`, `--pm-col-review`, `--pm-col-done` | `var(--muted-foreground)`, `var(--chart-1)`, `var(--chart-4)`, `var(--chart-2)`, `var(--success)` | The column's name in its header |
-| Added column, cycling      | `--pm-col-extra-1` to `--pm-col-extra-5` | `var(--chart-3)`, `var(--chart-5)`, `var(--chart-6)`, `var(--chart-7)`, `var(--chart-8)` | The column's name in its header |
+| Role                                             | Token                                                                                        | Defined as                                                                                        | Always paired with                        |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| State Open                                       | `--pm-state-open`                                                                            | `var(--primary)`                                                                                  | The word Open                             |
+| State Blocked                                    | `--pm-state-blocked`                                                                         | `var(--warning)`                                                                                  | The word Blocked                          |
+| State Done, Met                                  | `--pm-state-met`                                                                             | `var(--success)`                                                                                  | The word Met                              |
+| State Done, Dropped                              | `--pm-state-dropped`                                                                         | `var(--muted-foreground)`                                                                         | The word Dropped                          |
+| Stalled                                          | `--pm-state-stalled`                                                                         | `var(--destructive)`                                                                              | The word stalled, and its reason on hover |
+| Row (lane) 1 to 8, cycling                       | `--pm-lane-1` to `--pm-lane-8`                                                               | `var(--chart-1)` to `var(--chart-8)`                                                              | The project or epic name                  |
+| Kind Epic, Story, Task                           | `--pm-kind-epic`, `--pm-kind-story`, `--pm-kind-task`                                        | `var(--chart-7)`, `var(--chart-1)`, `var(--chart-3)`                                              | The kind's name, on its tag               |
+| Column To do, Planned, In progress, Review, Done | `--pm-col-todo`, `--pm-col-planned`, `--pm-col-progress`, `--pm-col-review`, `--pm-col-done` | `var(--muted-foreground)`, `var(--chart-1)`, `var(--chart-4)`, `var(--chart-2)`, `var(--success)` | The column's name in its header           |
+| Added column, cycling                            | `--pm-col-extra-1` to `--pm-col-extra-5`                                                     | `var(--chart-3)`, `var(--chart-5)`, `var(--chart-6)`, `var(--chart-7)`, `var(--chart-8)`          | The column's name in its header           |
 
 A role color marks a dot, a stripe, a border, or a tint of at most 12% behind foreground text. It is never the color of body text. Text stays `--foreground` or `--muted-foreground` on `--background` or `--card`, at a contrast of at least 4.5:1, and a color mark keeps at least 3:1 against its surface. On the card face, the kind tag carries the kind color with the kind's name, and a flag carries its state color with its word (V3). As in the mock, each column header is a pill in its column's color, and each cell is a soft tray of the same color.
 
@@ -86,14 +86,14 @@ A role color marks a dot, a stripe, a border, or a tint of at most 12% behind fo
 
 The tracker has a pastel light and a pastel dark theme, as the mock draws them. They are shadcn/Tailwind tokens beside the color roles above, in the theme #210 sets up. The header's switch offers Light, Dark and System. System follows `prefers-color-scheme`; the others set shadcn's `dark` class, so the first PM pull request turns #210's `dark` variant, which follows `prefers-color-scheme` only, into that class. A role color is never used at full strength on a surface. Each surface mixes it in:
 
-| Token              | Light | Dark | Use                                                                 |
-| ------------------ | ----- | ---- | ------------------------------------------------------------------- |
-| `--pm-tint`        | 15%   | 24%  | Fill of a pill, tag, column header or chip: `color-mix(in srgb, <role> var(--pm-tint), var(--card))` |
-| `--pm-tint-soft`   | 6%    | 9%   | Fill of a column tray behind cards                                  |
-| `--pm-deep`        | 78%   | 70%  | Text on a tinted fill: `color-mix(in srgb, <role> var(--pm-deep), var(--foreground))` |
-| `--pm-radius`      | 18px  | 18px | Cards, panels, trays                                                |
-| `--pm-radius-sm`   | 12px  | 12px | Rows, chips, fields                                                 |
-| `--pm-wash`        | Three radial washes of `--chart-1`, `--chart-7` and `--chart-3` at 20%, 13% and 8% over `--background` | The same | Page background |
+| Token            | Light                                                                                                  | Dark     | Use                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------- |
+| `--pm-tint`      | 15%                                                                                                    | 24%      | Fill of a pill, tag, column header or chip: `color-mix(in srgb, <role> var(--pm-tint), var(--card))` |
+| `--pm-tint-soft` | 6%                                                                                                     | 9%       | Fill of a column tray behind cards                                                                   |
+| `--pm-deep`      | 78%                                                                                                    | 70%      | Text on a tinted fill: `color-mix(in srgb, <role> var(--pm-deep), var(--foreground))`                |
+| `--pm-radius`    | 18px                                                                                                   | 18px     | Cards, panels, trays                                                                                 |
+| `--pm-radius-sm` | 12px                                                                                                   | 12px     | Rows, chips, fields                                                                                  |
+| `--pm-wash`      | Three radial washes of `--chart-1`, `--chart-7` and `--chart-3` at 20%, 13% and 8% over `--background` | The same | Page background                                                                                      |
 
 Buttons and segmented controls are fully rounded, and cards carry a soft two-layer shadow instead of a border, as in the mock. Text on a tint stays at least 4.5:1 in both themes (Color). Where a mix falls short, `--pm-deep` rises for that theme; the role never changes.
 
@@ -101,22 +101,22 @@ Buttons and segmented controls are fully rounded, and cards carry a soft two-lay
 
 These pages drop recall's current dashboard fonts (system-ui and the icon font) and its heavy bold. The mock sets system-ui as a stand-in; the build adds Inter, which #210 does not ship. Its weights and spacing follow the mock. They use the shared theme's modern sans, lighter weights, and more line and letter spacing. The tokens sit on the same theme:
 
-| Token                    | Value                                         | Use                                |
-| ------------------------ | --------------------------------------------- | ---------------------------------- |
-| `--font-sans`            | `"Inter Variable"`, as tumpel/dashboard uses  | All text                        |
-| `--font-mono`            | `"JetBrains Mono Variable"`, as tumpel/dashboard uses | Ids and URLs                |
-| `--font-weight-pm-body`  | 400                                           | Body text and cards                |
-| `--font-weight-pm-label` | 500                                           | Small uppercase labels             |
-| `--font-weight-pm-title` | 300                                           | Page and item titles               |
-| `--font-weight-pm-heading` | 400                                         | Row names, card titles, sheet titles, column names |
-| `--leading-pm-body`      | 1.7                                           | Body text                          |
-| `--leading-pm-title`     | 1.35                                          | Titles                             |
-| `--tracking-pm-body`     | 0.012em                                       | Body text                          |
-| `--tracking-pm-title`    | 0.005em                                       | Titles                             |
-| `--tracking-pm-label`    | 0.1em                                         | Small uppercase labels             |
-| `--text-pm-dense`        | 13px                                          | Inbox and queue rows (Triage)      |
-| `--leading-pm-dense`     | 1.4                                           | Inbox and queue rows               |
-| `--tracking-pm-dense`    | 0                                             | Inbox and queue rows               |
+| Token                      | Value                                                 | Use                                                |
+| -------------------------- | ----------------------------------------------------- | -------------------------------------------------- |
+| `--font-sans`              | `"Inter Variable"`, as tumpel/dashboard uses          | All text                                           |
+| `--font-mono`              | `"JetBrains Mono Variable"`, as tumpel/dashboard uses | Ids and URLs                                       |
+| `--font-weight-pm-body`    | 400                                                   | Body text and cards                                |
+| `--font-weight-pm-label`   | 500                                                   | Small uppercase labels                             |
+| `--font-weight-pm-title`   | 300                                                   | Page and item titles                               |
+| `--font-weight-pm-heading` | 400                                                   | Row names, card titles, sheet titles, column names |
+| `--leading-pm-body`        | 1.7                                                   | Body text                                          |
+| `--leading-pm-title`       | 1.35                                                  | Titles                                             |
+| `--tracking-pm-body`       | 0.012em                                               | Body text                                          |
+| `--tracking-pm-title`      | 0.005em                                               | Titles                                             |
+| `--tracking-pm-label`      | 0.1em                                                 | Small uppercase labels                             |
+| `--text-pm-dense`          | 13px                                                  | Inbox and queue rows (Triage)                      |
+| `--leading-pm-dense`       | 1.4                                                   | Inbox and queue rows                               |
+| `--tracking-pm-dense`      | 0                                                     | Inbox and queue rows                               |
 
 The base size stays the shared 15 px. No text on these pages is heavier than 500: emphasis comes from size, spacing and a color role, never from bold. Tailwind's `--font-weight-*`, `--leading-*` and `--tracking-*` namespaces make the utilities `font-pm-title`, `leading-pm-body` and `tracking-pm-label`.
 
@@ -194,11 +194,11 @@ The queue lists its entries in the order of D7, with the oldest open entry expan
 
 The Driver chip opens the seat sheet. It names the holder and lists the candidates (you, and each Driver grant) with Transfer seat. For you only, each grant carries Take away. A grant is given on the connector's consent page, never from the sheet (G4). Seat controls follow D3 and G2:
 
-| Reader                                   | Driver chip | Transfer seat | Take away      | Decide, Reply as the Driver, Assign |
-| ---------------------------------------- | ----------- | ------------- | -------------- | ----------------------------------- |
-| Seat holder, you                         | Driver: you | Shown         | Shown          | Shown                               |
-| Seat holder, a chat agent (through MCP)  | -           | Its tool      | -              | Its tools                           |
-| You, while a chat agent holds the seat   | Holder      | Shown         | Shown          | Read-only                           |
+| Reader                                  | Driver chip | Transfer seat | Take away | Decide, Reply as the Driver, Assign |
+| --------------------------------------- | ----------- | ------------- | --------- | ----------------------------------- |
+| Seat holder, you                        | Driver: you | Shown         | Shown     | Shown                               |
+| Seat holder, a chat agent (through MCP) | -           | Its tool      | -         | Its tools                           |
+| You, while a chat agent holds the seat  | Holder      | Shown         | Shown     | Read-only                           |
 
 A chat agent and a session reach the queue through the MCP tools only, so the dashboard has no row for them.
 
@@ -214,22 +214,22 @@ The inbox and the decision queue are triage tools built for speed. They are the 
 
 Default keys, active whenever focus is not in a text field, and listed by `?`:
 
-| Key                      | Action                                               |
-| ------------------------ | ---------------------------------------------------- |
-| `j`, `k` or `Down`, `Up` | Next, previous row                                   |
-| `Enter` or `o`           | Open the focused thread in the preview               |
-| `y`, `n`                 | Answer Yes, No; Decide on a seat question            |
-| `1` to `6`               | Pick that option                                     |
-| `r`                      | Reply on the row                                     |
-| `e`                      | Dismiss (archive); `Shift`+`e` unarchive             |
-| `#`                      | Delete, after one confirmation                       |
-| `x`                      | Select the row; `Shift`+`j`, `Shift`+`k` extend      |
-| `*`                      | Select every row shown                               |
-| `/`                      | Focus search                                         |
-| `w`                      | Withdraw, for the sender                             |
-| `g` then `i`, `d`, `w`   | Go to Inbox, Decisions, Work                         |
+| Key                      | Action                                                 |
+| ------------------------ | ------------------------------------------------------ |
+| `j`, `k` or `Down`, `Up` | Next, previous row                                     |
+| `Enter` or `o`           | Open the focused thread in the preview                 |
+| `y`, `n`                 | Answer Yes, No; Decide on a seat question              |
+| `1` to `6`               | Pick that option                                       |
+| `r`                      | Reply on the row                                       |
+| `e`                      | Dismiss (archive); `Shift`+`e` unarchive               |
+| `#`                      | Delete, after one confirmation                         |
+| `x`                      | Select the row; `Shift`+`j`, `Shift`+`k` extend        |
+| `*`                      | Select every row shown                                 |
+| `/`                      | Focus search                                           |
+| `w`                      | Withdraw, for the sender                               |
+| `g` then `i`, `d`, `w`   | Go to Inbox, Decisions, Work                           |
 | `Ctrl`+`k` or `Cmd`+`k`  | Command menu: every action above, and filters, by name |
-| `Esc`                    | Close the preview, clear the selection               |
+| `Esc`                    | Close the preview, clear the selection                 |
 
 ## States
 
@@ -251,17 +251,17 @@ Every view is a route of the single-page app under `/dashboard`, and the account
 
 ## Mockups
 
-| View                         | Wide screen                    | Phone                                                    |
-| ---------------------------- | ------------------------------ | -------------------------------------------------------- |
-| Work board                   | Superseded by [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), except the collapsed Done column (V2) | Changed: card menu cell replaces the long press; not copied |
-| Project membership and edit  | Holds; reference picker redrawn for item and artifact search plus a URL field | Holds; picker redrawn the same way |
+| View                         | Wide screen                                                                                                                                                                                                       | Phone                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Work board                   | Superseded by [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), except the collapsed Done column (V2)                                                                                    | Changed: card menu cell replaces the long press; not copied                                       |
+| Project membership and edit  | Holds; reference picker redrawn for item and artifact search plus a URL field                                                                                                                                     | Holds; picker redrawn the same way                                                                |
 | Drill-down, task story epic  | Changed: drawn as a full page; holds for the panel's content and order, apart from the title-first header (V10) and the bound session row; the first item panel pull request redraws it as a panel over the board | Changed: drawn as a full screen; holds for the sheet's content; redrawn as a sheet over the board |
-| Forms with the keyboard open | -                              | Changed: Assign and Ask pickers; not copied              |
-| Question inbox               | Holds                          | Holds                                                    |
-| Decision queue               | Changed: no Deciding, new seat sheet; not copied | Changed; not copied                    |
-| Driver routes                | -                              | Changed: no Finish deciding, no Owner; not copied        |
-| States                       | Changed: the refactor's states; not copied | Changed; not copied                          |
-| Visual reference             | [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), version 3: board, columns, cards, theme, sheets, inbox and queue split | The mock's phone layout |
+| Forms with the keyboard open | -                                                                                                                                                                                                                 | Changed: Assign and Ask pickers; not copied                                                       |
+| Question inbox               | Holds                                                                                                                                                                                                             | Holds                                                                                             |
+| Decision queue               | Changed: no Deciding, new seat sheet; not copied                                                                                                                                                                  | Changed; not copied                                                                               |
+| Driver routes                | -                                                                                                                                                                                                                 | Changed: no Finish deciding, no Owner; not copied                                                 |
+| States                       | Changed: the refactor's states; not copied                                                                                                                                                                        | Changed; not copied                                                                               |
+| Visual reference             | [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), version 3: board, columns, cards, theme, sheets, inbox and queue split                                                                 | The mock's phone layout                                                                           |
 
 The phone mockups no longer drive the layout. They stay only as the phone sanity reference for V5, and none of them draws a board card, so none contradicts V1 to V4. The copied mockups carry the Tumpel sample data unchanged apart from the product name; names such as `agent-7` and `foreman-1` read as session names here.
 
@@ -277,49 +277,49 @@ The phone mockups no longer drive the layout. They stay only as the phone sanity
 
 Each intent is a row of the product doc's Operations by intent. Controls grouped in one row use the same intent, each with its own inputs and its own call.
 
-| Controls                                                                          | Intent                                                          |
-| --------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Lanes, lane rollups, lane counters                                                | List projects with rollups and counters                         |
-| Board columns, column editor list                                                 | List the board's columns                                        |
-| Add column, Rename, Move left, Move right, Hide, Show                             | Add, rename, reorder, hide or show a column                     |
-| Drag a card, Move to                                                              | Move a card to a column                                         |
-| Cards at a level, Stalled only, Open questions, Add work search, child rows, tree | List items, by kind, text, parent, state, badge, project        |
-| Drill-down header, reference rollup, References column, bound sessions, Open item | Get an item with rollup, live references and bound sessions     |
-| Membership chips, Projects crumb                                                  | List the projects that hold an item                             |
-| Add to project picker                                                             | List projects with rollups and counters                         |
-| Add work, Add to project                                                          | Add items to a project                                          |
-| Remove from this project, chip x                                                  | Remove an item from a project                                   |
-| New project                                                                       | Create a project                                                |
-| Archive                                                                           | Archive a project                                               |
-| Timeline, kind chips                                                              | List an item's timeline, by kind                                |
-| Done, met; Blocked; Drop; Open again                                              | Transition an item                                              |
-| Add a note, Add a supervisor note                                                 | Append a note                                                   |
-| Reference target search                                                           | Search reference targets                                        |
-| Add reference                                                                     | Add a reference                                                 |
-| Remove on a reference                                                             | Remove a reference                                              |
-| Ask a question, Ask the owner                                                     | Ask a question                                                  |
-| Inbox lists, Inbox tab count, Questions tab                                       | List threads, by inbox list, subject or target                  |
+| Controls                                                                          | Intent                                                                                         |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Lanes, lane rollups, lane counters                                                | List projects with rollups and counters                                                        |
+| Board columns, column editor list                                                 | List the board's columns                                                                       |
+| Add column, Rename, Move left, Move right, Hide, Show                             | Add, rename, reorder, hide or show a column                                                    |
+| Drag a card, Move to                                                              | Move a card to a column                                                                        |
+| Cards at a level, Stalled only, Open questions, Add work search, child rows, tree | List items, by kind, text, parent, state, badge, project                                       |
+| Drill-down header, reference rollup, References column, bound sessions, Open item | Get an item with rollup, live references and bound sessions                                    |
+| Membership chips, Projects crumb                                                  | List the projects that hold an item                                                            |
+| Add to project picker                                                             | List projects with rollups and counters                                                        |
+| Add work, Add to project                                                          | Add items to a project                                                                         |
+| Remove from this project, chip x                                                  | Remove an item from a project                                                                  |
+| New project                                                                       | Create a project                                                                               |
+| Archive                                                                           | Archive a project                                                                              |
+| Timeline, kind chips                                                              | List an item's timeline, by kind                                                               |
+| Done, met; Blocked; Drop; Open again                                              | Transition an item                                                                             |
+| Add a note, Add a supervisor note                                                 | Append a note                                                                                  |
+| Reference target search                                                           | Search reference targets                                                                       |
+| Add reference                                                                     | Add a reference                                                                                |
+| Remove on a reference                                                             | Remove a reference                                                                             |
+| Ask a question, Ask the owner                                                     | Ask a question                                                                                 |
+| Inbox lists, Inbox tab count, Questions tab                                       | List threads, by inbox list, subject or target                                                 |
 | Opening a thread                                                                  | For its sender or target, Mark a thread read, then Get a thread; for anyone else, Get a thread |
-| Answer                                                                            | Answer a question                                               |
-| Reply                                                                             | Reply in a thread                                               |
-| Withdraw                                                                          | Withdraw a question                                             |
-| Dismiss, Archive, Unarchive, bulk Archive                                         | Archive or unarchive threads (dismiss)                          |
-| Delete, bulk Delete                                                               | Delete threads                                                  |
-| Yes, No, an option on the row                                                     | Answer a question, or Decide                                    |
-| Queue, History last 7 days, Decisions tab count                                   | Get the decision queue                                          |
-| Decide                                                                            | Decide                                                          |
-| Assign, Transfer                                                                  | Assign or transfer an owner or foreman                          |
-| Driver chip                                                                       | Get the Driver seat                                             |
-| Transfer seat candidate list                                                      | List Driver seat candidates                                     |
-| Transfer seat                                                                     | Transfer the Driver seat                                        |
-| Consent page Driver checkbox, Take away                                           | Give or take the Driver grant                                   |
-| Try again                                                                         | The read that failed, per the States table                      |
+| Answer                                                                            | Answer a question                                                                              |
+| Reply                                                                             | Reply in a thread                                                                              |
+| Withdraw                                                                          | Withdraw a question                                                                            |
+| Dismiss, Archive, Unarchive, bulk Archive                                         | Archive or unarchive threads (dismiss)                                                         |
+| Delete, bulk Delete                                                               | Delete threads                                                                                 |
+| Yes, No, an option on the row                                                     | Answer a question, or Decide                                                                   |
+| Queue, History last 7 days, Decisions tab count                                   | Get the decision queue                                                                         |
+| Decide                                                                            | Decide                                                                                         |
+| Assign, Transfer                                                                  | Assign or transfer an owner or foreman                                                         |
+| Driver chip                                                                       | Get the Driver seat                                                                            |
+| Transfer seat candidate list                                                      | List Driver seat candidates                                                                    |
+| Transfer seat                                                                     | Transfer the Driver seat                                                                       |
+| Consent page Driver checkbox, Take away                                           | Give or take the Driver grant                                                                  |
+| Try again                                                                         | The read that failed, per the States table                                                     |
 
 ## Appendix of terms
 
-| Term        | Meaning                                                 |
-| ----------- | ------------------------------------------------------- |
+| Term        | Meaning                                                              |
+| ----------- | -------------------------------------------------------------------- |
 | Row (lane)  | One row of the Work board, holding one project's or one epic's cards |
-| Driver chip | The header control that names the seat holder           |
-| Seat sheet  | The panel the Driver chip opens: holder, candidates, grants |
-| Composer    | The text field and buttons under a thread or a timeline |
+| Driver chip | The header control that names the seat holder                        |
+| Seat sheet  | The panel the Driver chip opens: holder, candidates, grants          |
+| Composer    | The text field and buttons under a thread or a timeline              |

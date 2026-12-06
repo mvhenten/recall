@@ -1,10 +1,10 @@
 # Project-management layer: technical spec
 
-| Field   | Value                                                                                                                                                       |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status  | Proposed                                                                                                                                                    |
+| Field   | Value                                                                                                                                                      |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status  | Proposed                                                                                                                                                   |
 | Scope   | The contract, storage, wire shape and rendering of the tracker the product and views docs describe, as recall builds it, and the one field a provider adds |
-| Related | [Product behaviour](pm-layer-product.md), [Project-management views](pm-layer-ux.md), [README: API](../README.md#api)                                       |
+| Related | [Product behaviour](pm-layer-product.md), [Project-management views](pm-layer-ux.md), [README: API](../README.md#api)                                      |
 
 ## Summary
 
@@ -18,19 +18,19 @@ Product rules keep their ids (S, B, T, W, D, Q, I, N, R, G, A, M). This spec num
 
 This spec re-targets [tumpel/.github `docs/pm-layer-spec.md`](https://github.com/tumpel/.github/blob/main/docs/pm-layer-spec.md) and the architect ruling on [tumpel/.github#11](https://github.com/tumpel/.github/pull/11). What holds from them: the spine models and their unions, the state table, the patch and assignment shapes, derived-on-read rollups and stalls, `nextStall`, the brief builder, reference classification by URI shape, and the dashboard acceptance criteria. What does not apply, and why:
 
-| Tumpel spec                                                          | Here                                                                                                              |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Party URIs under `/t/<tenantId>/`, the envelope as labels             | Parties are typed columns inside one account (K3). Only items and reference targets have URIs                    |
-| Questions credential, receiver, `recall_receivers`, delivery verify   | Threads are local rows. Nothing receives a delivery (ruling items 2, 15, 16, 17)                                 |
-| `decision_bindings`, `decision_answers`, Finish, bound text           | One transaction writes all three halves (K20; ruling items 11, 12)                                               |
-| `open_questions`, `source_version`, `ThreadChanged`                   | Open questions are read from `inbox_messages` in the same query (ruling items 6, 9, 10)                          |
-| `party_closures`, `seat_withdrawals`, `close-party`                   | No members leave an account. Withdraw is a local update ordered against Decide by the object (ruling items 3, 4, 5, 13) |
-| `agent_thread_cursors`, wake turns, a new reply event                 | The provider wakes its session from the existing `answer.posted` webhook, which now also carries later replies (K24; ruling items 7, 8) |
-| R2 bodies for note text, ADR-010 exception                            | Text is bounded per row and stays in SQLite, as inbox bodies and comments do (ruling item 19 does not arise)    |
-| Tenant event log, event stream, Web Push                              | No event log and no Web Push. The open dashboard hears each change on one WebSocket from the account's `Mailbox` (K30)  |
-| GitHub App webhooks into the control plane                            | Recall reads public GitHub state on demand, with no credential (K27)                                              |
-| `Items_startAgent`                                                    | Dropped. A provider starts the session with a spine reference (K13)                                              |
-| 30 operations needing API-rule approval                               | Recall has no such rule. The operations are listed here for review                                               |
+| Tumpel spec                                                         | Here                                                                                                                                    |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Party URIs under `/t/<tenantId>/`, the envelope as labels           | Parties are typed columns inside one account (K3). Only items and reference targets have URIs                                           |
+| Questions credential, receiver, `recall_receivers`, delivery verify | Threads are local rows. Nothing receives a delivery (ruling items 2, 15, 16, 17)                                                        |
+| `decision_bindings`, `decision_answers`, Finish, bound text         | One transaction writes all three halves (K20; ruling items 11, 12)                                                                      |
+| `open_questions`, `source_version`, `ThreadChanged`                 | Open questions are read from `inbox_messages` in the same query (ruling items 6, 9, 10)                                                 |
+| `party_closures`, `seat_withdrawals`, `close-party`                 | No members leave an account. Withdraw is a local update ordered against Decide by the object (ruling items 3, 4, 5, 13)                 |
+| `agent_thread_cursors`, wake turns, a new reply event               | The provider wakes its session from the existing `answer.posted` webhook, which now also carries later replies (K24; ruling items 7, 8) |
+| R2 bodies for note text, ADR-010 exception                          | Text is bounded per row and stays in SQLite, as inbox bodies and comments do (ruling item 19 does not arise)                            |
+| Tenant event log, event stream, Web Push                            | No event log and no Web Push. The open dashboard hears each change on one WebSocket from the account's `Mailbox` (K30)                  |
+| GitHub App webhooks into the control plane                          | Recall reads public GitHub state on demand, with no credential (K27)                                                                    |
+| `Items_startAgent`                                                  | Dropped. A provider starts the session with a spine reference (K13)                                                                     |
+| 30 operations needing API-rule approval                             | Recall has no such rule. The operations are listed here for review                                                                      |
 
 ## Boundary with memory
 
@@ -72,11 +72,11 @@ The dashboard's Access sign-in on `/v2` (K34) sets `dashboard`, a `/v2` device t
 
 K5: A tracker write takes an optional `sessionId` in its body, and the MCP tools take `session_id`, as the inbox post does. Recall looks the id up only against the calling credential, never across the account:
 
-| `via`       | The id is tied to the caller when                                                              | Tied              | Not tied, or no id          |
-| ----------- | ---------------------------------------------------------------------------------------------- | ----------------- | --------------------------- |
-| `device`    | `work_session_credentials` holds that id with the caller's `device_id`                                   | Session | You, never the Driver |
-| `connector` | `work_session_credentials` holds that id with the caller's `sign_in_id`                                  | Session | ChatAgent with that client |
-| `dashboard` | never                                                                                          | -                 | You                         |
+| `via`       | The id is tied to the caller when                                       | Tied    | Not tied, or no id         |
+| ----------- | ----------------------------------------------------------------------- | ------- | -------------------------- |
+| `device`    | `work_session_credentials` holds that id with the caller's `device_id`  | Session | You, never the Driver      |
+| `connector` | `work_session_credentials` holds that id with the caller's `sign_in_id` | Session | ChatAgent with that client |
+| `dashboard` | never                                                                   | -       | You                        |
 
 `work_session_credentials` is the association: `putSession` writes it inside its own transaction only when no `session_history` row exists for the session before its upsert, its first sync since recall began, keyed by the session, with the syncing credential (the device id, or the connector `sign_in_id`), and never changes it on a later sync. `sessions.device_id`, which a later sync rewrites, is never read for authority. A session first synced before `0009_work` is never tied: recall cannot prove which credential first synced it, so every id it names stays context only and it acts as you or as the chat agent, while its wake address (K24) keeps working. Nothing is backfilled. An id that is not tied is context only: it is stored on the timeline entry or message as the label it is and grants nothing (A1). The `session_id` on an inbox question is a separate thing, the wake address (K24): it is kept as given, tied or not, and grants nothing.
 
@@ -90,16 +90,16 @@ K7: A Driver action (G2) is a write that only the seat allows. The handler first
 2. `via` is `dashboard` with the seat held by You, or `connector` whose `signInId` names the grant the seat holds, in this same transaction (A2, K16). A `device` call is never the Driver.
 3. Otherwise the error names the holder: `Driver action: the Driver seat is held by <holder>`.
 
-| Operation             | Driver action when                                                                                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `decide`              | Always                                                                                                  |
-| `appendNote`          | The kind is Decision, or Supervisor on an item a session owns or directs, or Choice on an item the Driver owns |
-| `replyToQuestion`     | The thread targets the Driver seat and the caller is not its sender                                     |
-| `assignItem`          | The assign table gives the change only to the Driver                                                    |
-| `transitionItem`, `patchItem` | The caller neither owns nor directs the item                                                    |
-| `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn` | Always (F4)                                       |
-| `placeItem`           | The caller neither owns nor directs the item                                                            |
-| `transferDriverSeat`  | The caller is not You on the dashboard                                                                  |
+| Operation                                                                          | Driver action when                                                                                             |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `decide`                                                                           | Always                                                                                                         |
+| `appendNote`                                                                       | The kind is Decision, or Supervisor on an item a session owns or directs, or Choice on an item the Driver owns |
+| `replyToQuestion`                                                                  | The thread targets the Driver seat and the caller is not its sender                                            |
+| `assignItem`                                                                       | The assign table gives the change only to the Driver                                                           |
+| `transitionItem`, `patchItem`                                                      | The caller neither owns nor directs the item                                                                   |
+| `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn` | Always (F4)                                                                                                    |
+| `placeItem`                                                                        | The caller neither owns nor directs the item                                                                   |
+| `transferDriverSeat`                                                               | The caller is not You on the dashboard                                                                         |
 
 K8: A Driver grant is given only by the consent form (K16) and taken only by `revokeDriverGrant`, which answers 403 to every `via` but `dashboard` (G4). Every other failed actor rule answers 403 with the rule in words in `Problem.error`, for example `only the task's owner, its parent's owner or foreman, or the Driver assigns its owner (S5)`. Recall's `Problem` stays `{ error }`; the dashboard tells a seat refusal by its 403 on a Driver route and re-reads the seat.
 
@@ -296,14 +296,14 @@ The object runs one call at a time, so a concurrent Decide, a withdrawal, a tran
 
 K21: The inbox stays one table, `inbox_messages`, and its wire contract stays as the released CLI reads it: `kind` is still `message` or `question` in every request and response, and an answer is still a message in the thread's `replies`. `0010_inbox_threads.sql` adds columns, each `NOT NULL` with a default:
 
-| Column                       | Default     | Meaning                                                                                   |
-| ---------------------------- | ----------- | ----------------------------------------------------------------------------------------- |
-| `answer_id`                  | `0`         | On a question: the id of its answer, or 0 (I4)                                             |
-| `party_kind`, `party_id`     | `''`        | The sender party (K5). `sender` stays the free label it is                                |
-| `author_kind`, `author_id`   | `''`        | Who wrote a post made as the seat: the holder (D10)                                       |
-| `target_kind`, `target_id`   | `you`, `''` | A question's target (I1). An existing question targets you                                |
-| `about_item_id`              | `''`        | A question's subject item, or none                                                         |
-| `withdrawn_at`               | `0`         | When the sender withdrew it (I3)                                                          |
+| Column                     | Default     | Meaning                                                    |
+| -------------------------- | ----------- | ---------------------------------------------------------- |
+| `answer_id`                | `0`         | On a question: the id of its answer, or 0 (I4)             |
+| `party_kind`, `party_id`   | `''`        | The sender party (K5). `sender` stays the free label it is |
+| `author_kind`, `author_id` | `''`        | Who wrote a post made as the seat: the holder (D10)        |
+| `target_kind`, `target_id` | `you`, `''` | A question's target (I1). An existing question targets you |
+| `about_item_id`            | `''`        | A question's subject item, or none                         |
+| `withdrawn_at`             | `0`         | When the sender withdrew it (I3)                           |
 
 The same migration backfills what the old rows already say. Each question's `answer_id` becomes the id of its first retained message whose `reply_to` names it, which is what the old inbox treated as its answer, so an answered question never reopens and never takes a second answer. Each question's `party_kind` and `party_id` become `session` and its `session_id` where it has one, keeping the asking session as its sender.
 
@@ -311,17 +311,17 @@ The same migration backfills what the old rows already say. Each question's `ans
 
 K22: The thread operations reuse the inbox's routes:
 
-| Operation           | Route                                         | Rule                                                                                                                                         |
-| ------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `askQuestion`       | `POST /v2/inbox`, `kind: "question"`          | Every party (Q5). `ItemOwner` resolves to the owner or foreman in the same transaction. A seat target needs `about` (D8)                    |
-| `answerQuestion`    | `POST /v2/inbox`, `reply_to`, `as: "answer"`  | The target party; a question targeting You is answered by you or by a chat agent, as today. A second answer, or one to a withdrawn question, is 409 (I3, I4) |
-| `replyToQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "reply"`   | The sender and the target (Q6). Before or after the answer (D12). Withdrawn is 409                                                           |
-| `withdrawQuestion`  | `POST /v2/inbox/{id}/withdraw`                | The sender only. Answered is 409, a repeat succeeds (Q7)                                                                                     |
-| `markThreadRead`    | `POST /v2/inbox/{id}/read`                    | The sender and the target; writes that reader's receipt (I7)                                                                                 |
-| `listThreads`       | `GET /v2/inbox/threads?box=&about=&target=&q=&unread=` | Every party; `box` is `to-me`, `from-me`, `answered` or `archived`, as Q8 and Q10 assign them for the calling party; `q` matches the question, its replies and the subject item's title|
-| `archiveThreads`    | `POST /v2/inbox/archive`                      | Each party for itself (Q10, K36) |
-| `deleteThreads`     | `POST /v2/inbox/delete`                       | You, or the sender of each thread (Q11, K36)                                             |
-| `getThread`         | `GET /v2/inbox/{id}` (existing)               | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                            |
+| Operation          | Route                                                  | Rule                                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `askQuestion`      | `POST /v2/inbox`, `kind: "question"`                   | Every party (Q5). `ItemOwner` resolves to the owner or foreman in the same transaction. A seat target needs `about` (D8)                                                                |
+| `answerQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "answer"`           | The target party; a question targeting You is answered by you or by a chat agent, as today. A second answer, or one to a withdrawn question, is 409 (I3, I4)                            |
+| `replyToQuestion`  | `POST /v2/inbox`, `reply_to`, `as: "reply"`            | The sender and the target (Q6). Before or after the answer (D12). Withdrawn is 409                                                                                                      |
+| `withdrawQuestion` | `POST /v2/inbox/{id}/withdraw`                         | The sender only. Answered is 409, a repeat succeeds (Q7)                                                                                                                                |
+| `markThreadRead`   | `POST /v2/inbox/{id}/read`                             | The sender and the target; writes that reader's receipt (I7)                                                                                                                            |
+| `listThreads`      | `GET /v2/inbox/threads?box=&about=&target=&q=&unread=` | Every party; `box` is `to-me`, `from-me`, `answered` or `archived`, as Q8 and Q10 assign them for the calling party; `q` matches the question, its replies and the subject item's title |
+| `archiveThreads`   | `POST /v2/inbox/archive`                               | Each party for itself (Q10, K36)                                                                                                                                                        |
+| `deleteThreads`    | `POST /v2/inbox/delete`                                | You, or the sender of each thread (Q11, K36)                                                                                                                                            |
+| `getThread`        | `GET /v2/inbox/{id}` (existing)                        | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                                                                        |
 
 A post with `reply_to` and no `as` keeps today's meaning: to an open question with no answer, from a party that may answer it, it is the answer; otherwise it is a reply. So `recall inbox post --reply-to` from a released CLI, and a chat agent answering a question to you, work as they do now.
 
@@ -424,45 +424,45 @@ Every surface reads live state through one function, `resolveTargets`, in the sa
 
 All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in (K34). Each is one `op` in a `@route("/v2/work")` namespace of `main.tsp` (or the inbox's), with an `operationId`, a `Problem` on every refusal, and an MCP tool that calls the route.
 
-| Intent                                   | `operationId`              | Route                                                    | MCP tool                       | CLI                      |
-| ---------------------------------------- | -------------------------- | -------------------------------------------------------- | ------------------------------ | ------------------------ |
-| List projects with rollups and counters  | `listProjects`             | `GET /v2/work/projects?state&level`                      | `recall_work_projects`         |                          |
-| List items                               | `listItems`                | `GET /v2/work/items?kind&q&parent&state&stalled&questions&project&cursor` | `recall_work_items` | `recall work items`      |
-| Get an item (memberships, links, sessions) | `getItem`                | `GET /v2/work/items/{itemId}`                            | `recall_work_item`             | `recall work item`       |
-| List an item's timeline                  | `listTimeline`             | `GET /v2/work/items/{itemId}/timeline?entry&kind&cursor` | `recall_work_timeline`         |                          |
-| Read a brief                             | `getBrief`                 | `GET /v2/work/items/{itemId}/brief`                      | `recall_work_brief`            | `recall work brief`      |
-| Search reference targets                 | `searchReferenceTargets`   | `GET /v2/work/reference-targets?q&type`                  | `recall_work_targets`          |                          |
-| List threads                             | `listThreads`              | `GET /v2/inbox/threads?box&about&target&q&unread`        | `recall_inbox_threads`         | `recall inbox threads`   |
-| Get a thread                             | `getThread`                | `GET /v2/inbox/{id}`                                     | `recall_inbox_thread`          | `recall inbox thread`    |
-| Get the decision queue                   | `getDecisionQueue`         | `GET /v2/work/decisions`                                 | `recall_work_decisions`        |                          |
-| Get the Driver seat                      | `getDriverSeat`            | `GET /v2/work/seat`                                      | `recall_work_seat`             |                          |
-| List Driver seat candidates              | `listDriverGrants`         | `GET /v2/work/seat/grants`                               | `recall_work_seat_grants`      |                          |
-| Create a project                         | `createProject`            | `POST /v2/work/projects`                                 | `recall_work_project_create`   |                          |
-| Archive a project                        | `archiveProject`           | `POST /v2/work/projects/{projectId}/archive`             | `recall_work_project_archive`  |                          |
-| Add items to a project                   | `addProjectItems`          | `POST /v2/work/projects/{projectId}/items`               | `recall_work_project_add`      |                          |
-| Remove an item from a project            | `removeProjectItem`        | `DELETE /v2/work/projects/{projectId}/items/{itemId}`    | `recall_work_project_remove`   |                          |
-| Create an item                           | `createItem`               | `POST /v2/work/items`                                    | `recall_work_item_create`      | `recall work create`     |
-| Edit an item                             | `patchItem`                | `PATCH /v2/work/items/{itemId}`                          | `recall_work_item_edit`        |                          |
-| Transition an item                       | `transitionItem`           | `POST /v2/work/items/{itemId}/transitions`               | `recall_work_transition`       | `recall work transition` |
-| Assign or transfer an owner or foreman   | `assignItem`               | `PUT /v2/work/items/{itemId}/assignment`                 | `recall_work_assign`           |                          |
-| Append a note                            | `appendNote`               | `POST /v2/work/items/{itemId}/notes`                     | `recall_work_note`             | `recall work note`       |
-| Add a reference                          | `addReference`             | `POST /v2/work/items/{itemId}/references`                | `recall_work_reference_add`    | `recall work link`       |
-| Remove a reference                       | `removeReference`          | `DELETE /v2/work/items/{itemId}/references/{referenceId}` | `recall_work_reference_remove` |                         |
-| Ask, answer, reply                       | `postInbox` (existing)     | `POST /v2/inbox`                                         | `recall_inbox_post` (existing) | `recall inbox post`      |
-| Withdraw a question                      | `withdrawQuestion`         | `POST /v2/inbox/{id}/withdraw`                           | `recall_inbox_withdraw`        | `recall inbox withdraw`  |
-| Archive or unarchive threads (dismiss)   | `archiveThreads`           | `POST /v2/inbox/archive`                                 | `recall_inbox_archive`         |                          |
-| Delete threads                           | `deleteThreads`            | `POST /v2/inbox/delete`                                  | `recall_inbox_delete`          |                          |
-| Mark a thread read                       | `markThreadRead`           | `POST /v2/inbox/{id}/read`                               | `recall_inbox_thread_read`     |                          |
-| Decide                                   | `decide`                   | `PUT /v2/inbox/{id}/decision`                            | `recall_work_decide`           |                          |
-| Transfer the Driver seat                 | `transferDriverSeat`       | `POST /v2/work/seat/transfer`                            | `recall_work_seat_transfer`    |                          |
-| List the board's columns                 | `listBoardColumns`         | `GET /v2/work/columns`                                   | `recall_work_columns`          |                          |
-| Add a column                             | `createBoardColumn`        | `POST /v2/work/columns`                                  | `recall_work_column_create`    |                          |
-| Rename a column                          | `renameBoardColumn`        | `PUT /v2/work/columns/{columnId}/name`                   | `recall_work_column_rename`    |                          |
-| Reorder the columns                      | `reorderBoardColumns`      | `PUT /v2/work/columns/order`                             | `recall_work_columns_reorder`  |                          |
-| Hide or show a column                    | `hideBoardColumn`          | `PUT /v2/work/columns/{columnId}/hidden`                 | `recall_work_column_hide`      |                          |
-| Move a card to a column                  | `placeItem`                | `PUT /v2/work/items/{itemId}/column`                     | `recall_work_place`            |                          |
-| Hear changes (K30)                       | `workEvents`               | `GET /v2/work/events`, WebSocket upgrade, dashboard only | none                           |                          |
-| Give or take the Driver grant            | the consent form (K16), `revokeDriverGrant` | `DELETE /v2/work/seat/grants/{signInId}` | none: dashboard only (G4) |                          |
+| Intent                                     | `operationId`                               | Route                                                                     | MCP tool                       | CLI                      |
+| ------------------------------------------ | ------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------ | ------------------------ |
+| List projects with rollups and counters    | `listProjects`                              | `GET /v2/work/projects?state&level`                                       | `recall_work_projects`         |                          |
+| List items                                 | `listItems`                                 | `GET /v2/work/items?kind&q&parent&state&stalled&questions&project&cursor` | `recall_work_items`            | `recall work items`      |
+| Get an item (memberships, links, sessions) | `getItem`                                   | `GET /v2/work/items/{itemId}`                                             | `recall_work_item`             | `recall work item`       |
+| List an item's timeline                    | `listTimeline`                              | `GET /v2/work/items/{itemId}/timeline?entry&kind&cursor`                  | `recall_work_timeline`         |                          |
+| Read a brief                               | `getBrief`                                  | `GET /v2/work/items/{itemId}/brief`                                       | `recall_work_brief`            | `recall work brief`      |
+| Search reference targets                   | `searchReferenceTargets`                    | `GET /v2/work/reference-targets?q&type`                                   | `recall_work_targets`          |                          |
+| List threads                               | `listThreads`                               | `GET /v2/inbox/threads?box&about&target&q&unread`                         | `recall_inbox_threads`         | `recall inbox threads`   |
+| Get a thread                               | `getThread`                                 | `GET /v2/inbox/{id}`                                                      | `recall_inbox_thread`          | `recall inbox thread`    |
+| Get the decision queue                     | `getDecisionQueue`                          | `GET /v2/work/decisions`                                                  | `recall_work_decisions`        |                          |
+| Get the Driver seat                        | `getDriverSeat`                             | `GET /v2/work/seat`                                                       | `recall_work_seat`             |                          |
+| List Driver seat candidates                | `listDriverGrants`                          | `GET /v2/work/seat/grants`                                                | `recall_work_seat_grants`      |                          |
+| Create a project                           | `createProject`                             | `POST /v2/work/projects`                                                  | `recall_work_project_create`   |                          |
+| Archive a project                          | `archiveProject`                            | `POST /v2/work/projects/{projectId}/archive`                              | `recall_work_project_archive`  |                          |
+| Add items to a project                     | `addProjectItems`                           | `POST /v2/work/projects/{projectId}/items`                                | `recall_work_project_add`      |                          |
+| Remove an item from a project              | `removeProjectItem`                         | `DELETE /v2/work/projects/{projectId}/items/{itemId}`                     | `recall_work_project_remove`   |                          |
+| Create an item                             | `createItem`                                | `POST /v2/work/items`                                                     | `recall_work_item_create`      | `recall work create`     |
+| Edit an item                               | `patchItem`                                 | `PATCH /v2/work/items/{itemId}`                                           | `recall_work_item_edit`        |                          |
+| Transition an item                         | `transitionItem`                            | `POST /v2/work/items/{itemId}/transitions`                                | `recall_work_transition`       | `recall work transition` |
+| Assign or transfer an owner or foreman     | `assignItem`                                | `PUT /v2/work/items/{itemId}/assignment`                                  | `recall_work_assign`           |                          |
+| Append a note                              | `appendNote`                                | `POST /v2/work/items/{itemId}/notes`                                      | `recall_work_note`             | `recall work note`       |
+| Add a reference                            | `addReference`                              | `POST /v2/work/items/{itemId}/references`                                 | `recall_work_reference_add`    | `recall work link`       |
+| Remove a reference                         | `removeReference`                           | `DELETE /v2/work/items/{itemId}/references/{referenceId}`                 | `recall_work_reference_remove` |                          |
+| Ask, answer, reply                         | `postInbox` (existing)                      | `POST /v2/inbox`                                                          | `recall_inbox_post` (existing) | `recall inbox post`      |
+| Withdraw a question                        | `withdrawQuestion`                          | `POST /v2/inbox/{id}/withdraw`                                            | `recall_inbox_withdraw`        | `recall inbox withdraw`  |
+| Archive or unarchive threads (dismiss)     | `archiveThreads`                            | `POST /v2/inbox/archive`                                                  | `recall_inbox_archive`         |                          |
+| Delete threads                             | `deleteThreads`                             | `POST /v2/inbox/delete`                                                   | `recall_inbox_delete`          |                          |
+| Mark a thread read                         | `markThreadRead`                            | `POST /v2/inbox/{id}/read`                                                | `recall_inbox_thread_read`     |                          |
+| Decide                                     | `decide`                                    | `PUT /v2/inbox/{id}/decision`                                             | `recall_work_decide`           |                          |
+| Transfer the Driver seat                   | `transferDriverSeat`                        | `POST /v2/work/seat/transfer`                                             | `recall_work_seat_transfer`    |                          |
+| List the board's columns                   | `listBoardColumns`                          | `GET /v2/work/columns`                                                    | `recall_work_columns`          |                          |
+| Add a column                               | `createBoardColumn`                         | `POST /v2/work/columns`                                                   | `recall_work_column_create`    |                          |
+| Rename a column                            | `renameBoardColumn`                         | `PUT /v2/work/columns/{columnId}/name`                                    | `recall_work_column_rename`    |                          |
+| Reorder the columns                        | `reorderBoardColumns`                       | `PUT /v2/work/columns/order`                                              | `recall_work_columns_reorder`  |                          |
+| Hide or show a column                      | `hideBoardColumn`                           | `PUT /v2/work/columns/{columnId}/hidden`                                  | `recall_work_column_hide`      |                          |
+| Move a card to a column                    | `placeItem`                                 | `PUT /v2/work/items/{itemId}/column`                                      | `recall_work_place`            |                          |
+| Hear changes (K30)                         | `workEvents`                                | `GET /v2/work/events`, WebSocket upgrade, dashboard only                  | none                           |                          |
+| Give or take the Driver grant              | the consent form (K16), `revokeDriverGrant` | `DELETE /v2/work/seat/grants/{signInId}`                                  | none: dashboard only (G4)      |                          |
 
 The CLI carries what a session in hook mode needs, because a session in that mode reaches recall through the shell and has no MCP tools: reading, creating, transitioning, noting, linking and the question thread. Nothing a Driver does is on the CLI, since a device token is never the Driver.
 
@@ -470,41 +470,41 @@ The CLI carries what a session in hook mode needs, because a session in that mod
 
 K28: `0009_work.sql` adds these tables to the account's Durable Object. Each carries `user_id` and leads its primary key with it, as every tenant table does, and every column is `NOT NULL`. Indexes, the FTS5 table and its triggers are hand-written in the migration, as recall's are. A value that may be absent has its own row, not a null.
 
-| Table                     | Columns beyond `user_id`                                                                 | Key and integrity                                                                 |
-| ------------------------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `work_items`              | `item_id`, `kind`, `title`, `statement`, `state`, `reason`, `item_version`, `last_movement_at`, `created_at` | PK item. `CHECK` on `kind` and `state`; `reason` is `''` unless Blocked or Dropped |
-| `work_task_parents`       | `item_id`, `parent_item_id`                                                              | PK item. A trigger refuses a parent that is a task (S1)                           |
-| `work_story_epics`        | `item_id`, `epic_item_id`                                                                | PK story. No row: a top-level story                                               |
-| `work_epic_reviews`       | `item_id`, `review_at`                                                                   | PK epic                                                                           |
-| `work_owners`             | `item_id`, `party_kind`, `party_id`                                                      | PK item. `CHECK (party_kind IN ('you','session'))`                                |
-| `work_foremen`            | `item_id`, `session_id`                                                                  | PK story                                                                          |
-| `work_session_bindings`   | `session_id`, `item_id`, `outcome`, `bound_at`                                          | PK session (K13). `outcome` is `Owner`, `Foreman`, `Bound`, `Unknown` or `Done`. Index on item |
-| `work_projects`           | `project_id`, `name`, `starts_at`, `ends_at`, `state`, `created_at`                      | PK project. `CHECK (ends_at >= starts_at)`                                        |
-| `work_project_items`      | `project_id`, `item_id`                                                                  | PK both. Direct members only, at most 200 a project                               |
-| `work_timeline`           | `item_id`, `seq`, `entry`, `kind`, `text`, `actor_kind`, `actor_id`, `as_driver`, `detail`, `at` | PK item and seq. `detail` is the entry's small JSON (from, to, field, reference id) |
-| `work_references`         | `reference_id`, `item_id`, `type`, `target_id`, `created_by_kind`, `created_by_id`, `created_at` | PK reference. `UNIQUE (item_id, type, target_id)`                         |
-| `work_reference_targets`  | `target_id`, `uri`, `target`, `state`, `read_at`, `readable`                             | PK target, the SHA-256 of the URI                                                |
-| `work_driver_seat`        | `holder_kind`, `sign_in_id`, `since`                                                     | PK `user_id`: one row an account. No row: You (D1)                                |
-| `work_driver_grants`      | `sign_in_id`, `client_id`, `created_at`                                                  | PK sign-in (K16)                                                                  |
-| `work_decisions`          | `question_id`, `answer_id`, `item_id`, `note_seq`, `text`, `author_kind`, `author_id`, `decided_at` | PK question (D10)                                                  |
-| `work_items_fts`          | FTS5 over `work_items.title` and `statement`                                             | Kept by triggers on `work_items`                                                  |
-| `work_change_seq`         | `seq`                                                                                    | PK `user_id`: one row an account, bumped by every write K30 names                 |
-| `work_board_columns`      | `column_id`, `name`, `holds`, `position`, `hidden`, `created_at`                         | PK column. `UNIQUE (user_id, name)`, `CHECK (holds IN ('Open','Done'))`. No rows: the defaults (K35) |
-| `work_item_columns`       | `item_id`, `column_id`                                                                   | PK item. No row: the first visible column of the item's class (K35)               |
+| Table                    | Columns beyond `user_id`                                                                                     | Key and integrity                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `work_items`             | `item_id`, `kind`, `title`, `statement`, `state`, `reason`, `item_version`, `last_movement_at`, `created_at` | PK item. `CHECK` on `kind` and `state`; `reason` is `''` unless Blocked or Dropped                   |
+| `work_task_parents`      | `item_id`, `parent_item_id`                                                                                  | PK item. A trigger refuses a parent that is a task (S1)                                              |
+| `work_story_epics`       | `item_id`, `epic_item_id`                                                                                    | PK story. No row: a top-level story                                                                  |
+| `work_epic_reviews`      | `item_id`, `review_at`                                                                                       | PK epic                                                                                              |
+| `work_owners`            | `item_id`, `party_kind`, `party_id`                                                                          | PK item. `CHECK (party_kind IN ('you','session'))`                                                   |
+| `work_foremen`           | `item_id`, `session_id`                                                                                      | PK story                                                                                             |
+| `work_session_bindings`  | `session_id`, `item_id`, `outcome`, `bound_at`                                                               | PK session (K13). `outcome` is `Owner`, `Foreman`, `Bound`, `Unknown` or `Done`. Index on item       |
+| `work_projects`          | `project_id`, `name`, `starts_at`, `ends_at`, `state`, `created_at`                                          | PK project. `CHECK (ends_at >= starts_at)`                                                           |
+| `work_project_items`     | `project_id`, `item_id`                                                                                      | PK both. Direct members only, at most 200 a project                                                  |
+| `work_timeline`          | `item_id`, `seq`, `entry`, `kind`, `text`, `actor_kind`, `actor_id`, `as_driver`, `detail`, `at`             | PK item and seq. `detail` is the entry's small JSON (from, to, field, reference id)                  |
+| `work_references`        | `reference_id`, `item_id`, `type`, `target_id`, `created_by_kind`, `created_by_id`, `created_at`             | PK reference. `UNIQUE (item_id, type, target_id)`                                                    |
+| `work_reference_targets` | `target_id`, `uri`, `target`, `state`, `read_at`, `readable`                                                 | PK target, the SHA-256 of the URI                                                                    |
+| `work_driver_seat`       | `holder_kind`, `sign_in_id`, `since`                                                                         | PK `user_id`: one row an account. No row: You (D1)                                                   |
+| `work_driver_grants`     | `sign_in_id`, `client_id`, `created_at`                                                                      | PK sign-in (K16)                                                                                     |
+| `work_decisions`         | `question_id`, `answer_id`, `item_id`, `note_seq`, `text`, `author_kind`, `author_id`, `decided_at`          | PK question (D10)                                                                                    |
+| `work_items_fts`         | FTS5 over `work_items.title` and `statement`                                                                 | Kept by triggers on `work_items`                                                                     |
+| `work_change_seq`        | `seq`                                                                                                        | PK `user_id`: one row an account, bumped by every write K30 names                                    |
+| `work_board_columns`     | `column_id`, `name`, `holds`, `position`, `hidden`, `created_at`                                             | PK column. `UNIQUE (user_id, name)`, `CHECK (holds IN ('Open','Done'))`. No rows: the defaults (K35) |
+| `work_item_columns`      | `item_id`, `column_id`                                                                                       | PK item. No row: the first visible column of the item's class (K35)                                  |
 
 `0009_work.sql` also adds `work_session_credentials (user_id, session_id, via_kind, credential_id)`, PK session (K5), and `work_harness_sign_ins (user_id, sign_in_id)`, PK sign-in (K16). `0010_inbox_threads.sql` adds the columns of K21 with their backfill, and `inbox_thread_reads (user_id, question_id, reader_kind, reader_id, read_through)` and `inbox_thread_archives (user_id, question_id, reader_kind, reader_id, archived_at)`, PK question and reader (K36). `0009_work` and `0010_inbox_threads` are registered in `TENANT_MIGRATIONS` in `src/tenant-migrations.ts`, after `0008_artifact_review`, which `npm run migrations:tenant` checks against the journal. The account tables live in D1, which the tenant runner never touches, so `migrations/0028_connector_sign_ins.sql`, adding `sign_in_id` to `oauth_codes` and `oauth_tokens` (K4), is the next file of the D1 sequence after `0027_artifact_invites.sql`, applied by the deploy's D1 migration step like the others.
 
 K29: Derived on read (S13). The tracker stores no rollup, stall, badge or count. One query per page walks descendants with a recursive CTE over `work_task_parents` and `work_story_epics`, and project content from `work_project_items` the same way, then aggregates:
 
-| Value                         | Inputs                                                                                                      |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Rollup (S11, W5)              | `work_items.state` over descendant or content tasks                                                         |
-| Last movement (T1, K15)       | `MAX` of `last_movement_at` over the item and its descendants, and `last_activity_at` of their bound sessions |
-| Needs an owner or a director  | `work_owners`, `work_foremen`, and K15's live-session predicate for the foreman, the same one the drill-down and the queue use                          |
-| Open questions, waiting       | `inbox_messages` with `about_item_id` in the set, a question, unanswered and not withdrawn                 |
-| Reference rollup, waiting on  | `work_references` joined to `work_reference_targets` and `work_items`                                      |
-| `nextStall`                   | The oldest open owner question plus 60 minutes, the review date, last movement plus 60 minutes, and the moment an Active foreman's session leaves the live sessions (K15) |
-| Lane counters (W7)            | Aggregated over all of the project's content before the page is cut: stalled cards at the board's level, and distinct open questions over every item of the content, so paging and filtering never change them |
+| Value                        | Inputs                                                                                                                                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rollup (S11, W5)             | `work_items.state` over descendant or content tasks                                                                                                                                                            |
+| Last movement (T1, K15)      | `MAX` of `last_movement_at` over the item and its descendants, and `last_activity_at` of their bound sessions                                                                                                  |
+| Needs an owner or a director | `work_owners`, `work_foremen`, and K15's live-session predicate for the foreman, the same one the drill-down and the queue use                                                                                 |
+| Open questions, waiting      | `inbox_messages` with `about_item_id` in the set, a question, unanswered and not withdrawn                                                                                                                     |
+| Reference rollup, waiting on | `work_references` joined to `work_reference_targets` and `work_items`                                                                                                                                          |
+| `nextStall`                  | The oldest open owner question plus 60 minutes, the review date, last movement plus 60 minutes, and the moment an Active foreman's session leaves the live sessions (K15)                                      |
+| Lane counters (W7)           | Aggregated over all of the project's content before the page is cut: stalled cards at the board's level, and distinct open questions over every item of the content, so paging and filtering never change them |
 
 Every write that is movement sets `last_movement_at` on the item it touches in its own transaction. An account's tracker is one person's work, so a recursive walk over a few thousand rows inside the object is the shape the session search already has; nothing is cached, so nothing goes stale.
 
@@ -529,24 +529,24 @@ K32: Wide first. The views fill the page width, and the board's configured colum
 
 K33: Each view reads only these operations:
 
-| View            | Reads                                                                    | Writes                                                                                                              |
-| --------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Work board      | `listBoardColumns`, `listProjects?level`, `listItems?project&level` per project row or `listItems?kind=Epic` and `listItems?parent&kind` per epic row (with `kind` set, `parent` matches every descendant of that kind, by K29's walk), `getDriverSeat` | `createProject`, `archiveProject`, `addProjectItems`, `removeProjectItem`, `placeItem`                  |
-| Column editor   | `listBoardColumns`                                                       | `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn`                                   |
-| Drill-down      | `getItem`, `listItems?parent`, `listTimeline`                            | `transitionItem`, `assignItem`, `patchItem`, `appendNote`, `addReference`, `removeReference`, `addProjectItems`, ask |
-| Pickers         | `listItems?q`, `searchReferenceTargets`, `listProjects`, `listSessions` (K33a), `getItem` | As the form they serve                                                                                              |
-| Inbox           | `listThreads?box&q&unread&about&target`, `getThread`                     | `markThreadRead` for the sender or target, answer, reply, `withdrawQuestion`, `archiveThreads`, `deleteThreads`, and `decide` for the holder |
-| Decision queue  | `getDecisionQueue`, `getThread`                                          | `decide`, reply, `assignItem`, and `archiveThreads` and `deleteThreads` on history entries                         |
-| Seat sheet      | `listDriverGrants`                                                       | `transferDriverSeat`, `revokeDriverGrant`                                                                 |
-| Every view      | `GET /v2/work/events` (K30)                                              | None                                                                                                                |
+| View           | Reads                                                                                                                                                                                                                                                   | Writes                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Work board     | `listBoardColumns`, `listProjects?level`, `listItems?project&level` per project row or `listItems?kind=Epic` and `listItems?parent&kind` per epic row (with `kind` set, `parent` matches every descendant of that kind, by K29's walk), `getDriverSeat` | `createProject`, `archiveProject`, `addProjectItems`, `removeProjectItem`, `placeItem`                                                       |
+| Column editor  | `listBoardColumns`                                                                                                                                                                                                                                      | `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn`                                                           |
+| Drill-down     | `getItem`, `listItems?parent`, `listTimeline`                                                                                                                                                                                                           | `transitionItem`, `assignItem`, `patchItem`, `appendNote`, `addReference`, `removeReference`, `addProjectItems`, ask                         |
+| Pickers        | `listItems?q`, `searchReferenceTargets`, `listProjects`, `listSessions` (K33a), `getItem`                                                                                                                                                               | As the form they serve                                                                                                                       |
+| Inbox          | `listThreads?box&q&unread&about&target`, `getThread`                                                                                                                                                                                                    | `markThreadRead` for the sender or target, answer, reply, `withdrawQuestion`, `archiveThreads`, `deleteThreads`, and `decide` for the holder |
+| Decision queue | `getDecisionQueue`, `getThread`                                                                                                                                                                                                                         | `decide`, reply, `assignItem`, and `archiveThreads` and `deleteThreads` on history entries                                                   |
+| Seat sheet     | `listDriverGrants`                                                                                                                                                                                                                                      | `transferDriverSeat`, `revokeDriverGrant`                                                                                                    |
+| Every view     | `GET /v2/work/events` (K30)                                                                                                                                                                                                                             | None                                                                                                                                         |
 
 K33a: The Assign and Ask forms read the account's live sessions through `listSessions`, the read `GET /v2/sessions` and the Sessions tab already make, and the item through `getItem`. They offer only the choices the rule allows:
 
-| Form                          | Choices                                                                                                 |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Assign or transfer an owner   | You, and each live session (task or epic, S2)                                                          |
-| Assign or transfer a foreman  | Each live session (story, S2), so a foreman is assigned from the phone too (V5)                             |
-| Ask                           | You, the item's owner or foreman (`ItemOwner`), the Driver seat when the question is about an item (D8), and each live session |
+| Form                         | Choices                                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Assign or transfer an owner  | You, and each live session (task or epic, S2)                                                                                  |
+| Assign or transfer a foreman | Each live session (story, S2), so a foreman is assigned from the phone too (V5)                                                |
+| Ask                          | You, the item's owner or foreman (`ItemOwner`), the Driver seat when the question is about an item (D8), and each live session |
 
 A chat agent is not offered as an Ask target: recall keeps no listing of connector sign-ins outside the seat sheet, so a question to a chat agent is asked through the API, where `target` names it.
 
@@ -612,9 +612,9 @@ The product asks for one set of threads, which the inbox tools and the dashboard
 
 ## Appendix of terms
 
-| Term          | Meaning                                                                         |
-| ------------- | ------------------------------------------------------------------------------- |
-| `via`         | How the Worker resolved the credential: dashboard, device or connector (K4)     |
-| Driver action | A write only the seat allows the caller to make (K7)                            |
-| Spine reference | The item URI a provider passes as `RECALL_SPINE_ITEM` at session start (K13)  |
-| Bind          | Recall recording a session against the item its spine reference names (K13)     |
+| Term            | Meaning                                                                      |
+| --------------- | ---------------------------------------------------------------------------- |
+| `via`           | How the Worker resolved the credential: dashboard, device or connector (K4)  |
+| Driver action   | A write only the seat allows the caller to make (K7)                         |
+| Spine reference | The item URI a provider passes as `RECALL_SPINE_ITEM` at session start (K13) |
+| Bind            | Recall recording a session against the item its spine reference names (K13)  |
