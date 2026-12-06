@@ -166,7 +166,14 @@ import {
 import { workDecisions, workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
-import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
+import {
+  type AnswerPosted,
+  WEBHOOK_LIMIT,
+  type Webhook,
+  type WebhookCreate,
+  type WebhookDelivery,
+  type WebhookTarget,
+} from "./webhooks";
 import { bumpWorkChangeSeq, resolveParty, settleBinding, tieSession, type WorkWrite, writeNote } from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
@@ -4194,7 +4201,7 @@ const inboxThreadReader = (tx: TenantTx, caller: Caller, sessionId?: string) => 
     and(eq(question.targetKind, partyKind), eq(question.targetId, partyId)),
     partyKind === "chat_agent" ? eq(question.targetKind, "you") : undefined,
   );
-  const readThrough = sql`coalesce(${receipt.readThrough}, 0)`;
+  const readThrough = sql`max(coalesce(${receipt.readThrough}, 0), case when ${target} then ${question.answerId} else 0 end)`;
   const unreadReply = exists(
     tx
       .select({ id: reply.id })
@@ -4651,7 +4658,7 @@ export const recordDelivery = async (
   db: TenantDb,
   userId: string,
   attempt: DeliveryAttempt,
-): Promise<WebhookDelivery> =>
+): Promise<{ delivery: WebhookDelivery; change?: InboxChange }> =>
   db.transaction((tx) => {
     purgeDeliveries(tx, userId, attempt.attemptedAt);
     const { responseCode, attemptedAt } = attempt;
@@ -4666,7 +4673,26 @@ export const recordDelivery = async (
       .returning(deliveryColumns)
       .all();
     if (row === undefined) throw new Error("the delivery upsert returned no row");
-    return row;
+    if (status !== "delivered" || attempt.event !== "answer.posted") return { delivery: row };
+
+    const { data } = JSON.parse(attempt.body) as AnswerPosted;
+    const root = tx.get<InboxThreadChange>(sql`
+      ${inboxThreads(userId)}
+      SELECT root.id, root.about_item_id AS aboutItemId
+      FROM inbox_messages AS question
+      JOIN inbox_messages AS root ON root.user_id = question.user_id AND root.id = ${inboxRootId(data.questionId)}
+      WHERE question.user_id = ${userId} AND question.id = ${data.questionId} AND question.kind = 'question'
+        AND question.party_kind = 'session' AND question.party_id = ${data.sessionId}
+    `);
+    if (!root) return { delivery: row };
+    const changed = writeThreadReceipt(
+      tx,
+      userId,
+      root.id,
+      { partyKind: "session", partyId: data.sessionId },
+      data.answerId,
+    );
+    return { delivery: row, change: changed ? inboxChange(tx, userId, [root]) : undefined };
   });
 
 // The newest deliveries of one webhook, or null where the account has no such webhook.

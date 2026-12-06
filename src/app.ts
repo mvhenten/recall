@@ -927,18 +927,21 @@ const transcriptRecords = async (
 
 // One attempt at one delivery, and its outcome in the log the redeliver route reads.
 const attemptDelivery = async (
-  db: TenantDb,
+  env: TenantEnv,
   userId: string,
   target: WebhookTarget,
   delivery: Omit<DeliveryAttempt, "webhookId" | "responseCode" | "attemptedAt">,
   now: number,
-): Promise<WebhookDelivery> =>
-  recordDelivery(db, userId, {
+): Promise<WebhookDelivery> => {
+  const { delivery: recorded, change } = await recordDelivery(env.DB, userId, {
     ...delivery,
     webhookId: target.id,
     responseCode: await sendDelivery(target, delivery.id, delivery.body, now),
     attemptedAt: now,
   });
+  await publishInboxChange(env, userId, change);
+  return recorded;
+};
 
 const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxChange | undefined): Promise<void> => {
   if (change) await mailboxFor(env, userId).publishWorkChanged(change);
@@ -946,7 +949,7 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
 
 // The post commits before any signed wake delivery. Failed deliveries are logged.
 const deliverInboxAnswer = async (
-  db: TenantDb,
+  env: TenantEnv,
   userId: string,
   message: Pick<InboxMessage, "id" | "createdAt">,
   wake: InboxWake | undefined,
@@ -960,8 +963,8 @@ const deliverInboxAnswer = async (
     };
     const body = JSON.stringify(payload);
     await Promise.all(
-      webhookTargets(db, userId, payload.type).map((target) =>
-        attemptDelivery(db, userId, target, { id: newDeliveryId(), event: payload.type, body, createdAt: now }, now),
+      webhookTargets(env.DB, userId, payload.type).map((target) =>
+        attemptDelivery(env, userId, target, { id: newDeliveryId(), event: payload.type, body, createdAt: now }, now),
       ),
     );
   }
@@ -977,7 +980,7 @@ const postToInbox = async (
   if (!posted.ok) return posted;
   const { message, wake, change } = posted.value;
   await publishInboxChange(env, caller.userId, change);
-  await deliverInboxAnswer(env.DB, caller.userId, message, wake, now);
+  await deliverInboxAnswer(env, caller.userId, message, wake, now);
   return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
 };
 
@@ -1224,7 +1227,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (found === null) return error(404, "no such delivery");
     const { target, delivery } = found;
     const { event, body, createdAt } = delivery;
-    return json(await attemptDelivery(db, userId, target, { id: deliveryId, event, body, createdAt }, deps.now()));
+    return json(await attemptDelivery(env, userId, target, { id: deliveryId, event, body, createdAt }, deps.now()));
   };
 
   const readBoard = async (url: URL, db: TenantDb, userId: string): Promise<Response> => {
@@ -3438,7 +3441,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const response = await answerWork(env, caller, result, 200, ({ decision }) => viewDecision(env.ACCOUNT, decision));
     if (result.ok && result.value.posted) {
       const { message, wake } = result.value.posted;
-      await deliverInboxAnswer(env.DB, caller.userId, message, wake, now);
+      await deliverInboxAnswer(env, caller.userId, message, wake, now);
     }
     return response;
   };
