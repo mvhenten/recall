@@ -3711,12 +3711,12 @@ const removeInboxRoots = (tx: TenantTx, userId: string, roots: InboxRoot[]): Inb
   return questions;
 };
 
-const purgeInbox = (tx: TenantTx, userId: string, now: number): InboxRoot[] =>
-  removeInboxRoots(
-    tx,
-    userId,
-    tx.all<InboxRoot>(sql`SELECT * FROM (${inboxRoots(userId)}) WHERE expires_at <= ${now}`),
+const purgeInbox = (tx: TenantTx, userId: string, now: number, changed: InboxRoot[]): void => {
+  const expired = tx.all<InboxRoot>(
+    sql`SELECT id, kind, aboutItemId FROM (${inboxRoots(userId)}) WHERE expires_at <= ${now}`,
   );
+  changed.push(...removeInboxRoots(tx, userId, expired));
+};
 
 const admitInboxPost = (
   tx: TenantTx,
@@ -3765,11 +3765,10 @@ export type InboxWriteResult<T> = InboxResult<T> & { change?: InboxChange };
 const inboxTransaction = <T>(
   db: TenantDb,
   userId: string,
-  now: number,
   run: (tx: TenantTx, changed: InboxRoot[]) => InboxResult<T>,
 ): InboxWriteResult<T> =>
   db.transaction((tx) => {
-    const changed = purgeInbox(tx, userId, now);
+    const changed: InboxRoot[] = [];
     const result = run(tx, changed);
     if (!changed.length) return result;
     return {
@@ -3819,9 +3818,10 @@ export const postInbox = async (
   if (!parsed.ok) return parsed;
   const { reply_to, kind = "message", ...post } = parsed.value;
   const sessionId = parsed.value.kind === "question" ? (parsed.value.session_id ?? null) : null;
-  return inboxTransaction(db, userId, now, (tx, changed) => {
+  return inboxTransaction(db, userId, (tx, changed) => {
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
+    purgeInbox(tx, userId, now, changed);
     const target =
       reply_to === undefined
         ? undefined
@@ -3882,7 +3882,8 @@ export const inboxThread = async (
   const parsed = parseInboxThread(input);
   if (!parsed.ok) return parsed;
   const id = parsed.value;
-  return inboxTransaction(db, userId, now, (tx) => {
+  return inboxTransaction(db, userId, (tx, changed) => {
+    purgeInbox(tx, userId, now, changed);
     const message = retainedInboxMessage(tx, userId, id);
     if (message === undefined) return inboxRefusal(404, "no such inbox message");
     const replies = tx
@@ -3904,8 +3905,9 @@ export const unreadInbox = async (
   const parsed = parseInboxQuery(input);
   if (!parsed.ok) return parsed;
   const { after, limit } = parsed.value;
-  return inboxTransaction(db, userId, now, (tx) => {
+  return inboxTransaction(db, userId, (tx, changed) => {
     if (after > inboxHighWater(tx, userId)) return inboxRefusal(400, "after exceeds the allocated high-water mark");
+    purgeInbox(tx, userId, now, changed);
     const rows = tx
       .select(inboxColumns)
       .from(inboxMessages)
@@ -3933,9 +3935,10 @@ export const markInboxRead = async (
   const parsed = parseInboxRead(input);
   if (!parsed.ok) return parsed;
   const { id, up_to } = parsed.value;
-  return inboxTransaction(db, userId, now, (tx) => {
+  return inboxTransaction(db, userId, (tx, changed) => {
     if (up_to !== undefined && up_to > inboxHighWater(tx, userId))
       return inboxRefusal(400, "up_to exceeds the allocated high-water mark");
+    purgeInbox(tx, userId, now, changed);
     if (id !== undefined && retainedInboxMessage(tx, userId, id) === undefined)
       return inboxRefusal(404, "no such inbox message");
     const updated = tx
