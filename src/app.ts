@@ -1,19 +1,24 @@
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
 import {
+  AddProjectItemsRequestSchema,
   ArtifactCommentCreateSchema,
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
   BlockSchema,
   CreateItemRequestSchema,
+  CreateProjectRequestSchema,
   DropSchema,
   EpicPatchSchema,
+  ItemLevelSchema,
   MeetSchema,
+  ProjectStateSchema,
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
   UnblockSchema,
+  WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
@@ -396,6 +401,7 @@ import {
   type WebhookTarget,
 } from "./webhooks";
 import { createItem, type ItemWrite, patchItem, transitionItem } from "./work";
+import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
 const itemTransitionSchema = z.discriminatedUnion("to", [BlockSchema, UnblockSchema, MeetSchema, DropSchema]);
@@ -585,6 +591,9 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
   /^GET \/v2\/work\/events$/,
+  /^GET \/v2\/work\/projects$/,
+  /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
+  /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
@@ -3211,6 +3220,61 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return error(405, "method not allowed");
   };
 
+  const v2Projects = async (
+    request: Request,
+    url: URL,
+    env: TenantEnv,
+    caller: Caller,
+    rest: readonly string[],
+  ): Promise<Response> => {
+    const db = env.DB;
+    const answer = async (
+      result: ReturnType<typeof createProject | typeof archiveProject | typeof editProjectItems>,
+      status = 200,
+    ): Promise<Response> => {
+      if (!result.ok) return error(result.status, result.error);
+      if (result.change !== undefined) {
+        await mailboxFor(env, caller.userId).publishWorkChanged(result.change);
+      }
+      return json(result.value, status);
+    };
+
+    if (rest.length === 0) {
+      if (request.method === "GET") {
+        const state = ProjectStateSchema.safeParse(url.searchParams.get("state") ?? "Open");
+        if (!state.success) return error(400, "state must be Open or Archived");
+        const level = url.searchParams.get("level");
+        if (level !== null && !ItemLevelSchema.safeParse(level).success) {
+          return error(400, "level must be Epic, Story or Task");
+        }
+        return json(listProjects(db, caller.userId, state.data));
+      }
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const input = CreateProjectRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(createProject(db, caller, input.data, deps.now()), 201);
+    }
+
+    const [projectId, action, itemId] = rest;
+    const archive = rest.length === 2 && action === "archive";
+    const add = rest.length === 2 && action === "items";
+    const remove = rest.length === 3 && action === "items" && itemId !== undefined;
+    if (projectId === undefined || !(archive || add || remove)) return error(404, "not found");
+    if (request.method !== (remove ? "DELETE" : "POST")) return error(405, "method not allowed");
+    if (!/^prj_[0-9a-f]{32}$/.test(projectId)) return error(400, "invalid projectId");
+    if (add) {
+      const input = AddProjectItemsRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(editProjectItems(db, caller, projectId, { add: input.data.itemIds }, input.data.sessionId));
+    }
+    const body = await request.text();
+    const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
+    if (!context.success) return error(400, firstIssue(context.error.issues));
+    if (archive) return answer(archiveProject(db, caller, projectId, context.data.sessionId));
+    if (!remove || !/^itm_[0-9a-f]{32}$/.test(itemId)) return error(400, "invalid itemId");
+    return answer(editProjectItems(db, caller, projectId, { remove: itemId }, context.data.sessionId));
+  };
+
   // The tenant half of the API, which is every collection below the device token. The Worker
   // weighed the shape of the address and proved the caller; nothing here reaches back for a
   // binding.
@@ -3227,6 +3291,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
     if (collection === "work" && rawName === "items") return workItems(request, env, caller, rest);
+    if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
