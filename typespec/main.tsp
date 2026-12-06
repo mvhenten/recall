@@ -764,13 +764,18 @@ model InboxPage {
   nextCursor: InboxCursor;
 }
 
+@maxLength(2048)
+scalar ThreadCursor extends string;
+
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model InboxThreadPage {
   @doc("Question messages. Read a thread to get its replies.")
   @maxItems(maxListRows)
   threads: InboxMessage[];
-  nextCursor: InboxCursor;
+
+  @doc("Opaque cursor for the next page. Empty on the last page.")
+  nextCursor: ThreadCursor;
 }
 
 @extension("additionalProperties", false)
@@ -3291,8 +3296,9 @@ interface WorkOperations<Mount = void> {
   op listThreads(
     @query box: "to-me" | "from-me" | "answered",
     @query about?: ItemId,
-    @query target?: QuestionTarget,
-    @query cursor?: InboxCursor,
+    @query targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat",
+    @query targetId?: string,
+    @query cursor?: ThreadCursor,
     @query @minValue(1) @maxValue(maxListRows) limit?: int32,
   ): InboxThreadPage | Refusal;
 

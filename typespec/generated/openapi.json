@@ -1395,11 +1395,21 @@
             "explode": false
           },
           {
-            "name": "target",
+            "name": "targetKind",
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/QuestionTarget"
+              "type": "string",
+              "enum": ["You", "Session", "ChatAgent", "DriverSeat"]
+            },
+            "explode": false
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             },
             "explode": false
           },
@@ -1408,7 +1418,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/InboxCursor"
+              "$ref": "#/components/schemas/ThreadCursor"
             },
             "explode": false
           },
@@ -7821,11 +7831,21 @@
             "explode": false
           },
           {
-            "name": "target",
+            "name": "targetKind",
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/QuestionTarget"
+              "type": "string",
+              "enum": ["You", "Session", "ChatAgent", "DriverSeat"]
+            },
+            "explode": false
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             },
             "explode": false
           },
@@ -7834,7 +7854,7 @@
             "in": "query",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/InboxCursor"
+              "$ref": "#/components/schemas/ThreadCursor"
             },
             "explode": false
           },
@@ -14539,7 +14559,8 @@
             "description": "Question messages. Read a thread to get its replies."
           },
           "nextCursor": {
-            "$ref": "#/components/schemas/InboxCursor"
+            "$ref": "#/components/schemas/ThreadCursor",
+            "description": "Opaque cursor for the next page. Empty on the last page."
           }
         },
         "additionalProperties": false
@@ -17713,6 +17734,10 @@
           }
         },
         "additionalProperties": false
+      },
+      "ThreadCursor": {
+        "type": "string",
+        "maxLength": 2048
       },
       "TimelineCursor": {
         "type": "string",

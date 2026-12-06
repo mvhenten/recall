@@ -585,7 +585,7 @@ export const InboxPageSchema = z.strictObject({
 
 export const InboxThreadPageSchema = z.strictObject({
   threads: z.array(InboxMessageSchema).max(100),
-  nextCursor: z.int().min(0).max(9007199254740991),
+  nextCursor: z.string().max(2048),
 });
 
 export const InboxReadResultSchema = z.strictObject({

@@ -2600,7 +2600,8 @@ export interface components {
     InboxThreadPage: {
       /** @description Question messages. Read a thread to get its replies. */
       threads: components["schemas"]["InboxMessage"][];
-      nextCursor: components["schemas"]["InboxCursor"];
+      /** @description Opaque cursor for the next page. Empty on the last page. */
+      nextCursor: components["schemas"]["ThreadCursor"];
     };
     InboxUnread: {
       /** @default 0 */
@@ -3684,6 +3685,7 @@ export interface components {
       parentItemId?: components["schemas"]["ItemId"];
       sessionId?: string;
     };
+    ThreadCursor: string;
     TimelineCursor: string;
     TimelineEntry:
       | components["schemas"]["NoteEntry"]
@@ -5075,8 +5077,9 @@ export interface operations {
       query: {
         box: "to-me" | "from-me" | "answered";
         about?: components["schemas"]["ItemId"];
-        target?: components["schemas"]["QuestionTarget"];
-        cursor?: components["schemas"]["InboxCursor"];
+        targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat";
+        targetId?: string;
+        cursor?: components["schemas"]["ThreadCursor"];
         limit?: number;
       };
       header?: never;
@@ -9990,8 +9993,9 @@ export interface operations {
       query: {
         box: "to-me" | "from-me" | "answered";
         about?: components["schemas"]["ItemId"];
-        target?: components["schemas"]["QuestionTarget"];
-        cursor?: components["schemas"]["InboxCursor"];
+        targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat";
+        targetId?: string;
+        cursor?: components["schemas"]["ThreadCursor"];
         limit?: number;
       };
       header?: never;

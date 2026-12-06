@@ -2047,11 +2047,18 @@
           "description": "Question messages. Read a thread to get its replies."
         },
         "nextCursor": {
-          "$ref": "InboxCursor.json"
+          "$ref": "ThreadCursor.json",
+          "description": "Opaque cursor for the next page. Empty on the last page."
         }
       },
       "required": ["threads", "nextCursor"],
       "additionalProperties": false
+    },
+    "ThreadCursor": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ThreadCursor.json",
+      "type": "string",
+      "maxLength": 2048
     },
     "InboxReadResult": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
