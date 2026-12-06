@@ -18,6 +18,8 @@ export const ItemLevelSchema = z.enum(["Epic", "Story", "Task"]);
 
 export const ProjectStateSchema = z.enum(["Open", "Archived"]);
 
+export const ColumnHoldsSchema = z.enum(["Open", "Done"]);
+
 export const ReferenceTypeSchema = z.enum(["Implements", "Blocks", "Reviews", "Mentions"]);
 
 export const NoteKindSchema = z.enum(["Supervisor", "Choice", "Decision"]);
@@ -1358,6 +1360,17 @@ export const BoundSessionSchema = z.strictObject({
   boundAt: z.int(),
 });
 
+export const BoardColumnSchema = z.strictObject({
+  columnId: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
+  name: z.string().min(1).max(40),
+  holds: ColumnHoldsSchema,
+  hidden: z.boolean(),
+});
+
+export const BoardColumnsSchema = z.strictObject({
+  columns: z.array(BoardColumnSchema),
+});
+
 export const ImplementsRollupSchema = z.strictObject({
   implemented: z.int(),
   total: z.int(),
@@ -1541,6 +1554,37 @@ export const ItemPageSchema = z.strictObject({
 });
 
 export const WorkWriteContextSchema = z.strictObject({
+  sessionId: z.string().optional(),
+});
+
+export const ColumnCreateSchema = z.strictObject({
+  name: z.string().min(1).max(40),
+  holds: ColumnHoldsSchema,
+  after: z
+    .string()
+    .regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/)
+    .optional(),
+  sessionId: z.string().optional(),
+});
+
+export const ColumnRenameSchema = z.strictObject({
+  name: z.string().min(1).max(40),
+  sessionId: z.string().optional(),
+});
+
+export const ColumnOrderSchema = z.strictObject({
+  columnIds: z.array(z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/)),
+  sessionId: z.string().optional(),
+});
+
+export const ColumnVisibilitySchema = z.strictObject({
+  hidden: z.boolean(),
+  sessionId: z.string().optional(),
+});
+
+export const ItemPlacementSchema = z.strictObject({
+  columnId: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
+  itemVersion: z.int(),
   sessionId: z.string().optional(),
 });
 
