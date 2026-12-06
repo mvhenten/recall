@@ -185,6 +185,7 @@ export const sessionView = (session: Session, labels: Labels, callerDeviceId: st
   commit: session.commit,
   startedAt: isoOf(session.startedAt),
   lastActivityAt: isoOf(session.lastActivityAt),
+  seenAt: isoOf(session.seenAt),
   prompts: session.prompts,
   focus: session.focus,
   mode: MODE_OUT[session.mode],
@@ -299,6 +300,7 @@ export const parseSessionSync = (body: unknown): Parsed<{ input: SessionInput; s
     ok: true,
     value: {
       input: {
+        agentName: input.agentName,
         host: input.host,
         cwd: input.cwd,
         repo: input.repo,

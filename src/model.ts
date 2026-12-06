@@ -122,6 +122,7 @@ export const sessionModes = ["interactive", "headless", ""] as const;
 export type SessionMode = (typeof sessionModes)[number];
 
 export const SESSION_TTL_MS = 86_400_000;
+export const LIVE_WITHIN_MS = 180_000;
 // How long after its last prompt a session still reads as busy. Both sides derive busy and idle on
 // read, never storing either.
 export const IDLE_AFTER_MS = 300_000;
@@ -133,6 +134,7 @@ export interface Focus {
 }
 
 export interface SessionInput {
+  agentName?: string;
   host: string;
   cwd: string;
   repo: string;
@@ -152,6 +154,7 @@ export interface Session extends SessionInput {
   name: string;
   agentName: string;
   deviceId: string;
+  seenAt: number;
 }
 
 // How many peeks one session keeps. A peek is asked for by hand and read within the minute, so what

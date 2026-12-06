@@ -29,6 +29,7 @@ export const sessions = sqliteTable(
     mode: text("mode", { enum: ["interactive", "headless", ""] }).notNull(),
     permissionMode: text("permission_mode").notNull(),
     pid: integer("pid").notNull(),
+    seenAt: integer("seen_at").notNull().default(0),
     agentName: text("agent_name").notNull().default(""),
   },
   (table) => [primaryKey({ columns: [table.userId, table.sessionId] })],

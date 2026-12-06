@@ -123,6 +123,8 @@ pub struct Record {
     pub repo: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spine_item: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_name: Option<String>,
     #[serde(default)]
     pub branch: String,
     #[serde(default)]
@@ -577,21 +579,16 @@ pub async fn to_session(dir: &Path, session_id: &str, body: &str) -> Fanout {
 
 /// Resolves once the registry has held no live session for `idle`, which is the daemon's cue to
 /// let go of the lock. A SessionStart hook brings it straight back with `recall listen --ensure`.
-/// Every pass hands `tick` the sessions it unlinked, since the same tick that notices a Claude
-/// process is gone is the only thing that can tell the service; it is handed an empty list on a
-/// pass that unlinked nothing, because it is also the beat the daemon's other sweeps run on.
-pub async fn idle_exit(dir: &Path, check: Duration, idle: Duration, mut tick: impl FnMut(Vec<Ended>)) {
+/// Every pass hands `tick` the live sessions to renew and the sessions it unlinked to report.
+pub async fn idle_exit(dir: &Path, check: Duration, idle: Duration, mut tick: impl FnMut(Scan)) {
     let mut beat = tokio::time::interval(check);
     let mut empty_since: Option<Instant> = None;
     loop {
         beat.tick().await;
         let scan = scan(dir);
-        tick(scan.ended);
-        if scan
-            .live
-            .iter()
-            .any(|(_, status)| status.record.state.inbox().is_some())
-        {
+        let empty = scan.live.is_empty();
+        tick(scan);
+        if !empty {
             empty_since = None;
             continue;
         }
@@ -638,6 +635,7 @@ mod tests {
                 host: "laptop".to_string(),
                 repo: "repo:github.com/mvhenten/recall".to_string(),
                 spine_item: None,
+                agent_name: None,
                 branch: "work".to_string(),
                 commit: "feat(sessions): list every host's sessions".to_string(),
                 started_at,
@@ -1151,8 +1149,8 @@ mod tests {
         let mut reported = Vec::new();
         let _ = tokio::time::timeout(
             Duration::from_millis(200),
-            idle_exit(&sandbox.sessions(), check, Duration::from_millis(40), |ended| {
-                reported.extend(ended);
+            idle_exit(&sandbox.sessions(), check, Duration::from_millis(40), |scan| {
+                reported.extend(scan.ended);
             }),
         )
         .await;

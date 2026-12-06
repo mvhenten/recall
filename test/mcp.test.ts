@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type ArtifactView, artifactPrefix, MAX_CONNECTOR_HTML_BYTES } from "../src/artifacts";
 import { NO_PEEK_LISTENING, ORDERS, ORDERS_HEADER, type PeekFrame, type PeekOrder } from "../src/mailbox";
 import { authenticatedTools, MCP_PATH, waitInbox } from "../src/mcp";
-import { type Peek, SESSION_TTL_MS } from "../src/model";
+import { LIVE_WITHIN_MS, type Peek, SESSION_TTL_MS } from "../src/model";
 import {
   PEEK_ATTACH_MS,
   PEEK_FRESH_MS,
@@ -716,6 +716,7 @@ describe("stored sessions and hosts from the connector", () => {
     expect((await laptop.sync("s-ship", { host: "laptop", lastActivityAt: h.now() })).status).toBe(204);
     const at = h.now() - SESSION_TTL_MS - 1;
     expect((await laptop.sync("s-stale", { host: "laptop", startedAt: at, lastActivityAt: at })).status).toBe(204);
+    h.tick(LIVE_WITHIN_MS);
 
     const label = { session: "s-ship", label: "deal sync" };
     expect(await other.tool("recall_session_label", label).catch((error: Error) => error.message)).toContain(

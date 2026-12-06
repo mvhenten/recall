@@ -67,6 +67,7 @@ export const labelled = (labels: Schemas["LabelEntry"][] | undefined, value: str
 
 // What counts as busy: a prompt in the last five minutes, the CLI's own line.
 export const IDLE_AFTER_MS = 300_000;
+export const LIVE_WITHIN_MS = 180_000;
 
 export const sessionDuration = (ms: number): string => {
   const minutes = Math.floor(ms / 60_000);

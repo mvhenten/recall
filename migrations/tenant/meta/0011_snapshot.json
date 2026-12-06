@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f5606a66-802f-495a-bb76-8ed8bfde1c3b",
+  "id": "81561d88-fc96-4054-acc3-87bf93003d7b",
   "prevId": "d4ed07b1-e2c7-41b3-b7bc-7339f8abdbdc",
   "tables": {
     "artifact_comment_anchors": {
@@ -1244,11 +1244,6 @@
         }
       },
       "indexes": {
-        "session_chunks_by_time": {
-          "name": "session_chunks_by_time",
-          "columns": ["user_id", "session_id", "at", "speaker"],
-          "isUnique": false
-        },
         "session_chunks_user_id_session_id_ordinal_unique": {
           "name": "session_chunks_user_id_session_id_ordinal_unique",
           "columns": ["user_id", "session_id", "ordinal"],
@@ -1710,6 +1705,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "agent_name": {
           "name": "agent_name",
