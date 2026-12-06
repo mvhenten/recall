@@ -437,6 +437,7 @@ import {
   buildBrief,
   createItem,
   editBoardColumns,
+  itemUri,
   listBoardColumns,
   listTimeline,
   patchItem,
@@ -3358,7 +3359,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         itemId,
         input.data,
         {
-          origin: `https://${new URL(request.url).hostname}`,
+          hostname: new URL(request.url).hostname,
           artifactHostname: deps.artifacts?.hostname,
         },
         clientName,
@@ -3485,7 +3486,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!itemId.success) return error(400, "itemId must be an item id");
     if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "GET") {
-      const targetId = await sha256Hex(`https://${url.hostname}/dashboard/work/items/${itemId.data}`);
+      const targetId = await sha256Hex(itemUri(url.hostname, itemId.data));
       const item = getItem(db, caller.userId, itemId.data, targetId, deps.now());
       return item === null ? error(404, `no item ${itemId.data}`) : json(item);
     }

@@ -205,6 +205,9 @@ export type WorkWrite<T> =
   | Refusal
   | (Refusal & { change: WorkChange });
 
+const withEvidence = (denied: Refusal, evidence: number | undefined) =>
+  evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
+
 type ItemKey = { userId: string; itemId: string };
 
 const forItem = (table: { userId: SQLiteColumn; itemId: SQLiteColumn }, key: ItemKey) =>
@@ -903,17 +906,13 @@ export const appendNote = (
     const { userId } = caller;
     const key = { userId, itemId };
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const refuse = (status: Refusal["status"], error: string) => {
-      const denied = refusal(status, error);
-      return evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
-    };
     const item = readItem(tx, key);
-    if (item === undefined) return refuse(404, `no item ${itemId}`);
+    if (item === undefined) return withEvidence(refusal(404, `no item ${itemId}`), evidence);
 
     const party = resolveParty(tx, caller, sessionId);
     const driverChoice = kind === "Choice" && item.owner?.kind === "you";
     if (kind === "Choice" && !driverChoice && !ownsOrDirects(item, party)) {
-      return refuse(403, "only the item's owner or foreman writes Choice notes (N3)");
+      return withEvidence(refusal(403, "only the item's owner or foreman writes Choice notes (N3)"), evidence);
     }
     const sessionLed = item.kind === "Story" ? item.foremanId !== null : item.owner?.kind === "session";
     const ancestorAuthority =
@@ -921,12 +920,15 @@ export const appendNote = (
       (sessionLed || party.partyKind === "session") &&
       ancestorsOf(tx, key).some((ancestor) => ownsOrDirects(ancestor, party));
     if (kind === "Supervisor" && !ancestorAuthority && !sessionLed && party.partyKind === "session") {
-      return refuse(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)");
+      return withEvidence(
+        refusal(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)"),
+        evidence,
+      );
     }
     const asDriver = kind === "Decision" || driverChoice || (kind === "Supervisor" && sessionLed && !ancestorAuthority);
     if (asDriver) {
-      const refusal = checkDriver(tx, caller, sessionId);
-      if (refusal !== null) return refuse(refusal.status, refusal.error);
+      const denied = checkDriver(tx, caller, sessionId);
+      if (denied !== null) return withEvidence(denied, evidence);
     }
     const seq = appendTimeline(tx, key, { party, asDriver, sessionId }, now, [{ entry: "Note", kind, text }]);
     return {
@@ -1072,9 +1074,11 @@ export const acceptsReferenceKind = (type: ReferenceType | undefined, kind: Refe
 };
 
 type ReferenceSite = {
-  origin: string;
+  hostname: string;
   artifactHostname: string | undefined;
 };
+
+export const itemUri = (hostname: string, itemId: string): string => `https://${hostname}/dashboard/work/items/${itemId}`;
 
 const referenceTarget = (
   type: ReferenceType,
@@ -1086,7 +1090,7 @@ const referenceTarget = (
   if (kind === "Item") {
     return {
       ok: true,
-      value: { target: kind, itemId: pick.itemId, uri: `${site.origin}/dashboard/work/items/${pick.itemId}` },
+      value: { target: kind, itemId: pick.itemId, uri: itemUri(site.hostname, pick.itemId) },
     };
   }
   if (kind === "Artifact") {
@@ -1112,7 +1116,7 @@ const referenceTarget = (
   if (url === null || url.protocol !== "https:") return refusal(400, "a reference URL must use https (K27)");
   const hostname = url.hostname.replace(/\.$/, "");
   if (
-    hostname === new URL(site.origin).hostname.replace(/\.$/, "") ||
+    hostname === site.hostname.replace(/\.$/, "") ||
     hostname === site.artifactHostname?.toLowerCase().replace(/\.$/, "")
   ) {
     return refusal(400, "a Doc or File cannot point at recall or its artifact hostname (K27)");
@@ -1224,26 +1228,27 @@ export const addReference = async (
   const key = { userId: caller.userId, itemId };
   return db.transaction((tx): WorkWrite<Reference> => {
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const refusalChange = evidence === undefined ? {} : { change: { seq: evidence, items: [], threads: [] } };
-    if (!prepared.ok) return { ...prepared, ...refusalChange };
+    if (!prepared.ok) return withEvidence(prepared, evidence);
     const { referenceId, targetId, target } = prepared.value;
     const allowed = referenceActor(tx, caller, key, sessionId);
-    if (!allowed.ok) return { ...allowed, ...refusalChange };
+    if (!allowed.ok) return withEvidence(allowed, evidence);
     if (target.target === "Item" && readItem(tx, { userId: key.userId, itemId: target.itemId }) === undefined) {
-      return { ...refusal(404, `no target item ${target.itemId} (K27)`), ...refusalChange };
+      return withEvidence(refusal(404, `no target item ${target.itemId} (K27)`), evidence);
     }
     if (target.target === "Artifact" && getArtifact(tx, key.userId, target.name) === null) {
-      return { ...refusal(404, `no artifact named ${target.name} in this account (K27)`), ...refusalChange };
+      return withEvidence(refusal(404, `no artifact named ${target.name} in this account (K27)`), evidence);
     }
     const existing = readReference(tx, key, referenceId);
-    if (existing !== undefined) return { ok: true, value: existing, change: refusalChange.change ?? null };
+    if (existing !== undefined) {
+      return { ok: true, value: existing, change: evidence === undefined ? null : { seq: evidence, items: [], threads: [] } };
+    }
     const targetKey = and(eq(workReferenceTargets.userId, key.userId), eq(workReferenceTargets.targetId, targetId));
     const stored = tx.select({ target: workReferenceTargets.target }).from(workReferenceTargets).where(targetKey).get();
     if (stored !== undefined && targetOf(stored.target).target !== target.target) {
-      return {
-        ...refusal(409, "this URI already has a reference target of another kind in this account"),
-        ...refusalChange,
-      };
+      return withEvidence(
+        refusal(409, "this URI already has a reference target of another kind in this account"),
+        evidence,
+      );
     }
     const full = tx
       .select({ id: workReferences.referenceId })
@@ -1252,7 +1257,7 @@ export const addReference = async (
       .limit(1)
       .offset(99)
       .get();
-    if (full !== undefined) return { ...refusal(409, "an item holds at most 100 references (K27)"), ...refusalChange };
+    if (full !== undefined) return withEvidence(refusal(409, "an item holds at most 100 references (K27)"), evidence);
 
     if (stored === undefined) {
       tx.insert(workReferenceTargets)
@@ -1299,12 +1304,11 @@ export const removeReference = (
   db.transaction((tx) => {
     const key = { userId: caller.userId, itemId };
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const refusalChange = evidence === undefined ? {} : { change: { seq: evidence, items: [], threads: [] } };
     const allowed = referenceActor(tx, caller, key, sessionId);
-    if (!allowed.ok) return { ...allowed, ...refusalChange };
+    if (!allowed.ok) return withEvidence(allowed, evidence);
     const reference = readReference(tx, key, referenceId);
     if (reference === undefined) {
-      return { ...refusal(404, `no reference ${referenceId} on item ${itemId}`), ...refusalChange };
+      return withEvidence(refusal(404, `no reference ${referenceId} on item ${itemId}`), evidence);
     }
     tx.delete(workReferences).where(referenceKey(key, referenceId)).run();
     return {
