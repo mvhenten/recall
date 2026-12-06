@@ -72,7 +72,9 @@ export interface InboxPage {
 }
 
 type InboxStatus = 400 | 403 | 404 | 409 | 429;
-export type InboxResult<T> = { ok: true; value: T } | { ok: false; status: InboxStatus; error: string };
+export type InboxResult<T, Status extends number = InboxStatus> =
+  | { ok: true; value: T }
+  | { ok: false; status: Status; error: string };
 export const inboxRefusal = (status: InboxStatus, error: string): InboxResult<never> => ({
   ok: false,
   status,

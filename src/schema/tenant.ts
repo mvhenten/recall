@@ -413,8 +413,8 @@ export const inboxMessages = sqliteTable(
     kind: text("kind", { enum: ["message", "question"] })
       .notNull()
       .default("message"),
-    // The message this one replies to, which was retained when the reply was posted. Nothing
-    // follows it after that: expiry or eviction of the one leaves the other standing.
+    // The retained parent at posting time. Replies in a question thread follow its root's
+    // retention deadline and eviction.
     replyTo: integer("reply_to"),
     // The asking session, a caller-supplied label like `sender` and never checked.
     sessionId: text("session_id"),

@@ -20,12 +20,16 @@ import {
   ItemLevelSchema,
   ItemPlacementSchema,
   MeetSchema,
+  NoteCreateSchema,
+  NoteKindSchema,
   ProjectSchema,
   ProjectStateSchema,
   SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
+  TimelineEntryKindSchema,
+  TimelinePageSchema,
   UnblockSchema,
   WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
@@ -94,7 +98,14 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import { type InboxChange, type InboxMessage, type InboxResult, parseInboxThread, parseThreadList } from "./inbox";
+import {
+  type InboxChange,
+  type InboxMessage,
+  type InboxPage,
+  type InboxResult,
+  parseInboxThread,
+  parseThreadList,
+} from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -166,6 +177,7 @@ import {
   grantCode,
   OPENAPI_PATH,
   PROTECTED_RESOURCE_PATH,
+  partiesOf,
   pendingAuthorization,
   protectedResourceMetadata,
   REGISTER_PATH,
@@ -293,6 +305,7 @@ import {
   type PendingDeletion,
   postBoardMessage,
   postInbox,
+  purgeInbox,
   putSession,
   type ReviewOutcome,
   type ReviewTarget,
@@ -415,10 +428,13 @@ import {
   type WebhookTarget,
 } from "./webhooks";
 import {
+  appendNote,
   assignItem,
+  buildBrief,
   createItem,
   editBoardColumns,
   listBoardColumns,
+  listTimeline,
   patchItem,
   placeItem,
   readDriverSeat,
@@ -636,9 +652,10 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/work\/projects$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
+  /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
-  /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
+  /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes))?$/,
   /^PATCH \/v2\/work\/items\/[^/]+$/,
   /^PUT \/v2\/work\/items\/[^/]+\/assignment$/,
   /^PUT \/v2\/labels$/,
@@ -923,8 +940,7 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
   if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
-// Every reply to a question with a wake address sends one signed delivery per registered webhook.
-// The reply commits first, so a failed delivery stays in the delivery log without failing the post.
+// The post commits before any signed wake delivery. Failed deliveries are logged.
 const postToInbox = async (
   env: TenantEnv,
   caller: Caller,
@@ -935,13 +951,13 @@ const postToInbox = async (
   const { userId } = caller;
   const posted = await postInbox(db, caller, input, now);
   if (!posted.ok) return posted;
-  const { message, question, change } = posted.value;
+  const { message, wake, change } = posted.value;
   await publishInboxChange(env, userId, change);
-  if (question && question.sessionId !== null) {
+  if (wake) {
     const payload: AnswerPosted = {
       type: "answer.posted",
       timestamp: new Date(message.createdAt).toISOString(),
-      data: { sessionId: question.sessionId, questionId: question.id, answerId: message.id },
+      data: { ...wake, answerId: message.id },
     };
     const body = JSON.stringify(payload);
     await Promise.all(
@@ -1076,6 +1092,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     rest: readonly string[],
   ): Promise<Response> => {
     const now = deps.now();
+    const purged = purgeInbox(env.DB, caller.userId, now);
+    await publishInboxChange(env, caller.userId, purged);
     const [action] = rest;
     if (
       rest.length === 1 &&
@@ -1087,7 +1105,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const id = parseInboxThread({ id: Number(segment) });
       if (!id.ok) return inboxResponse(id);
       if (action === "read") {
-        const marked = markThreadRead(env.DB, caller, id.value, now);
+        const marked = markThreadRead(env.DB, caller, id.value);
         if (!marked.ok) return inboxResponse(marked);
         await publishInboxChange(env, caller.userId, marked.value.change);
         return new Response(null, { status: 204 });
@@ -1105,7 +1123,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (request.method !== "GET") return error(405, "method not allowed");
       const query = parseThreadList(url.searchParams);
       if (!query.ok) return inboxResponse(query);
-      return inboxResponse(await listInboxThreads(env.DB, env.ACCOUNT, caller, query.value, now));
+      return inboxResponse(await listInboxThreads(env.DB, env.ACCOUNT, caller, query.value));
     }
     if (segment === "read") {
       return request.method === "POST"
@@ -1115,7 +1133,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      return inboxResponse(await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }, now));
+      return inboxResponse(await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }));
     }
     if (request.method === "POST") {
       return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
@@ -1128,7 +1146,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       query[key] = Number(raw);
     }
-    return inboxResponse(await unreadInbox(env.DB, caller.userId, query, now));
+    return inboxResponse(await unreadInbox(env.DB, caller.userId, query));
   };
 
   // Where a client registers to be told of an answer, reads what was sent and sends a failed
@@ -2506,21 +2524,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (definition === undefined) return refused(`no tool named ${call.name}`);
       const args = toolArguments(definition, call.arguments);
       if (!args.ok) return refused(args.error);
-      if (
-        call.name === "recall_inbox_post" ||
-        call.name === "recall_inbox_unread" ||
-        call.name === "recall_inbox_mark_read" ||
-        call.name === "recall_inbox_thread"
-      ) {
-        const result =
-          call.name === "recall_inbox_post"
-            ? await postToInbox(env, caller, args.value, deps.now())
-            : call.name === "recall_inbox_unread"
-              ? await unreadInbox(db, userId, args.value, deps.now())
-              : call.name === "recall_inbox_thread"
-                ? await inboxThread(db, env.ACCOUNT, userId, args.value, deps.now())
-                : await markInboxRead(db, userId, args.value, deps.now());
-        return result.ok ? document(result.value) : refused(result.error);
+      if (call.name === "recall_inbox_post") return routed("POST", "/v2/inbox", args.value);
+      if (call.name === "recall_inbox_mark_read") return routed("POST", "/v2/inbox/read", args.value);
+      if (call.name === "recall_inbox_thread") return routed("GET", `/v2/inbox/${args.value.id}`);
+      if (call.name === "recall_inbox_unread") {
+        const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
+        return routed("GET", `/v2/inbox?${query}`);
       }
       if (call.name === "recall_search") {
         const input = parseSearchArgs(args.value);
@@ -3315,12 +3324,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     write: WorkWrite<T>,
     status = 200,
+    view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
-    if (!write.ok) return error(write.status, write.error);
+    // A refused action can still revoke a connector grant when it names a session.
     if (write.change !== null) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
-    return status === 204 ? new Response(null, { status }) : json(write.value, status);
+    if (!write.ok) return error(write.status, write.error);
+    return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
   };
 
   const workColumns = async (
@@ -3398,9 +3409,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (
       path.length > 2 ||
       (subresource !== undefined &&
-        subresource !== "transitions" &&
-        subresource !== "column" &&
-        subresource !== "assignment")
+        !["transitions", "notes", "timeline", "brief", "column", "assignment"].includes(subresource))
     ) {
       return error(404, "not found");
     }
@@ -3430,6 +3439,57 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = ItemPlacementSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
       return answerWork(env, caller, placeItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "notes" && method === "POST") {
+      const input = NoteCreateSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const write = appendNote(db, caller, itemId.data, input.data, deps.now());
+      return answerWork(env, caller, write, 200, async ({ author: party, ...note }) => {
+        const [author] = await partiesOf(env.ACCOUNT, [party]);
+        return { ...note, author };
+      });
+    }
+    if (subresource === "timeline" && method === "GET") {
+      const entry = TimelineEntryKindSchema.optional().safeParse(url.searchParams.get("entry") ?? undefined);
+      const kind = NoteKindSchema.optional().safeParse(url.searchParams.get("kind") ?? undefined);
+      if (!entry.success) return error(400, firstIssue(entry.error.issues));
+      if (!kind.success) return error(400, firstIssue(kind.error.issues));
+      const cursor = url.searchParams.get("cursor");
+      const key = decodeCursor(cursor ?? "", "desc");
+      if (key === null || (cursor && key[1] !== itemId.data))
+        return error(400, "cursor is malformed; pass the nextCursor of a previous page");
+      const page = listTimeline(
+        db,
+        caller.userId,
+        itemId.data,
+        {
+          entry: entry.data,
+          kind: kind.data,
+        },
+        key,
+      );
+      if (page === undefined) return error(404, `no item ${itemId.data}`);
+      const withActor = page.entries.filter(({ entry }) => entry !== "Bind");
+      const parties = await partiesOf(
+        env.ACCOUNT,
+        withActor.map(({ actorKind, actorId }) => ({ partyKind: actorKind, partyId: actorId })),
+      );
+      const actors = new Map(withActor.map(({ seq }, index) => [seq, parties[index]]));
+      const schema = TimelinePageSchema.shape.entries.element;
+      const entries = page.entries.map(({ itemId, entry, kind, text, seq, at, asDriver, detail }) => {
+        if (entry === "Note") {
+          const author = actors.get(seq);
+          return schema.parse({ entry, note: { itemId, seq, kind, text, author, asDriver, createdAt: at } });
+        }
+        const { sessionLabel: _label, ...fields } = JSON.parse(detail) as Record<string, unknown>;
+        if (entry === "Bind") return schema.parse({ ...fields, entry, seq, at });
+        return schema.parse({ ...fields, entry, seq, at, actor: actors.get(seq) });
+      });
+      return json({ entries, nextCursor: page.nextCursor });
+    }
+    if (subresource === "brief" && method === "GET") {
+      const brief = buildBrief(db, caller.userId, itemId.data, deps.now());
+      return brief.ok ? json(brief.value) : error(brief.status, brief.error);
     }
     return error(405, "method not allowed");
   };
@@ -4261,7 +4321,19 @@ export const createApp = (deps: Deps): App => {
           made.name === "recall_inbox_wait"
             ? waitInbox(
                 made.arguments,
-                (query) => tenant.inboxUnread(caller.userId, query, deps.now()),
+                async ({ after, limit }) => {
+                  const response = await tenant.api(
+                    new Request(`https://recall/v2/inbox?after=${after}&limit=${limit}`),
+                    caller,
+                    handed(),
+                  );
+                  if (response.ok) return { ok: true, value: await response.json<InboxPage>() };
+                  return {
+                    ok: false,
+                    status: response.status,
+                    error: (await response.json<{ error: string }>()).error,
+                  };
+                },
                 request.signal,
                 deps.now,
               )
