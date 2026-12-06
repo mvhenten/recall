@@ -14,6 +14,7 @@ import {
   EpicPatchSchema,
   ItemLevelSchema,
   MeetSchema,
+  ProjectSchema,
   ProjectStateSchema,
   SeatTransferSchema,
   StoryPatchSchema,
@@ -402,7 +403,7 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { createItem, type ItemWrite, patchItem, readDriverSeat, transitionItem } from "./work";
+import { createItem, patchItem, readDriverSeat, transitionItem, type WorkWrite } from "./work";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
@@ -3233,6 +3234,19 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return error(404, "not found");
   };
 
+  const answerWork = async <T>(
+    env: TenantEnv,
+    caller: Caller,
+    write: WorkWrite<T>,
+    status = 200,
+  ): Promise<Response> => {
+    if (!write.ok) return error(write.status, write.error);
+    if (write.change !== null) {
+      await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
+    }
+    return json(write.value, status);
+  };
+
   const workItems = async (
     request: Request,
     env: TenantEnv,
@@ -3242,22 +3256,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const [rawItemId, subresource] = path;
     const { method } = request;
     const db = env.DB;
-    const answer = async (write: ItemWrite, status = 200): Promise<Response> => {
-      if (!write.ok) return error(write.status, write.error);
-      if (write.seq !== null) {
-        await mailboxFor(env, caller.userId).publishWorkChanged({
-          seq: write.seq,
-          items: [write.item.itemId],
-          threads: [],
-        });
-      }
-      return json(write.item, status);
-    };
     if (rawItemId === undefined) {
       if (method !== "POST") return error(405, "method not allowed");
       const input = CreateItemRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answer(createItem(db, caller, input.data, deps.now()), 201);
+      return answerWork(env, caller, createItem(db, caller, input.data, deps.now()), 201);
     }
 
     if (path.length > 2 || (subresource !== undefined && subresource !== "transitions")) {
@@ -3268,12 +3271,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (subresource === undefined && method === "PATCH") {
       const input = itemPatchSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answer(patchItem(db, caller, itemId.data, input.data, deps.now()));
+      return answerWork(env, caller, patchItem(db, caller, itemId.data, input.data, deps.now()));
     }
     if (subresource === "transitions" && method === "POST") {
       const input = itemTransitionSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answer(transitionItem(db, caller, itemId.data, input.data, deps.now()));
+      return answerWork(env, caller, transitionItem(db, caller, itemId.data, input.data, deps.now()));
     }
     return error(405, "method not allowed");
   };
@@ -3286,16 +3289,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     rest: readonly string[],
   ): Promise<Response> => {
     const db = env.DB;
-    const answer = async (
-      result: ReturnType<typeof createProject | typeof archiveProject | typeof editProjectItems>,
-      status = 200,
-    ): Promise<Response> => {
-      if (!result.ok) return error(result.status, result.error);
-      if (result.change !== undefined) {
-        await mailboxFor(env, caller.userId).publishWorkChanged(result.change);
-      }
-      return json(result.value, status);
-    };
 
     if (rest.length === 0) {
       if (request.method === "GET") {
@@ -3305,32 +3298,42 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         if (level !== null && !ItemLevelSchema.safeParse(level).success) {
           return error(400, "level must be Epic, Story or Task");
         }
-        return json(listProjects(db, caller.userId, state.data));
+        return json({ projects: listProjects(db, caller.userId, { state: state.data }) });
       }
       if (request.method !== "POST") return error(405, "method not allowed");
       const input = CreateProjectRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answer(createProject(db, caller, input.data, deps.now()), 201);
+      return answerWork(env, caller, createProject(db, caller, input.data, deps.now()), 201);
     }
 
-    const [projectId, action, itemId] = rest;
-    const archive = rest.length === 2 && action === "archive";
-    const add = rest.length === 2 && action === "items";
-    const remove = rest.length === 3 && action === "items" && itemId !== undefined;
-    if (projectId === undefined || !(archive || add || remove)) return error(404, "not found");
-    if (request.method !== (remove ? "DELETE" : "POST")) return error(405, "method not allowed");
-    if (!/^prj_[0-9a-f]{32}$/.test(projectId)) return error(400, "invalid projectId");
-    if (add) {
+    const [rawProjectId, action, rawItemId] = rest;
+    const validAction = action === "items" || (action === "archive" && rawItemId === undefined);
+    if (rawProjectId === undefined || rest.length > 3 || !validAction) return error(404, "not found");
+    if (request.method !== (rawItemId === undefined ? "POST" : "DELETE")) return error(405, "method not allowed");
+    const projectId = ProjectSchema.shape.projectId.safeParse(decodeSegment(rawProjectId));
+    if (!projectId.success) return error(400, "projectId must be a project id");
+    if (action === "items" && rawItemId === undefined) {
       const input = AddProjectItemsRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answer(editProjectItems(db, caller, projectId, { add: input.data.itemIds }, input.data.sessionId));
+      return answerWork(
+        env,
+        caller,
+        editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, input.data.sessionId),
+      );
     }
     const body = await request.text();
     const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
     if (!context.success) return error(400, firstIssue(context.error.issues));
-    if (archive) return answer(archiveProject(db, caller, projectId, context.data.sessionId));
-    if (!remove || !/^itm_[0-9a-f]{32}$/.test(itemId)) return error(400, "invalid itemId");
-    return answer(editProjectItems(db, caller, projectId, { remove: itemId }, context.data.sessionId));
+    if (rawItemId === undefined) {
+      return answerWork(env, caller, archiveProject(db, caller, projectId.data, context.data.sessionId));
+    }
+    const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
+    if (!itemId.success) return error(400, "itemId must be an item id");
+    return answerWork(
+      env,
+      caller,
+      editProjectItems(db, caller, projectId.data, { remove: itemId.data }, context.data.sessionId),
+    );
   };
 
   // The tenant half of the API, which is every collection below the device token. The Worker

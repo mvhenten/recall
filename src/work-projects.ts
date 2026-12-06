@@ -1,22 +1,15 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { components } from "../typespec/generated/paths";
-import type { TenantDb } from "./db";
+import type { TenantDb, TenantTx } from "./db";
 import type { Caller } from "./device";
 import { workItems, workProjectItems, workProjects, workStoryEpics, workTaskParents } from "./schema/work";
 import { jsonEach } from "./store";
 import { epochOf, isoOf } from "./v2";
-import { bumpWorkChangeSeq, resolveParty } from "./work";
+import { bumpWorkChangeSeq, newId, resolveParty, type WorkWrite } from "./work";
 
 type Project = components["schemas"]["Project"];
 type ProjectLane = components["schemas"]["ProjectLane"];
 type ProjectRow = typeof workProjects.$inferSelect;
-type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
-
-type ProjectWrite<T> =
-  | { ok: true; value: T; change?: WorkChange }
-  | { ok: false; status: 400 | 403 | 404 | 409; error: string };
-
-const refuse = (status: 400 | 403 | 404 | 409, error: string) => ({ ok: false as const, status, error });
 
 const projectView = ({ projectId, name, startsAt, endsAt, state, createdAt }: ProjectRow): Project => ({
   projectId,
@@ -27,21 +20,10 @@ const projectView = ({ projectId, name, startsAt, endsAt, state, createdAt }: Pr
   createdAt,
 });
 
-const lane = (project: ProjectRow, metTasks: number, allTasks: number): ProjectLane => ({
-  project: projectView(project),
-  rollup: { metTasks, allTasks },
-  stalledCards: 0,
-  openQuestions: 0,
-  hiddenCards: 0,
-});
-
 // UNION gives the project's content set semantics even when a descendant is a direct member too.
-const projectContent = (userId: string) => sql`
+const projectContent = (userId: string, roots: SQL) => sql`
   content(project_id, item_id) AS (
-    SELECT members.project_id, members.item_id
-    FROM ${workProjectItems} AS members
-    JOIN projects ON projects.project_id = members.project_id
-    WHERE members.user_id = ${userId}
+    ${roots}
     UNION
     SELECT content.project_id, tasks.item_id
     FROM content JOIN ${workTaskParents} AS tasks ON tasks.parent_item_id = content.item_id
@@ -53,21 +35,33 @@ const projectContent = (userId: string) => sql`
   )
 `;
 
-const contentOf = (db: TenantDb, { userId, projectId }: ProjectRow) =>
-  db.all<Pick<typeof workItems.$inferSelect, "itemId" | "kind" | "state">>(sql`
-    WITH RECURSIVE projects(project_id) AS (VALUES (${projectId})), ${projectContent(userId)}
-    SELECT items.item_id AS itemId, items.kind, items.state
-    FROM content
-    JOIN ${workItems} AS items ON items.user_id = ${userId} AND items.item_id = content.item_id
-  `);
+const contentOf = (tx: TenantTx, userId: string, roots: string[]): string[] =>
+  tx
+    .all<{ itemId: string }>(sql`
+      WITH RECURSIVE ${projectContent(userId, sql`SELECT NULL, value FROM ${jsonEach(roots)}`)}
+      SELECT item_id AS itemId FROM content
+    `)
+    .map((row) => row.itemId);
 
-export const listProjects = (db: TenantDb, userId: string, state: Project["state"]) => ({
-  projects: db
+export const listProjects = (
+  db: TenantDb | TenantTx,
+  userId: string,
+  filter: { state: Project["state"] } | { projectId: string },
+): ProjectLane[] => {
+  const projectFilter =
+    "state" in filter ? eq(workProjects.state, filter.state) : eq(workProjects.projectId, filter.projectId);
+  const roots = sql`
+    SELECT members.project_id, members.item_id
+    FROM ${workProjectItems} AS members
+    JOIN projects ON projects.project_id = members.project_id
+    WHERE members.user_id = ${userId}
+  `;
+  return db
     .all<ProjectRow & ProjectLane["rollup"]>(sql`
       WITH RECURSIVE projects AS (
-        SELECT * FROM ${workProjects} WHERE user_id = ${userId} AND state = ${state}
+        SELECT * FROM ${workProjects} WHERE user_id = ${userId} AND ${projectFilter}
         ORDER BY created_at DESC, project_id LIMIT 100
-      ), ${projectContent(userId)}
+      ), ${projectContent(userId, roots)}
       SELECT projects.user_id AS userId, projects.project_id AS projectId, projects.name,
         projects.starts_at AS startsAt, projects.ends_at AS endsAt, projects.state, projects.created_at AS createdAt,
         COUNT(*) FILTER (WHERE items.kind = 'Task' AND items.state = 'DoneMet') AS metTasks,
@@ -78,33 +72,51 @@ export const listProjects = (db: TenantDb, userId: string, state: Project["state
       GROUP BY projects.project_id
       ORDER BY projects.created_at DESC, projects.project_id
     `)
-    .map((row) => lane(row, row.metTasks, row.allTasks)),
-});
+    .map((row) => ({
+      project: projectView(row),
+      rollup: { metTasks: row.metTasks, allTasks: row.allTasks },
+      stalledCards: 0,
+      openQuestions: 0,
+      hiddenCards: 0,
+    }));
+};
+
+const laneOf = (tx: TenantTx, { userId, projectId }: ProjectRow): ProjectLane => {
+  const [lane] = listProjects(tx, userId, { projectId });
+  if (lane === undefined) throw new Error(`project ${projectId} vanished inside its write`);
+  return lane;
+};
 
 const projectKey = (userId: string, projectId: string) =>
   and(eq(workProjects.userId, userId), eq(workProjects.projectId, projectId));
 
-const sessionRefusal = (action: string) => refuse(403, `only You or a chat agent may ${action} (W1–W4)`);
+const memberKey = (userId: string, projectId: string) =>
+  and(eq(workProjectItems.userId, userId), eq(workProjectItems.projectId, projectId));
+
+const sessionRefusal = (action: string) =>
+  ({ ok: false, status: 403, error: `only You or a chat agent may ${action} (W1–W4)` }) as const;
 
 export const createProject = (
   db: TenantDb,
   caller: Caller,
   input: components["schemas"]["CreateProjectRequest"],
   now: number,
-): ProjectWrite<Project> =>
+): WorkWrite<Project> =>
   db.transaction((tx) => {
     if (resolveParty(tx, caller, input.sessionId).partyKind === "session") return sessionRefusal("create a project");
     const startsAt = epochOf(input.startsAt);
     const endsAt = epochOf(input.endsAt);
-    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) return refuse(400, "invalid project dates");
-    if (endsAt < startsAt) return refuse(400, "project endsAt must be on or after startsAt");
+    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) {
+      return { ok: false, status: 400, error: "invalid project dates" };
+    }
+    if (endsAt < startsAt) return { ok: false, status: 400, error: "project endsAt must be on or after startsAt" };
 
     const { userId } = caller;
     const project = tx
       .insert(workProjects)
       .values({
         userId,
-        projectId: sql`'prj_' || lower(hex(randomblob(16)))`,
+        projectId: newId("prj_"),
         name: input.name,
         startsAt,
         endsAt,
@@ -125,17 +137,26 @@ export const archiveProject = (
   caller: Caller,
   projectId: string,
   sessionId?: string,
-): ProjectWrite<Project> =>
+): WorkWrite<Project> =>
   db.transaction((tx) => {
     if (resolveParty(tx, caller, sessionId).partyKind === "session") return sessionRefusal("archive a project");
     const { userId } = caller;
     const key = projectKey(userId, projectId);
     const project = tx.select().from(workProjects).where(key).get();
-    if (project === undefined) return refuse(404, `no project ${projectId}`);
-    if (project.state === "Archived") return { ok: true, value: projectView(project) };
+    if (project === undefined) return { ok: false, status: 404, error: `no project ${projectId}` };
+    if (project.state === "Archived") return { ok: true, value: projectView(project), change: null };
 
     const archived = tx.update(workProjects).set({ state: "Archived" }).where(key).returning().get();
-    const items = contentOf(tx, archived).map((item) => item.itemId);
+    const members = tx
+      .select({ itemId: workProjectItems.itemId })
+      .from(workProjectItems)
+      .where(memberKey(userId, projectId))
+      .all();
+    const items = contentOf(
+      tx,
+      userId,
+      members.map((member) => member.itemId),
+    );
     return {
       ok: true,
       value: projectView(archived),
@@ -173,23 +194,22 @@ export const editProjectItems = (
   projectId: string,
   edit: MembershipEdit,
   sessionId?: string,
-): ProjectWrite<ProjectLane> =>
+): WorkWrite<ProjectLane> =>
   db.transaction((tx) => {
     if (resolveParty(tx, caller, sessionId).partyKind === "session") return sessionRefusal("edit project membership");
     const { userId } = caller;
     const project = tx.select().from(workProjects).where(projectKey(userId, projectId)).get();
-    if (project === undefined) return refuse(404, `no project ${projectId}`);
-    if (project.state === "Archived") return refuse(409, "project is archived");
+    if (project === undefined) return { ok: false, status: 404, error: `no project ${projectId}` };
+    if (project.state === "Archived") return { ok: false, status: 409, error: "project is archived" };
 
-    const before = contentOf(tx, project);
-    const memberKey = and(eq(workProjectItems.userId, userId), eq(workProjectItems.projectId, projectId));
-    let changed = false;
+    const key = memberKey(userId, projectId);
+    let editedIds: string[];
     if ("add" in edit) {
       const requested = new Set(edit.add);
       const ancestors = ancestryOf(tx, project, edit.add);
       const found = new Set(ancestors.map((row) => row.itemId));
       const missing = [...requested].find((itemId) => !found.has(itemId));
-      if (missing !== undefined) return refuse(404, `no item ${missing}`);
+      if (missing !== undefined) return { ok: false, status: 404, error: `no item ${missing}` };
 
       const covered = new Set(
         ancestors
@@ -199,37 +219,31 @@ export const editProjectItems = (
       const additions = [...requested].filter((itemId) => !covered.has(itemId));
       if (additions.length > 0) {
         const { direct } = tx.get<{ direct: number }>(
-          sql`SELECT COUNT(*) AS direct FROM ${workProjectItems} WHERE ${memberKey}`,
+          sql`SELECT COUNT(*) AS direct FROM ${workProjectItems} WHERE ${key}`,
         );
-        if (direct + additions.length > 200) return refuse(409, "a project can have at most 200 direct members");
+        if (direct + additions.length > 200) {
+          return { ok: false, status: 409, error: "a project can have at most 200 direct members" };
+        }
         tx.run(sql`
           INSERT INTO ${workProjectItems} (user_id, project_id, item_id)
           SELECT ${userId}, ${projectId}, value FROM json_each(${JSON.stringify(additions)})
         `);
-        changed = true;
       }
+      editedIds = additions;
     } else {
       const held = ancestryOf(tx, project, [edit.remove]).find((row) => row.direct);
-      if (held === undefined) return refuse(404, `no project member ${edit.remove}`);
-      if (held.ancestorId !== edit.remove) return refuse(409, `item is held through ancestor "${held.title}"`);
+      if (held === undefined) return { ok: false, status: 404, error: `no project member ${edit.remove}` };
+      if (held.ancestorId !== edit.remove) {
+        return { ok: false, status: 409, error: `item is held through ancestor "${held.title}"` };
+      }
       tx.delete(workProjectItems)
-        .where(and(memberKey, eq(workProjectItems.itemId, edit.remove)))
+        .where(and(key, eq(workProjectItems.itemId, edit.remove)))
         .run();
-      changed = true;
+      editedIds = [edit.remove];
     }
 
-    const after = changed ? contentOf(tx, project) : before;
-    const tasks = after.filter((item) => item.kind === "Task");
-    const value = lane(project, tasks.filter((item) => item.state === "DoneMet").length, tasks.length);
-    if (!changed) return { ok: true, value };
-
-    const oldIds = new Set(before.map((item) => item.itemId));
-    const newIds = new Set(after.map((item) => item.itemId));
-    const items = [
-      ...[...oldIds].filter((itemId) => !newIds.has(itemId)),
-      ...[...newIds].filter((itemId) => !oldIds.has(itemId)),
-    ];
-    // Removing a direct member can leave it inherited through another direct member.
-    if ("remove" in edit && newIds.has(edit.remove)) items.push(edit.remove);
+    const value = laneOf(tx, project);
+    if (editedIds.length === 0) return { ok: true, value, change: null };
+    const items = contentOf(tx, userId, editedIds);
     return { ok: true, value, change: { seq: bumpWorkChangeSeq(tx, userId), items, threads: [] } };
   });
