@@ -64,6 +64,13 @@
       "when": 1796523763738,
       "tag": "0009_work",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796525607332,
+      "tag": "0010_inbox_threads",
+      "breakpoints": true
     }
   ]
 }

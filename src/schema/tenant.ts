@@ -421,8 +421,29 @@ export const inboxMessages = sqliteTable(
     createdAt: integer("created_at").notNull(),
     expiresAt: integer("expires_at").notNull(),
     readAt: integer("read_at"),
+    answerId: integer("answer_id").notNull().default(0),
+    partyKind: text("party_kind").notNull().default(""),
+    partyId: text("party_id").notNull().default(""),
+    authorKind: text("author_kind").notNull().default(""),
+    authorId: text("author_id").notNull().default(""),
+    targetKind: text("target_kind").notNull().default("you"),
+    targetId: text("target_id").notNull().default(""),
+    aboutItemId: text("about_item_id").notNull().default(""),
+    withdrawnAt: integer("withdrawn_at").notNull().default(0),
   },
   (table) => [primaryKey({ columns: [table.userId, table.id] })],
+);
+
+export const inboxThreadReads = sqliteTable(
+  "inbox_thread_reads",
+  {
+    userId: text("user_id").notNull(),
+    questionId: integer("question_id").notNull(),
+    readerKind: text("reader_kind").notNull(),
+    readerId: text("reader_id").notNull(),
+    readThrough: integer("read_through").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.questionId, table.readerKind, table.readerId] })],
 );
 
 // Where an inbox event is POSTed. The secret signs every delivery, so it is kept as it was handed
