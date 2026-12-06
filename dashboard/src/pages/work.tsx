@@ -223,7 +223,11 @@ export const WorkPage = () => {
         event.preventDefault();
         if (active?.closest("#work-item-panel")) focusBoard();
         else panelHeading.current?.focus({ preventScroll: true });
-      } else if ((event.key === "j" || event.key === "k") && active?.closest("#work-item-panel")) {
+      } else if (
+        (event.key === "j" || event.key === "k") &&
+        active?.closest("#work-item-panel") &&
+        !active.closest("input, textarea, select, [contenteditable=true]")
+      ) {
         // Use the rendered card order, including its filters, collapsed columns and lane links.
         const cards = [...(boardScroll.current?.querySelectorAll<HTMLAnchorElement>("[data-work-item]") ?? [])];
         if (event.key === "k") cards.reverse();
@@ -530,6 +534,7 @@ export const WorkPage = () => {
       )}
       {itemId && (
         <WorkItemPanel
+          key={itemId}
           itemId={itemId}
           projectId={projectId}
           columns={columns.data?.columns}

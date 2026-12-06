@@ -1,5 +1,5 @@
 import { SendHorizonalIcon } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, type Ref, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, type Ref, useState } from "react";
 import { useSignedOut } from "../api";
 import { EmojiField } from "../emoji";
 import { cn } from "../lib";
@@ -21,6 +21,7 @@ export const Composer = ({
   send,
   memory,
   submitLabel,
+  actions,
   fieldRef,
 }: {
   label: string;
@@ -30,6 +31,7 @@ export const Composer = ({
   disabled?: boolean;
   send: (body: string) => Promise<unknown>;
   submitLabel?: string;
+  actions?: ReactNode;
   fieldRef?: Ref<HTMLTextAreaElement | HTMLInputElement | null>;
   memory: string;
 }) => {
@@ -86,6 +88,7 @@ export const Composer = ({
       )}
       <div className="flex flex-wrap items-center gap-3">
         <span className="ml-auto hidden text-xs text-faint sm:inline">⌘Enter sends · ↑ brings back the last one</span>
+        {actions}
         <Button type="submit" disabled={!ready} className="h-11 sm:h-8">
           {submitLabel ?? (
             <>

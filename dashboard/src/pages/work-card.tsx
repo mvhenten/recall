@@ -143,9 +143,11 @@ const CardDetail = ({
   );
 };
 
-export const canMoveTo = (card: WorkCardData, column: WorkColumn) =>
-  card.column !== column.columnId &&
-  (column.holds === "Done" || card.item.state.state === "Open" || card.item.state.state === "Blocked");
+export const canMoveTo = (card: WorkCardData, column: WorkColumn) => {
+  const { state } = card.item.state;
+  if (column.hidden || card.column === column.columnId) return false;
+  return column.holds === "Open" ? state === "Open" || state === "Blocked" : state !== "Blocked";
+};
 
 export const WorkCard = ({
   card,
