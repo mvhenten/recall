@@ -1686,6 +1686,13 @@
         },
         "about": {
           "$ref": "ItemId.json"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxOption.json"
+          },
+          "maxItems": 6
         }
       },
       "required": ["sender", "subject", "body", "kind"],
@@ -1795,6 +1802,13 @@
       "$id": "ItemId.json",
       "type": "string",
       "pattern": "^itm_[0-9a-f]{32}$"
+    },
+    "InboxOption": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxOption.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
     },
     "InboxUnread": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1974,6 +1988,38 @@
             }
           ],
           "description": "On a question, its subject item, or null."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxOption.json"
+          },
+          "maxItems": 6,
+          "description": "On a question, the offered answer texts."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "On a question, whether the calling reader archived its thread."
+        },
+        "readerRole": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "Sender"
+            },
+            {
+              "type": "string",
+              "const": "Target"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "On a thread read, the caller's role. Sender takes precedence when the caller is both. Null for a reader who does not take part."
+        },
+        "unread": {
+          "type": "boolean",
+          "description": "On a thread read, whether the caller has an unread question or replies from another party."
         }
       },
       "required": [
@@ -2083,6 +2129,65 @@
       "$id": "ThreadCursor.json",
       "type": "string",
       "maxLength": 2048
+    },
+    "ThreadDelete": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ThreadDelete.json",
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxId.json"
+          },
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "description": "Distinct question ids."
+        },
+        "session_id": {
+          "$ref": "InboxSessionId.json"
+        }
+      },
+      "required": ["ids"],
+      "additionalProperties": false
+    },
+    "ThreadArchive": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ThreadArchive.json",
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "$ref": "InboxId.json"
+          },
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true,
+          "description": "Distinct question ids."
+        },
+        "session_id": {
+          "$ref": "InboxSessionId.json"
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "required": ["ids", "archived"],
+      "additionalProperties": false
+    },
+    "ThreadReadContext": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ThreadReadContext.json",
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "$ref": "InboxSessionId.json",
+          "description": "The caller's session for party resolution."
+        }
+      },
+      "additionalProperties": false
     },
     "InboxReadResult": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

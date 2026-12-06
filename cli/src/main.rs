@@ -1348,6 +1348,7 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                     kind,
                     session_id,
                     reply_to,
+                    options: None,
                 })?;
                 if cli.json {
                     print_json(&posted)?;
@@ -1368,7 +1369,7 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                 }
             }
             InboxCommand::Thread { id } => {
-                let thread = client()?.inbox_thread(&api::InboxThreadQuery { id })?;
+                let thread = client()?.inbox_thread(&api::InboxThreadQuery { id, session_id: None })?;
                 if cli.json {
                     print_json(&thread)?;
                 } else {
