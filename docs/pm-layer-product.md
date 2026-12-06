@@ -223,7 +223,7 @@ Q4: Delivery rule: a question that carries a session id, its wake address, is de
 
 Q5: You, a session or a chat agent asks. Ask the owner on an item targets its owner or foreman at the moment of asking.
 
-Q6: The target answers, and a question takes one answer. A chat agent, acting for you, also answers a question to you, and Decide answers one about an item. The sender and the target reply, and a chat agent replies to a question to you. Every other party in the account reads.
+Q6: The target answers, and a question takes one answer. A chat agent, acting for you, also answers a question to you. One about an item is answered only by Decide, so its answer and Decision note commit together. The sender and the target reply, and a chat agent replies to a question to you. Every other party in the account reads.
 
 Q7: A question stays open until answered or withdrawn. Its sender withdraws it. A withdrawn thread is final and never enters the decision queue. Withdraw and Decide commit in the same store, so whichever commits first wins: a decided question can no longer be withdrawn, and Decide on a withdrawn one is refused.
 

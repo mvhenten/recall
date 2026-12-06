@@ -453,6 +453,7 @@ import {
   patchItem,
   placeItem,
   removeReference,
+  resolveParty,
   transitionItem,
   type WorkWrite,
 } from "./work";
@@ -2631,19 +2632,19 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
             return routed("GET", "/v2/work/decisions");
           case "recall_work_decide": {
             const { id, ...decision } = input;
-            return routed("PUT", `/v2/inbox/${segment(id)}/decision`, decision);
+            return routed("PUT", `/v2/inbox/${segment(id)}/decision`, { ...decision, sessionId });
           }
           case "recall_work_columns":
             return routed("GET", "/v2/work/columns");
           case "recall_work_column_create":
-            return routed("POST", "/v2/work/columns", body);
+            return routed("POST", "/v2/work/columns", input);
           case "recall_work_columns_reorder":
-            return routed("PUT", "/v2/work/columns/order", body);
+            return routed("PUT", "/v2/work/columns/order", input);
           case "recall_work_column_rename":
           case "recall_work_column_hide": {
             const { columnId, ...fields } = input;
             const field = call.name === "recall_work_column_rename" ? "name" : "hidden";
-            return routed("PUT", `/v2/work/columns/${segment(columnId)}/${field}`, { ...fields, sessionId });
+            return routed("PUT", `/v2/work/columns/${segment(columnId)}/${field}`, fields);
           }
           case "recall_work_place":
             return routed("PUT", `${item}/column`, body);
@@ -3421,7 +3422,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const issue = boundedText("text", text, INBOX_BODY_BYTES);
     if (issue !== null) return error(400, issue);
 
-    const result = decideInboxQuestion(env.DB, caller, questionId, input.data, now);
+    // The answer's sender names the party the Decision note and history name.
+    const party = env.DB.transaction((tx) => resolveParty(tx, caller, input.data.sessionId));
+    const [decider] = await partiesOf(env.ACCOUNT, [party]);
+    const sender =
+      decider.kind === "ChatAgent" ? decider.clientName : decider.kind === "Session" ? decider.sessionId : "You";
+    const result = decideInboxQuestion(env.DB, caller, questionId, input.data, sender, now);
     if (result.ok && result.value.decision.text !== text) {
       const prior = await viewDecision(env.ACCOUNT, result.value.decision);
       const author = "clientName" in prior.decidedBy ? prior.decidedBy.clientName : prior.decidedBy.kind;
@@ -3564,7 +3570,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         const { cursor: rawCursor = "", ...filters } = query.data;
         const cursor = decodeCursor(rawCursor, "desc");
         if (cursor === null) return error(400, "invalid item cursor");
-        return json(await listItems(db, caller.userId, filters, cursor, deps.now()));
+        return json(listItems(db, caller.userId, filters, cursor, deps.now()));
       }
       if (method !== "POST") return error(405, "method not allowed");
       const input = CreateItemRequestSchema.safeParse(await readJson(request));
@@ -3584,7 +3590,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "GET") {
       const targetId = await sha256Hex(itemUri(url.hostname, itemId.data));
-      const item = await getItem(db, caller.userId, itemId.data, targetId, deps.now());
+      const item = getItem(db, caller.userId, itemId.data, targetId, deps.now());
       return item === null ? error(404, `no item ${itemId.data}`) : json(item);
     }
     if (subresource === undefined && method === "PATCH") {
@@ -3655,7 +3661,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return json({ entries, nextCursor: page.nextCursor });
     }
     if (subresource === "brief" && method === "GET") {
-      const brief = await buildBrief(db, caller.userId, itemId.data, deps.now());
+      const brief = buildBrief(db, caller.userId, itemId.data, deps.now());
       return brief.ok ? json(brief.value) : error(brief.status, brief.error);
     }
     return error(405, "method not allowed");

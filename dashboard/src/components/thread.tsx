@@ -60,6 +60,9 @@ export const ThreadConversation = ({ message, replies }: Schemas["InboxThread"])
 };
 
 const defaultOptions = ["Yes", "No"];
+
+// A question to You about an item is answered by Decide, so its answer and Decision note commit together.
+const answerAction = (message: Message) => (message.about === null ? "answer" : "decide");
 const actionLabel = { answer: "Answer", decide: "Decide", reply: "Reply" };
 
 const useThreadWrite = ({ id, subject }: Message) =>
@@ -114,15 +117,16 @@ const OptionButtons = ({
 export const ThreadOptions = ({ message }: { message: Message }) => {
   const write = useThreadWrite(message);
   const signedOut = useSignedOut();
+  const action = answerAction(message);
   return (
     <div className="grid gap-2 pb-1.5 pl-9">
       {write.isError && <WriteProblem error={write.error} />}
       <div className="flex flex-wrap gap-1">
         <OptionButtons
-          action="answer"
+          action={action}
           options={message.options}
           disabled={write.isPending || signedOut}
-          send={(body) => write.mutate({ action: "answer", body })}
+          send={(body) => write.mutate({ action, body })}
         />
       </div>
     </div>
@@ -134,8 +138,9 @@ export const ThreadActions = ({ message }: { message: Message }) => {
   const open = isOpen(message);
   const sender = message.readerRole === "Sender";
   const target = message.readerRole === "Target";
-  const decide = target && message.target?.kind === "You" && message.about !== null;
-  const primary = open && target && (decide ? "decide" : message.target?.kind === "You" ? "answer" : null);
+  const action = message.target?.kind === "You" ? answerAction(message) : undefined;
+  // Decide does not wait on the readerRole badge, which reads Sender when You asked You.
+  const primary = open && (action === "decide" || target) ? action : undefined;
   const [reply, setReply] = useState(false);
   const mode = primary && !reply ? primary : "reply";
   const write = useThreadWrite(message);

@@ -89,14 +89,14 @@ export const readDecisionQueue = async (
     .all();
 
   const questions = rows.flatMap((row) => (row.questionId === null ? [] : [row]));
-  const [askers, authors, targets] = await Promise.all([
+  const targets = resolveTargets(
+    db,
+    userId,
+    questions.map(({ itemId }) => itemId),
+  );
+  const [askers, authors] = await Promise.all([
     partiesOf(account, questions),
     partiesOf(account, history.map(authorOf)),
-    resolveTargets(
-      db,
-      userId,
-      questions.map(({ itemId }) => itemId),
-    ),
   ]);
   const questionAskers = askers.values();
   return {

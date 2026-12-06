@@ -425,8 +425,6 @@ export const inboxMessages = sqliteTable(
     answerId: integer("answer_id").notNull().default(0),
     partyKind: text("party_kind").notNull().default(""),
     partyId: text("party_id").notNull().default(""),
-    authorKind: text("author_kind").notNull().default(""),
-    authorId: text("author_id").notNull().default(""),
     targetKind: text("target_kind", { enum: ["you", "session", "chat_agent"] })
       .notNull()
       .default("you"),

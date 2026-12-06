@@ -142,7 +142,6 @@ export const WorkCard = ({
   titleOf,
   onOpen,
   columns,
-  driver,
   moving,
   error,
   move,
@@ -152,7 +151,6 @@ export const WorkCard = ({
   titleOf: (itemId: string) => string | undefined;
   onOpen: (opener: HTMLAnchorElement) => void;
   columns: WorkColumn[];
-  driver: boolean;
   moving: boolean;
   error?: string;
   move: MoveCard;
@@ -168,8 +166,7 @@ export const WorkCard = ({
         : item.owner.owner.kind === "You"
           ? "You"
           : item.owner.owner.sessionId;
-  const allowed = driver || (item.kind !== "Story" && item.owner.kind === "Owned" && item.owner.owner.kind === "You");
-  const targets = allowed ? columns.filter((column) => canMoveTo(card, column)) : [];
+  const targets = columns.filter((column) => canMoveTo(card, column));
   const [detail, setDetail] = useState(false);
   const detailId = useId();
   const membership = card.memberships.find((member) => member.projectId === projectId);

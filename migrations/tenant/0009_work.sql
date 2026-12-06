@@ -99,7 +99,6 @@ CREATE TABLE `work_projects` (
 CREATE TABLE `work_reference_targets` (
 	`user_id` text NOT NULL,
 	`target_id` text NOT NULL,
-	`uri` text NOT NULL,
 	`target` text NOT NULL,
 	PRIMARY KEY(`user_id`, `target_id`)
 );

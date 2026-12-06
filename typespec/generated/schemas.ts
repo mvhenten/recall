@@ -1413,8 +1413,6 @@ export const IssueTargetSchema = z.strictObject({
     .string()
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048),
-  repository: z.string(),
-  number: z.int(),
 });
 
 export const PullRequestTargetSchema = z.strictObject({
@@ -1423,8 +1421,6 @@ export const PullRequestTargetSchema = z.strictObject({
     .string()
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048),
-  repository: z.string(),
-  number: z.int(),
 });
 
 export const ArtifactTargetSchema = z.strictObject({
@@ -1556,22 +1552,18 @@ export const ColumnCreateSchema = z.strictObject({
     .string()
     .regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/)
     .optional(),
-  sessionId: z.string().optional(),
 });
 
 export const ColumnRenameSchema = z.strictObject({
   name: z.string().min(1).max(40),
-  sessionId: z.string().optional(),
 });
 
 export const ColumnOrderSchema = z.strictObject({
   columnIds: z.array(z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/)),
-  sessionId: z.string().optional(),
 });
 
 export const ColumnVisibilitySchema = z.strictObject({
   hidden: z.boolean(),
-  sessionId: z.string().optional(),
 });
 
 export const ItemPlacementSchema = z.strictObject({

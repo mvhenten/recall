@@ -1047,9 +1047,6 @@ pub struct ColumnCreate {
     /// Insert after this column ID. Omit to insert first.
     #[serde(skip_serializing_if = "Option::is_none")]
     after: Option<String>,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -1067,9 +1064,6 @@ pub struct ColumnRename {
     /// The column's name.
     #[schemars(length(min = 1, max = 40))]
     name: String,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -1080,9 +1074,6 @@ pub struct ColumnHide {
     pub column_id: String,
     /// True to hide the column, false to show it.
     hidden: bool,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -1090,9 +1081,6 @@ pub struct ColumnHide {
 pub struct ColumnsReorder {
     /// Every column ID exactly once, including hidden columns, in the new order.
     column_ids: Vec<String>,
-    /// Your session ID.
-    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
-    session_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -1105,6 +1093,12 @@ pub struct Decide {
     /// The decision text, at most 4,096 UTF-8 bytes.
     #[schemars(length(min = 1, max = 4096))]
     text: String,
+    /// Your session ID.
+    #[serde(
+        rename(serialize = "sessionId", deserialize = "session_id"),
+        skip_serializing_if = "Option::is_none"
+    )]
+    session_id: Option<String>,
 }
 
 fn inbox_link<'de, D: Deserializer<'de>>(read: D) -> Result<Option<String>, D::Error> {

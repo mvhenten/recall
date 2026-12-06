@@ -2356,7 +2356,6 @@ export interface components {
       holds: components["schemas"]["ColumnHolds"];
       /** @description Insert after this column. Omit to insert first. */
       after?: components["schemas"]["ColumnId"];
-      sessionId?: string;
     };
     /** @enum {string} */
     ColumnHolds: "Open" | "Done";
@@ -2364,15 +2363,12 @@ export interface components {
     ColumnName: string;
     ColumnOrder: {
       columnIds: components["schemas"]["ColumnId"][];
-      sessionId?: string;
     };
     ColumnRename: {
       name: components["schemas"]["ColumnName"];
-      sessionId?: string;
     };
     ColumnVisibility: {
       hidden: boolean;
-      sessionId?: string;
     };
     CreateItemRequest: {
       item:
@@ -2823,9 +2819,6 @@ export interface components {
       /** @enum {string} */
       target: "Issue";
       uri: components["schemas"]["InboxLink"];
-      repository: string;
-      /** Format: int32 */
-      number: number;
     };
     Item: components["schemas"]["TaskItem"] | components["schemas"]["StoryItem"] | components["schemas"]["EpicItem"];
     ItemAssignment: components["schemas"]["AssignOwner"] | components["schemas"]["AssignForeman"];
@@ -3328,9 +3321,6 @@ export interface components {
       /** @enum {string} */
       target: "PullRequest";
       uri: components["schemas"]["InboxLink"];
-      repository: string;
-      /** Format: int32 */
-      number: number;
     };
     QuestionEntry: {
       /**

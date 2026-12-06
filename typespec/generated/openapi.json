@@ -14515,9 +14515,6 @@
           "after": {
             "$ref": "#/components/schemas/ColumnId",
             "description": "Insert after this column. Omit to insert first."
-          },
-          "sessionId": {
-            "type": "string"
           }
         },
         "additionalProperties": false
@@ -14544,9 +14541,6 @@
             "items": {
               "$ref": "#/components/schemas/ColumnId"
             }
-          },
-          "sessionId": {
-            "type": "string"
           }
         },
         "additionalProperties": false
@@ -14557,9 +14551,6 @@
         "properties": {
           "name": {
             "$ref": "#/components/schemas/ColumnName"
-          },
-          "sessionId": {
-            "type": "string"
           }
         },
         "additionalProperties": false
@@ -14570,9 +14561,6 @@
         "properties": {
           "hidden": {
             "type": "boolean"
-          },
-          "sessionId": {
-            "type": "string"
           }
         },
         "additionalProperties": false
@@ -15867,7 +15855,7 @@
       },
       "IssueTarget": {
         "type": "object",
-        "required": ["target", "uri", "repository", "number"],
+        "required": ["target", "uri"],
         "properties": {
           "target": {
             "type": "string",
@@ -15875,13 +15863,6 @@
           },
           "uri": {
             "$ref": "#/components/schemas/InboxLink"
-          },
-          "repository": {
-            "type": "string"
-          },
-          "number": {
-            "type": "integer",
-            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -17377,7 +17358,7 @@
       },
       "PullRequestTarget": {
         "type": "object",
-        "required": ["target", "uri", "repository", "number"],
+        "required": ["target", "uri"],
         "properties": {
           "target": {
             "type": "string",
@@ -17385,13 +17366,6 @@
           },
           "uri": {
             "$ref": "#/components/schemas/InboxLink"
-          },
-          "repository": {
-            "type": "string"
-          },
-          "number": {
-            "type": "integer",
-            "format": "int32"
           }
         },
         "additionalProperties": false

@@ -801,11 +801,12 @@ export const appendNote = (
       return refusal(403, "only the item's owner or foreman writes Choice notes (N3)");
     }
     const sessionLed = item.kind === "Story" ? item.foremanId !== null : item.owner?.kind === "session";
-    const ancestorAuthority =
+    if (
       kind === "Supervisor" &&
-      (sessionLed || party.partyKind === "session") &&
-      ancestorsOf(tx, key).some((ancestor) => ownsOrDirects(ancestor, party));
-    if (kind === "Supervisor" && !ancestorAuthority && !sessionLed && party.partyKind === "session") {
+      !sessionLed &&
+      party.partyKind === "session" &&
+      !ancestorsOf(tx, key).some((ancestor) => ownsOrDirects(ancestor, party))
+    ) {
       return refusal(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)");
     }
     return {
@@ -913,7 +914,7 @@ export const referenceRollup = (links: readonly ReferenceView[], itemState: Item
   };
 };
 
-export const buildBrief = async (db: TenantDb, userId: string, itemId: string, now: number) => {
+export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: number) => {
   const links = resolveTargets(db, userId, [itemId]).get(itemId) ?? [];
 
   return db.transaction((tx): { ok: true; value: Brief } | { ok: false; status: 404 | 413; error: string } => {
@@ -1047,7 +1048,7 @@ const referenceTarget = (
     if (repository === undefined || resource !== segment || number > 2_147_483_647) {
       return refusal(400, `a ${kind} target must be https://github.com/<owner>/<repo>/${segment}/<n> (K27)`);
     }
-    return { ok: true, value: { target: kind, uri: pick.url, repository, number } };
+    return { ok: true, value: { target: kind, uri: pick.url } };
   }
   const url = URL.parse(pick.url);
   if (url === null || url.protocol !== "https:") return refusal(400, "a reference URL must use https (K27)");
@@ -1272,7 +1273,6 @@ export const addReference = async (
         .values({
           userId: key.userId,
           targetId,
-          uri: target.uri,
           target: JSON.stringify(target),
         })
         .run();

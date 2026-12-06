@@ -254,7 +254,7 @@ K20: `decide` is one `PUT /v2/inbox/{id}/decision`, one idempotent operation tha
 
 1. Read `work_decisions` for the question. A row with the same text answers it, 200, and writes and delivers nothing. A row with other text answers 409 with the decided text and its author (D10).
 2. Read the question: it must be a question, target You, be about an item, and be open (no answer, not withdrawn), or 409 naming its state.
-3. Post the answer through the inbox's own post function, as K22 answers any question, with the caller as sender party and author, so it spends the question's reserved slot (K23); append the Decision note to the item; insert the `work_decisions` row with the answer id and the note's seq.
+3. Post the answer through the inbox's own post function, as K22 answers any question, with the caller as sender party, named as the Decision note names it, so it spends the question's reserved slot (K23); append the Decision note to the item; insert the `work_decisions` row with the answer id and the note's seq.
 4. Commit, then deliver `answer.posted` by K24's rule.
 
 The object runs one call at a time, so a concurrent Decide and a withdrawal each see the other's commit or none of it. The first to commit wins: a later withdrawal finds an answer and answers 409, and a Decide after a withdrawal fails step 2 (Q7). There is no binding, no Deciding state and nothing to finish (D11).
@@ -267,7 +267,6 @@ K21: The inbox stays one table, `inbox_messages`, and its wire contract stays as
 | -------------------------- | ----------- | ---------------------------------------------------------- |
 | `answer_id`                | `0`         | On a question: the id of its answer, or 0 (I4)             |
 | `party_kind`, `party_id`   | `''`        | The sender party (K5). `sender` stays the free label it is |
-| `author_kind`, `author_id` | `''`        | Who wrote the post (D10)                                   |
 | `target_kind`, `target_id` | `you`, `''` | A question's target (I1). An existing question targets you |
 | `about_item_id`            | `''`        | A question's subject item, or none                         |
 | `withdrawn_at`             | `0`         | When the sender withdrew it (I3)                           |
@@ -278,17 +277,17 @@ The same migration backfills what the old rows already say. Each question's `ans
 
 K22: The thread operations reuse the inbox's routes:
 
-| Operation          | Route                                                  | Rule                                                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `askQuestion`      | `POST /v2/inbox`, `kind: "question"`                   | Every party (Q5). `ItemOwner` resolves to the owner or foreman in the same transaction. A question to You about an item enters the decision queue (D8)                                  |
-| `answerQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "answer"`           | The target party; a question targeting You is answered by you or by a chat agent, as today. A second answer, or one to a withdrawn question, is 409 (I3, I4)                            |
-| `replyToQuestion`  | `POST /v2/inbox`, `reply_to`, `as: "reply"`            | The sender and the target, and a chat agent on a question to You (Q6). Before or after the answer (D12). Withdrawn is 409                                                               |
-| `withdrawQuestion` | `POST /v2/inbox/{id}/withdraw`                         | The sender only. Answered is 409, a repeat succeeds (Q7)                                                                                                                                |
-| `markThreadRead`   | `POST /v2/inbox/{id}/read`                             | The sender and the target; writes that reader's receipt (I7)                                                                                                                            |
-| `listThreads`      | `GET /v2/inbox/threads?box=&about=&target=&q=&unread=` | Every party; `box` is `to-me`, `from-me`, `answered` or `archived`, as Q8 and Q10 assign them for the calling party; `q` matches the question, its replies and the subject item's title |
-| `archiveThreads`   | `POST /v2/inbox/archive`                               | Each party for itself (Q10, K36)                                                                                                                                                        |
-| `deleteThreads`    | `POST /v2/inbox/delete`                                | You, or the sender of each thread (Q11, K36)                                                                                                                                            |
-| `getThread`        | `GET /v2/inbox/{id}` (existing)                        | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                                                                        |
+| Operation          | Route                                                  | Rule                                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `askQuestion`      | `POST /v2/inbox`, `kind: "question"`                   | Every party (Q5). `ItemOwner` resolves to the owner or foreman in the same transaction. A question to You about an item enters the decision queue (D8)                                                                           |
+| `answerQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "answer"`           | The target party; a question targeting You is answered by you or by a chat agent, as today, and one about an item only by Decide (403 `answer it with Decide`). A second answer, or one to a withdrawn question, is 409 (I3, I4) |
+| `replyToQuestion`  | `POST /v2/inbox`, `reply_to`, `as: "reply"`            | The sender and the target, and a chat agent on a question to You (Q6). Before or after the answer (D12). Withdrawn is 409                                                                                                        |
+| `withdrawQuestion` | `POST /v2/inbox/{id}/withdraw`                         | The sender only. Answered is 409, a repeat succeeds (Q7)                                                                                                                                                                         |
+| `markThreadRead`   | `POST /v2/inbox/{id}/read`                             | The sender and the target; writes that reader's receipt (I7)                                                                                                                                                                     |
+| `listThreads`      | `GET /v2/inbox/threads?box=&about=&target=&q=&unread=` | Every party; `box` is `to-me`, `from-me`, `answered` or `archived`, as Q8 and Q10 assign them for the calling party; `q` matches the question, its replies and the subject item's title                                          |
+| `archiveThreads`   | `POST /v2/inbox/archive`                               | Each party for itself (Q10, K36)                                                                                                                                                                                                 |
+| `deleteThreads`    | `POST /v2/inbox/delete`                                | You, or the sender of each thread (Q11, K36)                                                                                                                                                                                     |
+| `getThread`        | `GET /v2/inbox/{id}` (existing)                        | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                                                                                                                 |
 
 A post with `reply_to` and no `as` keeps today's meaning: to an open question with no answer, from a party that may answer it, it is the answer; otherwise it is a reply. So `recall inbox post --reply-to` from a released CLI, and a chat agent answering a question to you, work as they do now.
 
@@ -343,8 +342,8 @@ A brief is Markdown built on read in N4 order by one function, `buildBrief`, whi
 ```typespec
 enum ReferenceType { Implements, Blocks, Reviews, Mentions }
 union ReferenceTarget {
-  Issue: IssueTarget,             // { target: "Issue"; uri; repository; number }
-  PullRequest: PullRequestTarget, // { target: "PullRequest"; uri; repository; number }
+  Issue: IssueTarget,             // { target: "Issue"; uri }
+  PullRequest: PullRequestTarget, // { target: "PullRequest"; uri }
   Artifact: ArtifactTarget,       // { target: "Artifact"; uri; name }
   File: FileTarget,               // { target: "File"; uri }
   Doc: DocTarget,                 // { target: "Doc"; uri }
@@ -444,7 +443,7 @@ K28: `0009_work.sql` adds these tables to the account's Durable Object. Each car
 | `work_project_items`     | `project_id`, `item_id`                                                                                         | PK both. Direct members only, at most 200 a project                                                  |
 | `work_timeline`          | `item_id`, `seq`, `entry`, `kind`, `text`, `actor_kind`, `actor_id`, `detail`, `at`                             | PK item and seq. `detail` is the entry's small JSON (from, to, field, reference id)                  |
 | `work_references`        | `reference_id`, `item_id`, `type`, `target_id`, `created_by_kind`, `created_by_id`, `client_name`, `created_at` | PK reference. `UNIQUE (item_id, type, target_id)`                                                    |
-| `work_reference_targets` | `target_id`, `uri`, `target`                                                                                    | PK target, the SHA-256 of the URI                                                                    |
+| `work_reference_targets` | `target_id`, `target`                                                                                           | PK target, the SHA-256 of the URI                                                                    |
 | `work_decisions`         | `question_id`, `answer_id`, `item_id`, `note_seq`, `text`, `author_kind`, `author_id`, `decided_at`             | PK question (D10)                                                                                    |
 | `work_items_fts`         | FTS5 over `work_items.title` and `statement`                                                                    | Kept by triggers on `work_items`                                                                     |
 | `work_change_seq`        | `seq`                                                                                                           | PK `user_id`: one row an account, bumped by every write K30 names                                    |

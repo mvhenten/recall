@@ -570,7 +570,6 @@ const COLUMN_TOOLS: ToolDefinition[] = [
         name: columnName,
         holds: { type: "string", enum: ["Open", "Done"], description: "The class of items the column holds." },
         after: text("Insert after this column ID. Omit to insert first."),
-        session_id: workSession,
       },
       ["name", "holds"],
     ),
@@ -578,7 +577,7 @@ const COLUMN_TOOLS: ToolDefinition[] = [
   {
     name: "recall_work_column_rename",
     description: "Rename a board column.",
-    inputSchema: schema({ columnId, name: columnName, session_id: workSession }, ["columnId", "name"]),
+    inputSchema: schema({ columnId, name: columnName }, ["columnId", "name"]),
   },
   {
     name: "recall_work_columns_reorder",
@@ -586,7 +585,6 @@ const COLUMN_TOOLS: ToolDefinition[] = [
     inputSchema: schema(
       {
         columnIds: strings("Every column ID exactly once, including hidden columns, in the new order."),
-        session_id: workSession,
       },
       ["columnIds"],
     ),
@@ -594,10 +592,10 @@ const COLUMN_TOOLS: ToolDefinition[] = [
   {
     name: "recall_work_column_hide",
     description: "Hide or show a board column.",
-    inputSchema: schema(
-      { columnId, hidden: flag("True to hide the column, false to show it."), session_id: workSession },
-      ["columnId", "hidden"],
-    ),
+    inputSchema: schema({ columnId, hidden: flag("True to hide the column, false to show it.") }, [
+      "columnId",
+      "hidden",
+    ]),
   },
   {
     name: "recall_work_place",
@@ -630,6 +628,7 @@ export const TOOLS: ToolDefinition[] = [
       {
         id: inboxCursor("The question id.", 1),
         text: { ...text("The decision text, at most 4,096 UTF-8 bytes."), minLength: 1, maxLength: 4096 },
+        session_id: workSession,
       },
       ["id", "text"],
     ),

@@ -5439,17 +5439,9 @@
         },
         "uri": {
           "$ref": "InboxLink.json"
-        },
-        "repository": {
-          "type": "string"
-        },
-        "number": {
-          "type": "integer",
-          "minimum": -2147483648,
-          "maximum": 2147483647
         }
       },
-      "required": ["target", "uri", "repository", "number"],
+      "required": ["target", "uri"],
       "additionalProperties": false
     },
     "PullRequestTarget": {
@@ -5463,17 +5455,9 @@
         },
         "uri": {
           "$ref": "InboxLink.json"
-        },
-        "repository": {
-          "type": "string"
-        },
-        "number": {
-          "type": "integer",
-          "minimum": -2147483648,
-          "maximum": 2147483647
         }
       },
-      "required": ["target", "uri", "repository", "number"],
+      "required": ["target", "uri"],
       "additionalProperties": false
     },
     "ArtifactTarget": {
@@ -5741,9 +5725,6 @@
         "after": {
           "$ref": "ColumnId.json",
           "description": "Insert after this column. Omit to insert first."
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["name", "holds"],
@@ -5756,9 +5737,6 @@
       "properties": {
         "name": {
           "$ref": "ColumnName.json"
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["name"],
@@ -5774,9 +5752,6 @@
           "items": {
             "$ref": "ColumnId.json"
           }
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["columnIds"],
@@ -5789,9 +5764,6 @@
       "properties": {
         "hidden": {
           "type": "boolean"
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["hidden"],

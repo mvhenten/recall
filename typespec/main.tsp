@@ -2564,28 +2564,24 @@ model ColumnCreate {
   holds: ColumnHolds;
   @doc("Insert after this column. Omit to insert first.")
   after?: ColumnId;
-  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ColumnRename {
   name: ColumnName;
-  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ColumnOrder {
   columnIds: ColumnId[];
-  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ColumnVisibility {
   hidden: boolean;
-  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
@@ -2768,8 +2764,6 @@ enum ReferenceType {
 model IssueTarget {
   target: "Issue";
   uri: InboxLink;
-  repository: string;
-  number: int32;
 }
 
 @extension("additionalProperties", false)
@@ -2777,8 +2771,6 @@ model IssueTarget {
 model PullRequestTarget {
   target: "PullRequest";
   uri: InboxLink;
-  repository: string;
-  number: int32;
 }
 
 @extension("additionalProperties", false)
