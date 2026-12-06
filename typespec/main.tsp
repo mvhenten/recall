@@ -465,6 +465,9 @@ model Memory {
 
   @minValue(0)
   recallCount: int32;
+
+  @doc("When a session last recalled it, or null where none ever has.")
+  lastRecalledAt: int64 | null;
 }
 
 model SaveMemory {
@@ -1642,6 +1645,9 @@ model ArtifactSharesRevoked {
 
 model LinkShareCreate {
   mode: "link";
+
+  @doc("Retire a live link to mint this one. False refuses with 409 where a live link is held.")
+  replace?: boolean = true;
 }
 
 model EmailShareCreate {

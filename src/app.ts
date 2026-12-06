@@ -41,52 +41,10 @@ import {
   RAW_INLINE_BYTES,
   type ReadPermission,
   readArtifactFile,
+  sharesPath,
 } from "./artifacts";
 import { type BoardAddress, type BoardPost, type BoardTaker, parseV2Post } from "./board";
 import { type Chunk, chunkTurnsCarrying, closeChunks } from "./chunks";
-import {
-  ARTIFACTS_TAB,
-  type ArtifactShelf,
-  artifactsPage,
-  BOARD_TAB,
-  type BoardOption,
-  type BoardPoster,
-  boardPage,
-  dashboardNotice,
-  FLEET_OPTION,
-  type Flash,
-  HISTORY_TAB,
-  historyPage,
-  INSIGHTS_TAB,
-  insightsPage,
-  LABELS_TAB,
-  labelsPage,
-  MEMORY_TAB,
-  type Minted,
-  memoriesPage,
-  memoryBodyPage,
-  memorySearchPage,
-  SESSIONS_PATH,
-  type SessionView,
-  SHARES_SEGMENT,
-  type ShareAsk,
-  type ShareFlash,
-  type SharePage,
-  STATS_TAB,
-  sessionPage,
-  sessionPath,
-  sessionsPage,
-  sharesPage,
-  sharesPath,
-  statsPage,
-  type Tab,
-  TRANSCRIPT_SCRIPT_PATH,
-  TRANSCRIPT_SEGMENT,
-  TRANSCRIPT_STEP_BYTES,
-  type TranscriptPlan,
-  tabForPath,
-  transcriptScript,
-} from "./dashboard";
 import { type AccountDb, accountStoreOf, type TenantDb } from "./db";
 import {
   type Caller,
@@ -112,7 +70,7 @@ import {
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
 import type { InboxMessage, InboxResult } from "./inbox";
-import { ARTIFACT_SORTS, CURSOR_PARAM, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
+import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
   MAX_BODY_BYTES,
@@ -144,24 +102,19 @@ import {
   type InjectInput,
   isInteger,
   isRecord,
-  type Live,
   MAIN_FILE,
   type MemoryHit,
   type MemoryType,
   type Parsed,
   type PastSession,
   parseHistory,
-  parseLabels,
-  parseList,
   parseName,
   parseRecordCursor,
   parseRecordWindow,
-  parseSearch,
   parseSessionId,
   parseSessionSearch,
   parseTranscriptFile,
   type SaveInput,
-  SEARCH_RESULTS,
   type SearchInput,
   type SearchResults,
   type SessionHit,
@@ -215,7 +168,6 @@ import {
   grantPage,
   messagePage,
   readCookie,
-  SENT_COOKIE,
   sizeText,
 } from "./page";
 import { dot, ftsQuery, quantize, rankByScope, reciprocalRankFusion, type Scored } from "./rank";
@@ -260,8 +212,6 @@ import {
   type ArtifactStore,
   accountReadableElsewhere,
   artifactCursorDirection,
-  artifactReadsOf,
-  artifactRoute,
   artifactShareList,
   type ChunkCandidate,
   type Cursor,
@@ -289,7 +239,6 @@ import {
   endSession,
   extendShare,
   findSession,
-  getArtifact,
   getMemory,
   historyCursorDirection,
   type IndexedChunk,
@@ -390,7 +339,7 @@ import {
   type UsageReport,
   usageReport,
 } from "./tools";
-import { followedRecords, type RecordReach } from "./transcript-plan";
+import { followedRecords, type RecordReach, TRANSCRIPT_STEP_BYTES, type TranscriptPlan } from "./transcript-plan";
 import { agentName, readTurns } from "./turns";
 import {
   deviceView,
@@ -529,7 +478,6 @@ export interface App {
 
 export interface TenantApi {
   api(request: Request, env: TenantEnv, caller: Caller): Promise<Response>;
-  dashboard(request: Request, env: TenantEnv, userId: string, email: string): Promise<Response>;
   tool(made: ToolCall, env: TenantEnv, caller: Caller): Promise<ToolResult>;
 }
 
@@ -601,9 +549,10 @@ const GRANT_ERRORS = {
 // the account can be mistaken for the sender of something it did not send.
 export const DASHBOARD_DEVICE = "dashboard";
 
-// Where the dashboard app answers while the server-rendered pages still hold /dashboard, and where
-// its built files are served from. Both sit under /dashboard, behind the Access application.
-export const SPA_PATH = "/dashboard/app";
+// Where the dashboard app answers, and where its built files are served from. Both sit under
+// /dashboard, behind the Access application, and the app's API calls under /dashboard/api are
+// routed before the app takes every other path below it.
+export const SPA_PATH = "/dashboard";
 const DASHBOARD_ASSETS_PATH = "/dashboard/assets";
 
 // Where the app calls the API: `/v2` under the dashboard's own Access application, so the edge
@@ -808,15 +757,6 @@ const artifactFile = async (
   });
 };
 
-// The artifact a share page is about, as the address holds it, and null where the address is no
-// share page at all. The segment is not decoded here: a state drawn for no artifact echoes the
-// address unrewritten, which is the page's to do.
-const sharedArtifactName = (pathname: string): string | null => {
-  const segments = pathname.replace(/\/$/, "").split("/");
-  if (segments.length !== 5 || segments[4] !== SHARES_SEGMENT) return null;
-  return `/${segments[1]}/${segments[2]}` === ARTIFACTS_TAB.path ? (segments[3] ?? null) : null;
-};
-
 const tenantOf = (env: Pick<AppEnv, "TENANT">, userId: string): DurableObjectStub<Tenant> =>
   env.TENANT.get(env.TENANT.idFromName(userId));
 
@@ -848,41 +788,6 @@ const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
   commentPage: (input) => tenantOf(env, input.userId).commentPage(input),
   replyPage: (input) => tenantOf(env, input.userId).replyPage(input),
 });
-
-// Everything the dashboard reads off an address before it knows who is asking: which tab the
-// address names, which session, and which of the four POSTs it is. The Worker weighs the method
-// against it and the tenant object draws the page from it, so the two never disagree about what
-// an address meant.
-interface DashboardAsk {
-  tab: Tab | null;
-  segments: string[];
-  rawSessionId: string;
-  transcript: boolean;
-  shareName: string | null;
-  saving: boolean;
-  posting: boolean;
-  sending: boolean;
-  sharing: boolean;
-}
-
-const dashboardAsk = (request: Request, url: URL): DashboardAsk => {
-  const tab = tabForPath(url.pathname);
-  const sessionPrefix = `${SESSIONS_PATH}/`;
-  const segments = url.pathname.startsWith(sessionPrefix) ? url.pathname.slice(sessionPrefix.length).split("/") : [];
-  const shareName = sharedArtifactName(url.pathname);
-  const posted = request.method === "POST";
-  return {
-    tab,
-    segments,
-    rawSessionId: segments[0] ?? "",
-    transcript: segments.length === 2 && segments[1] === TRANSCRIPT_SEGMENT,
-    shareName,
-    saving: posted && tab?.path === LABELS_TAB.path,
-    posting: posted && tab?.path === BOARD_TAB.path,
-    sending: posted && segments.length === 1,
-    sharing: posted && shareName !== null,
-  };
-};
 
 // One window of a file, streamed as the bytes of the file it accounts for. The window is two
 // ordinals and no byte range: a record is a line of the file verbatim, redaction leaves it at
@@ -1217,415 +1122,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json({ messages: await claimBoardMessages(db, caller.userId, taker, now) });
   };
 
-  // The token every dashboard form posts back. A browser holds one cookie for the whole site, so
-  // a page that minted a fresh one on each view would invalidate the form of every page already
-  // open; the cookie it arrived with is the token it keeps.
-  const pageToken = (request: Request): string =>
-    readCookie(request.headers.get("cookie"), CSRF_COOKIE) ?? randomToken();
-
-  // What a dashboard form post is worth: the fields it carries, and whether it came from a page
-  // of this site holding the cookie's token. The caller decides how to answer an untrusted one.
-  const formPost = async (request: Request, url: URL): Promise<{ form: URLSearchParams; trusted: boolean }> => {
-    const form = new URLSearchParams(await request.text());
-    const cookie = readCookie(request.headers.get("cookie"), CSRF_COOKIE);
-    const trusted =
-      request.headers.get("origin") === url.origin && cookie !== null && sameSecret(cookie, form.get("csrf") ?? "");
-    return { form, trusted };
-  };
-
   // The whole address a share answers on, built in one place. For a link it exists on the one
   // response that mints it and nowhere else, because storage holds only the token's hash.
   const shareAddress = (host: ArtifactSurface, mode: ShareMode, credential: string): string =>
     `https://${host.hostname}${mode === "link" ? SHARE_LINK_PREFIX : SHARE_EMAIL_PREFIX}/${credential}`;
-
-  const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
-
-  const GONE_FLASH: ShareFlash = { tone: "refused", text: "That share is already gone." };
-
-  const UNTRUSTED_FLASH: ShareFlash = {
-    tone: "refused",
-    text: "This form did not come from this page, so nothing was created, extended or revoked; reload the page and try again.",
-  };
-
-  // Where a row the mutation just wrote belongs in the list the page already read: the link first,
-  // then the addresses oldest first, which is the order the index supplies. The list is rebuilt
-  // rather than read again, so a POST costs the page's two reads and its one write and no more.
-  const sameSubject = (left: ShareView, right: ShareView): boolean => {
-    if (left.shareId === right.shareId) return true;
-    if (left.mode === "link" && right.mode === "link") return true;
-    return left.mode === "email" && right.mode === "email" && left.address === right.address;
-  };
-
-  const relisted = (shares: readonly ShareView[], written: ShareView): ShareView[] => {
-    const others = shares.filter((one) => !sameSubject(one, written));
-    const link = written.mode === "link" ? written : others.find((one) => one.mode === "link");
-    const addresses = [...(written.mode === "email" ? [written] : []), ...others.filter((one) => one.mode === "email")];
-    addresses.sort((left, right) => left.createdAt - right.createdAt);
-    return [...(link === undefined ? [] : [link]), ...addresses];
-  };
-
-  // The artifact a share page draws, or the state it draws instead of one, off one read. A name
-  // this account does not own answers the 403 the API answers, and a name it holds no artifact
-  // under is the dashboard's own notice; a private artifact of another account resolves to
-  // neither, so the reader learns nothing about it.
-  const shareTarget = async (
-    db: TenantDb,
-    account: AccountDb,
-    url: URL,
-    userId: string,
-    email: string,
-    live: Live,
-    rawName: string,
-    lost: Refusal,
-  ): Promise<ArtifactRecord | Response> => {
-    const name = parseName(decodeSegment(rawName) ?? "");
-    const record = name.ok ? await getArtifact(db, userId, name.value) : null;
-    if (record !== null) return record;
-    // Whose the name is, where it is not this account's. One read of the claim answers it, and
-    // the artifact itself is never read: the page says only that the name is somebody else's.
-    const route = name.ok ? await artifactRoute(account, name.value) : null;
-    if (route !== null && route.userId !== userId && route.readPerm === "account") {
-      return sharesPage(email, live, url, { kind: "foreign" });
-    }
-    return lost(404, "No such artifact", "This recall publishes no artifact under this name.");
-  };
-
-  // The question the query asks, against the shares the page holds. An id naming no live share is
-  // not a question at all: the page says so and lists what remains.
-  const askFor = (url: URL, shares: readonly ShareView[]): { ask: ShareAsk | null; flash: ShareFlash | null } => {
-    if (url.searchParams.get("relink") === "1") {
-      return shares.some((share) => share.mode === "link")
-        ? { ask: { kind: "relink" }, flash: null }
-        : { ask: null, flash: GONE_FLASH };
-    }
-    const revoke = url.searchParams.get("revoke");
-    if (revoke === null) return { ask: null, flash: null };
-    if (revoke === "all") {
-      return shares.length === 0
-        ? { ask: null, flash: GONE_FLASH }
-        : { ask: { kind: "revoke-all", count: shares.length }, flash: null };
-    }
-    const share = shares.find((one) => one.shareId === revoke);
-    return share === undefined ? { ask: null, flash: GONE_FLASH } : { ask: { kind: "revoke", share }, flash: null };
-  };
-
-  interface ShareState {
-    shares: ShareView[];
-    flash: ShareFlash | null;
-    minted: Minted | null;
-    ask: ShareAsk | null;
-    emailDraft: string;
-  }
-
-  const sharePageOf = (
-    host: ArtifactSurface,
-    record: ArtifactRecord,
-    state: ShareState,
-    csrf: string,
-    now: number,
-  ): SharePage => ({
-    artifact: viewOf(host, record, state.shares.length),
-    shares: state.shares,
-    csrf,
-    flash: state.flash,
-    minted: state.minted,
-    ask: state.ask,
-    emailDraft: state.emailDraft,
-    emailFull: state.shares.filter((share) => share.mode === "email").length >= MAX_EMAIL_SHARES,
-    now,
-  });
-
-  const sharesTab = async (
-    request: Request,
-    url: URL,
-    db: TenantDb,
-    account: AccountDb,
-    userId: string,
-    email: string,
-    live: Live,
-    rawName: string,
-    now: number,
-    lost: Refusal,
-  ): Promise<Response> => {
-    const host = deps.artifacts;
-    if (host === null || !host.sharing) return sharesPage(email, live, url, { kind: "off" });
-    const target = await shareTarget(db, account, url, userId, email, live, rawName, lost);
-    if (target instanceof Response) return target;
-    const shares = (await artifactShareList(account, userId, target.name, now)).map(shareViewOf);
-    const { ask, flash } = askFor(url, shares);
-    const state: ShareState = { shares, flash, minted: null, ask, emailDraft: "" };
-    const page = sharePageOf(host, target, state, pageToken(request), now);
-    return sharesPage(email, live, url, { kind: "page", page });
-  };
-
-  // Every mutation the page posts, each one write against the artifact's own shares. Nothing is a
-  // redirect: the response carries the page, because a minted address exists on that one response
-  // and nowhere else.
-  const shareMutation = async (
-    db: AccountDb,
-    host: ArtifactSurface,
-    record: ArtifactRecord,
-    shares: ShareView[],
-    form: URLSearchParams,
-    now: number,
-  ): Promise<ShareState> => {
-    const { ownerUserId: userId, name } = record;
-    const expiresAt = now + SHARE_WINDOW_MS;
-    const kept = (extra: Partial<ShareState>): ShareState => ({
-      shares,
-      flash: null,
-      minted: null,
-      ask: null,
-      emailDraft: "",
-      ...extra,
-    });
-    const mintedLink = async (replacing: boolean): Promise<ShareState> => {
-      const token = newShareToken();
-      const input = { shareId: newShareId(), userId, name, subject: await hashShareToken(token), at: now, expiresAt };
-      const made = replacing ? await replaceLinkShare(db, input) : await createLinkShare(db, input);
-      // A live link refused the write, which is the one reload worth catching: the page asks
-      // whether to retire the address already in use rather than minting a second one.
-      if (made === null) return kept({ ask: { kind: "relink" } });
-      return kept({
-        shares: relisted(shares, shareViewOf(made)),
-        minted: { mode: "link", address: shareAddress(host, "link", token), expiresAt: made.expiresAt },
-      });
-    };
-    const todo = form.get("do") ?? "";
-    if (todo === "email") {
-      const typed = form.get("address") ?? "";
-      const address = parseShareAddress(typed);
-      if (!address.ok) return kept({ flash: { tone: "refused", text: address.error }, emailDraft: typed });
-      const addresses = shares.filter((share) => share.mode === "email");
-      const renewing = addresses.some((share) => share.mode === "email" && share.address === address.value);
-      if (!renewing && addresses.length >= MAX_EMAIL_SHARES) {
-        return kept({
-          flash: {
-            tone: "refused",
-            text: `${name} holds ${MAX_EMAIL_SHARES} email shares, the most one artifact takes, so ${address.value} was not shared.`,
-          },
-          emailDraft: typed,
-        });
-      }
-      await deleteDeadEmailShare(db, userId, name, address.value, now);
-      const made = await createEmailShare(db, {
-        shareId: newShareId(),
-        userId,
-        name,
-        subject: address.value,
-        at: now,
-        expiresAt,
-      });
-      return kept({
-        shares: relisted(shares, shareViewOf(made.share)),
-        flash: made.renewed
-          ? { tone: "done", text: `${address.value} already held a share, so its expiry moved instead.` }
-          : null,
-        minted: {
-          mode: "email",
-          address: shareAddress(host, "email", made.share.shareId),
-          recipient: address.value,
-          expiresAt: made.share.expiresAt,
-        },
-      });
-    }
-    if (todo === "link") return mintedLink(false);
-    if (todo === "relink") return mintedLink(true);
-    if (todo === "extend") {
-      // The link the page drew, by the id it rendered: one replaced since then is gone, not renewed.
-      const extended = await extendShare(db, userId, name, form.get("share") ?? "", now, expiresAt);
-      if (extended === null) return kept({ flash: GONE_FLASH });
-      return kept({
-        shares: relisted(shares, shareViewOf(extended)),
-        flash: { tone: "done", text: `The link share now stops working on ${dayOf(extended.expiresAt)}.` },
-      });
-    }
-    if (todo === "revoke") {
-      const shareId = form.get("share") ?? "";
-      const going = shares.find((share) => share.shareId === shareId);
-      if (going === undefined) return kept({ flash: GONE_FLASH });
-      const revoked = await revokeShares(db, userId, name, { kind: "one", shareId });
-      if (revoked === 0) return kept({ flash: GONE_FLASH });
-      return kept({
-        shares: shares.filter((share) => share.shareId !== shareId),
-        flash: {
-          tone: "done",
-          text: going.mode === "link" ? "The link share is revoked." : `The share with ${going.address} is revoked.`,
-        },
-      });
-    }
-    if (todo === "revoke-all") {
-      const revoked = await revokeShares(db, userId, name, { kind: "all" });
-      return kept({
-        shares: [],
-        flash: revoked === 0 ? GONE_FLASH : { tone: "done", text: `Every share on ${name} is revoked.` },
-      });
-    }
-    return kept({});
-  };
-
-  const sharesPost = async (
-    request: Request,
-    url: URL,
-    db: TenantDb,
-    account: AccountDb,
-    userId: string,
-    email: string,
-    live: Live,
-    rawName: string,
-    now: number,
-    lost: Refusal,
-  ): Promise<Response> => {
-    const host = deps.artifacts;
-    if (host === null || !host.sharing) return sharesPage(email, live, url, { kind: "off" });
-    const posted = await formPost(request, url);
-    const target = await shareTarget(db, account, url, userId, email, live, rawName, lost);
-    if (target instanceof Response) return target;
-    const shares = (await artifactShareList(account, userId, target.name, now)).map(shareViewOf);
-    const csrf = pageToken(request);
-    // Nothing is created, extended or revoked for a post that did not come from this page, and the
-    // refusal says nothing the page does not already draw.
-    if (!posted.trusted) {
-      const state: ShareState = { shares, flash: UNTRUSTED_FLASH, minted: null, ask: null, emailDraft: "" };
-      return sharesPage(email, live, url, { kind: "page", page: sharePageOf(host, target, state, csrf, now) }, 403);
-    }
-    const state = await shareMutation(account, host, target, shares, posted.form, now);
-    return sharesPage(email, live, url, { kind: "page", page: sharePageOf(host, target, state, csrf, now) });
-  };
-
-  // The addresses the form offers, which are the pairs the board stores rather than strings a
-  // second resolver would have to read: the fleet, every host signed in, and every live session.
-  const boardOptions = async (env: TenantEnv, userId: string, now: number): Promise<BoardOption[]> => {
-    const [hosts, live, labels] = await Promise.all([
-      listDevices(env.ACCOUNT, userId),
-      listSessions(env.DB, userId, now),
-      readLabels(env.DB, userId),
-    ]);
-    return [
-      { value: FLEET_OPTION, label: "The fleet — the first session anywhere that reads it" },
-      ...hosts.map((host) => ({
-        value: `host:${host.deviceId}`,
-        label: `${labels.hosts.get(host.host) ?? host.host} — the first session on that host`,
-      })),
-      ...live.map((session) => ({ value: `session:${session.sessionId}`, label: `${session.name} — that session` })),
-    ];
-  };
-
-  const askedAddress = (to: string, userId: string): BoardAddress | null => {
-    if (to === FLEET_OPTION) return { scope: "fleet", target: userId };
-    const colon = to.indexOf(":");
-    if (colon < 1) return null;
-    const scope = to.slice(0, colon);
-    const target = to.slice(colon + 1);
-    if (target === "") return null;
-    if (scope === "host") return { scope: "host", target };
-    return scope === "session" ? { scope: "session", target } : null;
-  };
-
-  const boardTab = async (
-    request: Request,
-    url: URL,
-    env: TenantEnv,
-    userId: string,
-    email: string,
-    live: Live,
-    now: number,
-  ): Promise<Response> => {
-    const csrf = pageToken(request);
-    const options = await boardOptions(env, userId, now);
-    const render = async (post: BoardPoster, status: number): Promise<Response> => {
-      const cursor = pageCursor(url.searchParams.get(CURSOR_PARAM) ?? "", "desc");
-      const listed = await listBoard(env.DB, userId, BOARD_PAGE, cursor, now);
-      return boardPage(email, live, url, { ...listed, post }, now, status);
-    };
-    if (request.method === "GET") {
-      const posted = readCookie(request.headers.get("cookie"), SENT_COOKIE) === BOARD_TAB.path;
-      return render({ csrf, to: FLEET_OPTION, draft: "", flash: posted ? { tone: "posted" } : null, options }, 200);
-    }
-    return postFromDashboard(request, url, env, userId, email, now, csrf, options, render);
-  };
-
-  // The dashboard's own post, which is the Labels tab's post shape pointed at the board. A browser
-  // carries no device token, so it cannot reach `POST /v2/board`; what it shares with it is the
-  // table. Every refusal re-renders with the typing still in the box and says what went wrong.
-  const postFromDashboard = async (
-    request: Request,
-    url: URL,
-    env: TenantEnv,
-    userId: string,
-    email: string,
-    now: number,
-    csrf: string,
-    options: BoardOption[],
-    render: (post: BoardPoster, status: number) => Promise<Response>,
-  ): Promise<Response> => {
-    const posted = await formPost(request, url);
-    const body = posted.form.get("body") ?? "";
-    const to = posted.form.get("to") ?? FLEET_OPTION;
-    const refuse = (text: string, status: number): Promise<Response> =>
-      render({ csrf, to, draft: body, flash: { tone: "refused", text }, options }, status);
-    if (!posted.trusted) {
-      return refuse("The form did not come from this page, so nothing was posted. Post it again from here.", 403);
-    }
-    if (body.trim() === "") return refuse("The message was empty, so nothing was posted.", 400);
-    if (new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES) {
-      return refuse(
-        `A message holds at most ${MAX_BODY_BYTES} bytes, and this one is longer. Nothing was posted.`,
-        400,
-      );
-    }
-    const asked = askedAddress(to, userId);
-    if (asked === null) return refuse("That is not an address this page offers, so nothing was posted.", 400);
-    const address = await addressFor(env, userId, asked);
-    if (address instanceof Response) {
-      return refuse("That host or session is no longer on this account, so nothing was posted.", 400);
-    }
-    await postBoardMessage(env.DB, {
-      userId,
-      messageId: crypto.randomUUID(),
-      address,
-      fromDeviceId: DASHBOARD_DEVICE,
-      fromHost: DASHBOARD_DEVICE,
-      fromName: email,
-      body,
-      createdAt: now,
-    });
-    return new Response(null, {
-      status: 303,
-      headers: {
-        location: BOARD_TAB.path,
-        "set-cookie": `${SENT_COOKIE}=${BOARD_TAB.path}; Path=/; Max-Age=30; Secure; HttpOnly; SameSite=Strict`,
-      },
-    });
-  };
-
-  const labelsTab = async (
-    request: Request,
-    db: TenantDb,
-    userId: string,
-    email: string,
-    live: Live,
-  ): Promise<Response> => {
-    const [targets, labels] = await Promise.all([labelTargets(db, userId), readLabels(db, userId)]);
-    return labelsPage(email, live, targets, labels, pageToken(request));
-  };
-
-  const saveLabels = async (
-    request: Request,
-    url: URL,
-    db: TenantDb,
-    userId: string,
-    lost: Refusal,
-  ): Promise<Response> => {
-    const posted = await formPost(request, url);
-    if (!posted.trusted) {
-      return lost(403, "Request refused", "The form did not come from this page. Reload it and try again.");
-    }
-    const labels = parseLabels(posted.form);
-    if (!labels.ok) return lost(400, "Labels refused", `${labels.error}.`);
-    await writeLabels(db, userId, labels.value);
-    return new Response(null, { status: 303, headers: { location: LABELS_TAB.path } });
-  };
 
   // What the page tells the browser about a session's transcript: which files it holds, and where
   // every window of the chosen one sits. It is listings and no reads — the browser fetches the
@@ -1679,97 +1179,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(reach, 200, { "cache-control": "no-store" });
   };
 
-  // One session the dashboard can read and talk to. The page is reached by clicking a row of the
-  // ledger or the history, and both carry sessions this account has on record, live or long over.
-  const sessionDetail = async (
-    request: Request,
-    url: URL,
-    env: TenantEnv,
-    userId: string,
-    email: string,
-    live: Live,
-    rawSessionId: string,
-    lost: Refusal,
-  ): Promise<Response> => {
-    const parsed = parseSessionId(decodeSegment(rawSessionId) ?? "");
-    if (!parsed.ok) return lost(404, "No such session", "The dashboard has no page at this address.");
-    const now = deps.now();
-    const found = await findSession(env.DB, userId, parsed.value, now);
-    if (!found) return lost(404, "No such session", `This recall holds no session ${parsed.value}.`);
-    const { session } = found;
-    const [deviceId, spent, labels, peeks] = await Promise.all([
-      liveSessionDevice(env.DB, userId, session.sessionId, now),
-      sessionSpend(env.DB, userId, [session.sessionId], null),
-      readLabels(env.DB, userId),
-      listPeeks(env.DB, userId, session.sessionId),
-    ]);
-    const spend = spent.get(session.sessionId) ?? [];
-    const csrf = pageToken(request);
-    const render = async (flash: Flash | null, draft: string, status: number): Promise<Response> => {
-      const plan = await transcriptPlan(env, userId, session.sessionId, url);
-      if (!plan.ok) return dashboardNotice(400, "File refused", `${plan.error}.`, "Back to the dashboard");
-      const view: SessionView = {
-        session,
-        deviceId,
-        spend,
-        peeks,
-        transcript: plan.value,
-        send: { csrf, draft, flash },
-      };
-      return sessionPage(email, live, view, labels, now, status);
-    };
-    if (request.method === "GET") {
-      const sent = readCookie(request.headers.get("cookie"), SENT_COOKIE) === session.sessionId;
-      return render(sent ? { tone: "sent" } : null, "", 200);
-    }
-    return sendToSession(request, url, env, userId, email, session.sessionId, deviceId, render);
-  };
-
-  // The dashboard's own send, which is the Labels tab's post shape pointed at the message bus: an
-  // origin and CSRF check, then the same publish `POST /v2/messages` makes. A browser carries no
-  // device token, so it cannot reach that endpoint; what it shares with it is the mailbox.
-  //
-  // Every refusal, the refused origin and token among them, re-renders the page with the typing
-  // still in the box and says what went wrong, since a send box that clears itself and shows
-  // nothing is indistinguishable from one that worked.
-  const sendToSession = async (
-    request: Request,
-    url: URL,
-    env: TenantEnv,
-    userId: string,
-    email: string,
-    sessionId: string,
-    deviceId: string | null,
-    render: (flash: Flash | null, draft: string, status: number) => Promise<Response>,
-  ): Promise<Response> => {
-    const posted = await formPost(request, url);
-    const body = posted.form.get("body") ?? "";
-    const refuse = (text: string, status: number): Promise<Response> => render({ tone: "refused", text }, body, status);
-    if (!posted.trusted) {
-      return refuse("The form did not come from this page, so nothing was sent. Send it again from here.", 403);
-    }
-    if (body.trim() === "") return refuse("The message was empty, so nothing was sent.", 400);
-    if (new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES) {
-      return refuse(`A message holds at most ${MAX_BODY_BYTES} bytes, and this one is longer. Nothing was sent.`, 400);
-    }
-    if (deviceId === null) {
-      return refuse("No host is running this session any more, so the bus has nowhere to deliver it.", 400);
-    }
-    if (!(await hasDevice(env.ACCOUNT, userId, deviceId))) {
-      return refuse("The host that ran this session is signed out, so the bus has nowhere to deliver it.", 400);
-    }
-    const sender: Sender = { deviceId: DASHBOARD_DEVICE, host: DASHBOARD_DEVICE, name: email };
-    const input: SendInput = { kind: "news", toDeviceId: deviceId, toSessionId: sessionId, fromSessionId: "", body };
-    await mailboxFor(env, userId).publish(input, sender, deps.now());
-    return new Response(null, {
-      status: 303,
-      headers: {
-        location: sessionPath(sessionId),
-        "set-cookie": `${SENT_COOKIE}=${sessionId}; Path=/; Max-Age=30; Secure; HttpOnly; SameSite=Strict`,
-      },
-    });
-  };
-
   const statsWindows = (now: number): StatsWindows => ({
     month: dayWindow(now, USAGE_MONTH_DAYS),
     fortnight: dayWindow(now, USAGE_CHART_DAYS),
@@ -1777,35 +1186,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     prior: dayWindow(now - USAGE_WEEK_DAYS * DAY_MS, USAGE_WEEK_DAYS),
   });
 
-  const statsTab = async (db: TenantDb, userId: string, email: string, live: Live, now: number): Promise<Response> => {
-    const [stats, labels] = await Promise.all([readStats(db, userId, statsWindows(now)), readLabels(db, userId)]);
-    return statsPage(email, live, stats, labels, now);
-  };
-
-  const insightsTab = async (db: TenantDb, userId: string, email: string, live: Live, now: number): Promise<Response> =>
-    insightsPage(email, live, await readInsights(db, userId, dayWindow(now, USAGE_CHART_DAYS), now), now);
-
   // A page link cut from an order a reader has since left behind, or one a hand edited, reads as
   // page one rather than as an error: the address still names the list it names.
   const pageCursor = (cursor: string, direction: "desc" | "asc"): Cursor =>
     decodeCursor(cursor, direction) ?? decodeCursor("", direction) ?? [Number.MAX_SAFE_INTEGER, ""];
-
-  const historyTab = async (
-    url: URL,
-    db: TenantDb,
-    userId: string,
-    email: string,
-    live: Live,
-    lost: Refusal,
-  ): Promise<Response> => {
-    const chosen = sortInForce(url, HISTORY_SORTS);
-    const input = parseHistory(url.searchParams, chosen.sort);
-    if (!input.ok) return lost(400, "Filter refused", `${input.error}.`);
-    const filter = input.value;
-    const page = await historyRows(db, userId, filter);
-    const [known, labels] = await Promise.all([sessionHistoryFilters(db, userId), readLabels(db, userId)]);
-    return historyPage(email, live, url, filter, known, page.sessions, page.nextCursor, page.cut, labels);
-  };
 
   // One page of the history: on the cursor in the order asked for, or one ranked page of matches.
   const historyRows = async (
@@ -1834,20 +1218,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         };
   };
 
-  const memoryBody = async (
-    rawName: string,
-    db: TenantDb,
-    userId: string,
-    email: string,
-    live: Live,
-    lost: Refusal,
-  ): Promise<Response> => {
-    const name = parseName(decodeSegment(rawName) ?? "");
-    const memory = name.ok ? await getMemory(db, userId, name.value) : null;
-    if (!memory) return lost(404, "No such memory", "This recall holds no memory at this address.");
-    return memoryBodyPage(email, live, memory, deps.now());
-  };
-
   // One page of the shelf's rows and the counts the chips and the heading print. No bytes are read
   // and the bucket is not listed.
   const artifactRows = async (
@@ -1869,92 +1239,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
             })),
     ]);
     return { artifacts: page.artifacts, counts, nextCursor: page.nextCursor, cut: page.cut };
-  };
-
-  // The shelf, with the third read: the live share counts for the artifacts on this page, grouped
-  // by name rather than read per row, so the read is bounded by the page and not by the account.
-  // Where sharing is off it does not run at all and every count is zero.
-  const shelfFor = async (
-    store: ArtifactReads,
-    account: AccountDb,
-    host: ArtifactSurface,
-    userId: string,
-    input: ArtifactListInput,
-    cursor: Cursor,
-    now: number,
-  ): Promise<ArtifactShelf> => {
-    const page = await artifactRows(store, userId, input, cursor);
-    const counted = !host.sharing
-      ? new Map<string, number>()
-      : await shareCountsFor(
-          account,
-          userId,
-          page.artifacts.map((record) => record.name),
-          now,
-        );
-    return {
-      artifacts: page.artifacts.map((record) => viewOf(host, record, counted.get(record.name) ?? 0)),
-      counts: page.counts,
-      nextCursor: page.nextCursor,
-      cut: page.cut,
-    };
-  };
-
-  // The artifacts this account has published, off the same listing `GET /v2/artifacts` reads and
-  // scoped by the user the Access assertion resolved to. The tab browses and nothing else:
-  // publishing and unpublishing stay with `recall publish` and `recall unpublish`.
-  const artifactsTab = async (
-    url: URL,
-    db: TenantDb,
-    account: AccountDb,
-    userId: string,
-    email: string,
-    live: Live,
-    lost: Refusal,
-  ): Promise<Response> => {
-    const host = deps.artifacts;
-    if (host === null) return artifactsPage(email, live, url, { kind: "off" });
-    const chosen = sortInForce(url, ARTIFACT_SORTS);
-    const input = parseArtifactList(url.searchParams, chosen.sort);
-    if (!input.ok) return lost(400, "Filter refused", `${input.error}.`);
-    const cursor = pageCursor(input.value.cursor, artifactCursorDirection(input.value.sort));
-    const shelf = await shelfFor(artifactReadsOf(db), account, host, userId, input.value, cursor, deps.now());
-    return artifactsPage(email, live, url, { kind: "shelf", shelf });
-  };
-
-  const memoryTab = async (
-    url: URL,
-    db: TenantDb,
-    userId: string,
-    email: string,
-    live: Live,
-    lost: Refusal,
-  ): Promise<Response> => {
-    const chosen = sortInForce(url, MEMORY_SORTS);
-    const input = parseList(url.searchParams, chosen.sort);
-    if (!input.ok) return lost(400, "Filter refused", `${input.error}.`);
-    const filter = input.value;
-    const now = deps.now();
-    const counts = await memoryCounts(db, userId, now - FRESH_WINDOW_MS);
-    const query = url.searchParams.get("q") ?? "";
-    if (query === "") {
-      const cursor = pageCursor(filter.cursor, memoryCursorDirection(filter.sort));
-      const page = await listMemories(db, userId, filter, cursor);
-      return memoriesPage(email, live, url, filter, counts, page.memories, page.nextCursor, now);
-    }
-    // The dashboard sits at no repo, so it names no scope to rank by: the tags the filter holds
-    // narrow the search and score settles the rest.
-    const asked = parseSearch({
-      query,
-      scope: filter.tags,
-      preferScope: [],
-      limit: Math.min(filter.limit, SEARCH_RESULTS),
-      minScore: DEFAULT_MIN_SCORE,
-      mode: "hybrid",
-    });
-    if (!asked.ok) return lost(400, "Search refused", `${asked.error}.`);
-    const found = await searched(db, userId, asked.value, filter.types);
-    return memorySearchPage(email, live, url, filter, counts, found.results, now);
   };
 
   // What a publish for the whole account to read is refused with when another account already
@@ -2463,14 +1747,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (body.mode === "link") {
       const shares = await artifactShareList(db, userId, name, now);
       const token = newShareToken();
-      const share = await replaceLinkShare(db, {
-        shareId: newShareId(),
-        userId,
-        name,
-        subject: await hashShareToken(token),
-        at: now,
-        expiresAt,
-      });
+      const input = { shareId: newShareId(), userId, name, subject: await hashShareToken(token), at: now, expiresAt };
+      // `replace: false` asks for the first link only, so a page drawn before another tab minted one
+      // never retires it unasked: a live link refuses the create and the owner chooses.
+      const share = body.replace === false ? await createLinkShare(db, input) : await replaceLinkShare(db, input);
+      if (share === null) return error(409, `${name} already has a live link share; replace it to mint another`);
       return json({
         share: shareViewOf(share),
         address: shareAddress(host, "link", token),
@@ -2769,7 +2050,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     // beside `files` and is the same rule the artifact hostname holds: no position where a name or
     // a file path meets a route.
     const [word, ...tail] = rest;
-    if (word === SHARES_SEGMENT) {
+    if (word === "shares") {
       if (tail.length > 1) return error(404, "not found");
       return artifactShareRoutes(request, url, account, store, host, userId, name.value, tail[0], now);
     }
@@ -3867,47 +3148,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(sent, 201);
   };
 
-  // The dashboard from the sign-in on. Who is reading was settled in the Worker, which is where
-  // the Access assertion and the invitation live; everything below reads this account's own rows.
-  const dashboard = async (request: Request, env: TenantEnv, userId: string, email: string): Promise<Response> => {
-    const url = new URL(request.url);
-    const db = env.DB;
-    const lost = (status: number, title: string, text: string): Response =>
-      dashboardNotice(status, title, text, "Back to the dashboard");
-    const { tab, segments, rawSessionId, transcript, shareName, saving } = dashboardAsk(request, url);
-    if (saving) return saveLabels(request, url, db, userId, lost);
-    // A read of the tail renders no page, so it does not pay for the tally a page carries in its
-    // header. It reads this tenant's rows for how far the file now reaches, which is what keeps it
-    // here while the prose of a named window is answered in the Worker off the archive alone.
-    if (transcript) return transcriptTail(url, env, userId, rawSessionId);
-    const now = deps.now();
-    const live = await liveTally(db, userId, now);
-    if (shareName !== null) {
-      return request.method === "POST"
-        ? sharesPost(request, url, db, env.ACCOUNT, userId, email, live, shareName, now, lost)
-        : sharesTab(request, url, db, env.ACCOUNT, userId, email, live, shareName, now, lost);
-    }
-    if (tab === null) {
-      if (segments.length === 1) {
-        return sessionDetail(request, url, env, userId, email, live, rawSessionId, lost);
-      }
-      const prefix = `${MEMORY_TAB.path}/`;
-      if (segments.length > 0 || !url.pathname.startsWith(prefix)) {
-        return lost(404, "No such page", "The dashboard has no page at this address.");
-      }
-      return memoryBody(url.pathname.slice(prefix.length), db, userId, email, live, lost);
-    }
-    if (tab.path === BOARD_TAB.path) return boardTab(request, url, env, userId, email, live, now);
-    if (tab.path === MEMORY_TAB.path) return memoryTab(url, db, userId, email, live, lost);
-    if (tab.path === ARTIFACTS_TAB.path) return artifactsTab(url, db, env.ACCOUNT, userId, email, live, lost);
-    if (tab.path === HISTORY_TAB.path) return historyTab(url, db, userId, email, live, lost);
-    if (tab.path === STATS_TAB.path) return statsTab(db, userId, email, live, now);
-    if (tab.path === INSIGHTS_TAB.path) return insightsTab(db, userId, email, live, now);
-    if (tab.path === LABELS_TAB.path) return labelsTab(request, db, userId, email, live);
-    const [listed, labels] = await Promise.all([listSessions(db, userId, now), readLabels(db, userId)]);
-    return sessionsPage(email, live, url, listed, labels, now);
-  };
-
   // The tenant half of the API, which is every collection below the device token. The Worker
   // weighed the shape of the address and proved the caller; nothing here reaches back for a
   // binding.
@@ -3949,7 +3189,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
   return {
     api,
-    dashboard,
     artifacts,
     async publishContent(account, store, caller, name, bytes) {
       const host = deps.artifacts;
@@ -4710,32 +3949,6 @@ export const createApp = (deps: Deps): App => {
           },
   });
 
-  const dashboard = async (request: Request, url: URL, env: WorkerEnv): Promise<Response> => {
-    const lost = (status: number, title: string, text: string): Response =>
-      dashboardNotice(status, title, text, "Back to the dashboard");
-    const signIn = (status: number, title: string, text: string): Response =>
-      dashboardNotice(status, title, text, "Sign in again");
-    const { saving, posting, sending, sharing, transcript, rawSessionId } = dashboardAsk(request, url);
-    if (request.method !== "GET" && !saving && !posting && !sending && !sharing) {
-      return lost(
-        405,
-        "Not allowed",
-        "The dashboard only answers a GET, the Labels and Board tabs their own POST, an artifact's share page its own POST, and a session page the message it sends.",
-      );
-    }
-    const email = await approver(request, deps.verify, signIn);
-    if (email instanceof Response) return email;
-    const userId = await invited(env.DB, email, signIn);
-    if (userId instanceof Response) return userId;
-    // The prose of one named window comes off the archive and reads no row at all, so it is
-    // answered here rather than one round trip into the object apiece. `since` asks how far the
-    // file now reaches, which is a row this tenant holds, so that one goes on to the object.
-    if (transcript && !url.searchParams.has("since")) {
-      return transcriptRecords(url, env.TRANSCRIPTS, userId, rawSessionId);
-    }
-    return tenantOf(env, userId).dashboard(request, userId, email, handed());
-  };
-
   const routeV2 = async (
     request: Request,
     url: URL,
@@ -4832,7 +4045,9 @@ export const createApp = (deps: Deps): App => {
       !sameSecret(cookie, token) ||
       (!reading && request.headers.get("origin") !== url.origin)
     ) {
-      return error(403, `the request carries no ${CSRF_HEADER} matching the dashboard's; reload the dashboard`);
+      // Its own header, so the app tells this refusal, which only a reload mends, from an operation's.
+      const text = `the request carries no ${CSRF_HEADER} matching the dashboard's; reload the dashboard`;
+      return json({ error: text }, 403, { [CSRF_HEADER]: "stale" });
     }
     const caller: Caller = { userId, deviceId: DASHBOARD_DEVICE, name: email, host: DASHBOARD_DEVICE };
     const routed = new URL(`${path}${url.search}`, url.origin);
@@ -4845,11 +4060,9 @@ export const createApp = (deps: Deps): App => {
   // cookie that token is checked against.
   const dashboardApp = async (request: Request, url: URL, env: WorkerEnv, assets: Fetcher): Promise<Response> => {
     if (request.method !== "GET") return error(405, "method not allowed");
-    const signIn = (status: number, title: string, text: string): Response =>
-      dashboardNotice(status, title, text, "Sign in again");
-    const email = await approver(request, deps.verify, signIn);
+    const email = await approver(request, deps.verify);
     if (email instanceof Response) return email;
-    const userId = await invited(env.DB, email, signIn);
+    const userId = await invited(env.DB, email, messagePage);
     if (userId instanceof Response) return userId;
     const page = await assets.fetch(new Request(`${url.origin}/index.html`));
     if (!page.ok) return page;
@@ -4913,7 +4126,7 @@ export const createApp = (deps: Deps): App => {
     const connecting = await oauth(request, url, env);
     if (connecting !== null) return connecting;
     if (url.pathname === "/device") return devicePage(request, url, env.DB);
-    if (url.pathname === TRANSCRIPT_SCRIPT_PATH) return transcriptScript();
+    if (url.pathname.startsWith(`${DASHBOARD_API_PATH}/v2/`)) return dashboardApi(request, url, env);
     const assets = deps.dashboardAssets;
     if (assets !== null && url.pathname.startsWith(`${DASHBOARD_ASSETS_PATH}/`)) {
       if (request.method !== "GET" && request.method !== "HEAD") return error(405, "method not allowed");
@@ -4921,10 +4134,6 @@ export const createApp = (deps: Deps): App => {
     }
     if (assets !== null && (url.pathname === SPA_PATH || url.pathname.startsWith(`${SPA_PATH}/`))) {
       return dashboardApp(request, url, env, assets);
-    }
-    if (url.pathname.startsWith(`${DASHBOARD_API_PATH}/v2/`)) return dashboardApi(request, url, env);
-    if (url.pathname === "/dashboard" || url.pathname.startsWith("/dashboard/")) {
-      return dashboard(request, url, env);
     }
     if (url.pathname === "/") {
       if ((request.headers.get("accept") ?? "").includes("text/html")) {

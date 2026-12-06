@@ -1,0 +1,171 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, useSearch } from "@tanstack/react-router";
+import { HISTORY_SORTS, sortKey } from "../../../src/listing";
+import { api, type Schemas, settled } from "../api";
+import { one, type Search } from "../app";
+import { ListEnd, SearchBox, SortPicker } from "../components/listing";
+import { EmptyState, Eyebrow, Loading, PageHeader, Problem, Toggles } from "../components/parts";
+import { Focus } from "../components/session-card";
+import { Badge } from "../components/ui/badge";
+import { Card } from "../components/ui/card";
+import { labelled, plural, repoAtBranch } from "../format";
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+const clock = (at: string): string => new Date(at).toISOString().slice(11, 16);
+
+const span = (ms: number): string => {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  const hours = Math.floor(minutes / 60);
+  return hours === 0 ? `${minutes}m` : `${hours}h ${String(minutes % 60).padStart(2, "0")}m`;
+};
+
+const byDay = (sessions: Schemas["PastSession"][]) => {
+  const groups: Array<{ day: string; sessions: Schemas["PastSession"][] }> = [];
+  for (const session of sessions) {
+    const day = session.lastActivityAt.slice(0, 10);
+    const open = groups.at(-1);
+    if (open?.day === day) open.sessions.push(session);
+    else groups.push({ day, sessions: [session] });
+  }
+  return groups;
+};
+
+// Only the values the account holds get a toggle, plus the one in force, so a filter never offers
+// a row that cannot exist.
+const offered = (values: string[], active: string): string[] => {
+  const present = new Set(values.filter((value) => value !== ""));
+  if (active !== "") present.add(active);
+  return [...present].sort();
+};
+
+const emptyOf = (search: Search) => {
+  if ((search.q ?? "") !== "")
+    return { headline: "No session matches this search.", hint: "Clear the search to read every session." };
+  if ((search.host ?? "") !== "" || (search.repo ?? "") !== "") {
+    return { headline: "No session matches this filter.", hint: "Clear the filter to read every host and every repo." };
+  }
+  return {
+    headline: "No session is in your history yet.",
+    hint: "A session lands here as soon as it syncs, and stays.",
+  };
+};
+
+// Every session ever synced, by UTC day, narrowed by host and repo or searched by what it was about.
+export const HistoryPage = () => {
+  const search: Search = useSearch({ strict: false });
+  const [q, host, repo, sort, cursor] = [
+    one(search.q),
+    one(search.host),
+    one(search.repo),
+    one(search.sort),
+    one(search.cursor),
+  ];
+  const page = useQuery({
+    queryKey: ["history", q, host, repo, sort, cursor],
+    queryFn: () =>
+      settled(
+        api.GET("/dashboard/api/v2/history/sessions", {
+          params: { query: { q, host, repo, cursor, sort: sortKey(HISTORY_SORTS, sort) } },
+        }),
+      ),
+  });
+  const filters = useQuery({
+    queryKey: ["history-filters"],
+    queryFn: () => settled(api.GET("/dashboard/api/v2/history/filters")),
+  });
+  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/dashboard/api/v2/labels")) });
+  const error = page.error ?? filters.error;
+  if (error) return <Problem error={error} />;
+  return (
+    <>
+      <PageHeader title="History" description="Every session that ever synced, kept for good" />
+      <div className="grid gap-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchBox
+            key={q}
+            search={search}
+            placeholder="Search what sessions were about…"
+            className="min-w-64 flex-1"
+          />
+          <SortPicker search={search} sorts={HISTORY_SORTS} />
+        </div>
+        {filters.data !== undefined && (
+          <div className="grid gap-2">
+            <Toggles
+              label="Filter by host"
+              active={host}
+              choices={[
+                { value: "", label: "All hosts" },
+                ...offered(filters.data.hosts, host).map((value) => ({
+                  value,
+                  label: labelled(labels.data?.hosts, value),
+                  tone: "s1" as const,
+                })),
+              ]}
+              to={(value) => ({ ...search, host: value, cursor: "" })}
+            />
+            <Toggles
+              label="Filter by repo"
+              active={repo}
+              choices={[
+                { value: "", label: "All repos" },
+                ...offered(filters.data.repos, repo).map((value) => ({ value, label: value, tone: "s3" as const })),
+              ]}
+              to={(value) => ({ ...search, repo: value, cursor: "" })}
+            />
+          </div>
+        )}
+        {page.data === undefined ? (
+          <Loading />
+        ) : page.data.sessions.length === 0 ? (
+          <Card>
+            <EmptyState {...emptyOf(search)} />
+          </Card>
+        ) : (
+          byDay(page.data.sessions).map((group) => (
+            <section key={group.day} className="grid gap-3">
+              <Eyebrow>
+                {WEEKDAYS[new Date(`${group.day}T00:00:00Z`).getUTCDay()]} · {group.day} ·{" "}
+                {plural(group.sessions.length, "session", "sessions")}
+              </Eyebrow>
+              <Card className="p-2">
+                <ol>
+                  {group.sessions.map((session) => (
+                    <li key={session.sessionId}>
+                      <Link
+                        to="/sessions/$sessionId"
+                        params={{ sessionId: session.sessionId }}
+                        className="grid gap-1 rounded-md px-4 py-3.5 hover:bg-muted/60 md:grid-cols-[110px_minmax(0,1fr)_auto] md:gap-5"
+                      >
+                        <span className="text-sm text-faint tabular-nums">
+                          {clock(session.startedAt)}–{clock(session.lastActivityAt)}
+                        </span>
+                        <span className="grid min-w-0 gap-0.5">
+                          <span className="flex flex-wrap items-center gap-2">
+                            {session.label}
+                            <span className="text-xs text-faint">{session.hostLabel}</span>
+                            {session.running && <Badge tone="live">running</Badge>}
+                          </span>
+                          <Focus focus={session.focus} className="line-clamp-2 text-sm text-muted-foreground" />
+                        </span>
+                        <span className="flex gap-3 text-xs text-faint md:justify-end">
+                          <span className="truncate">{repoAtBranch(session.repo, session.branch)}</span>
+                          <span>{span(Date.parse(session.lastActivityAt) - Date.parse(session.startedAt))}</span>
+                          <span>{plural(session.prompts, "prompt", "prompts")}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              </Card>
+            </section>
+          ))
+        )}
+        {page.data !== undefined && (
+          <ListEnd search={search} nextCursor={page.data.nextCursor} cut={page.data.cut} noun="sessions" />
+        )}
+      </div>
+    </>
+  );
+};

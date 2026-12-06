@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // The dashboard app's build. It is bound only once it is built, so a deployment without it serves
-// the API and the server-rendered pages and no app. The Worker runs first on every path, so Access
-// and the routes decide what is served and no file answers at an address of its own.
+// the API and no app. The Worker runs first on every path, so Access and the routes decide what is
+// served and no file answers at an address of its own.
 const DASHBOARD_BUILD = join(ROOT, "dashboard", "dist");
 
 export const readWranglerConfig = () => {

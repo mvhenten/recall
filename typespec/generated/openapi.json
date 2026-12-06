@@ -11448,6 +11448,11 @@
           "mode": {
             "type": "string",
             "enum": ["link"]
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Retire a live link to mint this one. False refuses with 409 where a live link is held.",
+            "default": true
           }
         }
       },
@@ -11655,7 +11660,8 @@
           "tags",
           "createdAt",
           "updatedAt",
-          "recallCount"
+          "recallCount",
+          "lastRecalledAt"
         ],
         "properties": {
           "memoryId": {
@@ -11693,6 +11699,18 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "lastRecalledAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a session last recalled it, or null where none ever has."
           }
         }
       },

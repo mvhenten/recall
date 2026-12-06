@@ -314,6 +314,7 @@ export const MemorySchema = z.object({
   createdAt: z.int(),
   updatedAt: z.int(),
   recallCount: z.int().min(0),
+  lastRecalledAt: z.union([z.int(), z.null()]),
 });
 
 export const SaveMemorySchema = z.object({
@@ -1067,6 +1068,7 @@ export const ArtifactSharesRevokedSchema = z.object({
 
 export const LinkShareCreateSchema = z.object({
   mode: z.literal("link"),
+  replace: z.boolean().optional(),
 });
 
 export const EmailShareCreateSchema = z.object({
