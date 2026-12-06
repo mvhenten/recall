@@ -5,6 +5,7 @@ import { useRef } from "react";
 import { toast } from "sonner";
 import { gapsInSpans } from "../../../src/transcript-plan";
 import { api, type Schemas, settled } from "../api";
+import { one } from "../app";
 import { Composer } from "../components/composer";
 import { EmptyState, Facts, Loading, Note, PageHeader, Panel, Problem } from "../components/parts";
 import { Focus, SessionState } from "../components/session-card";
@@ -86,7 +87,16 @@ const Transcript = ({ sessionId, file, running }: { sessionId: string; file: str
       ) : (
         <p className="text-xs text-faint">{state.note}</p>
       )}
-      {state.tail !== "" && <p className="text-xs text-muted-foreground">{state.tail}</p>}
+      {state.followFailed ? (
+        <Note tone="bad">
+          {state.tail}{" "}
+          <Button variant="link" size="sm" onClick={state.retry}>
+            Try again
+          </Button>
+        </Note>
+      ) : (
+        state.tail !== "" && <p className="text-xs text-muted-foreground">{state.tail}</p>
+      )}
     </div>
   );
 };
@@ -126,7 +136,7 @@ const Send = ({ session }: { session: Schemas["PastSession"] }) => {
 // holds it, and beside it what it is, what it cost and a box to send it a message.
 export const SessionPage = () => {
   const { sessionId = "" } = useParams({ strict: false });
-  const { file = MAIN } = useSearch({ strict: false });
+  const file = one(useSearch({ strict: false }).file) || MAIN;
   const read = useQuery({
     queryKey: ["session", sessionId],
     queryFn: () =>

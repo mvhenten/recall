@@ -1,14 +1,36 @@
 import createClient from "openapi-fetch";
+import { useSyncExternalStore } from "react";
 import type { components, paths } from "../../typespec/generated/paths";
 
 export type Schemas = components["schemas"];
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute("content") ?? "";
 
-// The Worker writes the token into the page it serves, and the API's browser lane wants it back on
-// every request beside the cookie set with it.
-// A lapsed Access session answers a call with a redirect to the Access login, which a fetch must
-// not follow to another origin; it is kept as an opaque redirect and read as signed out.
+// Whether the Access sign-in behind this tab has lapsed. It is set once, by the first call that
+// says so, and only a reload clears it: the reader chooses when, so nothing typed is lost to a
+// navigation the app started on its own. While it is set the app sends no writes.
+let lapsed = false;
+const watchers = new Set<() => void>();
+
+const lapse = (): void => {
+  if (lapsed) return;
+  lapsed = true;
+  for (const watcher of watchers) watcher();
+};
+
+export const useSignedOut = (): boolean =>
+  useSyncExternalStore(
+    (change) => {
+      watchers.add(change);
+      return () => watchers.delete(change);
+    },
+    () => lapsed,
+  );
+
+// The Worker writes the token into the page it serves, and the dashboard's lane of the API wants
+// it back on every request beside the cookie set with it. A lapsed Access session answers with a
+// redirect to the Access login, which the fetch must not follow to another origin; it is kept as an
+// opaque redirect instead.
 export const api = createClient<paths>({
   baseUrl: "",
   credentials: "same-origin",
@@ -25,37 +47,35 @@ export class ApiFailure extends Error {
   }
 }
 
-const problemOf = (error: unknown, response: Response): string => {
-  if (response.type === "opaqueredirect") return "Your dashboard sign-in has ended";
-  return typeof error === "object" && error !== null && "error" in error && typeof error.error === "string"
+api.use({
+  onRequest({ request }) {
+    if (lapsed && request.method !== "GET") {
+      throw new ApiFailure(401, "Your sign-in expired, so nothing was sent. Sign in again, then send it.");
+    }
+    return request;
+  },
+});
+
+const problem = (error: unknown): string | null =>
+  typeof error === "object" && error !== null && "error" in error && typeof error.error === "string"
     ? error.error
-    : `${response.status} ${response.statusText}`;
-};
+    : null;
 
-// A lapsed Access session answers with a redirect to its login, kept here as an opaque redirect;
-// a call the Worker refuses for the sign-in or the token answers 401 or 403. Each is fixed by a
-// fresh navigation, which goes back through Access and serves the page a new token, so the tab
-// reloads once per failing request: the request is held until it succeeds again, and a renewal
-// refused again shows the refusal instead of looping. Message drafts outlive the reload, kept by
-// the composer.
-const RENEWING_KEY = "recall-renewing";
-
-export const signedOut = (status: number): boolean => status === 0 || status === 401 || status === 403;
-
-const renew = (request: string): void => {
-  if (sessionStorage.getItem(RENEWING_KEY) === request) return;
-  sessionStorage.setItem(RENEWING_KEY, request);
-  window.location.reload();
-};
+// A lapse is the login redirect, a 401, or a 403 that is not the API's own refusal: Access answers
+// that one with a page of its own rather than a problem. A 403 the API explains is a refusal of
+// the operation, and is shown as that operation's error.
+const lapseOf = (response: Response, said: string | null): boolean =>
+  response.type === "opaqueredirect" || response.status === 401 || (response.status === 403 && said === null);
 
 // Every read and write goes through here: an answer the API refused is thrown with what it said,
 // so a page draws the refusal rather than a blank.
 export const settled = async <D>(sent: Promise<{ data?: D; error?: unknown; response: Response }>): Promise<D> => {
   const { data, error, response } = await sent;
-  if (!response.ok) {
-    if (signedOut(response.status)) renew(response.url);
-    throw new ApiFailure(response.status, problemOf(error, response));
+  if (response.ok) return data as D;
+  const said = problem(error);
+  if (lapseOf(response, said)) {
+    lapse();
+    throw new ApiFailure(401, "Your sign-in expired.");
   }
-  if (sessionStorage.getItem(RENEWING_KEY) === response.url) sessionStorage.removeItem(RENEWING_KEY);
-  return data as D;
+  throw new ApiFailure(response.status, said ?? `${response.status} ${response.statusText}`);
 };

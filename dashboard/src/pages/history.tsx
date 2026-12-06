@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { HISTORY_SORTS, sortKey } from "../../../src/listing";
 import { api, type Schemas, settled } from "../api";
-import type { Search } from "../app";
+import { one, type Search } from "../app";
 import { ListEnd, SearchBox, SortPicker } from "../components/listing";
 import { EmptyState, Eyebrow, Loading, PageHeader, Problem, Toggles } from "../components/parts";
 import { Focus } from "../components/session-card";
@@ -54,7 +54,13 @@ const emptyOf = (search: Search) => {
 // Every session ever synced, by UTC day, narrowed by host and repo or searched by what it was about.
 export const HistoryPage = () => {
   const search: Search = useSearch({ strict: false });
-  const { q = "", host = "", repo = "", sort = "", cursor = "" } = search;
+  const [q, host, repo, sort, cursor] = [
+    one(search.q),
+    one(search.host),
+    one(search.repo),
+    one(search.sort),
+    one(search.cursor),
+  ];
   const page = useQuery({
     queryKey: ["history", q, host, repo, sort, cursor],
     queryFn: () =>

@@ -2,7 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import type { ListingSort } from "../../../src/listing";
-import type { Search } from "../app";
+import { one, type Search } from "../app";
 import { cn } from "../lib";
 import { fieldClass, NativeSelect } from "./ui/input";
 
@@ -20,14 +20,18 @@ export const SearchBox = ({
   fields?: Array<{ param: string; placeholder: string; icon: ReactNode }>;
 }) => {
   const navigate = useNavigate();
-  const [typed, setTyped] = useState<Search>(() => ({
-    q: search.q ?? "",
-    ...Object.fromEntries(fields.map((field) => [field.param, search[field.param] ?? ""])),
-  }));
-  // One submit writes every field the form holds, so Enter in any of them sends them all.
+  const shown = (): Search => ({
+    q: one(search.q),
+    ...Object.fromEntries(fields.map((field) => [field.param, one(search[field.param])])),
+  });
+  const [typed, setTyped] = useState<Search>(shown);
+  // One submit writes every field the form holds, so Enter in any of them sends them all. A field
+  // the reader left as it was keeps every value the address gave it, such as a repeated tag.
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void navigate({ to: ".", search: { ...search, ...typed, cursor: "" } });
+    const was = shown();
+    const changed = Object.fromEntries(Object.entries(typed).filter(([param, value]) => value !== was[param]));
+    void navigate({ to: ".", search: { ...search, ...changed, cursor: "" } });
   };
   return (
     <form onSubmit={submit} className={cn("flex flex-wrap gap-2", className)}>
@@ -35,7 +39,7 @@ export const SearchBox = ({
         <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-faint" />
         <input
           type="search"
-          value={typed.q ?? ""}
+          value={one(typed.q)}
           placeholder={placeholder}
           aria-label={placeholder}
           onChange={(event) => setTyped({ ...typed, q: event.target.value })}
@@ -48,7 +52,7 @@ export const SearchBox = ({
             {field.icon}
           </span>
           <input
-            value={typed[field.param] ?? ""}
+            value={one(typed[field.param])}
             placeholder={field.placeholder}
             aria-label={field.placeholder}
             onChange={(event) => setTyped({ ...typed, [field.param]: event.target.value })}

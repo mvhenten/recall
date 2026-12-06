@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useParams, useSearch } from "@tanstack/react-router";
+import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { ArrowLeftIcon, TagIcon } from "lucide-react";
 import { MEMORY_SORTS, sortKey } from "../../../src/listing";
 import { api, type Schemas, settled } from "../api";
-import type { Search } from "../app";
+import { all, one, type Search } from "../app";
 import { ListEnd, SearchBox, SortPicker } from "../components/listing";
 import { EmptyState, Eyebrow, Loading, PageHeader, Problem, Toggles } from "../components/parts";
 import { Badge } from "../components/ui/badge";
@@ -23,24 +23,23 @@ const TYPE_TONE: Record<MemoryType, Tone> = {
   Reference: "t-reference",
 };
 
-// What a Memory address asks for, read off the address itself. The page has always taken repeated
+// What a Memory address asks for, read off the router's search, which keeps every value of a
+// repeated parameter, so a link the page writes carries the same list forward. The page has always taken repeated
 // `tag` and `type` values, lowercase type names, `since` in epoch milliseconds and a `limit`, so a
 // link made then still names the same list: each is translated here into what `/v2` takes.
-const memoryAsk = (searchStr: string) => {
-  const params = new URLSearchParams(searchStr);
-  const given = (name: string): string[] => params.getAll(name).filter((value) => value !== "");
-  const since = params.get("since") ?? "";
-  const limit = Number(params.get("limit") ?? "");
+const memoryAsk = (search: Search) => {
+  const since = one(search.since);
+  const limit = Number(one(search.limit));
   return {
-    q: params.get("q") ?? "",
-    tags: [...given("tag"), ...given("tags")],
-    types: given("type")
+    q: one(search.q),
+    tags: [...all(search.tag), ...all(search.tags)],
+    types: all(search.type)
       .map((value) => TYPES.find((one) => one.toLowerCase() === value.toLowerCase()))
       .filter((one): one is MemoryType => one !== undefined),
     since: /^\d+$/.test(since) ? new Date(Number(since)).toISOString() : since === "" ? undefined : since,
     limit: Number.isInteger(limit) && limit >= 1 && limit <= 100 ? limit : undefined,
-    sort: params.get("sort") ?? "",
-    cursor: params.get("cursor") ?? "",
+    sort: one(search.sort),
+    cursor: one(search.cursor),
   };
 };
 
@@ -99,7 +98,7 @@ const Detail = ({ name }: { name: string }) => {
 export const MemoryPage = () => {
   const search: Search = useSearch({ strict: false });
   const { memoryName } = useParams({ strict: false });
-  const ask = memoryAsk(useLocation().searchStr);
+  const ask = memoryAsk(search);
   const { q, tags, types, since, limit, sort, cursor } = ask;
   const tag = tags[0] ?? "";
   const type = types.length === 1 ? (types[0] ?? "") : "";
@@ -161,7 +160,7 @@ export const MemoryPage = () => {
           <div className="flex flex-wrap gap-2">
             <SearchBox
               key={`${q} ${tag}`}
-              search={{ ...search, tag }}
+              search={search}
               placeholder="Search memories…"
               className="flex-1"
               fields={[{ param: "tag", placeholder: "tag", icon: <TagIcon /> }]}

@@ -3,7 +3,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { ArrowLeftIcon, CopyIcon, LinkIcon, MailIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
-import { ApiFailure, api, type Schemas, settled } from "../api";
+import { ApiFailure, api, type Schemas, settled, useSignedOut } from "../api";
 import { EmptyState, Eyebrow, Loading, Note, PageHeader, Panel, Problem } from "../components/parts";
 import { useMe } from "../components/shell";
 import { Badge } from "../components/ui/badge";
@@ -48,6 +48,7 @@ const who = (share: Share): string => (share.mode === "link" ? "Anyone with the 
 // retires it unasked; replacing one is a second, explicit step.
 const Manage = ({ name, held, sharing }: { name: string; held: Schemas["ArtifactShares"]; sharing: boolean }) => {
   const client = useQueryClient();
+  const lapsed = useSignedOut();
   const [minted, setMinted] = useState<Minted | null>(null);
   const [email, setEmail] = useState("");
   const [asking, setAsking] = useState<"relink" | "all" | null>(null);
@@ -101,8 +102,11 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
           params: { path: { name, shareId: one.shareId } },
         }),
       ),
-    onSuccess: (_, one) =>
-      refresh(one.mode === "link" ? "The link share is revoked." : `The share with ${one.address} is revoked.`),
+    onSuccess: (_, one) => {
+      // The address shown once goes with the share it opened.
+      if (minted?.shareId === one.shareId) setMinted(null);
+      return refresh(one.mode === "link" ? "The link share is revoked." : `The share with ${one.address} is revoked.`);
+    },
     onError: refused,
   });
   const revokeAll = useMutation({
@@ -166,14 +170,19 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
                         : `opened ${plural(one.uses, "time", "times")}, last ${age(one.lastUsedAt, now)} ago`}
                     </span>
                   </span>
-                  <Button variant="ghost" size="sm" onClick={() => extend.mutate(one)} disabled={extend.isPending}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => extend.mutate(one)}
+                    disabled={lapsed || extend.isPending}
+                  >
                     Extend
                   </Button>
                   <Button
                     variant="destructive"
                     size="sm"
                     onClick={() => revoke.mutate(one)}
-                    disabled={revoke.isPending}
+                    disabled={lapsed || revoke.isPending}
                   >
                     Revoke
                   </Button>
@@ -188,7 +197,12 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
               <span className="text-sm text-muted-foreground">
                 Revoke {plural(held.shares.length, "share", "shares")}?
               </span>
-              <Button variant="destructive" size="sm" onClick={() => revokeAll.mutate()} disabled={revokeAll.isPending}>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => revokeAll.mutate()}
+                disabled={lapsed || revokeAll.isPending}
+              >
                 Revoke them
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setAsking(null)}>
@@ -210,7 +224,7 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
                 >
                   <span className="flex-1 truncate">{invite.address}</span>
                   <span className="text-xs text-faint">until {day(invite.expiresAt)}</span>
-                  <Button variant="ghost" size="sm" onClick={() => uninvite.mutate(invite.address)}>
+                  <Button variant="ghost" size="sm" onClick={() => uninvite.mutate(invite.address)} disabled={lapsed}>
                     Remove
                   </Button>
                 </li>
@@ -226,7 +240,7 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
               <Button
                 className="justify-self-start"
                 onClick={() => share.mutate({ mode: "link", replace: false })}
-                disabled={share.isPending}
+                disabled={lapsed || share.isPending}
               >
                 <LinkIcon />
                 Create a link
@@ -235,7 +249,10 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
               <div className="grid gap-3">
                 <Note tone="warn">A new link retires the one in use: whoever holds the old address loses it.</Note>
                 <div className="flex gap-2">
-                  <Button onClick={() => share.mutate({ mode: "link", replace: true })} disabled={share.isPending}>
+                  <Button
+                    onClick={() => share.mutate({ mode: "link", replace: true })}
+                    disabled={lapsed || share.isPending}
+                  >
                     Replace the link
                   </Button>
                   <Button variant="ghost" onClick={() => setAsking(null)}>
@@ -260,7 +277,7 @@ const Manage = ({ name, held, sharing }: { name: string; held: Schemas["Artifact
                 aria-label="Email address"
                 onChange={(event) => setEmail(event.target.value)}
               />
-              <Button type="submit" disabled={share.isPending}>
+              <Button type="submit" disabled={lapsed || share.isPending}>
                 Share
               </Button>
             </form>
@@ -327,7 +344,7 @@ export const SharesPage = () => {
       ) : listed.data === undefined ? (
         <Loading />
       ) : (
-        <Manage key={name} name={name} held={listed.data} sharing={me.data?.sharing === true} />
+        <Manage key={name} name={name} held={listed.data} sharing={me?.sharing === true} />
       )}
     </>
   );

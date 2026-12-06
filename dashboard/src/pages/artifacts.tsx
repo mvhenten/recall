@@ -3,7 +3,7 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { ExternalLinkIcon, Share2Icon } from "lucide-react";
 import { ARTIFACT_SORTS, sortKey } from "../../../src/listing";
 import { api, type Schemas, settled } from "../api";
-import type { Search } from "../app";
+import { one, type Search } from "../app";
 import { ListEnd, SearchBox, SortPicker } from "../components/listing";
 import { EmptyState, Loading, PageHeader, Problem, Toggles } from "../components/parts";
 import { useMe } from "../components/shell";
@@ -30,11 +30,11 @@ const emptyOf = (q: string, type: string) => {
 // so each opens in a tab of its own; its shares are managed here.
 export const ArtifactsPage = () => {
   const search: Search = useSearch({ strict: false });
-  const { q = "", type = "", sort = "", cursor = "" } = search;
+  const [q, type, sort, cursor] = [one(search.q), one(search.type), one(search.sort), one(search.cursor)];
   const me = useMe();
   const listed = useQuery({
     queryKey: ["artifacts", q, type, sort, cursor],
-    enabled: me.data?.artifacts === true,
+    enabled: me?.artifacts === true,
     queryFn: () =>
       settled(
         api.GET("/dashboard/api/v2/artifacts", {
@@ -49,8 +49,8 @@ export const ArtifactsPage = () => {
         }),
       ),
   });
-  if (me.error ?? listed.error) return <Problem error={me.error ?? listed.error} />;
-  if (me.data?.artifacts === false) {
+  if (listed.error) return <Problem error={listed.error} />;
+  if (me?.artifacts === false) {
     return (
       <>
         <PageHeader title="Artifacts" />
@@ -66,7 +66,7 @@ export const ArtifactsPage = () => {
   if (listed.data === undefined) return <Loading />;
   const { artifacts, total, byType, nextCursor, cut } = listed.data;
   const now = Date.now();
-  const sharing = me.data?.sharing === true;
+  const sharing = me?.sharing === true;
   return (
     <>
       <PageHeader

@@ -3,6 +3,7 @@ import { Link, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, type Schemas, settled } from "../api";
+import { one } from "../app";
 import { Composer } from "../components/composer";
 import { EmptyState, Loading, PageHeader, Panel, Problem } from "../components/parts";
 import { Badge } from "../components/ui/badge";
@@ -29,7 +30,7 @@ const SCOPE_TONE = { fleet: "t-reference", host: "s1", session: "s3" } as const;
 // the addresses the account holds — the fleet, each host signed in and each live session — so it
 // hands over an address and never a string to resolve.
 export const BoardPage = () => {
-  const { cursor = "" } = useSearch({ strict: false });
+  const cursor = one(useSearch({ strict: false }).cursor);
   const client = useQueryClient();
   const [to, setTo] = useState(FLEET);
   const board = useQuery({

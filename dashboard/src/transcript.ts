@@ -72,8 +72,10 @@ export interface Transcript {
   turns: HeldTurn[];
   note: string;
   tail: string;
-  /// What the last read that failed said, and nothing while every read is answering.
+  /// What the last read of the file that failed said, and nothing while every read is answering.
   failure: string;
+  /// Whether following the file stopped on a read that failed.
+  followFailed: boolean;
   through: boolean;
   loadEarlier: () => Promise<void>;
   retry: () => void;
@@ -89,8 +91,12 @@ export const useTranscript = (
   running: boolean,
   box: React.RefObject<HTMLElement | null>,
 ): Transcript => {
+  // One snapshot of the file per open transcript: it is read once and never refetched, so the walk
+  // back starts from one fixed end, and the follow owns every record added after it.
   const manifest = useQuery({
     queryKey: ["manifest", sessionId, file],
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
     queryFn: ({ signal }) =>
       settled(
         api.GET("/dashboard/api/v2/sessions/{sessionId}/manifest", {
@@ -172,7 +178,7 @@ export const useTranscript = (
   // foot.
   const spans = manifest.data?.spans;
   useEffect(() => {
-    if (spans === undefined) return;
+    if (spans === undefined || walk.current.started) return;
     const listed = listedSpans(spans);
     const last = listed.spans.at(-1);
     const end = last === undefined ? 0 : last.from + last.held;
@@ -269,6 +275,7 @@ export const useTranscript = (
     note,
     tail,
     failure,
+    followFailed: follow.error !== null,
     through,
     loadEarlier,
     retry,

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { ApiFailure, signedOut } from "../api";
+import { useSignedOut } from "../api";
 import { cn, type Tone } from "../lib";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -46,8 +46,7 @@ export const Note = ({ children, tone = "faint" }: { children: ReactNode; tone?:
 // What a page draws in place of what it could not read. A lapsed sign-in is fixed by a reload,
 // since only a fresh navigation goes back through Access.
 export const Problem = ({ error }: { error: unknown }) => {
-  const failure = error instanceof ApiFailure ? error : null;
-  const lapsed = failure !== null && signedOut(failure.status);
+  const lapsed = useSignedOut();
   return (
     <Card role="alert" className="max-w-2xl">
       <CardContent className="pt-6">

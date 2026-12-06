@@ -1,9 +1,13 @@
 import { SendHorizonalIcon } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from "react";
+import { useSignedOut } from "../api";
 import { EmojiField } from "../emoji";
 import { cn } from "../lib";
 import { Button } from "./ui/button";
 import { fieldClass } from "./ui/input";
+
+// The last message each box sent, for ↑ to bring back while the tab is open.
+const lastSent = new Map<string, string>();
 
 // A message box the way a chat app has one: ⌘Enter sends, ":" offers emoji, and ↑ in an empty box
 // brings back the last message sent from it, to change and send again. Nothing recall sends can be
@@ -27,16 +31,10 @@ export const Composer = ({
   children?: ReactNode;
   memory: string;
 }) => {
-  // The draft outlives a reload, which a lapsed sign-in forces, and a page left and come back to.
-  const draftKey = `${memory}-draft`;
-  const [body, setBody] = useState(() => sessionStorage.getItem(draftKey) ?? "");
-  const write = (next: string) => {
-    setBody(next);
-    if (next === "") sessionStorage.removeItem(draftKey);
-    else sessionStorage.setItem(draftKey, next);
-  };
+  const [body, setBody] = useState("");
+  const lapsed = useSignedOut();
   const tooLong = new TextEncoder().encode(body).byteLength > limit;
-  const ready = body.trim() !== "" && !tooLong && !busy && !disabled;
+  const ready = body.trim() !== "" && !tooLong && !busy && !disabled && !lapsed;
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!ready) return;
@@ -47,13 +45,9 @@ export const Composer = ({
       () => false,
     );
     if (!sent) return;
-    sessionStorage.setItem(memory, sending);
+    lastSent.set(memory, sending);
     // The reader may have typed on while it was in flight; only the text that was sent is cleared.
-    setBody((now) => {
-      if (now !== sending) return now;
-      sessionStorage.removeItem(draftKey);
-      return "";
-    });
+    setBody((now) => (now === sending ? "" : now));
   };
   const key = (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -62,10 +56,10 @@ export const Composer = ({
       return;
     }
     if (event.key === "ArrowUp" && body === "") {
-      const last = sessionStorage.getItem(memory);
-      if (last !== null) {
+      const last = lastSent.get(memory);
+      if (last !== undefined) {
         event.preventDefault();
-        write(last);
+        setBody(last);
       }
     }
   };
@@ -75,7 +69,7 @@ export const Composer = ({
       <EmojiField
         multiline
         value={body}
-        onValue={write}
+        onValue={setBody}
         onKeyDown={key}
         rows={4}
         disabled={disabled}

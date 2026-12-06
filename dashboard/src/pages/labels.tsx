@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
-import { api, type Schemas, settled } from "../api";
+import { api, type Schemas, settled, useSignedOut } from "../api";
 import { EmptyState, Loading, PageHeader, Panel, Problem } from "../components/parts";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -39,6 +39,7 @@ const Fields = ({
 const LabelsForm = ({ saved }: { saved: Book }) => {
   const client = useQueryClient();
   const [book, setBook] = useState<Book>(saved);
+  const lapsed = useSignedOut();
   const save = useMutation({
     mutationFn: () => settled(api.PUT("/dashboard/api/v2/labels", { body: book })),
     onSuccess: () => {
@@ -72,7 +73,7 @@ const LabelsForm = ({ saved }: { saved: Book }) => {
           <Fields kind="accounts" book={book} edit={edit} />
         )}
       </Panel>
-      <Button type="submit" className="justify-self-start" disabled={save.isPending}>
+      <Button type="submit" className="justify-self-start" disabled={lapsed || save.isPending}>
         Save names
       </Button>
     </form>

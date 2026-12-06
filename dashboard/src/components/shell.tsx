@@ -11,14 +11,15 @@ import {
   SearchIcon,
   SunIcon,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { api, type Schemas, settled } from "../api";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
 import { cn } from "../lib";
 import { PAGES } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
 import { CommandMenu } from "./command-menu";
 import { Logo } from "./logo";
+import { Problem } from "./parts";
 import { Shortcuts } from "./shortcuts";
 import { Dot } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -31,7 +32,24 @@ const COLLAPSED_KEY = "recall-sidebar-collapsed";
 
 const mod = (event: KeyboardEvent): boolean => event.metaKey || event.ctrlKey;
 
-export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => settled(api.GET("/dashboard/api/v2/me")) });
+// Who is signed in, what this deployment publishes, and the line on now. The shell is the one
+// observer: it reads /me on load and again on each page opened, and hands the answer down, so no
+// page starts a read of its own.
+const MeContext = createContext<Schemas["Me"] | undefined>(undefined);
+
+export const useMe = (): Schemas["Me"] | undefined => useContext(MeContext);
+
+const SignedOutBanner = () => (
+  <div
+    role="alert"
+    className="tint sticky top-0 z-40 flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 text-sm [--c:var(--warn)]"
+  >
+    Your sign-in expired. Nothing you have typed is lost; sending waits until you sign in again.
+    <Button size="sm" onClick={() => window.location.reload()}>
+      Sign in again
+    </Button>
+  </div>
+);
 
 const THEMES: Array<{ choice: ThemeChoice; label: string; icon: typeof SunIcon }> = [
   { choice: "system", label: "System", icon: MonitorIcon },
@@ -87,7 +105,7 @@ const Nav = ({ collapsed, onGo }: { collapsed: boolean; onGo?: () => void }) => 
   const me = useMe();
   return (
     <nav aria-label="Dashboard" className="grid gap-1">
-      {PAGES.filter((page) => page.to !== "/artifacts" || me.data?.artifacts !== false).map((page) => (
+      {PAGES.filter((page) => page.to !== "/artifacts" || me?.artifacts !== false).map((page) => (
         <Tooltip key={page.to} label={page.label} disabled={!collapsed}>
           <Link
             to={page.to}
@@ -171,7 +189,11 @@ const SidebarFoot = ({
 // The app's frame: a sidebar that collapses to icons and remembers it, a quick switcher on ⌘K,
 // the shortcuts on ⌘/, and on a phone a top bar opening the same navigation as a sheet.
 export const Shell = () => {
-  const me = useMe();
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/me", { signal })),
+  });
+  const lapsed = useSignedOut();
   // The line on now is read again on every page opened, as every page used to draw it, and never on
   // a timer: one query, read again when the address changes.
   const { pathname } = useLocation();
@@ -212,70 +234,73 @@ export const Shell = () => {
     return () => window.removeEventListener("keydown", key);
   }, []);
   return (
-    <TooltipProvider delayDuration={300}>
-      <div className="flex min-h-screen">
-        <aside
-          className={cn(
-            "sticky top-0 hidden h-screen shrink-0 flex-col gap-6 px-3 py-5 transition-[width] duration-200 md:flex",
-            collapsed ? "w-[76px]" : "w-[248px]",
-          )}
-        >
-          <div className={cn("flex items-center", collapsed ? "flex-col gap-2" : "justify-between")}>
-            <Brand collapsed={collapsed} />
-            <Tooltip label={collapsed ? "Expand · ⌘B" : "Collapse · ⌘B"} side="right">
+    <MeContext value={me.data}>
+      <TooltipProvider delayDuration={300}>
+        <div className="flex min-h-screen">
+          <aside
+            className={cn(
+              "sticky top-0 hidden h-screen shrink-0 flex-col gap-6 px-3 py-5 transition-[width] duration-200 md:flex",
+              collapsed ? "w-[76px]" : "w-[248px]",
+            )}
+          >
+            <div className={cn("flex items-center", collapsed ? "flex-col gap-2" : "justify-between")}>
+              <Brand collapsed={collapsed} />
+              <Tooltip label={collapsed ? "Expand · ⌘B" : "Collapse · ⌘B"} side="right">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => collapse(!collapsed)}
+                  aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+                >
+                  {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+                </Button>
+              </Tooltip>
+            </div>
+            <Nav collapsed={collapsed} />
+            <SidebarFoot
+              collapsed={collapsed}
+              onSearch={() => setSwitching(true)}
+              onKeys={() => setKeys(true)}
+              me={me.data}
+            />
+          </aside>
+          <div className="min-w-0 flex-1">
+            <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md md:hidden">
+              <Button variant="ghost" size="icon" onClick={() => setPhoneNav(true)} aria-label="Open the navigation">
+                <MenuIcon />
+              </Button>
+              <Brand collapsed={false} />
               <Button
                 variant="ghost"
-                size="icon-sm"
-                onClick={() => collapse(!collapsed)}
-                aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+                size="icon"
+                className="ml-auto"
+                onClick={() => setSwitching(true)}
+                aria-label="Jump to"
               >
-                {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+                <SearchIcon />
               </Button>
-            </Tooltip>
+            </header>
+            {lapsed && <SignedOutBanner />}
+            <main className="mx-auto max-w-[1440px] px-4 pt-5 pb-24 md:px-10 md:pt-9">
+              {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
+            </main>
           </div>
-          <Nav collapsed={collapsed} />
-          <SidebarFoot
-            collapsed={collapsed}
-            onSearch={() => setSwitching(true)}
-            onKeys={() => setKeys(true)}
-            me={me.data}
-          />
-        </aside>
-        <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md md:hidden">
-            <Button variant="ghost" size="icon" onClick={() => setPhoneNav(true)} aria-label="Open the navigation">
-              <MenuIcon />
-            </Button>
-            <Brand collapsed={false} />
-            <Button
-              variant="ghost"
-              size="icon"
-              className="ml-auto"
-              onClick={() => setSwitching(true)}
-              aria-label="Jump to"
-            >
-              <SearchIcon />
-            </Button>
-          </header>
-          <main className="mx-auto max-w-[1440px] px-4 pt-5 pb-24 md:px-10 md:pt-9">
-            <Outlet />
-          </main>
         </div>
-      </div>
-      <Sheet open={phoneNav} onOpenChange={setPhoneNav}>
-        <SheetContent title={<Brand collapsed={false} />} side="left" className="gap-6">
-          <Nav collapsed={false} onGo={() => setPhoneNav(false)} />
-          <SidebarFoot
-            collapsed={false}
-            onSearch={() => setSwitching(true)}
-            onKeys={() => setKeys(true)}
-            me={me.data}
-          />
-        </SheetContent>
-      </Sheet>
-      <CommandMenu open={switching} onOpenChange={setSwitching} artifacts={me.data?.artifacts ?? false} />
-      <Shortcuts open={keys} onOpenChange={setKeys} />
-      <Toaster />
-    </TooltipProvider>
+        <Sheet open={phoneNav} onOpenChange={setPhoneNav}>
+          <SheetContent title={<Brand collapsed={false} />} side="left" className="gap-6">
+            <Nav collapsed={false} onGo={() => setPhoneNav(false)} />
+            <SidebarFoot
+              collapsed={false}
+              onSearch={() => setSwitching(true)}
+              onKeys={() => setKeys(true)}
+              me={me.data}
+            />
+          </SheetContent>
+        </Sheet>
+        <CommandMenu open={switching} onOpenChange={setSwitching} artifacts={me.data?.artifacts ?? false} />
+        <Shortcuts open={keys} onOpenChange={setKeys} />
+        <Toaster />
+      </TooltipProvider>
+    </MeContext>
   );
 };
