@@ -159,7 +159,7 @@ export const Donut = ({
   label: string;
   format: (value: number) => string;
 }) => (
-  <div role="img" aria-label={label} className="relative mx-auto size-44">
+  <div role="img" aria-label={label} className="relative size-44">
     <ResponsiveContainer>
       <PieChart>
         <Tooltip {...tip} formatter={(value) => format(Number(value))} />

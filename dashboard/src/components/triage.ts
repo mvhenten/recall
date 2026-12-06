@@ -21,7 +21,9 @@ export const triageKey = (event: KeyboardEvent) => {
   const target = event.target;
   if (target instanceof HTMLElement) {
     if (target.isContentEditable || target.closest('textarea, select, [role="dialog"], [role="menu"]')) return;
-    if (target instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(target.type)) return;
+    if (target instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(target.type)) {
+      return event.key === "Escape" && target.hasAttribute("data-triage-escape") ? "Escape" : undefined;
+    }
     if (
       event.key === "Enter" &&
       target.closest("button, a[href], input, summary") &&

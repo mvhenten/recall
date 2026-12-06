@@ -78,7 +78,7 @@ const Detail = ({ name }: { name: string }) => {
       <p className="text-lg font-light text-muted-foreground">
         <EmojiText text={memory.description} />
       </p>
-      <div className="leading-relaxed whitespace-pre-wrap wrap-anywhere">
+      <div className="max-w-[75ch] leading-relaxed whitespace-pre-wrap wrap-anywhere">
         <EmojiText text={memory.body} />
       </div>
       <p className="text-xs text-faint">
@@ -232,7 +232,7 @@ export const MemoryPage = () => {
         </div>
         <Card className={cn("p-7 sm:p-10 lg:sticky lg:top-9", memoryName === undefined && "max-lg:hidden")}>
           {memoryName === undefined ? (
-            <div className="grid gap-2 py-10 text-center">
+            <div className="grid gap-2 py-10">
               <Eyebrow>Memory</Eyebrow>
               <p className="text-muted-foreground">Pick a memory to read it.</p>
             </div>
