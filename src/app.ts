@@ -2531,6 +2531,32 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
         return routed("GET", `/v2/inbox?${query}`);
       }
+      if (call.name.startsWith("recall_work_")) {
+        const { session_id: sessionId, ...input } = args.value;
+        switch (call.name) {
+          case "recall_work_columns":
+            if (sessionId !== undefined && typeof sessionId !== "string") return refused("session_id must be a string");
+            return routed("GET", "/v2/work/columns");
+          case "recall_work_column_create":
+            return routed("POST", "/v2/work/columns", { ...input, sessionId });
+          case "recall_work_columns_reorder":
+            return routed("PUT", "/v2/work/columns/order", { ...input, sessionId });
+          case "recall_work_column_rename":
+          case "recall_work_column_hide": {
+            const { columnId, ...body } = input;
+            const id = ItemPlacementSchema.shape.columnId.safeParse(columnId);
+            if (!id.success) return refused("columnId must be a column id");
+            const field = call.name === "recall_work_column_rename" ? "name" : "hidden";
+            return routed("PUT", `/v2/work/columns/${encodeURIComponent(id.data)}/${field}`, { ...body, sessionId });
+          }
+          case "recall_work_place": {
+            const { itemId, ...body } = input;
+            const id = TaskCreateSchema.shape.parentItemId.safeParse(itemId);
+            if (!id.success) return refused("itemId must be an item id");
+            return routed("PUT", `/v2/work/items/${encodeURIComponent(id.data)}/column`, { ...body, sessionId });
+          }
+        }
+      }
       if (call.name === "recall_search") {
         const input = parseSearchArgs(args.value);
         if (!input.ok) return refused(input.error);

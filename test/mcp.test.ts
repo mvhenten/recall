@@ -192,6 +192,12 @@ describe("the connector handshake", () => {
       "recall_unshare",
       "recall_usage",
       "recall_versions",
+      "recall_work_column_create",
+      "recall_work_column_hide",
+      "recall_work_column_rename",
+      "recall_work_columns",
+      "recall_work_columns_reorder",
+      "recall_work_place",
     ]);
     expect(tools.every((tool) => tool.inputSchema !== undefined)).toBe(true);
   });

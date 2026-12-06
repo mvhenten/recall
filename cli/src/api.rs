@@ -516,6 +516,88 @@ pub struct InboxThreadQuery {
     pub id: u64,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkColumnsQuery {
+    /// Your session ID.
+    #[serde(rename = "session_id")]
+    _session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum ColumnHolds {
+    Open,
+    Done,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ColumnCreate {
+    /// The column's name.
+    #[schemars(length(min = 1, max = 40))]
+    name: String,
+    /// The class of items the column holds.
+    holds: ColumnHolds,
+    /// Insert after this column ID. Omit to insert first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    after: Option<String>,
+    /// Your session ID. Omit it for Driver actions.
+    #[serde(rename(serialize = "sessionId"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColumnRename {
+    /// The board column's ID.
+    #[serde(skip_serializing)]
+    column_id: String,
+    /// The column's name.
+    #[schemars(length(min = 1, max = 40))]
+    name: String,
+    /// Your session ID. Omit it for Driver actions.
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColumnOrder {
+    /// Every column ID exactly once, including hidden columns, in the new order.
+    column_ids: Vec<String>,
+    /// Your session ID. Omit it for Driver actions.
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColumnVisibility {
+    /// The board column's ID.
+    #[serde(skip_serializing)]
+    column_id: String,
+    /// True to hide the column, false to show it.
+    hidden: bool,
+    /// Your session ID. Omit it for Driver actions.
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ItemPlacement {
+    /// The item's ID.
+    #[serde(skip_serializing)]
+    item_id: String,
+    /// The board column's ID.
+    column_id: String,
+    /// The item's current version.
+    item_version: i64,
+    /// Your session ID. Omit it for Driver actions.
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
 fn inbox_link<'de, D: Deserializer<'de>>(read: D) -> Result<Option<String>, D::Error> {
     String::deserialize(read).map(Some)
 }
@@ -1517,6 +1599,46 @@ impl DeviceLogin {
 }
 
 impl Client {
+    pub fn list_board_columns(&self) -> Result<serde_json::Value> {
+        let response = self.authed(self.agent.get(self.url("/v2/work/columns"))).call()?;
+        Ok(check(response, "listing board columns")?.body_mut().read_json()?)
+    }
+
+    pub fn create_board_column(&self, input: &ColumnCreate) -> Result<serde_json::Value> {
+        let request = self.agent.post(self.url("/v2/work/columns"));
+        self.write_work(request, input, "creating a board column")
+    }
+
+    pub fn rename_board_column(&self, input: &ColumnRename) -> Result<serde_json::Value> {
+        let path = format!("/v2/work/columns/{}/name", encode(&input.column_id));
+        self.write_work(self.agent.put(self.url(&path)), input, "renaming a board column")
+    }
+
+    pub fn reorder_board_columns(&self, input: &ColumnOrder) -> Result<serde_json::Value> {
+        let request = self.agent.put(self.url("/v2/work/columns/order"));
+        self.write_work(request, input, "reordering board columns")
+    }
+
+    pub fn hide_board_column(&self, input: &ColumnVisibility) -> Result<serde_json::Value> {
+        let path = format!("/v2/work/columns/{}/hidden", encode(&input.column_id));
+        self.write_work(self.agent.put(self.url(&path)), input, "changing column visibility")
+    }
+
+    pub fn place_item(&self, input: &ItemPlacement) -> Result<serde_json::Value> {
+        let path = format!("/v2/work/items/{}/column", encode(&input.item_id));
+        self.write_work(self.agent.put(self.url(&path)), input, "moving a card")
+    }
+
+    fn write_work(
+        &self,
+        request: RequestBuilder<ureq::typestate::WithBody>,
+        input: &impl Serialize,
+        what: &str,
+    ) -> Result<serde_json::Value> {
+        let response = self.authed(request).send_json(input)?;
+        Ok(check(response, what)?.body_mut().read_json()?)
+    }
+
     pub fn inbox_post(&self, post: &InboxPost) -> Result<InboxPosted> {
         let response = self.authed(self.agent.post(self.url("/v2/inbox"))).send_json(post)?;
         Ok(check(response, "posting to the inbox")?.body_mut().read_json()?)
