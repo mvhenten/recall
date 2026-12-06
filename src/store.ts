@@ -4,6 +4,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   getTableName,
   gt,
   gte,
@@ -17,7 +18,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { type SQLiteColumn, type SQLiteTable, union, unionAll } from "drizzle-orm/sqlite-core";
+import { alias, type SQLiteColumn, type SQLiteTable, union, unionAll } from "drizzle-orm/sqlite-core";
 import type { z } from "zod";
 import type {
   ArtifactCommentAnchorSchema,
@@ -64,11 +65,14 @@ import {
   type InboxPost,
   type InboxResult,
   type InboxThread,
+  type InboxThreadPage,
   inboxRefusal,
+  inboxTargetKinds,
   parseInboxPost,
   parseInboxQuery,
   parseInboxRead,
   parseInboxThread,
+  type ThreadListQuery,
 } from "./inbox";
 import {
   DAY_MS,
@@ -132,6 +136,7 @@ import {
   countedFiles as countedFilesTable,
   inboxCounters,
   inboxMessages,
+  inboxThreadReads,
   labels as labelsTable,
   memories,
   memoryTags,
@@ -151,7 +156,15 @@ import { workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
-import { bumpWorkChangeSeq, checkDriver, recordHarnessEvidence, resolveParty } from "./work";
+import {
+  bumpWorkChangeSeq,
+  checkDriver,
+  recordHarnessEvidence,
+  resolveParty,
+  settleBinding,
+  tieSession,
+  type WorkWrite,
+} from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -536,15 +549,18 @@ const expireSessions = (db: TenantTx, userId: string, now: number): void => {
     .run();
 };
 
-export const putSession = async (
+export const putSession = (
   db: TenantDb,
   caller: Caller,
   sessionId: string,
   input: SessionInput,
   now: number,
-): Promise<number | undefined> =>
+  spineItem?: string,
+): WorkWrite<null> =>
   db.transaction((tx) => {
-    expireSessions(tx, caller.userId, now);
+    const { userId } = caller;
+    tieSession(tx, caller, sessionId);
+    expireSessions(tx, userId, now);
     tx.insert(sessions)
       .values({
         userId: caller.userId,
@@ -598,7 +614,18 @@ export const putSession = async (
         ${sessions.focusLatest}, ${sessions.mode}, ${sessions.agentName}
       FROM ${sessions}
       WHERE ${sessions.userId} = ${caller.userId} AND ${sessions.sessionId} = ${sessionId}`);
-    return recordHarnessEvidence(tx, caller, sessionId);
+    const itemId =
+      spineItem !== undefined && resolveParty(tx, caller, sessionId).partyKind === "session"
+        ? settleBinding(tx, caller, sessionId, spineItem, now)
+        : undefined;
+    const seq =
+      recordHarnessEvidence(tx, caller, sessionId) ??
+      (itemId === undefined ? undefined : bumpWorkChangeSeq(tx, userId));
+    return {
+      ok: true,
+      value: null,
+      change: seq === undefined ? null : { seq, items: itemId === undefined ? [] : [itemId], threads: [] },
+    };
   });
 
 // RETURNING is what counts the rows a delete reached, which a Durable Object's SQLite does not
@@ -3727,32 +3754,27 @@ const resolveInboxTarget = (
   ) {
     return inboxRefusal(404, "no such subject item");
   }
-  switch (target?.kind) {
-    case "DriverSeat":
-      return { ok: true, value: { targetKind: "driver_seat", targetId: "", aboutItemId } };
-    case "Session":
-      return { ok: true, value: { targetKind: "session", targetId: target.sessionId, aboutItemId } };
-    case "ChatAgent":
-      return { ok: true, value: { targetKind: "chat_agent", targetId: target.clientId, aboutItemId } };
-    case "ItemOwner": {
-      const { itemId } = target;
-      const foreman = tx
-        .select({ sessionId: workForemen.sessionId })
-        .from(workForemen)
-        .where(and(eq(workForemen.userId, userId), eq(workForemen.itemId, itemId)))
-        .get();
-      if (foreman) return { ok: true, value: { targetKind: "session", targetId: foreman.sessionId, aboutItemId } };
-      const owner = tx
-        .select()
-        .from(workOwners)
-        .where(and(eq(workOwners.userId, userId), eq(workOwners.itemId, itemId)))
-        .get();
-      if (!owner) return inboxRefusal(404, "the item has no owner or foreman to ask");
-      return { ok: true, value: { targetKind: owner.partyKind, targetId: owner.partyId, aboutItemId } };
-    }
-    default:
-      return { ok: true, value: { targetKind: "you", targetId: "", aboutItemId } };
+  if (target?.kind === "ItemOwner") {
+    const { itemId } = target;
+    const foreman = tx
+      .select({ sessionId: workForemen.sessionId })
+      .from(workForemen)
+      .where(and(eq(workForemen.userId, userId), eq(workForemen.itemId, itemId)))
+      .get();
+    if (foreman) return { ok: true, value: { targetKind: "session", targetId: foreman.sessionId, aboutItemId } };
+    const owner = tx
+      .select()
+      .from(workOwners)
+      .where(and(eq(workOwners.userId, userId), eq(workOwners.itemId, itemId)))
+      .get();
+    if (!owner) return inboxRefusal(404, "the item has no owner or foreman to ask");
+    return { ok: true, value: { targetKind: owner.partyKind, targetId: owner.partyId, aboutItemId } };
   }
+  const targetKind = inboxTargetKinds[target?.kind ?? "You"];
+  let targetId = "";
+  if (target?.kind === "Session") targetId = target.sessionId;
+  if (target?.kind === "ChatAgent") targetId = target.clientId;
+  return { ok: true, value: { targetKind, targetId, aboutItemId } };
 };
 
 export const inboxMessageOf = async (account: AccountDb, row: InboxRow): Promise<InboxMessage> => {
@@ -3775,6 +3797,17 @@ export const inboxMessageOf = async (account: AccountDb, row: InboxRow): Promise
 
 const sentBy = (row: InboxRow, party: ReturnType<typeof resolveParty>): boolean =>
   row.partyKind === party.partyKind && row.partyId === party.partyId;
+
+const takesPart = (
+  tx: TenantTx,
+  caller: Caller,
+  question: InboxRow,
+  party: ReturnType<typeof resolveParty>,
+  sessionId?: string,
+): boolean =>
+  sentBy(question, party) ||
+  (question.targetKind === party.partyKind && question.targetId === party.partyId) ||
+  (question.targetKind === "driver_seat" && checkDriver(tx, caller, sessionId) === null);
 
 const inboxChange = (tx: TenantTx, userId: string, threads: InboxRow[]): InboxChange => ({
   seq: bumpWorkChangeSeq(tx, userId),
@@ -3812,12 +3845,11 @@ export const postInbox = async (
       if (answers) {
         if (question.targetKind === "driver_seat") return inboxRefusal(403, "answer it with Decide");
         if (!mayAnswer) return inboxRefusal(403, "only the question's target may answer it");
-      } else if (!sentBy(question, party) && !isTarget) {
-        if (question.targetKind !== "driver_seat") {
-          return inboxRefusal(403, "only the question's sender and target may reply");
-        }
-        const refused = checkDriver(tx, caller, sessionId);
-        if (refused) return refused;
+      } else if (!takesPart(tx, caller, question, party, sessionId)) {
+        return (
+          (question.targetKind === "driver_seat" && checkDriver(tx, caller, sessionId)) ||
+          inboxRefusal(403, "only the question's sender and target may reply")
+        );
       }
     } else if (as === "answer") {
       return inboxRefusal(400, "an answer must reply to a question");
@@ -3952,6 +3984,123 @@ export const inboxThread = async (
     },
   };
 };
+
+export const listInboxThreads = async (
+  db: TenantDb,
+  account: AccountDb,
+  caller: Caller,
+  query: ThreadListQuery,
+  now: number,
+): Promise<InboxResult<InboxThreadPage>> => {
+  const { box, about, targetKind, targetId, cursor, limit = 50 } = query;
+  const key = decodeCursor(cursor, "desc");
+  if (key === null || typeof key[0] !== "number") return inboxRefusal(400, "invalid thread cursor");
+  const [createdAt, after] = key;
+  const { userId } = caller;
+  const rows = db.transaction((tx) => {
+    purgeInbox(tx, userId, now);
+    const { partyKind, partyId } = resolveParty(tx, caller);
+    const question = inboxMessages;
+    const receipt = inboxThreadReads;
+    const reply = alias(inboxMessages, "inbox_reply");
+    const sender = and(eq(question.partyKind, partyKind), eq(question.partyId, partyId));
+    const target = or(
+      and(eq(question.targetKind, partyKind), eq(question.targetId, partyId)),
+      checkDriver(tx, caller) === null ? eq(question.targetKind, "driver_seat") : undefined,
+    );
+    const open = and(eq(question.answerId, 0), eq(question.withdrawnAt, 0));
+    const unreadReply = exists(
+      tx
+        .select({ id: reply.id })
+        .from(reply)
+        .where(
+          and(
+            eq(reply.userId, question.userId),
+            eq(reply.replyTo, question.id),
+            gt(reply.id, sql`coalesce(${receipt.readThrough}, 0)`),
+            or(ne(reply.partyKind, partyKind), ne(reply.partyId, partyId)),
+          ),
+        ),
+    );
+    return tx
+      .select({ question })
+      .from(question)
+      .leftJoin(
+        receipt,
+        and(
+          eq(receipt.userId, question.userId),
+          eq(receipt.questionId, question.id),
+          eq(receipt.readerKind, partyKind),
+          eq(receipt.readerId, partyId),
+        ),
+      )
+      .where(
+        and(
+          eq(question.userId, userId),
+          eq(question.kind, "question"),
+          isNull(question.replyTo),
+          or(sender, target),
+          sql`case
+            when (${open} and ${target}) or ${unreadReply} then 'to-me'
+            when ${open} and ${sender} then 'from-me'
+            else 'answered'
+          end = ${box}`,
+          about === undefined ? undefined : eq(question.aboutItemId, about),
+          targetKind === undefined ? undefined : eq(question.targetKind, targetKind),
+          targetId === undefined ? undefined : eq(question.targetId, targetId),
+          or(lt(question.createdAt, createdAt), and(eq(question.createdAt, createdAt), lt(question.id, sql`${after}`))),
+        ),
+      )
+      .orderBy(desc(question.createdAt), desc(question.id))
+      .limit(limit + 1)
+      .all();
+  });
+  const page = rows.slice(0, limit);
+  const last = page.at(-1)?.question;
+  return {
+    ok: true,
+    value: {
+      threads: await Promise.all(page.map(({ question }) => inboxMessageOf(account, question))),
+      nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, String(last.id)) : "",
+    },
+  };
+};
+
+export const markThreadRead = (
+  db: TenantDb,
+  caller: Caller,
+  id: number,
+  now: number,
+): InboxResult<{ change?: InboxChange }> =>
+  db.transaction((tx) => {
+    const { userId } = caller;
+    purgeInbox(tx, userId, now);
+    const question = retainedInboxMessage(tx, userId, id);
+    if (question?.kind !== "question" || question.replyTo !== null) return inboxRefusal(404, "no such inbox thread");
+    const party = resolveParty(tx, caller);
+    const { partyKind, partyId } = party;
+    if (!takesPart(tx, caller, question, party))
+      return inboxRefusal(403, "only the question's sender and target may mark it read");
+    const latest = tx
+      .select({ id: inboxMessages.id })
+      .from(inboxMessages)
+      .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.replyTo, id)))
+      .orderBy(desc(inboxMessages.id))
+      .get();
+    const readThrough = latest?.id ?? id;
+    const receipt = inboxThreadReads;
+    const changed = tx
+      .insert(receipt)
+      .values({ userId, questionId: id, readerKind: partyKind, readerId: partyId, readThrough })
+      .onConflictDoUpdate({
+        target: [receipt.userId, receipt.questionId, receipt.readerKind, receipt.readerId],
+        set: { readThrough },
+        setWhere: lt(receipt.readThrough, readThrough),
+      })
+      .returning({ questionId: receipt.questionId })
+      .get();
+    return { ok: true, value: { change: changed ? inboxChange(tx, userId, [question]) : undefined } };
+  });
 
 export const unreadInbox = async (
   db: TenantDb,
