@@ -1563,14 +1563,19 @@ impl Client {
 
     /// For the listener, which outlives the token it started with: each request is signed with the
     /// token `config::load` finds as it is sent, so a rotated connector token is used from the next
-    /// request on.
+    /// request on. It is only ever sent to the endpoint the listener started with.
     pub fn current(config: Config) -> Client {
+        let endpoint = config.endpoint.clone();
         let agent = agent_config()
             .middleware(
-                |mut request: ureq::http::Request<ureq::SendBody>, next: ureq::middleware::MiddlewareNext| {
-                    let token = crate::config::load()
-                        .map_err(|error| ureq::Error::Other(error.into()))?
-                        .token;
+                move |mut request: ureq::http::Request<ureq::SendBody>, next: ureq::middleware::MiddlewareNext| {
+                    let now = crate::config::load().map_err(|error| ureq::Error::Other(error.into()))?;
+                    if now.endpoint != endpoint {
+                        return Err(ureq::Error::Other(
+                            "RECALL_ENDPOINT changed since the listener started; it no longer signs requests".into(),
+                        ));
+                    }
+                    let token = now.token;
                     let value = ureq::http::HeaderValue::try_from(format!("Bearer {token}"))
                         .map_err(ureq::http::Error::from)?;
                     request.headers_mut().insert(ureq::http::header::AUTHORIZATION, value);

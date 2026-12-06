@@ -205,9 +205,10 @@ pub fn save_login(endpoint: &str, token: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Signs out of both the login and the connector token `recall listen --ensure` saved.
 pub fn remove_token() -> Result<PathBuf> {
     let path = env_file();
-    let kept = keep_lines(&read_file(&path)?, &["RECALL_TOKEN"]);
+    let kept = keep_lines(&read_file(&path)?, &["RECALL_TOKEN", CONNECTOR_TOKEN_KEY]);
     write_private(&path, &kept)?;
     Ok(path)
 }

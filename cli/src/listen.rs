@@ -380,11 +380,14 @@ fn peek(exe: &Path, asked: &ws::Peek, sessions_dir: &Path) -> Peeked {
     }
 }
 
-/// Each connection signs with the token signed in now, so a reconnect after the connector token
-/// rotated uses the new one.
-async fn session(url: &str, sessions_dir: &Path, seen: &mut Seen) -> Result<Ended> {
+/// An upgrade refused with 401 means the token is unknown, expired or revoked, which ends the
+/// listener the way a revoked socket does.
+async fn session(url: &str, token: &str, sessions_dir: &Path, seen: &mut Seen) -> Result<Ended> {
     let exe = std::env::current_exe().context("finding the recall binary")?;
-    let mut socket = ws::connect(url, &config::load()?.token).await?;
+    let mut socket = match ws::connect(url, token).await {
+        Err(error) if ws::unauthorized(&error) => return Ok(Ended::Revoked),
+        connected => connected?,
+    };
     log("listen:connected", Duration::ZERO);
     ws::pump(
         &mut socket,
@@ -398,7 +401,15 @@ async fn reconnect_loop(url: &str, sessions_dir: &Path, seen: &mut Seen) -> Resu
     let mut attempt = 0u32;
     loop {
         let started = Instant::now();
-        match session(url, sessions_dir, seen).await {
+        // Each connection signs with the token signed in now, so a reconnect after the connector
+        // token rotated uses the new one, and only for the endpoint the listener started with.
+        let config = config::load()?;
+        if ws::listen_url(&config.endpoint)? != url {
+            bail!(
+                "RECALL_ENDPOINT changed since the listener started; the next recall listen --ensure starts one for it"
+            );
+        }
+        match session(url, &config.token, sessions_dir, seen).await {
             Ok(Ended::Revoked) => {
                 log("listen:revoked", started.elapsed());
                 bail!("this host is no longer signed in to recall; run recall login");
