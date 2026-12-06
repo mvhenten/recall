@@ -333,14 +333,20 @@ export const settleBinding = (
   } else if (item.state === "Open") {
     if (item.kind === "Story" && item.foremanId === null) {
       outcome = "Foreman";
-      tx.insert(workForemen).values({ ...key, sessionId }).run();
+      tx.insert(workForemen)
+        .values({ ...key, sessionId })
+        .run();
     } else if (item.kind !== "Story" && item.owner === null) {
       outcome = "Owner";
-      tx.insert(workOwners).values({ ...key, partyKind: "session", partyId: sessionId }).run();
+      tx.insert(workOwners)
+        .values({ ...key, partyKind: "session", partyId: sessionId })
+        .run();
     }
   }
 
-  tx.insert(workSessionBindings).values({ ...key, sessionId, outcome, boundAt: now }).run();
+  tx.insert(workSessionBindings)
+    .values({ ...key, sessionId, outcome, boundAt: now })
+    .run();
   if (outcome === "Unknown" || outcome === "Done") return [];
 
   tx.update(workItems)

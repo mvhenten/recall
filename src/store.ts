@@ -150,7 +150,14 @@ import { workForemen, workItems, workOwners, workSessionCredentials } from "./sc
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
-import { bumpWorkChangeSeq, checkDriver, recordHarnessEvidence, resolveParty, settleBinding, type WorkWrite } from "./work";
+import {
+  bumpWorkChangeSeq,
+  checkDriver,
+  recordHarnessEvidence,
+  resolveParty,
+  settleBinding,
+  type WorkWrite,
+} from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -620,7 +627,8 @@ export const putSession = (
       spineItem !== undefined && resolveParty(tx, caller, sessionId).partyKind === "session"
         ? settleBinding(tx, caller, sessionId, spineItem, now)
         : null;
-    const seq = recordHarnessEvidence(tx, caller, sessionId) ?? (items === null ? undefined : bumpWorkChangeSeq(tx, userId));
+    const seq =
+      recordHarnessEvidence(tx, caller, sessionId) ?? (items === null ? undefined : bumpWorkChangeSeq(tx, userId));
     return { ok: true, value: null, change: seq === undefined ? null : { seq, items: items ?? [], threads: [] } };
   });
 
