@@ -5,7 +5,7 @@ import { ArtifactsPage } from "./pages/artifacts";
 import { BoardPage } from "./pages/board";
 import { DecisionsPage } from "./pages/decisions";
 import { HistoryPage } from "./pages/history";
-import { InboxPage, InboxThreadPage } from "./pages/inbox";
+import { InboxPage } from "./pages/inbox";
 import { InsightsPage } from "./pages/insights";
 import { LabelsPage } from "./pages/labels";
 import { MemoryPage } from "./pages/memory";
@@ -100,7 +100,7 @@ const inboxRoute = createRoute({
 const inboxThreadRoute = createRoute({
   getParentRoute: () => inboxRoute,
   path: "$id",
-  component: InboxThreadPage,
+  component: () => null,
 });
 const decisionsRoute = createRoute({
   getParentRoute: () => root,
@@ -195,6 +195,12 @@ declare module "@tanstack/react-router" {
 // one live box, a session's transcript, follows its own file.
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 0 } },
+});
+
+// Reread cached PM data on mount if an event invalidated it while the view was closed.
+queryClient.setQueryDefaults(["pm"], {
+  refetchOnMount: ({ state }) => state.isInvalidated,
+  refetchOnReconnect: false,
 });
 
 export const App = () => (

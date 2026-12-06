@@ -131,14 +131,7 @@ export const BoardPage = () => {
           description="It reads as from the dashboard and your email"
           className="lg:sticky lg:top-9"
         >
-          <Composer
-            label="Message"
-            placeholder="What should the next session read?"
-            limit={MAX_MESSAGE_BYTES}
-            busy={post.isPending}
-            memory="recall-board-last"
-            send={(body) => post.mutateAsync(body)}
-          >
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
             <NativeSelect
               value={to}
               onChange={(event) => setTo(event.target.value)}
@@ -151,7 +144,15 @@ export const BoardPage = () => {
                 </option>
               ))}
             </NativeSelect>
-          </Composer>
+            <Composer
+              label="Message"
+              placeholder="What should the next session read?"
+              limit={MAX_MESSAGE_BYTES}
+              busy={post.isPending}
+              memory="recall-board-last"
+              send={(body) => post.mutateAsync(body)}
+            />
+          </div>
         </Panel>
       </div>
     </>
