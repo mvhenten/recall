@@ -3253,10 +3253,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     write: WorkWrite<T>,
     status = 200,
   ): Promise<Response> => {
-    if (!write.ok) return error(write.status, write.error);
-    if (write.change !== null) {
+    if (write.change != null) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
+    if (!write.ok) return error(write.status, write.error);
     return status === 204 ? new Response(null, { status }) : json(write.value, status);
   };
 
@@ -3325,7 +3325,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(
         env,
         caller,
-        removeReference(env.DB, caller, itemId, referenceId, context.data.sessionId, now),
+        await removeReference(env.DB, env.ACCOUNT, caller, itemId, referenceId, context.data.sessionId, now),
         204,
       );
     }

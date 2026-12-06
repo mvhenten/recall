@@ -165,8 +165,8 @@ type ItemAssignment = components["schemas"]["ItemAssignment"];
 type Reference = components["schemas"]["Reference"];
 type ReferenceAdd = components["schemas"]["ReferenceAdd"];
 
-type WorkRefusal = { ok: false; status: 400 | 403 | 404 | 409; error: string };
 type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
+type WorkRefusal = { ok: false; status: 400 | 403 | 404 | 409; error: string; change?: WorkChange };
 export type WorkWrite<T> = { ok: true; value: T; change: WorkChange | null } | WorkRefusal;
 
 type ItemKey = { userId: string; itemId: string };
@@ -268,7 +268,7 @@ type TimelineWrite =
   | { entry: "Edit"; detail: Edit }
   | { entry: "Transition"; detail: Transition }
   | { entry: "Assignment"; detail: { from: null; to: ItemAssignment } }
-  | { entry: "Reference"; detail: { change: "Added" | "Removed"; reference: SavedReference } };
+  | { entry: "Reference"; detail: { change: "Added" | "Removed"; reference: Reference } };
 
 const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, entries: TimelineWrite[]): void => {
   const sessionLabel = actor.party.partyKind === "session" ? undefined : actor.sessionId;
@@ -540,7 +540,8 @@ const referenceChanged = (
   actor: Actor,
   at: number,
   change: "Added" | "Removed",
-  reference: SavedReference,
+  reference: Reference,
+  evidenceSeq: number | undefined,
 ): WorkChange => {
   tx.update(workItems).set({ lastMovementAt: at }).where(forItem(workItems, key)).run();
   appendTimeline(tx, key, actor, at, [{ entry: "Reference", detail: { change, reference } }]);
@@ -549,8 +550,20 @@ const referenceChanged = (
   if (reference.type === "Blocks" && target.target === "Item" && target.itemId !== key.itemId) {
     items.push(target.itemId);
   }
-  return { seq: bumpWorkChangeSeq(tx, key.userId), items, threads: [] };
+  return { seq: evidenceSeq ?? bumpWorkChangeSeq(tx, key.userId), items, threads: [] };
 };
+
+const referenceWrite = <T>(
+  db: TenantDb,
+  caller: Caller,
+  sessionId: string | undefined,
+  write: (tx: TenantTx, evidenceSeq: number | undefined) => WorkWrite<T>,
+): WorkWrite<T> =>
+  db.transaction((tx) => {
+    const seq = recordHarnessEvidence(tx, caller, sessionId);
+    const result = write(tx, seq);
+    return seq === undefined || result.change != null ? result : { ...result, change: { seq, items: [], threads: [] } };
+  });
 
 const savedReference = (
   { referenceId, itemId, type, createdByKind, createdById, createdAt }: typeof workReferences.$inferSelect,
@@ -567,8 +580,8 @@ const savedReference = (
 
 const targetOf = (stored: string): ReferenceTarget => JSON.parse(stored);
 
-const readReference = (tx: TenantTx, key: ItemKey, referenceId: string): SavedReference | undefined => {
-  const row = tx
+const readReference = (db: TenantDb | TenantTx, key: ItemKey, referenceId: string): SavedReference | undefined => {
+  const row = db
     .select({ reference: getTableColumns(workReferences), target: workReferenceTargets.target })
     .from(workReferences)
     .innerJoin(
@@ -583,14 +596,17 @@ const readReference = (tx: TenantTx, key: ItemKey, referenceId: string): SavedRe
   return row === undefined ? undefined : savedReference(row.reference, targetOf(row.target));
 };
 
-const referenceView = async (account: AccountDb, reference: SavedReference): Promise<Reference> => {
+const referenceView = (reference: SavedReference, clientName?: string): Reference => {
   const { createdByKind, createdById, ...value } = reference;
   if (createdByKind === "you") return { ...value, createdBy: { kind: "You" } };
   if (createdByKind === "session") return { ...value, createdBy: { kind: "Session", sessionId: createdById } };
-  const client = await clientFor(account, createdById);
-  if (client === null) throw new Error(`no registered client ${createdById} for reference ${value.referenceId}`);
-  return { ...value, createdBy: { kind: "ChatAgent", clientId: client.clientId, clientName: client.clientName } };
+  if (createdByKind !== "chat_agent") throw new Error(`unknown reference creator ${createdByKind}`);
+  // Registrations can expire while references still name those clients.
+  return { ...value, createdBy: { kind: "ChatAgent", clientId: createdById, clientName: clientName ?? createdById } };
 };
+
+const referenceClient = (account: AccountDb, reference: SavedReference | undefined) =>
+  reference?.createdByKind === "chat_agent" ? clientFor(account, reference.createdById) : null;
 
 export const addReference = async (
   db: TenantDb,
@@ -601,17 +617,18 @@ export const addReference = async (
   site: ReferenceSite,
   now: number,
 ): Promise<WorkWrite<Reference>> => {
-  const resolved = await referenceTarget(input.type, input.target, site);
-  if (!resolved.ok) return resolved;
-  const { value: target } = resolved;
   const { type, sessionId } = input;
+  const resolved = await referenceTarget(type, input.target, site);
+  if (!resolved.ok) return referenceWrite(db, caller, sessionId, () => resolved);
+  const { value: target } = resolved;
   const id = target.target === "Item" ? target.itemId : target.target === "Artifact" ? target.name : target.uri;
-  const [referenceId, targetId] = await Promise.all([
+  const [referenceId, targetId, client] = await Promise.all([
     sha256Hex(JSON.stringify([itemId, type, target.target, id])),
     sha256Hex(target.uri),
+    caller.via.kind === "connector" ? clientFor(account, caller.via.clientId) : null,
   ]);
   const key = { userId: caller.userId, itemId };
-  const write = db.transaction((tx): WorkWrite<SavedReference> => {
+  const write = referenceWrite<Reference | SavedReference>(db, caller, sessionId, (tx, evidenceSeq) => {
     const allowed = referenceActor(tx, caller, key, sessionId);
     if (!allowed.ok) return allowed;
     if (target.target === "Item" && readItem(tx, { userId: key.userId, itemId: target.itemId }) === undefined) {
@@ -665,27 +682,42 @@ export const addReference = async (
       createdAt: now,
     };
     tx.insert(workReferences).values(row).run();
-    const value = savedReference(row, target);
-    return { ok: true, value, change: referenceChanged(tx, key, actor, now, "Added", value) };
+    const value = referenceView(savedReference(row, target), client?.clientName);
+    return { ok: true, value, change: referenceChanged(tx, key, actor, now, "Added", value, evidenceSeq) };
   });
-  return write.ok ? { ...write, value: await referenceView(account, write.value) } : write;
+  if (!write.ok) return write;
+  const { value } = write;
+  return "createdBy" in value
+    ? { ...write, value }
+    : { ...write, value: referenceView(value, (await referenceClient(account, value))?.clientName) };
 };
 
-export const removeReference = (
+export const removeReference = async (
   db: TenantDb,
+  account: AccountDb,
   caller: Caller,
   itemId: string,
   referenceId: string,
   sessionId: string | undefined,
   now: number,
-): WorkWrite<null> =>
-  db.transaction((tx) => {
-    const key = { userId: caller.userId, itemId };
+): Promise<WorkWrite<null>> => {
+  const key = { userId: caller.userId, itemId };
+  const before = readReference(db, key, referenceId);
+  const client = await referenceClient(account, before);
+  return referenceWrite(db, caller, sessionId, (tx, evidenceSeq) => {
     const allowed = referenceActor(tx, caller, key, sessionId);
     if (!allowed.ok) return allowed;
-    const reference = readReference(tx, key, referenceId);
-    if (reference === undefined)
-      return { ok: false, status: 404, error: `no reference ${referenceId} on item ${itemId}` };
+    const saved = readReference(tx, key, referenceId);
+    if (saved === undefined) return { ok: false, status: 404, error: `no reference ${referenceId} on item ${itemId}` };
+    if (saved.createdByKind === "chat_agent" && saved.createdById !== before?.createdById) {
+      return { ok: false, status: 409, error: "the reference was replaced during removal" };
+    }
+    const reference = referenceView(saved, client?.clientName);
     tx.delete(workReferences).where(referenceKey(key, referenceId)).run();
-    return { ok: true, value: null, change: referenceChanged(tx, key, allowed.actor, now, "Removed", reference) };
+    return {
+      ok: true,
+      value: null,
+      change: referenceChanged(tx, key, allowed.actor, now, "Removed", reference, evidenceSeq),
+    };
   });
+};
