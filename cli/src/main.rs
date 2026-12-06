@@ -141,7 +141,7 @@ enum WorkCommand {
     /// List work items as JSON with optional filters.
     Items(api::ItemListQuery),
     /// Read an item as JSON by ID or item URL.
-    Item { item: String },
+    Item(api::ItemDetailQuery),
     /// Read the compiled Markdown brief by item ID or item URL.
     Brief { item: String },
     /// Create an epic, story or task.
@@ -150,6 +150,8 @@ enum WorkCommand {
     Transition(api::ItemTransition),
     /// Append a note. Read text from stdin when omitted or -.
     Note(api::NoteCreate),
+    /// Ask a question on an item, reading the text from stdin.
+    Ask(api::AskQuestion),
     /// Add a typed reference to an item.
     Link(api::ReferenceAdd),
 }
@@ -1215,7 +1217,7 @@ fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
 fn run_work(client: &Client, json: bool, action: WorkCommand) -> Result<()> {
     let result = match action {
         WorkCommand::Items(query) => client.work_items(&query)?,
-        WorkCommand::Item { item } => client.work_item(&item)?,
+        WorkCommand::Item(query) => client.work_item(&query)?,
         WorkCommand::Brief { item } => {
             let brief = client.work_brief(&item)?;
             if json {
@@ -1229,6 +1231,10 @@ fn run_work(client: &Client, json: bool, action: WorkCommand) -> Result<()> {
         WorkCommand::Note(mut input) => {
             input.text = message_body(&input.words)?;
             client.append_note(&input)?
+        }
+        WorkCommand::Ask(mut input) => {
+            input.text = message_body(&[])?;
+            client.ask_question(&input)?
         }
         WorkCommand::Link(input) => client.add_reference(&input)?,
     };
