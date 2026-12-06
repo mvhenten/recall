@@ -69,7 +69,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import type { InboxMessage, InboxResult } from "./inbox";
+import { type InboxMessage, type InboxResult, inboxMessageOf, parseInboxSession, parseInboxThread } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -307,6 +307,7 @@ import {
   usageRepos,
   vectorCandidates,
   webhookTargets,
+  withdrawInboxQuestion,
   writeInvite,
   writeLabels,
   writePeek,
@@ -569,6 +570,8 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/sessions\/[^/]+(\/(usage|manifest|reach|transcript))?$/,
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
+  /^GET \/v2\/inbox\/\d+$/,
+  /^POST \/v2\/inbox(\/\d+\/withdraw)?$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^PUT \/v2\/labels$/,
@@ -840,15 +843,17 @@ const attemptDelivery = async (
 // answers. The answer is committed before anything is sent, so a delivery that fails leaves it in
 // the inbox and in the delivery log, and never turns the post into an error a poster retries.
 const postToInbox = async (
-  db: TenantDb,
-  userId: string,
+  env: TenantEnv,
+  caller: Caller,
   input: unknown,
   now: number,
 ): Promise<InboxResult<{ message: InboxMessage }>> => {
-  const posted = await postInbox(db, userId, input, now);
+  const db = env.DB;
+  const { userId } = caller;
+  const posted = await postInbox(db, caller, input, now);
   if (!posted.ok) return posted;
   const { message, question } = posted.value;
-  if (question !== null && question.sessionId !== null) {
+  if (question && question.sessionId !== null) {
     const payload: AnswerPosted = {
       type: "answer.posted",
       timestamp: new Date(message.createdAt).toISOString(),
@@ -861,7 +866,7 @@ const postToInbox = async (
       ),
     );
   }
-  return { ok: true, value: { message } };
+  return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
 };
 
 export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
@@ -984,8 +989,19 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     env: TenantEnv,
     caller: Caller,
     segment: string | undefined,
+    rest: readonly string[],
   ): Promise<Response> => {
     const now = deps.now();
+    if (rest.length === 1 && rest[0] === "withdraw" && segment !== undefined && /^\d+$/.test(segment)) {
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const id = parseInboxThread({ id: Number(segment) });
+      if (!id.ok) return inboxResponse(id);
+      const session = parseInboxSession(url.searchParams.getAll("session_id"));
+      if (!session.ok) return inboxResponse(session);
+      const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, session.value, now);
+      return withdrawn.ok ? json(await inboxMessageOf(env.ACCOUNT, withdrawn.value)) : inboxResponse(withdrawn);
+    }
+    if (rest.length) return error(404, "not found");
     if (segment === "read") {
       return request.method === "POST"
         ? inboxResponse(await markInboxRead(env.DB, caller.userId, await readJson(request), now))
@@ -994,10 +1010,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      return inboxResponse(await inboxThread(env.DB, caller.userId, { id: Number(segment) }, now));
+      return inboxResponse(await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }, now));
     }
     if (request.method === "POST") {
-      return inboxResponse(await postToInbox(env.DB, caller.userId, await readJson(request), now), 201);
+      return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
     }
     if (request.method !== "GET") return error(405, "method not allowed");
     const query: Record<string, unknown> = {};
@@ -2393,11 +2409,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       ) {
         const result =
           call.name === "recall_inbox_post"
-            ? await postToInbox(db, userId, args.value, deps.now())
+            ? await postToInbox(env, caller, args.value, deps.now())
             : call.name === "recall_inbox_unread"
               ? await unreadInbox(db, userId, args.value, deps.now())
               : call.name === "recall_inbox_thread"
-                ? await inboxThread(db, userId, args.value, deps.now())
+                ? await inboxThread(db, env.ACCOUNT, userId, args.value, deps.now())
                 : await markInboxRead(db, userId, args.value, deps.now());
         return result.ok ? document(result.value) : refused(result.error);
       }
@@ -3162,7 +3178,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
-    if (collection === "inbox") return inbox(request, url, env, caller, rawName);
+    if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
@@ -3967,6 +3983,7 @@ export const createApp = (deps: Deps): App => {
       collection !== "sessions" &&
       collection !== "artifacts" &&
       collection !== "memories" &&
+      collection !== "inbox" &&
       collection !== "webhooks"
     ) {
       return error(404, "not found");

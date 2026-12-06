@@ -58,15 +58,17 @@ import {
   INBOX_CAPACITY,
   INBOX_PAGE_BYTES,
   INBOX_RETENTION_MS,
-  type InboxMessage,
   type InboxPage,
   type InboxResult,
+  type InboxRow,
   type InboxThread,
+  inboxMessageOf,
   inboxRefusal,
   parseInboxPost,
   parseInboxQuery,
   parseInboxRead,
   parseInboxThread,
+  resolveInboxTarget,
 } from "./inbox";
 import {
   DAY_MS,
@@ -146,6 +148,7 @@ import {
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
+import { checkDriver, resolveParty } from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -3694,35 +3697,60 @@ const inboxColumns = {
   readAt: inboxMessages.readAt,
 };
 
-const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxMessage | undefined =>
+const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxRow | undefined =>
   tx
-    .select(inboxColumns)
+    .select()
     .from(inboxMessages)
     .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
     .get();
 
-// The question a post answered, beside the post, so the caller can tell whoever is waiting on it.
-export interface InboxPosting {
-  message: InboxMessage;
-  question: InboxMessage | null;
-}
+const sentBy = (row: InboxRow, party: ReturnType<typeof resolveParty>): boolean =>
+  row.partyKind === party.partyKind && row.partyId === party.partyId;
 
 export const postInbox = async (
   db: TenantDb,
-  userId: string,
+  caller: Caller,
   input: unknown,
   now: number,
-): Promise<InboxResult<InboxPosting>> => {
+): Promise<InboxResult<{ message: InboxRow; question: InboxRow | undefined }>> => {
   const parsed = parseInboxPost(input);
   if (!parsed.ok) return parsed;
-  const { reply_to, kind = "message", ...post } = parsed.value;
-  const sessionId = parsed.value.kind === "question" ? (parsed.value.session_id ?? null) : null;
+  const post = parsed.value;
+  const { userId } = caller;
+  const replyTo = "reply_to" in post ? post.reply_to : undefined;
+  const sessionId = "session_id" in post ? post.session_id : undefined;
+  const as = "as" in post ? post.as : undefined;
   return db.transaction((tx) => {
+    purgeInbox(tx, userId, now);
+    const parent = replyTo === undefined ? undefined : retainedInboxMessage(tx, userId, replyTo);
+    if (replyTo !== undefined && parent === undefined) return inboxRefusal(404, "no such inbox message to reply to");
+    const question = parent?.kind === "question" ? parent : undefined;
+    const party = resolveParty(tx, caller, sessionId);
+    const { partyKind, partyId } = party;
+    let answers = false;
+    if (question) {
+      if (question.withdrawnAt) return inboxRefusal(409, "this question was withdrawn");
+      if (as === "answer" && question.answerId) return inboxRefusal(409, "this question already has an answer");
+      const isTarget = question.targetKind === partyKind && question.targetId === partyId;
+      const mayAnswer = isTarget || (question.targetKind === "you" && partyKind === "chat_agent");
+      answers = as === "answer" || (as === undefined && post.kind !== "question" && !question.answerId && mayAnswer);
+      if (answers) {
+        if (question.targetKind === "driver_seat") return inboxRefusal(403, "answer it with Decide");
+        if (!mayAnswer) return inboxRefusal(403, "only the question's target may answer it");
+      } else if (!sentBy(question, party) && !isTarget) {
+        if (question.targetKind !== "driver_seat") {
+          return inboxRefusal(403, "only the question's sender and target may reply");
+        }
+        const refused = checkDriver(tx, caller, sessionId);
+        if (refused) return refused;
+      }
+    } else if (as === "answer") {
+      return inboxRefusal(400, "an answer must reply to a question");
+    }
+    const target = post.kind === "question" ? resolveInboxTarget(tx, userId, post) : undefined;
+    if (target && !target.ok) return target;
     const highWater = inboxHighWater(tx, userId);
     if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
-    purgeInbox(tx, userId, now);
-    const target = reply_to === undefined ? undefined : retainedInboxMessage(tx, userId, reply_to);
-    if (reply_to !== undefined && target === undefined) return inboxRefusal(404, "no such inbox message to reply to");
     const retained =
       tx.select({ n: count() }).from(inboxMessages).where(eq(inboxMessages.userId, userId)).get()?.n ?? 0;
     if (retained >= INBOX_CAPACITY) {
@@ -3735,7 +3763,7 @@ export const postInbox = async (
             sql`${inboxMessages.readAt} IS NOT NULL`,
             // The message this post replies to stays: a reply that evicted its question would
             // send a delivery naming a question nobody can read any more.
-            target === undefined ? undefined : ne(inboxMessages.id, target.id),
+            parent === undefined ? undefined : ne(inboxMessages.id, parent.id),
           ),
         )
         .orderBy(asc(inboxMessages.id))
@@ -3754,32 +3782,70 @@ export const postInbox = async (
         )
         .run();
     }
-    const message = {
-      sender: post.sender,
-      subject: post.subject,
-      body: post.body,
-      link: post.link ?? null,
-      kind,
-      replyTo: reply_to ?? null,
-      sessionId,
-      id: highWater + 1,
-      createdAt: now,
-      expiresAt: now + INBOX_RETENTION_MS,
-      readAt: null,
-    } satisfies InboxMessage;
+    const id = highWater + 1;
     tx.insert(inboxCounters)
-      .values({ userId, highWater: message.id })
-      .onConflictDoUpdate({ target: inboxCounters.userId, set: { highWater: message.id } })
+      .values({ userId, highWater: id })
+      .onConflictDoUpdate({ target: inboxCounters.userId, set: { highWater: id } })
       .run();
-    tx.insert(inboxMessages)
-      .values({ userId, ...message })
-      .run();
-    return { ok: true, value: { message, question: target?.kind === "question" ? target : null } };
+    const message = tx
+      .insert(inboxMessages)
+      .values({
+        userId,
+        id,
+        partyKind,
+        partyId,
+        ...target?.value,
+        sender: post.sender,
+        subject: post.subject,
+        body: post.body,
+        link: post.link,
+        kind: post.kind,
+        replyTo,
+        sessionId,
+        createdAt: now,
+        expiresAt: now + INBOX_RETENTION_MS,
+      })
+      .returning()
+      .get();
+    if (answers && question) {
+      tx.update(inboxMessages)
+        .set({ answerId: id })
+        .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, question.id)))
+        .run();
+    }
+    return { ok: true, value: { message, question: answers ? question : undefined } };
   });
 };
 
+export const withdrawInboxQuestion = (
+  db: TenantDb,
+  caller: Caller,
+  id: number,
+  sessionId: string | undefined,
+  now: number,
+): InboxResult<InboxRow> =>
+  db.transaction((tx) => {
+    const { userId } = caller;
+    purgeInbox(tx, userId, now);
+    const question = retainedInboxMessage(tx, userId, id);
+    if (question?.kind !== "question") return inboxRefusal(404, "no such inbox question");
+    if (!sentBy(question, resolveParty(tx, caller, sessionId))) {
+      return inboxRefusal(403, "only the question's sender may withdraw it");
+    }
+    if (question.answerId) return inboxRefusal(409, "this question already has an answer");
+    if (question.withdrawnAt) return { ok: true, value: question };
+    const message = tx
+      .update(inboxMessages)
+      .set({ withdrawnAt: now })
+      .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
+      .returning()
+      .get();
+    return { ok: true, value: message };
+  });
+
 export const inboxThread = async (
   db: TenantDb,
+  account: AccountDb,
   userId: string,
   input: unknown,
   now: number,
@@ -3787,18 +3853,27 @@ export const inboxThread = async (
   const parsed = parseInboxThread(input);
   if (!parsed.ok) return parsed;
   const id = parsed.value;
-  return db.transaction((tx) => {
+  const thread = db.transaction((tx) => {
     purgeInbox(tx, userId, now);
     const message = retainedInboxMessage(tx, userId, id);
     if (message === undefined) return inboxRefusal(404, "no such inbox message");
     const replies = tx
-      .select(inboxColumns)
+      .select()
       .from(inboxMessages)
       .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.replyTo, id)))
       .orderBy(asc(inboxMessages.id))
       .all();
-    return { ok: true, value: { message, replies } };
+    return { ok: true, value: { message, replies } } as const;
   });
+  if (!thread.ok) return thread;
+  const { message, replies } = thread.value;
+  return {
+    ok: true,
+    value: {
+      message: await inboxMessageOf(account, message),
+      replies: await Promise.all(replies.map((reply) => inboxMessageOf(account, reply))),
+    },
+  };
 };
 
 export const unreadInbox = async (
