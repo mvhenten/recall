@@ -25,15 +25,9 @@ export const stallReasons = {
   NoMovement: "No movement",
 };
 
-// What a card shows as its stall: its next one once that deadline has passed while the board stayed
-// open, so a stall shows without a read, or else the server's. The server only advertises a next
-// stall that outranks the current one, so a passed one always wins.
-export const shownStall = ({ stall, nextStall }: WorkCardData, now = Date.now()) =>
-  nextStall.kind === "At" && Date.parse(nextStall.at) <= now
-    ? { reason: nextStall.reason, since: nextStall.at }
-    : stall.reason !== "None"
-      ? stall
-      : undefined;
+// Upcoming stalls outrank the server's stall and are ordered by priority.
+export const shownStall = ({ stall, upcoming }: WorkCardData, now = Date.now()) =>
+  upcoming.find(({ at }) => Date.parse(at) <= now)?.stall ?? (stall.reason === "None" ? undefined : stall);
 
 export const states = {
   Open: { label: "Open", color: "--pm-state-open" },

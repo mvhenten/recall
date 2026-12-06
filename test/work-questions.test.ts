@@ -208,6 +208,7 @@ describe("item questions", () => {
         reason: "WaitingOnQuestion",
         since: new Date(addressedToSession.askedAt).toISOString(),
         questionId: addressedToSession.questionId,
+        toYou: false,
       },
     });
 

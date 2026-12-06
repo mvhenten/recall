@@ -3188,7 +3188,8 @@ export interface components {
       item: components["schemas"]["Item"];
       rollup: components["schemas"]["Rollup"];
       stall: components["schemas"]["Stall"];
-      nextStall: components["schemas"]["NextStall"];
+      /** @description Future stall thresholds that outrank the current stall, in priority order. */
+      upcoming: components["schemas"]["UpcomingStall"][];
       needsAssignment: boolean;
       /** Format: int32 */
       openQuestions: number;
@@ -3207,7 +3208,8 @@ export interface components {
       item: components["schemas"]["Item"];
       rollup: components["schemas"]["Rollup"];
       stall: components["schemas"]["Stall"];
-      nextStall: components["schemas"]["NextStall"];
+      /** @description Future stall thresholds that outrank the current stall, in priority order. */
+      upcoming: components["schemas"]["UpcomingStall"][];
       needsAssignment: boolean;
       /** Format: int32 */
       openQuestions: number;
@@ -3496,7 +3498,6 @@ export interface components {
       model: string;
       cost: number | null;
     };
-    NextStall: components["schemas"]["NoNextStall"] | components["schemas"]["StallAt"];
     NoForeman: {
       /** @enum {string} */
       kind: "None";
@@ -3509,10 +3510,6 @@ export interface components {
       reason: "NoMovement";
       /** Format: date-time */
       since: string;
-    };
-    NoNextStall: {
-      /** @enum {string} */
-      kind: "None";
     };
     NotStalled: {
       /**
@@ -4073,14 +4070,6 @@ export interface components {
       | components["schemas"]["NotStalled"]
       | components["schemas"]["WaitingStall"]
       | components["schemas"]["NoMovementStall"];
-    StallAt: {
-      /** @enum {string} */
-      kind: "At";
-      /** Format: date-time */
-      at: string;
-      /** @enum {string} */
-      reason: "WaitingOnQuestion" | "NoMovement";
-    };
     /**
      * @description What the Stats tab draws: the month's usage per day and model, its split by account, host and
      *     repository, and the sessions started each day. The windows are read at the moment of the request.
@@ -4312,6 +4301,11 @@ export interface components {
       state: "untaken";
       reason: string;
     };
+    UpcomingStall: {
+      /** Format: date-time */
+      at: string;
+      stall: components["schemas"]["WaitingStall"] | components["schemas"]["NoMovementStall"];
+    };
     UrlPick: {
       /** @enum {string} */
       kind: "Issue" | "PullRequest" | "Doc" | "File";
@@ -4472,6 +4466,7 @@ export interface components {
       /** Format: date-time */
       since: string;
       questionId: components["schemas"]["InboxId"];
+      toYou: boolean;
     };
     Webhook: {
       id: string;

@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import retireInbox from "../migrations/tenant/pending/0016_retire_inbox.sql";
-import { type TenantDb, tenantStoreOf } from "../src/db";
+import { accountStoreOf, type TenantDb, tenantStoreOf } from "../src/db";
 import { migrateDurableObject } from "../src/durable-migrate";
 import { type HistoryInput, PEEK_HISTORY } from "../src/model";
 import { labels, webhookDeliveries, webhooks } from "../src/schema/tenant";
@@ -30,6 +30,7 @@ import {
 } from "../src/store";
 import { TENANT_MIGRATIONS } from "../src/tenant-migrations";
 import { createItem, recordWorkEvent, resolveParty, writeNote } from "../src/work";
+import { getItem } from "../src/work-reads";
 import { tenantRows } from "./harness";
 
 const storeOf = (userId: string) => env.TENANT.get(env.TENANT.idFromName(userId));
@@ -539,6 +540,64 @@ describe("the user inbox", () => {
     if (!result.ok) throw new Error(result.error);
     return result.value;
   };
+
+  it("predicts both stall transitions from the same item read", async () => {
+    const userId = "work-stall-parity";
+    const author = caller(userId);
+    const sessionId = "owner";
+    const minute = 60_000;
+    const askedAt = NOW + 30 * minute;
+    const account = accountStoreOf(env.DB);
+    await inStore(userId, async (db) => {
+      await putSession(db, author, sessionId, session, NOW);
+      const parent = value(
+        createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW),
+      );
+      const { itemId } = value(
+        createItem(
+          db,
+          author,
+          {
+            item: { kind: "Task", title: "Publish", definitionOfDone: "Published", parentItemId: parent.itemId },
+            assignment: { kind: "Owner", owner: { kind: "Session", sessionId } },
+          },
+          NOW,
+        ),
+      );
+      const { message } = value(
+        await postInbox(
+          db,
+          author,
+          { ...post, kind: "question", about: itemId, session_id: sessionId, target: { kind: "You" } },
+          askedAt,
+        ),
+      );
+
+      const iso = (at: number) => new Date(at).toISOString();
+      const waiting = {
+        at: iso(NOW + 90 * minute),
+        stall: { reason: "WaitingOnQuestion", since: iso(askedAt), questionId: message.id, toYou: true },
+      };
+      const idle = { at: iso(NOW + 60 * minute), stall: { reason: "NoMovement", since: iso(NOW) } };
+      const read = async (minutes: number) => {
+        const detail = await getItem(db, account, userId, itemId, NOW + minutes * minute);
+        if (detail === null) throw new Error("Missing task");
+        return detail;
+      };
+
+      const before = await read(59);
+      expect(before.stall).toEqual({ reason: "None" });
+      expect(before.upcoming).toEqual([waiting, idle]);
+
+      const noMovement = await read(60);
+      expect(noMovement.stall).toEqual(before.upcoming[1]?.stall);
+      expect(noMovement.upcoming).toEqual([waiting]);
+
+      const waitingOnQuestion = await read(90);
+      expect(waitingOnQuestion.stall).toEqual(noMovement.upcoming[0]?.stall);
+      expect(waitingOnQuestion.upcoming).toEqual([]);
+    });
+  });
 
   it("routes a reply to an answer to the nearest question's asker and session target", async () => {
     const userId = "work-event-reply";

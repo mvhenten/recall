@@ -38,8 +38,6 @@ type CardRow = Omit<ItemRow, "owner"> & {
   metTasks: number;
   openQuestions: number;
   stalledDescendants: number;
-  waitingId: number | null;
-  waitingSince: number | null;
   column: string;
   memberships: string;
 };
@@ -51,11 +49,14 @@ type SessionRow = Pick<BoundSession, "sessionId" | "host" | "boundAt"> & {
   liveActivityAt: number | null;
 };
 
-type StallReason = Exclude<ItemCard["stall"]["reason"], "None">;
-type ReadCard = CardRow & { aggregateMovementAt: number; question: string | null } & (
-    | { stall: null; stallSince: null }
-    | { stall: "WaitingOnQuestion"; stallSince: number; waitingId: number }
-    | { stall: Exclude<StallReason, "WaitingOnQuestion">; stallSince: number }
+type UpcomingStall = components["schemas"]["UpcomingStall"];
+type ReadCard = CardRow & {
+  aggregateMovementAt: number;
+  question: string | null;
+  stall: UpcomingStall["stall"]["reason"] | null;
+} & (
+    | { waitingId: null; waitingSince: null; waitingTargetKind: null }
+    | { waitingId: number; waitingSince: number; waitingTargetKind: typeof inboxMessages.$inferSelect.targetKind }
   );
 type DetailRow = ReadCard & { ancestors: string; waitingOn: string; boundSessions: string };
 type DetailKey = { itemId: string };
@@ -91,7 +92,7 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
         i.last_movement_at AS lastMovementAt, p.parent_item_id AS parentItemId, e.epic_item_id AS epicItemId,
         o.party_kind AS ownerKind, o.party_id AS ownerId,
         f.session_id AS foremanId, s.last_activity_at AS foremanActivityAt,
-        waiting.id AS waitingId, waiting.created_at AS waitingSince,
+        waiting.id AS waitingId, waiting.created_at AS waitingSince, waiting.target_kind AS waitingTargetKind,
         MAX(i.last_movement_at, COALESCE(a.at, 0)) AS movement,
         COALESCE(q.n, 0) AS questions
       FROM work_items i
@@ -121,20 +122,14 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
       GROUP BY members.root_id
     ),
     stalls AS (
-      SELECT itemId, stall, CASE stall
-        WHEN 'WaitingOnQuestion' THEN waitingSince
-        WHEN 'NoMovement' THEN lastMovementAt
-      END AS stallSince
-      FROM (
-        SELECT f.itemId, f.waitingSince, m.lastMovementAt,
-          CASE WHEN f.state = 'Open' THEN
-            CASE
-              WHEN f.waitingSince <= ${now - STALL_MS} THEN 'WaitingOnQuestion'
-              WHEN m.lastMovementAt <= ${now - STALL_MS} THEN 'NoMovement'
-            END
-          END AS stall
-        FROM facts f JOIN metrics m ON m.root_id = f.itemId
-      )
+      SELECT f.itemId,
+        CASE WHEN f.state = 'Open' THEN
+          CASE
+            WHEN f.waitingSince <= ${now - STALL_MS} THEN 'WaitingOnQuestion'
+            WHEN m.lastMovementAt <= ${now - STALL_MS} THEN 'NoMovement'
+          END
+        END AS stall
+      FROM facts f JOIN metrics m ON m.root_id = f.itemId
     )
 `;
 
@@ -190,7 +185,7 @@ const readCards = <Row extends ReadCard>(
     ${workContent(userId, roots)},
     ${cardMetrics(userId, now, metricMembers, detail === undefined ? undefined : sql`(SELECT item_id FROM content)`)},
     page AS (
-      SELECT f.*, m.lastMovementAt AS aggregateMovementAt, m.allTasks, m.metTasks, m.openQuestions, s.stall, s.stallSince
+      SELECT f.*, m.lastMovementAt AS aggregateMovementAt, m.allTasks, m.metTasks, m.openQuestions, s.stall
       FROM facts f
       JOIN metrics m ON m.root_id = f.itemId
       JOIN stalls s USING (itemId)
@@ -277,31 +272,33 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
   const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
   const item = itemView({ ...row, owner }, now);
   const done = row.state === "DoneMet" || row.state === "DoneDropped";
-  const { aggregateMovementAt, waitingSince } = row;
+  const { aggregateMovementAt, waitingId, waitingSince, waitingTargetKind } = row;
+  const lastMovementAt = isoOf(aggregateMovementAt);
 
   let stall: ItemCard["stall"] = { reason: "None" };
-  if (row.stall !== null) {
-    const since = isoOf(row.stallSince);
-    stall =
-      row.stall === "WaitingOnQuestion"
-        ? { reason: row.stall, since, questionId: row.waitingId }
-        : { reason: row.stall, since };
-  }
-
-  const upcoming: [StallReason, number | null][] = [
-    ["WaitingOnQuestion", waitingSince === null ? null : waitingSince + STALL_MS],
-    ["NoMovement", aggregateMovementAt + STALL_MS],
-  ];
-  let nextStall: ItemCard["nextStall"] = { kind: "None" };
+  const upcoming: UpcomingStall[] = [];
   if (row.state === "Open") {
-    let nextAt = Infinity;
-    // Once a higher-priority reason holds, lower-priority deadlines cannot change the badge.
-    for (const [reason, at] of upcoming) {
-      if (reason === row.stall) break;
-      if (at !== null && at > now && at < nextAt) {
-        nextAt = at;
-        nextStall = { kind: "At", at: isoOf(at), reason };
+    const candidates: [number, UpcomingStall["stall"]][] = [];
+    if (waitingId !== null) {
+      candidates.push([
+        waitingSince,
+        {
+          reason: "WaitingOnQuestion",
+          since: isoOf(waitingSince),
+          questionId: waitingId,
+          toYou: waitingTargetKind === "you",
+        },
+      ]);
+    }
+    candidates.push([aggregateMovementAt, { reason: "NoMovement", since: lastMovementAt }]);
+    // Candidates are in priority order, so only those before the current stall can replace it.
+    for (const [since, candidate] of candidates) {
+      if (candidate.reason === row.stall) {
+        stall = candidate;
+        break;
       }
+      const at = since + STALL_MS;
+      if (at > now) upcoming.push({ at: isoOf(at), stall: candidate });
     }
   }
 
@@ -315,13 +312,13 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
     item,
     rollup: { metTasks: row.metTasks, allTasks: row.allTasks },
     stall,
-    nextStall,
+    upcoming,
     needsAssignment:
       !done && (item.kind === "Story" ? item.direction.kind !== "Active" : item.owner.kind === "Unowned"),
     openQuestions: row.openQuestions,
     question,
     stalledDescendants: row.stalledDescendants,
-    lastMovementAt: isoOf(aggregateMovementAt),
+    lastMovementAt,
     references: referenceRollup(links, row.state),
     memberships: JSON.parse(row.memberships) as ProjectMembership[],
     column: row.column,

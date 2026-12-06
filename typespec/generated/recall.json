@@ -5301,9 +5301,12 @@
         },
         "questionId": {
           "$ref": "InboxId.json"
+        },
+        "toYou": {
+          "type": "boolean"
         }
       },
-      "required": ["reason", "since", "questionId"],
+      "required": ["reason", "since", "questionId", "toYou"],
       "additionalProperties": false
     },
     "NoMovementStall": {
@@ -5323,46 +5326,27 @@
       "required": ["reason", "since"],
       "additionalProperties": false
     },
-    "NoNextStall": {
+    "UpcomingStall": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "NoNextStall.json",
+      "$id": "UpcomingStall.json",
       "type": "object",
       "properties": {
-        "kind": {
-          "type": "string",
-          "const": "None"
-        }
-      },
-      "required": ["kind"],
-      "additionalProperties": false
-    },
-    "StallAt": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "StallAt.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "At"
-        },
         "at": {
           "type": "string",
           "format": "date-time"
         },
-        "reason": {
+        "stall": {
           "anyOf": [
             {
-              "type": "string",
-              "const": "WaitingOnQuestion"
+              "$ref": "WaitingStall.json"
             },
             {
-              "type": "string",
-              "const": "NoMovement"
+              "$ref": "NoMovementStall.json"
             }
           ]
         }
       },
-      "required": ["kind", "at", "reason"],
+      "required": ["at", "stall"],
       "additionalProperties": false
     },
     "DirectMembership": {
@@ -5472,8 +5456,13 @@
         "stall": {
           "$ref": "Stall.json"
         },
-        "nextStall": {
-          "$ref": "NextStall.json"
+        "upcoming": {
+          "type": "array",
+          "items": {
+            "$ref": "UpcomingStall.json"
+          },
+          "maxItems": 2,
+          "description": "Future stall thresholds that outrank the current stall, in priority order."
         },
         "needsAssignment": {
           "type": "boolean"
@@ -5520,7 +5509,7 @@
         "item",
         "rollup",
         "stall",
-        "nextStall",
+        "upcoming",
         "needsAssignment",
         "openQuestions",
         "question",
@@ -5560,18 +5549,6 @@
         },
         {
           "$ref": "NoMovementStall.json"
-        }
-      ]
-    },
-    "NextStall": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "NextStall.json",
-      "anyOf": [
-        {
-          "$ref": "NoNextStall.json"
-        },
-        {
-          "$ref": "StallAt.json"
         }
       ]
     },
@@ -5649,8 +5626,13 @@
         "stall": {
           "$ref": "Stall.json"
         },
-        "nextStall": {
-          "$ref": "NextStall.json"
+        "upcoming": {
+          "type": "array",
+          "items": {
+            "$ref": "UpcomingStall.json"
+          },
+          "maxItems": 2,
+          "description": "Future stall thresholds that outrank the current stall, in priority order."
         },
         "needsAssignment": {
           "type": "boolean"
@@ -5733,7 +5715,7 @@
         "item",
         "rollup",
         "stall",
-        "nextStall",
+        "upcoming",
         "needsAssignment",
         "openQuestions",
         "question",

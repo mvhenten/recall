@@ -16246,7 +16246,7 @@
           "item",
           "rollup",
           "stall",
-          "nextStall",
+          "upcoming",
           "needsAssignment",
           "openQuestions",
           "question",
@@ -16266,8 +16266,13 @@
           "stall": {
             "$ref": "#/components/schemas/Stall"
           },
-          "nextStall": {
-            "$ref": "#/components/schemas/NextStall"
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingStall"
+            },
+            "maxItems": 2,
+            "description": "Future stall thresholds that outrank the current stall, in priority order."
           },
           "needsAssignment": {
             "type": "boolean"
@@ -16321,7 +16326,7 @@
           "item",
           "rollup",
           "stall",
-          "nextStall",
+          "upcoming",
           "needsAssignment",
           "openQuestions",
           "question",
@@ -16346,8 +16351,13 @@
           "stall": {
             "$ref": "#/components/schemas/Stall"
           },
-          "nextStall": {
-            "$ref": "#/components/schemas/NextStall"
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingStall"
+            },
+            "maxItems": 2,
+            "description": "Future stall thresholds that outrank the current stall, in priority order."
           },
           "needsAssignment": {
             "type": "boolean"
@@ -17219,16 +17229,6 @@
         },
         "description": "One model's reading. `cost` is null where the price table names no such model."
       },
-      "NextStall": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/NoNextStall"
-          },
-          {
-            "$ref": "#/components/schemas/StallAt"
-          }
-        ]
-      },
       "NoForeman": {
         "type": "object",
         "required": ["kind"],
@@ -17251,17 +17251,6 @@
           "since": {
             "type": "string",
             "format": "date-time"
-          }
-        },
-        "additionalProperties": false
-      },
-      "NoNextStall": {
-        "type": "object",
-        "required": ["kind"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["None"]
           }
         },
         "additionalProperties": false
@@ -18913,25 +18902,6 @@
           }
         }
       },
-      "StallAt": {
-        "type": "object",
-        "required": ["kind", "at", "reason"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["At"]
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "reason": {
-            "type": "string",
-            "enum": ["WaitingOnQuestion", "NoMovement"]
-          }
-        },
-        "additionalProperties": false
-      },
       "StatsReport": {
         "type": "object",
         "required": ["windows", "usage", "splits", "sessions"],
@@ -19568,6 +19538,27 @@
           }
         }
       },
+      "UpcomingStall": {
+        "type": "object",
+        "required": ["at", "stall"],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "stall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingStall"
+              },
+              {
+                "$ref": "#/components/schemas/NoMovementStall"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "UrlPick": {
         "type": "object",
         "required": ["kind", "url"],
@@ -19974,7 +19965,7 @@
       },
       "WaitingStall": {
         "type": "object",
-        "required": ["reason", "since", "questionId"],
+        "required": ["reason", "since", "questionId", "toYou"],
         "properties": {
           "reason": {
             "type": "string",
@@ -19986,6 +19977,9 @@
           },
           "questionId": {
             "$ref": "#/components/schemas/InboxId"
+          },
+          "toYou": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

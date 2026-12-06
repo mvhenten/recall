@@ -142,25 +142,28 @@ export const WorkPage = () => {
   });
 
   const cardsById = new Map<string, WorkCardData>(byEpic ? epics.data?.map((card) => [card.item.itemId, card]) : []);
-  let nextStall = Infinity;
+  const now = Date.now();
+  let nextDeadline = Infinity;
   for (const row of rows) {
     for (const card of row.data ?? []) {
       cardsById.set(card.item.itemId, card);
-      const at = card.nextStall.kind === "At" ? Date.parse(card.nextStall.at) : Infinity;
-      if (at > Date.now()) nextStall = Math.min(nextStall, at);
+      for (const { at } of card.upcoming) {
+        const deadline = Date.parse(at);
+        if (deadline > now) nextDeadline = Math.min(nextDeadline, deadline);
+      }
     }
   }
   // A display timer only: it redraws the board when the next stall deadline passes and reads
   // nothing. A deadline can be beyond the browser's maximum timeout, so each redraw sets it again.
   const [redraws, redraw] = useState(0);
   useEffect(() => {
-    if (!Number.isFinite(nextStall)) return;
+    if (!Number.isFinite(nextDeadline)) return;
     const timer = window.setTimeout(
       () => redraw(redraws + 1),
-      Math.min(2_147_483_647, Math.max(0, nextStall - Date.now())),
+      Math.min(2_147_483_647, Math.max(0, nextDeadline - Date.now())),
     );
     return () => window.clearTimeout(timer);
-  }, [nextStall, redraws]);
+  }, [nextDeadline, redraws]);
 
   const move = useMutation({
     mutationFn: ({ item, column }: { item: Schemas["Item"]; column: WorkColumn }) =>
