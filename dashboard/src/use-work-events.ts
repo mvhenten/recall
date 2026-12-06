@@ -1,4 +1,4 @@
-import { type InvalidateQueryFilters, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { dashboardCsrf, type Schemas } from "./api";
 
@@ -16,12 +16,9 @@ export const useWorkEvents = (enabled: boolean) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lastSeq: number | undefined;
 
-    const refresh = async (filters: InvalidateQueryFilters) => {
-      // An initial read already in flight could have started before this change.
-      await client.cancelQueries(filters);
-      await client.invalidateQueries(filters);
-    };
-    const refreshAll = () => refresh({ queryKey: ["pm"] });
+    // With no replay, a fresh socket or a gap in the sequence may have missed any change, so the
+    // open pm reads are read again once.
+    const refreshAll = () => client.invalidateQueries({ queryKey: ["pm"] });
 
     const connect = () => {
       socket = new WebSocket("/dashboard/api/v2/work/events", `recall-csrf.${dashboardCsrf}`);
@@ -38,16 +35,13 @@ export const useWorkEvents = (enabled: boolean) => {
           return;
         }
 
+        // A frame invalidates only the items and threads it names.
         const items = new Set<unknown>(change.items);
         const threads = new Set<unknown>(change.threads);
-        // Lists, rollups and the seat can change even when no individual ID is named.
-        void refresh({
+        void client.invalidateQueries({
           queryKey: ["pm"],
-          predicate: ({ queryKey: [, resource, id] }) => {
-            if (resource === "item") return items.has(id);
-            if (resource === "thread") return threads.has(id);
-            return true;
-          },
+          predicate: ({ queryKey: [, resource, id] }) =>
+            (resource === "item" && items.has(id)) || (resource === "thread" && threads.has(id)),
         });
       };
       socket.onclose = () => {

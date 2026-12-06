@@ -23,6 +23,15 @@ export const stallReasons = {
   NoMovement: "No movement",
 };
 
+// What a card shows as its stall: the server's, or its next one once that deadline has passed while
+// the board stayed open, so a stall shows without a read.
+export const shownStall = ({ stall, nextStall }: WorkCardData, now = Date.now()) =>
+  stall.reason !== "None"
+    ? stall
+    : nextStall.kind === "At" && Date.parse(nextStall.at) <= now
+      ? { reason: nextStall.reason, since: nextStall.at }
+      : undefined;
+
 export const states = {
   Open: { label: "Open", color: "--pm-state-open" },
   Blocked: { label: "Blocked", color: "--pm-state-blocked" },
@@ -69,7 +78,7 @@ const CardDetail = ({
   titleOf: (itemId: string) => string | undefined;
   onOpen: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => {
-  const { item, stall, references, openQuestions, memberships, lastMovementAt } = card;
+  const { item, references, openQuestions, memberships, lastMovementAt } = card;
   const parent =
     item.kind === "Task"
       ? item.parentItemId
@@ -78,10 +87,11 @@ const CardDetail = ({
         : undefined;
   const projects = memberships.filter((project) => project.projectId !== projectId);
   const now = Date.now();
+  const stall = shownStall(card, now);
 
   return (
     <div className="grid gap-1 border-t pt-2 text-xs text-muted-foreground wrap-anywhere">
-      {stall.reason !== "None" && (
+      {stall && (
         <p>
           {stallReasons[stall.reason]} · {age(Date.parse(stall.since), now)}
         </p>
@@ -151,7 +161,7 @@ export const WorkCard = ({
   error?: string;
   move: MoveCard;
 }) => {
-  const { item, stall, rollup } = card;
+  const { item, rollup } = card;
   const owner =
     item.kind === "Story"
       ? item.direction.kind === "None"
@@ -197,7 +207,7 @@ export const WorkCard = ({
       >
         <div className="flex flex-wrap gap-1.5 pr-8">
           <WorkKind kind={item.kind} />
-          {stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
+          {shownStall(card) && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
           {item.state.state === "Blocked" && <WorkTag color="--pm-state-blocked">Blocked</WorkTag>}
         </div>
         <h3 className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">{item.title}</h3>

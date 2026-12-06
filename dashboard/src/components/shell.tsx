@@ -36,8 +36,8 @@ const COLLAPSED_KEY = "recall-sidebar-collapsed";
 
 const mod = (event: KeyboardEvent): boolean => event.metaKey || event.ctrlKey;
 
-// Who is signed in, what this deployment publishes, and the line on now. The shell is the one
-// observer: it reads /me on load and again on each page opened, and hands the answer down, so no
+// Who is signed in, what this deployment publishes, and a snapshot of sessions as the page loaded.
+// The shell is the one observer: it reads /me once per page load and hands the answer down, so no
 // page starts a read of its own.
 const MeContext = createContext<Schemas["Me"] | undefined>(undefined);
 
@@ -86,12 +86,13 @@ const ThemeMenu = () => {
   );
 };
 
-// The line on now: live and busy sessions, what today cost and how many sessions it held.
+// A snapshot taken when the page loaded: busy and running sessions, what that day cost and how
+// many sessions it held.
 const Now = ({ live }: { live: Schemas["LiveTally"] }) => (
   <div className="grid gap-1 rounded-md bg-card/70 px-3.5 py-3 text-[13px] shadow-xs">
     <p className="flex items-center gap-2">
       <Dot tone={live.busy > 0 ? "live" : "faint"} />
-      {live.busy} busy · {live.sessions} live
+      {live.busy} busy · {live.sessions} running
     </p>
     <p className="text-muted-foreground">
       {live.today.cost === null ? "unpriced" : money(live.today.cost)} today ·{" "}

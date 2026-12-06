@@ -204,6 +204,9 @@ queryClient.setQueryDefaults(["pm"], {
   refetchOnReconnect: false,
 });
 
+// A transcript's manifest is the fixed snapshot its walk back and its follow share as a boundary.
+queryClient.setQueryDefaults(["manifest"], { staleTime: Number.POSITIVE_INFINITY });
+
 export const App = () => (
   <QueryClientProvider client={queryClient}>
     <RouterProvider router={router} />

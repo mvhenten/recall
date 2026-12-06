@@ -4,17 +4,17 @@
 // counts as a turn lives in turns, which is the reader the index runs, so what the box shows and
 // what the index holds cannot drift.
 //
-// The manifest and the follow are each one query, keyed by session and file: a retry re-runs the
-// query that failed, a follow has one read in flight at a time, and leaving the file cancels it.
+// The manifest, the walk back and the follow are each one query, keyed by session and file: a retry
+// re-runs the query that failed, each has one read in flight at a time, and leaving the file
+// cancels it.
 
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MAIN_FILE } from "../../src/model";
 import {
   followedRecords,
   listedSpans,
   plannedRecords,
-  type RecordSpan,
   type SpanListing,
   TRANSCRIPT_FOLLOW_MS,
   TRANSCRIPT_STEP_BYTES,
@@ -36,13 +36,6 @@ export interface HeldTurn {
   turn: Turn;
 }
 
-const keyed = (keys: { earlier: number; later: number }, turns: Turn[], end: "earlier" | "later"): HeldTurn[] => {
-  if (end === "later") return turns.map((turn) => ({ key: keys.later++, turn }));
-  keys.earlier -= turns.length;
-  const first = keys.earlier;
-  return turns.map((turn, index) => ({ key: first + index, turn }));
-};
-
 const readWindow = (sessionId: string, file: string, from: number, through: number, signal?: AbortSignal) =>
   settled(
     api.GET("/dashboard/api/v2/sessions/{sessionId}/transcript", {
@@ -54,12 +47,12 @@ const readWindow = (sessionId: string, file: string, from: number, through: numb
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-// What one beat brings: the turns that landed past the reader, what they weigh, and whether a host
-// still holds the session.
+// What one beat brings: the turns that landed past the reader, what they weigh, and whether the
+// session has ended with every record it advertised read.
 interface Beat {
   turns: Turn[];
   bytes: number;
-  running: boolean;
+  ended: boolean;
 }
 
 export interface Transcript {
@@ -88,11 +81,11 @@ export const useTranscript = (
   running: boolean,
   box: React.RefObject<HTMLElement | null>,
 ): Transcript => {
-  // One snapshot of the file per open transcript: it is read once and never refetched, so the walk
-  // back starts from one fixed end, and the follow owns every record added after it.
+  // One snapshot of the file per open transcript: it is read once and never refetched (its key is
+  // never stale, see app.tsx), so the walk back starts from one fixed end, and the follow owns every
+  // record added after it.
   const manifest = useQuery({
     queryKey: ["manifest", sessionId, file],
-    staleTime: Number.POSITIVE_INFINITY,
     gcTime: 0,
     queryFn: ({ signal }) =>
       settled(
@@ -103,124 +96,103 @@ export const useTranscript = (
       ),
   });
   const listing = manifest.data === undefined ? null : listedSpans(manifest.data.spans);
-  const [turns, setTurns] = useState<HeldTurn[]>([]);
-  const [walkFailure, setWalkFailure] = useState("");
-  const [through, setThrough] = useState(false);
-  const [note, setNote] = useState(`Reading ${file}…`);
-  const [newer, setNewer] = useState(0);
-  // The walk's own place, which a render never needs: the edge it has read back to, the ordinal the
-  // follow reads from, and what both have loaded.
-  const walk = useRef({
-    spans: [] as RecordSpan[],
-    first: 0,
-    edge: 0,
-    at: 0,
-    bytes: 0,
-    loaded: 0,
-    busy: false,
-    started: false,
+  const spans = listing?.spans ?? [];
+  const last = spans.at(-1);
+  const end = last === undefined ? 0 : last.from + last.held;
+
+  // The walk back: one page per window, newest first, each opening where the one before it ended.
+  const walk = useInfiniteQuery({
+    queryKey: ["walk", sessionId, file],
+    enabled: listing !== null,
+    gcTime: 0,
+    initialPageParam: end,
+    queryFn: async ({ pageParam, signal }) => {
+      const window = plannedRecords(spans, pageParam, TRANSCRIPT_STEP_BYTES);
+      const text =
+        window.through > window.from ? await readWindow(sessionId, file, window.from, window.through, signal) : "";
+      return { window, turns: readTurns(text, file) };
+    },
+    getNextPageParam: ({ window }) => {
+      const next = plannedRecords(spans, window.from, TRANSCRIPT_STEP_BYTES);
+      return next.through > next.from ? window.from : undefined;
+    },
   });
-  const keys = useRef({ earlier: 0, later: 1 });
-  const blanks = useRef({ count: 0, bytes: 0 });
+  const pages = walk.data?.pages ?? [];
+  const through = walk.data !== undefined && !walk.hasNextPage;
 
+  // Turns only ever land at either end: the walk's keys run down from zero, the follow's up from one.
+  let earlier = 0;
+  const walked = pages.flatMap(({ turns }) => [...turns].reverse().map((turn) => ({ key: earlier--, turn }))).reverse();
+  const [followed, setFollowed] = useState<HeldTurn[]>([]);
+  const later = useRef(1);
+  const [newer, setNewer] = useState(0);
+  // Where the follow reads from, and what it has added to the file.
+  const tailPlace = useRef<{ at: number | null; bytes: number }>({ at: null, bytes: 0 });
+
+  // A stretch of windows with no prose is walked on its own, BLANK_STEPS at a time, and then said.
+  let blank = 0;
+  while (blank < pages.length && pages[pages.length - 1 - blank]?.turns.length === 0) blank += 1;
+  const dry =
+    blank > 0 && blank % BLANK_STEPS === 0
+      ? pages.slice(-BLANK_STEPS).reduce((all, { window }) => all + window.bytes, 0)
+      : 0;
+  const { hasNextPage, isFetching, isError, fetchNextPage } = walk;
+  const held = useRef<number | null>(null);
   const loadEarlier = useCallback(async (): Promise<void> => {
-    const place = walk.current;
-    if (place.busy || !place.started) return;
-    const window = plannedRecords(place.spans, place.edge, TRANSCRIPT_STEP_BYTES);
-    if (window.through === window.from) {
-      setThrough(true);
-      return;
-    }
-    place.busy = true;
-    const text = await readWindow(sessionId, file, window.from, window.through).catch((error: unknown) => {
-      setWalkFailure(message(error));
-      return null;
-    });
-    place.busy = false;
-    if (text === null) return;
-    setWalkFailure("");
-    place.edge = window.from;
-    place.loaded += window.bytes;
-    const read = readTurns(text, file);
-    const done = place.edge <= place.first;
-    const blank = read.length === 0;
-    blanks.current = blank
-      ? { count: blanks.current.count + 1, bytes: blanks.current.bytes + window.bytes }
-      : { count: 0, bytes: 0 };
-    const held = box.current === null ? 0 : box.current.scrollHeight - box.current.scrollTop;
-    const dry = blanks.current.count >= BLANK_STEPS ? blanks.current.bytes : 0;
-    setTurns((now) => {
-      setNote(
-        walkNote({
-          file,
-          bytes: place.bytes,
-          loaded: place.loaded,
-          shown: now.length + read.length,
-          dry,
-          through: done,
-        }),
-      );
-      return [...keyed(keys.current, read, "earlier"), ...now];
-    });
-    setThrough(done);
-    // Keep the reader where they were: the rows land above, so the box grows by what they weigh.
-    requestAnimationFrame(() => {
-      if (box.current !== null) box.current.scrollTop = box.current.scrollHeight - held;
-    });
-    if (blank && !done && blanks.current.count < BLANK_STEPS) return loadEarlier();
-    if (blanks.current.count >= BLANK_STEPS) blanks.current = { count: 0, bytes: 0 };
-  }, [sessionId, file, box]);
-
-  // The manifest landed: the walk starts at its end, reading back, and the reader is carried to the
-  // foot.
-  const spans = manifest.data?.spans;
+    if (!hasNextPage || isFetching || isError) return;
+    if (box.current !== null) held.current = box.current.scrollHeight - box.current.scrollTop;
+    await fetchNextPage();
+  }, [hasNextPage, isFetching, isError, fetchNextPage, box]);
   useEffect(() => {
-    if (spans === undefined || walk.current.started) return;
-    const listed = listedSpans(spans);
-    const last = listed.spans.at(-1);
-    const end = last === undefined ? 0 : last.from + last.held;
-    walk.current = {
-      spans: listed.spans,
-      first: listed.spans[0]?.from ?? 0,
-      edge: end,
-      at: end,
-      bytes: listed.bytes,
-      loaded: 0,
-      busy: false,
-      started: true,
-    };
-    void loadEarlier().then(() =>
-      requestAnimationFrame(() => {
-        if (box.current !== null) box.current.scrollTop = box.current.scrollHeight;
-      }),
-    );
-  }, [spans, loadEarlier, box]);
+    if (blank > 0 && blank % BLANK_STEPS !== 0) void loadEarlier();
+  }, [blank, loadEarlier]);
 
-  // Following a file still being written: one query, beating every TRANSCRIPT_FOLLOW_MS. Only the
-  // session's own file keeps a mark cheap enough to beat against, a hidden tab does not beat, and a
-  // beat that fails stops the follow and is said once.
+  // Keep the reader where they were as rows land above, and carry them to the foot on opening.
+  useLayoutEffect(() => {
+    if (pages.length === 0 || box.current === null) return;
+    box.current.scrollTop = box.current.scrollHeight - (held.current ?? 0);
+  }, [pages.length, box]);
+
+  const note =
+    walk.data === undefined
+      ? `Reading ${file}…`
+      : walkNote({
+          file,
+          bytes: (listing?.bytes ?? 0) + tailPlace.current.bytes,
+          loaded: pages.reduce((all, { window }) => all + window.bytes, 0) + tailPlace.current.bytes,
+          shown: walked.length + followed.length,
+          dry,
+          through,
+        });
+
+  // Following a file still being written: one query, beating every TRANSCRIPT_FOLLOW_MS until the
+  // session has ended and the last window it advertised has landed. Only the session's own file
+  // keeps a mark cheap enough to beat against, a hidden tab does not beat, and a beat that fails
+  // stops the follow and is said once.
   const follow = useQuery<Beat>({
     queryKey: ["follow", sessionId, file],
-    enabled: manifest.data !== undefined && running && file === MAIN_FILE,
+    enabled: listing !== null && running && file === MAIN_FILE,
     // A beat's turns are appended once; a remount starts from its own manifest, never a cached beat.
     gcTime: 0,
     refetchInterval: (query) =>
-      query.state.status === "error" || query.state.data?.running === false ? false : TRANSCRIPT_FOLLOW_MS,
+      query.state.status === "error" || query.state.data?.ended ? false : TRANSCRIPT_FOLLOW_MS,
     queryFn: async ({ signal }) => {
-      const place = walk.current;
+      const place = tailPlace.current;
+      const at = place.at ?? end;
       const reach = await settled(
         api.GET("/dashboard/api/v2/sessions/{sessionId}/reach", {
-          params: { path: { sessionId }, query: { file, since: place.at } },
+          params: { path: { sessionId }, query: { file, since: at } },
           signal,
         }),
       );
-      const window = followedRecords(reach.spans, place.at, TRANSCRIPT_STEP_BYTES);
+      const window = followedRecords(reach.spans, at, TRANSCRIPT_STEP_BYTES);
       const text =
         window.through > window.from ? await readWindow(sessionId, file, window.from, window.through, signal) : "";
       place.at = window.through;
       place.bytes += window.bytes;
-      place.loaded += window.bytes;
-      return { turns: readTurns(text, file), bytes: window.bytes, running: reach.running };
+      const advertised = reach.spans.at(-1);
+      const behind = advertised !== undefined && window.through < advertised.from + advertised.held;
+      return { turns: readTurns(text, file), bytes: window.bytes, ended: !reach.running && !behind };
     },
   });
 
@@ -229,7 +201,7 @@ export const useTranscript = (
   useEffect(() => {
     if (beat === undefined || beat.turns.length === 0) return;
     const foot = atFoot(box.current);
-    setTurns((now) => [...now, ...keyed(keys.current, beat.turns, "later")]);
+    setFollowed((now) => [...now, ...beat.turns.map((turn) => ({ key: later.current++, turn }))]);
     setNewer((count) => (foot ? 0 : count + beat.turns.length));
     if (foot) {
       requestAnimationFrame(() => {
@@ -238,15 +210,14 @@ export const useTranscript = (
     }
   }, [beat, box]);
 
-  const ended = beat?.running === false;
-  const failure = manifest.error ? message(manifest.error) : walkFailure;
+  const ended = beat?.ended === true;
+  const failure = manifest.error ? message(manifest.error) : walk.error ? message(walk.error) : "";
   const tail = follow.error ? `Following ${file} stopped: ${message(follow.error)}` : tailNote({ newer, ended });
 
   const retry = useCallback(() => {
     if (manifest.error) void manifest.refetch();
-    else if (walkFailure !== "") void loadEarlier();
-    else if (follow.error) void follow.refetch();
-  }, [manifest, walkFailure, loadEarlier, follow]);
+    else void fetchNextPage();
+  }, [manifest, fetchNextPage]);
 
   const seenFoot = useCallback(() => {
     if (atFoot(box.current)) setNewer(0);
@@ -255,7 +226,7 @@ export const useTranscript = (
   return {
     listing,
     records: manifest.data?.records ?? 0,
-    turns,
+    turns: [...walked, ...followed],
     note,
     tail,
     failure,

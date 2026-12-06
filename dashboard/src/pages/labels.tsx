@@ -36,6 +36,9 @@ const Fields = ({
   </div>
 );
 
+// The reads that carry host or account names: the book itself, and devices, sessions and history.
+const labelled = new Set<unknown>(["labels", "devices", "sessions", "session", "history"]);
+
 const LabelsForm = ({ saved }: { saved: Book }) => {
   const client = useQueryClient();
   const [book, setBook] = useState<Book>(saved);
@@ -44,7 +47,7 @@ const LabelsForm = ({ saved }: { saved: Book }) => {
     mutationFn: () => settled(api.PUT("/dashboard/api/v2/labels", { body: book })),
     onSuccess: () => {
       toast("The names are saved.");
-      return client.invalidateQueries();
+      return client.invalidateQueries({ predicate: ({ queryKey: [key] }) => labelled.has(key) });
     },
     onError: (error) => toast.error(`${error.message}. Nothing was saved.`),
   });

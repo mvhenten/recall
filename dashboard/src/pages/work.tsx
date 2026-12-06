@@ -24,7 +24,7 @@ import {
 import { Sheet, SheetContent } from "../components/ui/sheet";
 import { plural } from "../format";
 import { cn } from "../lib";
-import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
+import { canMoveTo, rollupText, shownStall, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
 import { ColumnsSheet } from "./work-columns";
 import { WorkItemPanel } from "./work-item";
 import { ProjectSheet } from "./work-project";
@@ -97,7 +97,7 @@ const dateRange = (project: Schemas["Project"]) =>
   date.formatRange(new Date(project.startsAt), new Date(project.endsAt));
 
 const matchesFilter = (card: WorkCardData, filter: string) => {
-  if (filter === "stalled") return card.stall.reason !== "None";
+  if (filter === "stalled") return shownStall(card) !== undefined;
   if (filter === "questions") return card.openQuestions > 0;
   return true;
 };
@@ -165,9 +165,25 @@ export const WorkPage = () => {
   });
 
   const cardsById = new Map<string, WorkCardData>(byEpic ? epics.data?.map((card) => [card.item.itemId, card]) : []);
+  let nextStall = Infinity;
   for (const row of rows) {
-    for (const card of row.data ?? []) cardsById.set(card.item.itemId, card);
+    for (const card of row.data ?? []) {
+      cardsById.set(card.item.itemId, card);
+      const at = card.nextStall.kind === "At" ? Date.parse(card.nextStall.at) : Infinity;
+      if (at > Date.now()) nextStall = Math.min(nextStall, at);
+    }
   }
+  // A display timer only: it redraws the board when the next stall deadline passes and reads
+  // nothing. A deadline can be beyond the browser's maximum timeout, so each redraw sets it again.
+  const [redraws, redraw] = useState(0);
+  useEffect(() => {
+    if (!Number.isFinite(nextStall)) return;
+    const timer = window.setTimeout(
+      () => redraw(redraws + 1),
+      Math.min(2_147_483_647, Math.max(0, nextStall - Date.now())),
+    );
+    return () => window.clearTimeout(timer);
+  }, [nextStall, redraws]);
 
   const move = useMutation({
     mutationFn: ({ item, column }: { item: Schemas["Item"]; column: WorkColumn }) =>
@@ -376,6 +392,7 @@ export const WorkPage = () => {
               {lanes.map((lane, index) => {
                 const row = rows[index];
                 const cards = row?.data ?? [];
+                const newlyStalled = cards.filter((card) => card.stall.reason === "None" && shownStall(card)).length;
                 return (
                   <section key={lane.id} className="work-lane" aria-labelledby={`lane-${lane.id}`}>
                     <div
@@ -436,7 +453,7 @@ export const WorkPage = () => {
                             <FilterLink
                               filter="stalled"
                               search={search}
-                            >{`${lane.project.stalledCards} stalled`}</FilterLink>
+                            >{`${lane.project.stalledCards + newlyStalled} stalled`}</FilterLink>
                             <FilterLink filter="questions" search={search}>
                               {plural(lane.project.openQuestions, "question", "questions")}
                             </FilterLink>
