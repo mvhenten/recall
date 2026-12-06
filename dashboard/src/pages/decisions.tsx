@@ -296,7 +296,7 @@ const History = ({
           </div>
           <ul className="divide-y divide-border border-t border-border">
             {history.map((decision) => (
-              <li key={decision.answerId} className="px-2">
+              <li key={decision.answerId} className="px-2" onFocus={triage.onRowFocus(historyKey(decision))}>
                 <div className="flex items-center gap-1">
                   <label className="grid h-11 w-8 shrink-0 cursor-pointer place-items-center sm:h-9">
                     <input
@@ -318,7 +318,10 @@ const History = ({
                       "grid min-h-11 min-w-0 flex-1 cursor-pointer content-center rounded-pm-sm px-1 text-left hover:bg-muted sm:min-h-9",
                       triage.focused === historyKey(decision) && "tint [--c:var(--pm-state-open)]",
                     )}
-                    onClick={() => open(picked === decision.questionId ? undefined : decision.questionId)}
+                    onClick={() => {
+                      triage.setPicked(historyKey(decision));
+                      open(picked === decision.questionId ? undefined : decision.questionId);
+                    }}
                   >
                     <span className="truncate">{decision.text}</span>
                     <span className="truncate text-xs text-muted-foreground">
@@ -420,8 +423,9 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
           const item = itemOf(entry);
           const expanded = key === selectedKey;
           return [
-            <div
+            <article
               key={key}
+              onFocus={triage.onRowFocus(key)}
               className={cn(
                 "flex min-w-0 items-center rounded-pm-sm border border-border bg-card px-2 lg:col-start-1 lg:rounded-none lg:border-t-0",
                 index === 0 && "lg:rounded-t-pm-sm lg:border-t",
@@ -446,7 +450,10 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
                 type="button"
                 aria-expanded={expanded}
                 aria-controls={expanded ? "decision-preview" : undefined}
-                onClick={() => open(expanded ? null : entry)}
+                onClick={() => {
+                  triage.setPicked(key);
+                  open(expanded ? null : entry);
+                }}
                 className="grid min-h-11 min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-pm-sm px-1 text-left hover:bg-muted sm:h-9 sm:min-h-9"
               >
                 <span className="min-w-0">
@@ -464,7 +471,7 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
                   className={cn("size-3.5 text-muted-foreground", expanded && "rotate-90 lg:rotate-0")}
                 />
               </button>
-            </div>,
+            </article>,
             expanded && preview,
           ];
         }),

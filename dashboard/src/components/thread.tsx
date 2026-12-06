@@ -127,11 +127,22 @@ const OptionButtons = ({
     </Button>
   ));
 
-export const ThreadOptions = ({ message, active }: { message: Message; active: boolean }) => {
+export const ThreadOptions = ({
+  message,
+  active,
+  onPick,
+}: {
+  message: Message;
+  active: boolean;
+  onPick: () => void;
+}) => {
   const write = useThreadWrite(message);
   const signedOut = useSignedOut();
   const disabled = write.isPending || signedOut;
-  const options = optionCommands(message.options, "answer", (body) => write.mutate({ action: "answer", body }));
+  const options = optionCommands(message.options, "answer", (body) => {
+    onPick();
+    write.mutate({ action: "answer", body });
+  });
   useTriageCommands(active && !disabled ? options.commands : []);
   return (
     <div className="grid gap-2 pb-1.5 pl-9">

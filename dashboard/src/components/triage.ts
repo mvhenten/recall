@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type FocusEvent, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { PM_COUNT_LIMIT } from "../limits";
 
 export type TriageCommand = { label: string; keys?: string[]; run: () => void };
@@ -55,6 +55,7 @@ export const useTriageRows = <Id extends number | string>(ids: Id[], opened?: Id
           PM_COUNT_LIMIT,
         ),
       );
+    setPicked(next);
     elements.current.get(next)?.focus();
   };
   useTriageCommands(
@@ -76,11 +77,14 @@ export const useTriageRows = <Id extends number | string>(ids: Id[], opened?: Id
     checked: visibleChecked,
     select,
     setPicked,
+    onRowFocus: (id: Id) => (event: FocusEvent<HTMLElement>) => {
+      // Pointer focus precedes click. Wait for activation so the batch bar cannot move its target.
+      if (event.target.matches(":focus-visible")) setPicked(id);
+    },
     clear: () => setChecked([]),
     remove: (changed: Id[]) => setChecked((previous) => previous.filter((id) => !changed.includes(id))),
     row: (id: Id) => ({
       "data-triage-row": "",
-      onFocus: () => setPicked(id),
       ref: (element: HTMLElement | null) => {
         if (element) elements.current.set(id, element);
         else elements.current.delete(id);

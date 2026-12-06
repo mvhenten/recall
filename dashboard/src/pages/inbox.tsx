@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
-import { type ComponentProps, type CSSProperties, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type CSSProperties, type FocusEventHandler, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem } from "../components/parts";
@@ -187,6 +187,8 @@ const ThreadRow = ({
   selected,
   focused,
   row,
+  focus,
+  onFocus,
   checked,
   toggle,
   search,
@@ -195,12 +197,15 @@ const ThreadRow = ({
   selected: boolean;
   focused: boolean;
   row: ComponentProps<"a">;
+  focus: () => void;
+  onFocus: FocusEventHandler<HTMLElement>;
   checked: boolean;
   toggle: () => void;
   search: Search;
 }) => (
   <article
     aria-labelledby={`question-${thread.id}-line`}
+    onFocus={onFocus}
     className={cn(
       "min-w-0 border-b border-border px-2 lg:col-start-1",
       (selected || focused) && "tint [--c:var(--pm-state-open)]",
@@ -218,6 +223,7 @@ const ThreadRow = ({
       </label>
       <Link
         {...row}
+        onClick={focus}
         to="/inbox/$id"
         params={{ id: String(thread.id) }}
         search={search}
@@ -242,7 +248,7 @@ const ThreadRow = ({
         </span>
       </Link>
     </div>
-    {canAnswer(thread) && <ThreadOptions message={thread} active={focused} />}
+    {canAnswer(thread) && <ThreadOptions message={thread} active={focused} onPick={focus} />}
   </article>
 );
 
@@ -370,6 +376,8 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
                 search={search}
                 focused={thread.id === triage.focused}
                 row={triage.row(thread.id)}
+                focus={() => triage.setPicked(thread.id)}
+                onFocus={triage.onRowFocus(thread.id)}
                 checked={triage.checked.includes(thread.id)}
                 toggle={() => {
                   triage.setPicked(thread.id);
