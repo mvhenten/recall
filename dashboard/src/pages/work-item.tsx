@@ -1,17 +1,17 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { api, type Schemas, settled } from "../api";
-import { Eyebrow, Loading, PageHeader, Problem } from "../components/parts";
+import { Eyebrow, Loading, Note, PageHeader, Problem } from "../components/parts";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { age, moment, plural } from "../format";
 import { cardsQuery } from "./work";
 import { referenceState, rollupText, stallReasons, states, type WorkColumn, WorkKind, WorkTag } from "./work-card";
+import { ReferencePicker, referenceTypes, urlKinds } from "./work-reference-picker";
 
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
-const referenceTypes = ["Implements", "Blocks", "Reviews", "Mentions"] as const;
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const linkClass = "text-link wrap-anywhere hover:underline underline-offset-2 max-sm:py-2";
 
@@ -35,49 +35,87 @@ const SessionLink = ({ id, children }: { id: string; children: ReactNode }) => (
 );
 
 const References = ({
+  itemId,
   links,
   titleOf,
 }: {
+  itemId: string;
   links: Schemas["ReferenceView"][];
   titleOf: (id: string) => string | undefined;
-}) => (
-  <Section title="References">
-    {referenceTypes.map((type) => {
-      const group = links.filter(({ reference }) => reference.type === type);
-      if (group.length === 0) return null;
-      return (
-        <div key={type} className="grid gap-1">
-          <Eyebrow>{type}</Eyebrow>
-          <ul className="grid gap-2">
-            {group.map(({ reference, state }) => {
-              const { target } = reference;
-              const href = new URL(target.uri);
-              const github = target.target === "Issue" || target.target === "PullRequest";
-              const label = github
-                ? `${target.target === "Issue" ? "Issue" : "Pull request"} · ${target.repository} #${target.number}`
-                : target.target === "Artifact"
-                  ? target.name
-                  : href.hostname + href.pathname;
-              const status = referenceState(state);
-              return (
-                <li key={reference.referenceId} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  {target.target === "Item" ? (
-                    <ItemLink id={target.itemId}>{titleOf(target.itemId) ?? "Work item"}</ItemLink>
-                  ) : (
-                    <a href={target.uri} className={linkClass}>
-                      {label}
-                    </a>
-                  )}
-                  {status && <Badge>{status}</Badge>}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      );
-    })}
-  </Section>
-);
+}) => {
+  const remove = useMutation({
+    mutationFn: (referenceId: string) =>
+      settled(
+        api.DELETE("/dashboard/api/v2/work/items/{itemId}/references/{referenceId}", {
+          params: { path: { itemId, referenceId } },
+        }),
+      ),
+  });
+  return (
+    <Section title="References">
+      {referenceTypes.map((type) => {
+        const group = links.filter(({ reference }) => reference.type === type);
+        if (group.length === 0) return null;
+        return (
+          <div key={type} className="grid gap-1">
+            <Eyebrow>{type}</Eyebrow>
+            <ul className="grid gap-2">
+              {group.map(({ reference, state }) => {
+                const { target } = reference;
+                const href = new URL(target.uri);
+                const github = target.target === "Issue" || target.target === "PullRequest";
+                const label =
+                  target.target === "Item"
+                    ? (titleOf(target.itemId) ?? "Work item")
+                    : target.target === "Artifact"
+                      ? target.name
+                      : href.hostname + href.pathname;
+                const status = github ? urlKinds[target.target] : referenceState(state);
+                return (
+                  <li key={reference.referenceId} className="grid gap-1">
+                    <div className="flex items-start gap-2">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1 sm:py-1">
+                        {target.target === "Item" ? (
+                          <ItemLink id={target.itemId}>{label}</ItemLink>
+                        ) : (
+                          <a href={target.uri} className={linkClass}>
+                            {label}
+                          </a>
+                        )}
+                        {status && <Badge>{status}</Badge>}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="max-sm:h-11"
+                        aria-label={`Remove ${label}`}
+                        disabled={remove.isPending}
+                        onClick={() => {
+                          if (window.confirm(`Remove reference to ${label}?`)) remove.mutate(reference.referenceId);
+                        }}
+                      >
+                        {remove.isPending && remove.variables === reference.referenceId ? "Removing…" : "Remove"}
+                      </Button>
+                    </div>
+                    {remove.error && remove.variables === reference.referenceId && (
+                      <div role="alert">
+                        <Note tone="bad">{remove.error.message}</Note>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
+      <div>
+        <ReferencePicker itemId={itemId} />
+      </div>
+    </Section>
+  );
+};
 
 const timelineText = (entry: Exclude<Schemas["TimelineEntry"], Schemas["NoteEntry"]>) => {
   switch (entry.entry) {
@@ -347,7 +385,7 @@ const ItemContent = ({
           ))}
         </ul>
       </Section>
-      {links.length > 0 && <References links={links} titleOf={referenceTitle} />}
+      <References itemId={item.itemId} links={links} titleOf={referenceTitle} />
       {openQuestions > 0 && (
         <Section title="Questions">
           <p>{plural(openQuestions, "open question", "open questions")}</p>
