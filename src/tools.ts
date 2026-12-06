@@ -189,7 +189,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_archive",
     description:
-      "Dismiss inbox threads by archiving them for yourself and marking them read. Only a thread's sender or target can archive it. An open question waiting on you or the Driver seat you hold cannot be archived. Set archived to false to restore threads.",
+      "Dismiss inbox threads by archiving them for yourself and marking them read. The sender and target each manage their own archive. An open question waiting on you or the Driver seat you hold cannot be archived. Set archived to false to restore threads to your inbox.",
     inputSchema: schema({ ...inboxBatch, archived: flag("Archive the threads when true, restore them when false.") }, [
       "ids",
       "archived",
@@ -198,7 +198,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_delete",
     description:
-      "Delete closed inbox threads for everyone. You may delete any closed thread, and other parties may delete the closed threads they sent.",
+      "Delete inbox threads for everyone. Only closed threads can be deleted. You may delete any closed thread, and other parties may delete the closed threads they sent.",
     inputSchema: schema(inboxBatch, ["ids"]),
   },
   {

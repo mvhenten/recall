@@ -798,7 +798,7 @@ impl Recall {
 
     #[tool(
         name = "recall_inbox_archive",
-        description = "Dismiss inbox threads by archiving them for yourself and marking them read. Only a thread's sender or target can archive it. An open question waiting on you or the Driver seat you hold cannot be archived. Set archived to false to restore threads."
+        description = "Dismiss inbox threads by archiving them for yourself and marking them read. The sender and target each manage their own archive. An open question waiting on you cannot be archived. Set archived to false to restore threads to your inbox."
     )]
     async fn inbox_archive(&self, Parameters(params): Parameters<api::ThreadArchive>) -> Result<String, String> {
         blocking(move || {
@@ -810,7 +810,7 @@ impl Recall {
 
     #[tool(
         name = "recall_inbox_delete",
-        description = "Delete closed inbox threads for everyone. You may delete any closed thread, and other parties may delete the closed threads they sent."
+        description = "Delete inbox threads for everyone. Only closed threads can be deleted. You may delete any closed thread, and other parties may delete the closed threads they sent."
     )]
     async fn inbox_delete(&self, Parameters(params): Parameters<api::ThreadDelete>) -> Result<String, String> {
         blocking(move || {

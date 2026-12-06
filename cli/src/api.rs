@@ -1603,9 +1603,6 @@ impl Client {
     }
 
     pub fn inbox_thread(&self, query: &InboxThreadQuery) -> Result<InboxThread> {
-        if !(1..=MAX_INBOX_ID).contains(&query.id) {
-            bail!("id must be a positive JSON safe integer");
-        }
         let response = self
             .authed(
                 self.agent
