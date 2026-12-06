@@ -467,8 +467,6 @@ interface WorkerEnv extends Omit<AppEnv, "DB"> {
 
 const workerEnv = (env: AppEnv): WorkerEnv => ({ ...env, DB: accountStoreOf(env.DB) });
 
-type PublishWorkChanged = (change: Parameters<Mailbox["publishWorkChanged"]>[0]) => Promise<void>;
-
 // What the tenant half reads. `DB` is this account's own store and nobody else's; `ACCOUNT` is the
 // account store, which holds the rows a request reads before it knows whose it is — the
 // invitations, the devices, the claim on an artifact name and the shares on it. The copy that
@@ -478,7 +476,6 @@ export interface TenantEnv {
   ACCOUNT: AccountDb;
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TRANSCRIPTS: R2Bucket;
-  publishWorkChanged?: PublishWorkChanged;
 }
 
 // What crosses to a tenant object on every call. The clock is the one the Worker read, so one
@@ -487,7 +484,6 @@ export interface TenantEnv {
 export interface TenantCall {
   now: number;
   embed(texts: string[]): Promise<Float32Array[]>;
-  publishWorkChanged?: PublishWorkChanged;
   artifacts: { hostname: string; dashboard: string; sharing: boolean } | null;
 }
 
@@ -3178,12 +3174,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     const [rawItemId, subresource] = path;
     const { method } = request;
-    const { DB: db, publishWorkChanged } = env;
-    if (publishWorkChanged === undefined) throw new Error("work item writes require a WorkChanged publisher");
+    const db = env.DB;
     const answer = async (write: ItemWrite, status = 200): Promise<Response> => {
       if (!write.ok) return error(write.status, write.error);
       if (write.seq !== null) {
-        await publishWorkChanged({ seq: write.seq, items: [write.item.itemId], threads: [] });
+        await mailboxFor(env, caller.userId).publishWorkChanged({
+          seq: write.seq,
+          items: [write.item.itemId],
+          threads: [],
+        });
       }
       return json(write.item, status);
     };
@@ -3978,7 +3977,7 @@ export const createApp = (deps: Deps): App => {
                 request.signal,
                 deps.now,
               )
-            : tenant.tool(made, caller, handed(workPublisher(env, caller.userId))),
+            : tenant.tool(made, caller, handed()),
       );
     });
     return withHeaders(answered, corsHeaders(request));
@@ -4000,18 +3999,12 @@ export const createApp = (deps: Deps): App => {
     now: deps.now,
   });
 
-  const workPublisher =
-    (env: WorkerEnv, userId: string): PublishWorkChanged =>
-    (change) =>
-      mailboxFor(env, userId).publishWorkChanged(change);
-
   // What a tenant object is handed on every call: the clock the Worker read, the embedder it was
   // built with, and the artifact surface of this deployment. They are built once, here, so the
   // object has nothing of its own to construct and nothing to disagree with the Worker about.
-  const handed = (publishWorkChanged?: PublishWorkChanged): TenantCall => ({
+  const handed = (): TenantCall => ({
     now: deps.now(),
     embed: (texts: string[]): Promise<Float32Array[]> => deps.embedder.embed(texts),
-    publishWorkChanged,
     artifacts:
       deps.artifactHost === null
         ? null
@@ -4098,8 +4091,7 @@ export const createApp = (deps: Deps): App => {
     if (collection === "artifacts") {
       return account.artifacts(request, url, env.DB, artifactStoreFor(env), caller, rawName, rest);
     }
-    const publish = collection === "work" ? workPublisher(env, caller.userId) : undefined;
-    return tenantOf(env, caller.userId).api(request, caller, handed(publish));
+    return tenantOf(env, caller.userId).api(request, caller, handed());
   };
 
   // The dashboard app calling the API under the dashboard's Access application, which proves the

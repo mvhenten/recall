@@ -174,7 +174,7 @@ const setStoryParent = (tx: TenantTx, key: ItemKey, epicItemId: string | null): 
     .run();
 };
 
-type Actor = { party: ResolvedParty; asDriver: boolean; sessionLabel: string };
+type Actor = { party: ResolvedParty; asDriver: boolean; sessionId?: string };
 type Edit = Pick<components["schemas"]["EditEntry"], "field" | "oldValue" | "newValue">;
 type Transition = Pick<components["schemas"]["TransitionEntry"], "from" | "to">;
 type TimelineWrite =
@@ -183,6 +183,7 @@ type TimelineWrite =
   | { entry: "Assignment"; detail: { from: null; to: ItemAssignment } };
 
 const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, entries: TimelineWrite[]): void => {
+  const sessionLabel = actor.party.partyKind === "session" ? undefined : actor.sessionId;
   const seq =
     tx
       .select({ seq: max(workTimeline.seq) })
@@ -200,7 +201,7 @@ const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, en
         actorKind: actor.party.partyKind,
         actorId: actor.party.partyId,
         asDriver: actor.asDriver,
-        detail: JSON.stringify({ ...detail, sessionLabel: actor.sessionLabel }),
+        detail: JSON.stringify({ ...detail, sessionLabel }),
         at,
       })),
     )
@@ -231,7 +232,7 @@ const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: st
     const refused = checkDriver(tx, caller, sessionId);
     if (refused !== null) return refused;
   }
-  return { ok: true, item, actor: { party, asDriver, sessionLabel: sessionId ?? "" } } as const;
+  return { ok: true, item, actor: { party, asDriver, sessionId } } as const;
 };
 
 export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): ItemWrite =>
@@ -240,8 +241,6 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     const { kind } = item;
     const { userId } = caller;
     const statement = kind === "Task" ? item.definitionOfDone : kind === "Story" ? item.outcome : item.endCondition;
-    if (statement.trim() === "") return { ok: false, status: 400, error: "the item statement must not be empty (K10)" };
-
     const parentId =
       kind === "Task"
         ? item.parentItemId
@@ -303,7 +302,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
         .values({ ...key, reviewAt })
         .run();
 
-    const actor = { party, asDriver: false, sessionLabel: sessionId ?? "" };
+    const actor = { party, asDriver: false, sessionId };
     appendTimeline(tx, key, actor, now, [
       { entry: "Edit", detail: { field: "title", oldValue: null, newValue: item.title } },
     ]);
@@ -346,8 +345,6 @@ export const patchItem = (db: TenantDb, caller: Caller, itemId: string, patch: I
     };
     const { kind } = patch;
     const statement = kind === "Task" ? patch.definitionOfDone : kind === "Story" ? patch.outcome : patch.endCondition;
-    if (statement?.trim() === "")
-      return { ok: false, status: 400, error: "the item statement must not be empty (K10)" };
     if (patch.title !== undefined) edit("title", item.title, patch.title);
     if (statement !== undefined) {
       edit(
@@ -412,9 +409,6 @@ export const transitionItem = (
       return { ok: false, status: 409, error: `cannot transition from ${item.state} to ${to} (K11)` };
     }
     const reason = "reason" in transition ? transition.reason : "";
-    if ("reason" in transition && reason.trim() === "") {
-      return { ok: false, status: 400, error: `a transition to ${to} requires a reason` };
-    }
     tx.update(workItems)
       .set({ state: to, reason, itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))
