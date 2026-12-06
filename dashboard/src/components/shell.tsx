@@ -57,24 +57,19 @@ const THEMES: Array<{ choice: ThemeChoice; label: string; icon: typeof SunIcon }
   { choice: "dark", label: "Dark", icon: MoonIcon },
 ];
 
-const ThemeMenu = ({ collapsed }: { collapsed: boolean }) => {
+const ThemeMenu = () => {
   const { choice, resolved, choose } = useTheme();
   const Current = resolved === "dark" ? MoonIcon : SunIcon;
   return (
     <DropdownMenu>
-      <Tooltip label="Theme" disabled={!collapsed}>
+      <Tooltip label="Theme">
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size={collapsed ? "icon" : "default"}
-            className={cn(!collapsed && "justify-start px-3")}
-          >
+          <Button variant="ghost" size="icon-sm" aria-label="Theme">
             <Current />
-            {!collapsed && "Theme"}
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent side="right" align="end">
+      <DropdownMenuContent align="end">
         {THEMES.map((theme) => (
           <DropdownMenuItem key={theme.choice} onSelect={() => choose(theme.choice)}>
             <theme.icon />
@@ -181,7 +176,6 @@ const SidebarFoot = ({
         )}
       </Button>
     </Tooltip>
-    <ThemeMenu collapsed={collapsed} />
     {!collapsed && me !== undefined && <p className="truncate px-3 pt-2 text-xs text-faint">{me.email}</p>}
   </div>
 );
@@ -243,19 +237,21 @@ export const Shell = () => {
               collapsed ? "w-[76px]" : "w-[248px]",
             )}
           >
-            <div className={cn("flex items-center", collapsed ? "flex-col gap-2" : "justify-between")}>
+            <header className={cn("flex items-center", collapsed && "flex-col gap-2")}>
               <Brand collapsed={collapsed} />
+              <ThemeMenu />
               <Tooltip label={collapsed ? "Expand · ⌘B" : "Collapse · ⌘B"} side="right">
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  className={cn(!collapsed && "ml-auto")}
                   onClick={() => collapse(!collapsed)}
                   aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
                 >
                   {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
                 </Button>
               </Tooltip>
-            </div>
+            </header>
             <Nav collapsed={collapsed} />
             <SidebarFoot
               collapsed={collapsed}
@@ -279,6 +275,7 @@ export const Shell = () => {
               >
                 <SearchIcon />
               </Button>
+              <ThemeMenu />
             </header>
             {lapsed && <SignedOutBanner />}
             <main className="mx-auto max-w-[1440px] px-4 pt-5 pb-24 md:px-10 md:pt-9">
