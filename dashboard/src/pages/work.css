@@ -4,8 +4,8 @@
   gap: 0.4rem;
   padding: 0.25rem 0.65rem;
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--card));
-  color: var(--foreground);
+  background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--surface));
+  color: var(--ink);
   font-size: var(--text-pm-dense);
   font-weight: var(--font-weight-pm-label);
   line-height: var(--leading-pm-dense);
@@ -24,9 +24,9 @@
 .work-card {
   position: relative;
   min-width: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--pm-radius-sm);
-  background: var(--card);
+  background: var(--surface);
   box-shadow: var(--shadow-soft);
 }
 
@@ -47,15 +47,16 @@
   padding: 0 0.75rem 0.75rem;
 }
 
-.work-card-detail-open {
+.work-card-detail-open,
+.work-card:has(:focus-visible) .work-card-detail {
   display: block;
 }
 
 .work-lane-label {
   position: sticky;
   z-index: 1;
-  background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--card));
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--surface));
+  border: 1px solid var(--line);
   border-radius: var(--pm-radius-sm);
   padding: 0.8rem;
   align-self: start;
@@ -76,11 +77,11 @@
   overflow: hidden;
   border: 0;
   border-radius: 9999px;
-  background: var(--muted);
+  background: var(--surface2);
 }
 
 .work-progress progress::-webkit-progress-bar {
-  background: var(--muted);
+  background: var(--surface2);
 }
 
 .work-progress progress::-webkit-progress-value {
@@ -107,7 +108,7 @@
   min-width: 0;
   padding: 0.5rem;
   border-radius: var(--pm-radius);
-  background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--background));
+  background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--bg));
 }
 
 .work-tray .work-card + .work-card {

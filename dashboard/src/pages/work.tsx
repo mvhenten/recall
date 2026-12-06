@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { Sheet, SheetContent } from "../components/ui/sheet";
+import { plural } from "../format";
 import { cn } from "../lib";
 import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
 import { ProjectSheet } from "./work-project";
@@ -100,7 +101,8 @@ export const WorkPage = () => {
   const filter = one(search.filter);
   const client = useQueryClient();
   const [sheet, setSheet] = useState<SheetAction>();
-  const [doneOpen, setDoneOpen] = useState(() => localStorage.getItem(doneKey) === "1");
+  const [expanded, setExpanded] = useState(() => new Set(localStorage.getItem(doneKey)?.split(",").filter(Boolean)));
+  const collapsed = ({ holds, columnId }: WorkColumn) => holds === "Done" && !expanded.has(columnId);
   const columns = useQuery({
     queryKey: [...boardKey, "columns"],
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/columns", { signal })),
@@ -129,19 +131,25 @@ export const WorkPage = () => {
   });
 
   const cardsById = new Map<string, WorkCardData>(byEpic ? epics.data?.map((card) => [card.item.itemId, card]) : []);
-  for (const row of rows) {
-    for (const card of row.data ?? []) cardsById.set(card.item.itemId, card);
-  }
   let nextStall = Infinity;
-  for (const { nextStall: next } of cardsById.values()) {
-    if (next.kind === "At") nextStall = Math.min(nextStall, Date.parse(next.at));
+  for (const row of rows) {
+    for (const card of row.data ?? []) {
+      cardsById.set(card.item.itemId, card);
+      if (card.nextStall.kind === "At") nextStall = Math.min(nextStall, Date.parse(card.nextStall.at));
+    }
   }
   useEffect(() => {
     if (!Number.isFinite(nextStall)) return;
-    const timer = window.setTimeout(
-      () => void client.invalidateQueries({ queryKey: boardKey }),
-      Math.max(0, nextStall - Date.now()),
-    );
+    let timer: number;
+    const schedule = () => {
+      // A review date can be beyond the browser's maximum timeout.
+      const delay = Math.min(2_147_483_647, Math.max(0, nextStall - Date.now()));
+      timer = window.setTimeout(() => {
+        if (Date.now() < nextStall) schedule();
+        else void client.invalidateQueries({ queryKey: boardKey });
+      }, delay);
+    };
+    schedule();
     return () => window.clearTimeout(timer);
   }, [client, nextStall]);
 
@@ -159,38 +167,33 @@ export const WorkPage = () => {
   const hidden = columns.data?.columns.filter((column) => column.hidden) ?? [];
   const hiddenIds = new Set(hidden.map(({ columnId }) => columnId));
   const laneSource = byEpic ? epics : projects;
-  const toggleDone = () => {
-    localStorage.setItem(doneKey, doneOpen ? "0" : "1");
-    setDoneOpen(!doneOpen);
+  const toggleDone = (columnId: string) => {
+    const next = new Set(expanded);
+    if (!next.delete(columnId)) next.add(columnId);
+    localStorage.setItem(doneKey, [...next].join(","));
+    setExpanded(next);
   };
+  const closeSheet = () => setSheet((current) => (current === sheet ? undefined : current));
   const drop = (event: DragEvent, column: WorkColumn) => {
     event.preventDefault();
     const card = cardsById.get(event.dataTransfer.getData("application/x-recall-work"));
     if (card && canMoveTo(card, column) && !move.isPending) move.mutate({ item: card.item, column });
   };
 
-  const renderCard = (card: WorkCardData, lane: Lane) => {
-    const { item } = card;
-    const parentId =
-      item.kind === "Task"
-        ? item.parentItemId
-        : item.kind === "Story" && item.parent.kind === "Epic"
-          ? item.parent.epicItemId
-          : undefined;
-    return (
-      <WorkCard
-        key={item.itemId}
-        card={card}
-        columns={visible}
-        driver={seat.data?.holder.kind === "You"}
-        projectId={lane.project?.project.projectId}
-        parentTitle={parentId ? cardsById.get(parentId)?.item.title : undefined}
-        moving={move.isPending}
-        error={move.variables?.item.itemId === item.itemId ? move.error?.message : undefined}
-        move={({ item }, column) => move.mutate({ item, column })}
-      />
-    );
-  };
+  const renderCard = (card: WorkCardData, lane: Lane, onOpen?: () => void) => (
+    <WorkCard
+      key={card.item.itemId}
+      card={card}
+      onOpen={onOpen}
+      columns={visible}
+      driver={seat.data?.holder.kind === "You"}
+      projectId={lane.project?.project.projectId}
+      titleOf={(itemId) => cardsById.get(itemId)?.item.title}
+      moving={move.isPending}
+      error={move.variables?.item.itemId === card.item.itemId ? move.error?.message : undefined}
+      move={({ item }, column) => move.mutate({ item, column })}
+    />
+  );
   const hiddenLaneIndex =
     typeof sheet === "object" && "hidden" in sheet ? lanes.findIndex(({ id }) => id === sheet.hidden) : -1;
   const hiddenLane = lanes[hiddenLaneIndex];
@@ -265,7 +268,7 @@ export const WorkPage = () => {
               style={
                 {
                   "--work-tracks": visible
-                    .map((column) => (column.holds === "Done" && !doneOpen ? "max-content" : "minmax(12rem, 1fr)"))
+                    .map((column) => (collapsed(column) ? "max-content" : "minmax(12rem, 1fr)"))
                     .join(" "),
                 } as CSSProperties
               }
@@ -285,10 +288,10 @@ export const WorkPage = () => {
                         <button
                           type="button"
                           className="work-pill cursor-pointer"
-                          aria-expanded={doneOpen}
-                          onClick={toggleDone}
+                          aria-expanded={!collapsed(column)}
+                          onClick={() => toggleDone(column.columnId)}
                         >
-                          {doneOpen ? <ChevronDownIcon size={15} /> : <ChevronRightIcon size={15} />}
+                          {collapsed(column) ? <ChevronRightIcon size={15} /> : <ChevronDownIcon size={15} />}
                           {column.name} <span className="text-muted-foreground">{count}</span>
                         </button>
                       ) : (
@@ -363,10 +366,9 @@ export const WorkPage = () => {
                               filter="stalled"
                               search={search}
                             >{`${lane.project.stalledCards} stalled`}</FilterLink>
-                            <FilterLink
-                              filter="questions"
-                              search={search}
-                            >{`${lane.project.openQuestions} questions`}</FilterLink>
+                            <FilterLink filter="questions" search={search}>
+                              {plural(lane.project.openQuestions, "question", "questions")}
+                            </FilterLink>
                           </>
                         )}
                         <Button
@@ -390,14 +392,14 @@ export const WorkPage = () => {
                       </p>
                     )}
                     {visible.map((column, columnIndex) => {
-                      const collapsed = column.holds === "Done" && !doneOpen;
+                      const folded = collapsed(column);
                       const here = cards.filter(
                         (card) => card.column === column.columnId && matchesFilter(card, filter),
                       );
                       return (
                         <fieldset
                           key={column.columnId}
-                          className={cn("work-tray", (collapsed || here.length === 0) && "work-tray-quiet")}
+                          className={cn("work-tray", (folded || here.length === 0) && "work-tray-quiet")}
                           style={columnStyle(column, columnIndex)}
                           aria-label={column.name}
                           onDragOver={(event) => {
@@ -410,7 +412,7 @@ export const WorkPage = () => {
                               {column.name} · {here.length}
                             </span>
                           </p>
-                          {!collapsed && here.map((card) => renderCard(card, lane))}
+                          {!folded && here.map((card) => renderCard(card, lane))}
                         </fieldset>
                       );
                     })}
@@ -421,13 +423,13 @@ export const WorkPage = () => {
           </div>
         ))}
       {(sheet === "new" || (typeof sheet === "object" && "archive" in sheet)) && (
-        <ProjectSheet project={sheet === "new" ? undefined : sheet.archive} close={() => setSheet(undefined)} />
+        <ProjectSheet project={sheet === "new" ? undefined : sheet.archive} close={closeSheet} />
       )}
       {(sheet === "columns" || hiddenLane) && (
         <Sheet
           open
           onOpenChange={(open) => {
-            if (!open) setSheet(undefined);
+            if (!open) closeSheet();
           }}
         >
           <SheetContent
@@ -452,7 +454,22 @@ export const WorkPage = () => {
                   {hiddenCards.length === 0 ? (
                     <p className="text-muted-foreground">No hidden cards at this level.</p>
                   ) : (
-                    hiddenCards.map((card) => renderCard(card, hiddenLane))
+                    hidden.map((column) => {
+                      const cards = hiddenCards.filter((card) => card.column === column.columnId);
+                      if (cards.length === 0) return null;
+                      return (
+                        <div
+                          key={column.columnId}
+                          className="work-tray"
+                          style={columnStyle(column, columns.data?.columns.indexOf(column) ?? 0)}
+                        >
+                          <p className="mb-2">
+                            <span className="work-pill">{column.name}</span>
+                          </p>
+                          {cards.map((card) => renderCard(card, hiddenLane, closeSheet))}
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               )

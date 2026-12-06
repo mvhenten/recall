@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { EllipsisIcon } from "lucide-react";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useId, useState } from "react";
 import type { Schemas } from "../api";
 import { Button } from "../components/ui/button";
 import {
@@ -34,11 +34,13 @@ const CardTag = ({ color, children }: { color: string; children: string }) => (
 const CardDetail = ({
   card,
   projectId,
-  parentTitle,
+  titleOf,
+  onOpen,
 }: {
   card: WorkCardData;
   projectId?: string;
-  parentTitle?: string;
+  titleOf: (itemId: string) => string | undefined;
+  onOpen?: () => void;
 }) => {
   const { item, stall, references, openQuestions, memberships, lastMovementAt } = card;
   const parent =
@@ -59,8 +61,14 @@ const CardDetail = ({
       )}
       {"reason" in item.state && <p>{item.state.reason}</p>}
       {parent && (
-        <Link to="/work/items/$id" params={{ id: parent }} search className="w-fit underline underline-offset-2">
-          {parentTitle ?? "Parent item"}
+        <Link
+          to="/work/items/$id"
+          params={{ id: parent }}
+          onClick={onOpen}
+          search
+          className="w-fit underline underline-offset-2"
+        >
+          {titleOf(parent) ?? "Parent item"}
         </Link>
       )}
       {projects.length > 0 && (
@@ -97,7 +105,8 @@ export const canMoveTo = (card: WorkCardData, column: WorkColumn) =>
 export const WorkCard = ({
   card,
   projectId,
-  parentTitle,
+  titleOf,
+  onOpen,
   columns,
   driver,
   moving,
@@ -106,7 +115,8 @@ export const WorkCard = ({
 }: {
   card: WorkCardData;
   projectId?: string;
-  parentTitle?: string;
+  titleOf: (itemId: string) => string | undefined;
+  onOpen?: () => void;
   columns: WorkColumn[];
   driver: boolean;
   moving: boolean;
@@ -127,6 +137,7 @@ export const WorkCard = ({
   const allowed = driver || (item.kind !== "Story" && item.owner.kind === "Owned" && item.owner.owner.kind === "You");
   const targets = allowed ? columns.filter((column) => canMoveTo(card, column)) : [];
   const [detail, setDetail] = useState(false);
+  const detailId = useId();
 
   return (
     <article
@@ -137,12 +148,19 @@ export const WorkCard = ({
         event.dataTransfer.effectAllowed = "move";
       }}
     >
-      <Link to="/work/items/$id" params={{ id: item.itemId }} search draggable={false} className="work-card-face">
+      <Link
+        to="/work/items/$id"
+        params={{ id: item.itemId }}
+        onClick={onOpen}
+        search
+        draggable={false}
+        aria-describedby={detailId}
+        className="work-card-face"
+      >
         <div className="flex flex-wrap gap-1.5 pr-8">
           <CardTag color={kindColors[item.kind]}>{item.kind}</CardTag>
           {stall.reason !== "None" && <CardTag color="--pm-state-stalled">Stalled</CardTag>}
           {item.state.state === "Blocked" && <CardTag color="--pm-state-blocked">Blocked</CardTag>}
-          {card.openQuestions > 0 && <CardTag color="--pm-state-open">Open question</CardTag>}
         </div>
         <h3 className="font-pm-label leading-pm-title wrap-anywhere">{item.title}</h3>
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -177,8 +195,8 @@ export const WorkCard = ({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <div className={cn("work-card-detail", detail && "work-card-detail-open")}>
-        <CardDetail card={card} projectId={projectId} parentTitle={parentTitle} />
+      <div id={detailId} className={cn("work-card-detail", detail && "work-card-detail-open")}>
+        <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={onOpen} />
       </div>
       {error && (
         <p role="alert" className="px-3 pb-3 text-xs wrap-anywhere">
