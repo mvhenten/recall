@@ -82,6 +82,7 @@ import {
   randomToken,
   revokeDevice,
   sameSecret,
+  sha256Hex,
   startDeviceCode,
   TOKEN_PATTERN,
   userForEmail,
@@ -421,19 +422,7 @@ const itemListQuery = z.object({
   stalled: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
   questions: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
   project: ProjectSchema.shape.projectId.optional(),
-  cursor: z
-    .base64()
-    .max(2048)
-    .transform((value) => atob(value))
-    .pipe(
-      z
-        .string()
-        .regex(/^[1-9]\d*$/)
-        .transform(Number)
-        .pipe(z.int()),
-    )
-    .or(z.literal("").transform(() => undefined))
-    .optional(),
+  cursor: z.string().max(2048).optional(),
 });
 
 // How a surface reads the address off a board post. The two differ only there.
@@ -3306,7 +3295,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (method === "GET") {
         const query = itemListQuery.safeParse(Object.fromEntries(url.searchParams));
         if (!query.success) return error(400, firstIssue(query.error.issues));
-        const { cursor, ...filters } = query.data;
+        const { cursor: rawCursor = "", ...filters } = query.data;
+        const cursor = decodeCursor(rawCursor, "desc");
+        if (cursor === null) return error(400, "invalid item cursor");
         return json(listItems(db, caller.userId, filters, cursor, deps.now()));
       }
       if (method !== "POST") return error(405, "method not allowed");
@@ -3321,7 +3312,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
     if (!itemId.success) return error(400, "itemId must be an item id");
     if (subresource === undefined && method === "GET") {
-      const item = getItem(db, caller.userId, itemId.data, deps.now());
+      const targetId = await sha256Hex(`https://${url.hostname}/dashboard/work/items/${itemId.data}`);
+      const item = getItem(db, caller.userId, itemId.data, targetId, deps.now());
       return item === null ? error(404, `no item ${itemId.data}`) : json(item);
     }
     if (subresource === undefined && method === "PATCH") {

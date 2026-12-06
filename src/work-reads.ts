@@ -3,8 +3,10 @@ import type { components, operations } from "../typespec/generated/paths";
 import type { TenantDb } from "./db";
 import { sessionHandle } from "./model";
 import { ftsQuery } from "./rank";
+import { type Cursor, encodeCursor } from "./store";
 import { isoOf } from "./v2";
 import { type ItemRow, itemView, workSessionIsLive } from "./work";
+import { projectContent, rollupColumns } from "./work-projects";
 
 type ItemCard = components["schemas"]["ItemCard"];
 type ItemDetail = components["schemas"]["ItemDetail"];
@@ -33,8 +35,13 @@ type SessionRow = Pick<BoundSession, "sessionId" | "host" | "boundAt"> & {
 };
 
 type StallReason = Exclude<ItemCard["stall"]["reason"], "None">;
-type ReadCard = CardRow & { aggregateMovementAt: number; stall: StallReason | null };
+type ReadCard = CardRow & { aggregateMovementAt: number } & (
+    | { stall: null; stallSince: null }
+    | { stall: "WaitingOnQuestion"; stallSince: number; waitingId: number }
+    | { stall: Exclude<StallReason, "WaitingOnQuestion">; stallSince: number }
+  );
 type DetailRow = ReadCard & { ancestors: string; waitingOn: string; boundSessions: string };
+type DetailKey = { itemId: string; targetId: string };
 
 const ITEM_PAGE = 100;
 const STALL_MS = 60 * 60 * 1000;
@@ -45,8 +52,8 @@ const readCards = <Row extends ReadCard>(
   userId: string,
   now: number,
   filters: Omit<ListFilters, "cursor">,
-  before: number | undefined,
-  itemId?: string,
+  before: Cursor | undefined,
+  detail?: DetailKey,
 ): Row[] => {
   const { kind, q, parent, state, stalled, questions, project } = filters;
   const search = q?.trim() ?? "";
@@ -57,24 +64,44 @@ const readCards = <Row extends ReadCard>(
         ? sql``
         : sql`AND 0`
       : sql`AND f.itemSeq IN (SELECT rowid FROM work_items_fts WHERE work_items_fts MATCH ${match})`;
+  const roots = sql`
+    SELECT item_id, item_id FROM work_items WHERE user_id = ${userId}
+      ${detail === undefined ? sql`` : sql`AND item_id = ${detail.itemId}`}
+    ${
+      project === undefined
+        ? sql``
+        : sql`
+      UNION
+      SELECT project_id, item_id FROM work_project_items WHERE user_id = ${userId} AND project_id = ${project}
+    `
+    }
+  `;
+  // Under S1 a path has at most two edges. In a detail read the walk already covers the
+  // root's whole subtree, so each descendant needs only itself and its direct children.
+  const metricMembers = sql`
+    SELECT root_id, item_id FROM content
+    ${
+      detail === undefined
+        ? sql``
+        : sql`
+      UNION
+      SELECT itemId, itemId FROM facts
+      UNION
+      SELECT COALESCE(parentItemId, epicItemId), itemId FROM facts WHERE itemId <> ${detail.itemId}
+    `
+    }
+  `;
+  const detailItems = sql`(SELECT item_id FROM content)`;
+
   return db.all<Row>(sql`
     WITH RECURSIVE
-    parents(item_id, parent_id) AS (
-      SELECT item_id, parent_item_id FROM work_task_parents WHERE user_id = ${userId}
-      UNION ALL
-      SELECT item_id, epic_item_id FROM work_story_epics WHERE user_id = ${userId}
-    ),
-    tree(root, item_id, depth) AS (
-      SELECT item_id, item_id, 0 FROM work_items WHERE user_id = ${userId}
-      UNION ALL
-      SELECT tree.root, parents.item_id, tree.depth + 1
-      FROM tree JOIN parents ON parents.parent_id = tree.item_id
-    ),
+    ${projectContent(userId, roots)},
     open_questions AS (
       SELECT id, about_item_id, created_at, party_kind, party_id
       FROM inbox_messages
       WHERE user_id = ${userId} AND kind = 'question' AND answer_id = 0 AND withdrawn_at = 0
         AND about_item_id <> ''
+        ${detail === undefined ? sql`` : sql`AND about_item_id IN ${detailItems}`}
     ),
     question_counts AS (
       SELECT about_item_id, COUNT(*) AS n FROM open_questions GROUP BY about_item_id
@@ -85,6 +112,7 @@ const readCards = <Row extends ReadCard>(
       LEFT JOIN sessions s USING (user_id, session_id)
       LEFT JOIN session_history h USING (user_id, session_id)
       WHERE b.user_id = ${userId} AND b.outcome IN ${boundOutcomes}
+        ${detail === undefined ? sql`` : sql`AND b.item_id IN ${detailItems}`}
       GROUP BY b.item_id
     ),
     facts AS (
@@ -115,35 +143,40 @@ const readCards = <Row extends ReadCard>(
         LIMIT 1
       )
       WHERE i.user_id = ${userId}
+        ${detail === undefined ? sql`` : sql`AND i.item_id IN ${detailItems}`}
     ),
     metrics AS (
-      SELECT tree.root,
-        MAX(f.movement) AS lastMovementAt,
-        SUM(f.questions) AS openQuestions,
-        COUNT(*) FILTER (WHERE f.kind = 'Task' AND f.state <> 'DoneDropped') AS allTasks,
-        COUNT(*) FILTER (WHERE f.kind = 'Task' AND f.state = 'DoneMet') AS metTasks
-      FROM tree JOIN facts f ON f.itemId = tree.item_id
-      GROUP BY tree.root
+      SELECT members.root_id, MAX(items.movement) AS lastMovementAt, SUM(items.questions) AS openQuestions,
+        ${rollupColumns}
+      FROM (${metricMembers}) members JOIN facts items ON items.itemId = members.item_id
+      GROUP BY members.root_id
     ),
     stalls AS (
-      SELECT f.itemId,
-        CASE WHEN f.state = 'Open' THEN
-          CASE
-            WHEN f.waitingSince <= ${now - STALL_MS} THEN 'WaitingOnQuestion'
-            WHEN f.reviewAt <= ${now} THEN 'PastReviewDate'
-            WHEN m.lastMovementAt <= ${now - STALL_MS} THEN 'NoMovement'
-          END
-        END AS stall
-      FROM facts f JOIN metrics m ON m.root = f.itemId
+      SELECT itemId, stall, CASE stall
+        WHEN 'WaitingOnQuestion' THEN waitingSince
+        WHEN 'PastReviewDate' THEN reviewAt
+        WHEN 'NoMovement' THEN lastMovementAt
+      END AS stallSince
+      FROM (
+        SELECT f.itemId, f.waitingSince, f.reviewAt, m.lastMovementAt,
+          CASE WHEN f.state = 'Open' THEN
+            CASE
+              WHEN f.waitingSince <= ${now - STALL_MS} THEN 'WaitingOnQuestion'
+              WHEN f.reviewAt <= ${now} THEN 'PastReviewDate'
+              WHEN m.lastMovementAt <= ${now - STALL_MS} THEN 'NoMovement'
+            END
+          END AS stall
+        FROM facts f JOIN metrics m ON m.root_id = f.itemId
+      )
     ),
     page AS (
-      SELECT f.*, m.lastMovementAt AS aggregateMovementAt, m.allTasks, m.metTasks, m.openQuestions, s.stall
+      SELECT f.*, m.lastMovementAt AS aggregateMovementAt, m.allTasks, m.metTasks, m.openQuestions, s.stall, s.stallSince
       FROM facts f
-      JOIN metrics m ON m.root = f.itemId
+      JOIN metrics m ON m.root_id = f.itemId
       JOIN stalls s USING (itemId)
       WHERE 1
-        ${itemId === undefined ? sql`` : sql`AND f.itemId = ${itemId}`}
-        ${before === undefined ? sql`` : sql`AND f.itemSeq < ${before}`}
+        ${detail === undefined ? sql`` : sql`AND f.itemId = ${detail.itemId}`}
+        ${before === undefined ? sql`` : sql`AND (f.itemSeq, f.itemId) < (${before[0]}, ${before[1]})`}
         ${kind === undefined ? sql`` : sql`AND f.kind = ${kind}`}
         ${state === undefined ? sql`` : sql`AND f.state = ${state}`}
         ${stalled === undefined ? sql`` : sql`AND (s.stall IS NOT NULL) = ${Number(stalled)}`}
@@ -152,43 +185,37 @@ const readCards = <Row extends ReadCard>(
         ${
           parent === undefined
             ? sql``
-            : sql`AND f.itemId IN (
-          SELECT item_id FROM tree WHERE root = ${parent} AND ${kind === undefined ? sql`depth = 1` : sql`depth > 0`}
-        )`
+            : kind === undefined
+              ? sql`AND COALESCE(f.parentItemId, f.epicItemId) = ${parent}`
+              : sql`AND f.itemId IN (SELECT item_id FROM content WHERE root_id = ${parent} AND item_id <> root_id)`
         }
-        ${
-          project === undefined
-            ? sql``
-            : sql`AND f.itemId IN (
-          SELECT tree.item_id FROM work_project_items p JOIN tree ON tree.root = p.item_id
-          WHERE p.user_id = ${userId} AND p.project_id = ${project}
-        )`
-        }
-      ORDER BY f.itemSeq DESC
-      LIMIT ${itemId === undefined ? ITEM_PAGE + 1 : 1}
+        ${project === undefined ? sql`` : sql`AND f.itemId IN (SELECT item_id FROM content WHERE root_id = ${project})`}
+      ORDER BY f.itemSeq DESC, f.itemId DESC
+      LIMIT ${detail === undefined ? ITEM_PAGE + 1 : 1}
     )
     SELECT page.*,
-      (SELECT COUNT(*) FROM tree JOIN stalls s ON s.itemId = tree.item_id
-        WHERE tree.root = page.itemId AND tree.depth > 0 AND s.stall IS NOT NULL) AS stalledDescendants
-      ${itemId === undefined ? sql`` : itemDetailColumns(userId)}
+      (SELECT COUNT(*) FROM content JOIN stalls s ON s.itemId = content.item_id
+        WHERE content.root_id = page.itemId AND content.item_id <> content.root_id AND s.stall IS NOT NULL) AS stalledDescendants
+      ${detail === undefined ? sql`` : itemDetailColumns(userId, detail.targetId)}
     FROM page
-    ORDER BY page.itemSeq DESC
+    ORDER BY page.itemSeq DESC, page.itemId DESC
   `);
 };
 
-const itemDetailColumns = (userId: string) => sql`
-  , (SELECT json_group_array(json_object('itemId', f.itemId, 'kind', f.kind, 'title', f.title) ORDER BY tree.depth)
-     FROM tree JOIN facts f ON f.itemId = tree.root
-     WHERE tree.item_id = page.itemId AND tree.depth > 0) AS ancestors
-  , (SELECT json_group_array(json_object('itemId', f.itemId, 'kind', f.kind, 'title', f.title) ORDER BY f.itemSeq)
-     FROM facts f
-     WHERE page.state NOT IN ('DoneMet', 'DoneDropped') AND f.state NOT IN ('DoneMet', 'DoneDropped')
-       AND EXISTS (
-         SELECT 1 FROM work_references r
-         JOIN work_reference_targets t USING (user_id, target_id)
-         WHERE r.user_id = ${userId} AND r.item_id = f.itemId AND r.type = 'blocks' AND t.target = 'Item'
-           AND substr(t.uri, -length('/dashboard/work/items/' || page.itemId)) = '/dashboard/work/items/' || page.itemId
-       )) AS waitingOn
+const itemDetailColumns = (userId: string, targetId: string) => sql`
+  , (SELECT json_group_array(json_object('itemId', i.item_id, 'kind', i.kind, 'title', i.title)
+       ORDER BY i.item_id <> COALESCE(page.parentItemId, page.epicItemId))
+     FROM work_items i
+     WHERE i.user_id = ${userId} AND i.item_id IN (
+       COALESCE(page.parentItemId, page.epicItemId),
+       (SELECT epic_item_id FROM work_story_epics WHERE user_id = ${userId} AND item_id = page.parentItemId)
+     )) AS ancestors
+  , (SELECT json_group_array(json_object('itemId', i.item_id, 'kind', i.kind, 'title', i.title) ORDER BY i.item_seq)
+     FROM work_references r
+     JOIN work_reference_targets t USING (user_id, target_id)
+     JOIN work_items i ON i.user_id = r.user_id AND i.item_id = r.item_id
+     WHERE r.user_id = ${userId} AND r.type = 'blocks' AND r.target_id = ${targetId} AND t.target = 'Item'
+       AND page.state NOT IN ('DoneMet', 'DoneDropped') AND i.state NOT IN ('DoneMet', 'DoneDropped')) AS waitingOn
   , (SELECT json_group_array(json_object(
        'sessionId', session_id, 'label', label, 'agentName', agent_name, 'deviceName', device_name,
        'host', host, 'liveActivityAt', live_at, 'boundAt', bound_at
@@ -211,13 +238,16 @@ const cardOf = (row: ReadCard, now: number): ItemCard => {
   const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
   const item = itemView({ ...row, owner }, now);
   const done = row.state === "DoneMet" || row.state === "DoneDropped";
-  const { aggregateMovementAt, waitingSince, waitingId, reviewAt } = row;
+  const { aggregateMovementAt, waitingSince, reviewAt } = row;
 
   let stall: ItemCard["stall"] = { reason: "None" };
-  if (row.stall === "WaitingOnQuestion" && waitingSince !== null && waitingId !== null)
-    stall = { reason: row.stall, since: isoOf(waitingSince), questionId: waitingId };
-  if (row.stall === "PastReviewDate" && reviewAt !== null) stall = { reason: row.stall, since: isoOf(reviewAt) };
-  if (row.stall === "NoMovement") stall = { reason: row.stall, since: isoOf(aggregateMovementAt) };
+  if (row.stall !== null) {
+    const since = isoOf(row.stallSince);
+    stall =
+      row.stall === "WaitingOnQuestion"
+        ? { reason: row.stall, since, questionId: row.waitingId }
+        : { reason: row.stall, since };
+  }
 
   const upcoming: [StallReason, number | null][] = [
     ["WaitingOnQuestion", waitingSince === null ? null : waitingSince + STALL_MS],
@@ -257,7 +287,7 @@ export const listItems = (
   db: TenantDb,
   userId: string,
   filters: Omit<ListFilters, "cursor">,
-  before: number | undefined,
+  before: Cursor,
   now: number,
 ): ItemPage => {
   const rows = readCards<ReadCard>(db, userId, now, filters, before);
@@ -265,12 +295,18 @@ export const listItems = (
   const last = page.at(-1);
   return {
     items: page.map((row) => cardOf(row, now)),
-    nextCursor: rows.length > ITEM_PAGE && last !== undefined ? btoa(String(last.itemSeq)) : "",
+    nextCursor: rows.length > ITEM_PAGE && last !== undefined ? encodeCursor(last.itemSeq, last.itemId) : "",
   };
 };
 
-export const getItem = (db: TenantDb, userId: string, itemId: string, now: number): ItemDetail | null => {
-  const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, itemId);
+export const getItem = (
+  db: TenantDb,
+  userId: string,
+  itemId: string,
+  targetId: string,
+  now: number,
+): ItemDetail | null => {
+  const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, { itemId, targetId });
   if (row === undefined) return null;
   const sessions: SessionRow[] = JSON.parse(row.boundSessions);
   return {
