@@ -132,8 +132,8 @@ const Timeline = ({ itemId, sessionName }: { itemId: string; sessionName: (id: s
   const timeline = useInfiniteQuery({
     queryKey: ["pm", "item", itemId, "timeline"],
     initialPageParam: "",
-    getNextPageParam: (page) => page.nextCursor || undefined,
-    queryFn: ({ pageParam, signal }) =>
+    getNextPageParam: (page: Schemas["TimelinePage"]) => page.nextCursor || undefined,
+    queryFn: ({ pageParam, signal }): Promise<Schemas["TimelinePage"]> =>
       settled(
         api.GET("/dashboard/api/v2/work/items/{itemId}/timeline", {
           params: { path: { itemId }, query: { cursor: pageParam || undefined } },
@@ -209,10 +209,10 @@ const Children = ({
   columns: WorkColumn[] | undefined;
 }) => {
   const children = useInfiniteQuery({
-    queryKey: ["pm", "item", item.itemId, "children"],
+    queryKey: ["pm", "item-children", item.itemId],
     initialPageParam: "",
-    getNextPageParam: (page) => page.nextCursor || undefined,
-    queryFn: ({ pageParam, signal }) =>
+    getNextPageParam: (page: Schemas["ItemPage"]) => page.nextCursor || undefined,
+    queryFn: ({ pageParam, signal }): Promise<Schemas["ItemPage"]> =>
       settled(
         api.GET("/dashboard/api/v2/work/items", {
           params: { query: { parent: item.itemId, cursor: pageParam || undefined } },
@@ -488,46 +488,51 @@ export const WorkItemPanel = ({
           close();
       }}
     >
-      <header className="work-item-header relative shrink-0 border-b px-5 pt-5 pr-28 sm:px-7 sm:pr-26">
-        <div className="absolute top-3 right-3 flex items-center gap-1">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="max-sm:size-11" aria-label="Item menu">
-                <EllipsisIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(window.location.href)}>
-                Copy link
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="max-sm:size-11"
-            onClick={close}
-            aria-label="Close item panel"
-          >
-            <XIcon />
-          </Button>
-        </div>
-        {detail && state && (
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            <WorkKind kind={detail.item.kind} />
-            <WorkTag color={state.color}>{state.label}</WorkTag>
-            {detail.stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
-            {detail.needsAssignment && (
-              <WorkTag color="--pm-state-stalled">
-                {detail.item.kind === "Story" ? "Needs a foreman" : "Needs an owner"}
-              </WorkTag>
+      <header className="work-item-header shrink-0 border-b px-5 pt-3 sm:px-7">
+        <div className="mb-1 flex items-start justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5 pt-2">
+            {detail && state && (
+              <>
+                <WorkKind kind={detail.item.kind} />
+                <WorkTag color={state.color}>{state.label}</WorkTag>
+                {detail.stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
+                {detail.needsAssignment && (
+                  <WorkTag color="--pm-state-stalled">
+                    {detail.item.kind === "Story" ? "Needs a foreman" : "Needs an owner"}
+                  </WorkTag>
+                )}
+              </>
             )}
           </div>
-        )}
+          <div className="flex shrink-0 items-center gap-1">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" className="max-sm:size-11" aria-label="Item menu">
+                  <EllipsisIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(window.location.href)}>
+                  Copy link
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="max-sm:size-11"
+              onClick={close}
+              aria-label="Close item panel"
+            >
+              <XIcon />
+            </Button>
+          </div>
+        </div>
         <PageHeader
           title={detail?.item.title ?? titleOf(itemId) ?? (item.error ? "Item unavailable" : "Loading item…")}
           headingRef={headingRef}
           headingId="work-item-title"
+          className="mb-4"
         />
       </header>
       <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5">

@@ -162,6 +162,7 @@ export const WorkCard = ({
       <Link
         ref={face}
         data-work-item={item.itemId}
+        data-work-project={projectId}
         to="/work/items/$id"
         params={{ id: item.itemId }}
         resetScroll={false}

@@ -13,14 +13,16 @@ export const PageHeader = ({
   actions,
   headingRef,
   headingId,
+  className,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   headingRef?: Ref<HTMLHeadingElement>;
   headingId?: string;
+  className?: string;
 }) => (
-  <div className="mb-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+  <div className={cn("mb-7 flex flex-wrap items-end justify-between gap-x-8 gap-y-4", className)}>
     <div className="min-w-0">
       <h1
         ref={headingRef}

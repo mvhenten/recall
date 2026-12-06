@@ -107,6 +107,7 @@ export const WorkPage = () => {
   const chosenLevel = one(search.level);
   const level = chosenLevel === "Task" ? "Task" : chosenLevel === "Epic" && !byEpic ? "Epic" : "Story";
   const filter = one(search.filter);
+  const projectId = one(search.project);
   const client = useQueryClient();
   const [sheet, setSheet] = useState<SheetAction>();
   const [expanded, setExpanded] = useState(() => new Set(localStorage.getItem(doneKey)?.split(",").filter(Boolean)));
@@ -212,7 +213,9 @@ export const WorkPage = () => {
       } else if ((event.key === "j" || event.key === "k") && document.activeElement?.closest("#work-item-panel")) {
         // Use the rendered card order, including its filters, collapsed columns and lane links.
         const cards = [...(boardScroll.current?.querySelectorAll<HTMLAnchorElement>("[data-work-item]") ?? [])];
-        const current = cards.findIndex((card) => card.dataset.workItem === itemId);
+        const current = cards.findIndex(
+          (card) => card.dataset.workItem === itemId && (!projectId || card.dataset.workProject === projectId),
+        );
         const next =
           current === -1
             ? event.key === "j"
@@ -229,7 +232,7 @@ export const WorkPage = () => {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeItem, focusBoard, itemId, sheet]);
+  }, [closeItem, focusBoard, itemId, projectId, sheet]);
 
   const drop = (event: DragEvent, column: WorkColumn) => {
     event.preventDefault();
@@ -265,6 +268,7 @@ export const WorkPage = () => {
       <PageHeader
         title="Work"
         headingRef={boardHeading}
+        className={cn(itemId && "work-board-tools")}
         actions={
           <>
             <Button
@@ -282,7 +286,7 @@ export const WorkPage = () => {
           </>
         }
       />
-      <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className={cn("mb-5 flex flex-wrap items-center gap-x-4 gap-y-2", itemId && "work-board-tools")}>
         <Toggles
           label="Card level"
           active={level}
@@ -323,7 +327,7 @@ export const WorkPage = () => {
             }
           />
         ) : (
-          <div className="work-scroll" ref={boardScroll}>
+          <div className={cn("work-scroll", itemId && "work-scroll-with-item")} ref={boardScroll}>
             <div
               className="work-grid"
               style={
@@ -544,7 +548,7 @@ export const WorkPage = () => {
       {itemId && (
         <WorkItemPanel
           itemId={itemId}
-          projectId={one(search.project)}
+          projectId={projectId}
           columns={columns.data?.columns}
           titleOf={(id) => cardsById.get(id)?.item.title}
           headingRef={panelHeading}
