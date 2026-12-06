@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useMatches } from "@tanstack/react-router";
+import { Link, Outlet, useMatches, useNavigate } from "@tanstack/react-router";
 import {
   CheckIcon,
   KeyboardIcon,
@@ -11,7 +11,7 @@ import {
   SearchIcon,
   SunIcon,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
 import { decisionQueue, inboxList } from "../inbox-queries";
@@ -24,6 +24,7 @@ import { CommandMenu } from "./command-menu";
 import { Logo } from "./logo";
 import { Problem } from "./parts";
 import { Shortcuts } from "./shortcuts";
+import { type TriageCommand, TriageCommands, triageKey } from "./triage";
 import { Dot } from "./ui/badge";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
@@ -230,16 +231,40 @@ export const Shell = () => {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [switching, setSwitching] = useState(false);
   const [keys, setKeys] = useState(false);
+  const triage = useMatches({
+    select: (matches) => matches.some(({ routeId }) => routeId === "/inbox" || routeId === "/decisions"),
+  });
+  const navigate = useNavigate();
+  const [registry] = useState(() => new Map<string, TriageCommand[]>());
+  const [commands, setCommands] = useState<TriageCommand[]>([]);
+  const menuOpener = useRef<HTMLElement>(null);
+  const getCommands = useCallback(
+    () => [
+      ...(triage ? [{ label: "Show triage shortcuts", keys: ["?"], run: () => setKeys(true) }] : []),
+      ...[...registry.values()].flat(),
+    ],
+    [registry, triage],
+  );
+  const openMenu = useCallback(() => {
+    menuOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Keep commands bound to the row or selection shown when the menu opened.
+    setCommands(getCommands());
+    setSwitching(true);
+  }, [getCommands]);
   const [phoneNav, setPhoneNav] = useState(false);
   const collapse = (next: boolean) => {
     setCollapsed(next);
     localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
   };
   useEffect(() => {
+    const destinations = { i: "/inbox", d: "/decisions", w: "/work" } as const;
+    let prefix = 0;
     const key = (event: KeyboardEvent) => {
       if (mod(event) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setSwitching((open) => !open);
+        if (switching) setSwitching(false);
+        else openMenu();
+        return;
       }
       if (mod(event) && event.key === "/") {
         event.preventDefault();
@@ -252,10 +277,29 @@ export const Shell = () => {
           return !was;
         });
       }
+      if (!triage || keys || switching || phoneNav) return;
+      const pressed = triageKey(event);
+      const pending = performance.now() < prefix;
+      prefix = 0;
+      if (!pressed) return;
+      if (pressed === "g") {
+        prefix = performance.now() + 1000;
+        event.preventDefault();
+        return;
+      }
+      if (pending && (pressed === "i" || pressed === "d" || pressed === "w")) {
+        event.preventDefault();
+        void navigate({ to: destinations[pressed] });
+        return;
+      }
+      const command = getCommands().find(({ keys }) => keys?.includes(pressed));
+      if (!command) return;
+      event.preventDefault();
+      if (!event.repeat || ["j", "k", "ArrowDown", "ArrowUp", "Shift+j", "Shift+k"].includes(pressed)) command.run();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [getCommands, keys, navigate, openMenu, phoneNav, switching, triage]);
   return (
     <MeContext value={me.data}>
       <TooltipProvider delayDuration={300}>
@@ -282,12 +326,7 @@ export const Shell = () => {
               </Tooltip>
             </header>
             <Nav collapsed={collapsed} counts={counts} />
-            <SidebarFoot
-              collapsed={collapsed}
-              onSearch={() => setSwitching(true)}
-              onKeys={() => setKeys(true)}
-              me={me.data}
-            />
+            <SidebarFoot collapsed={collapsed} onSearch={openMenu} onKeys={() => setKeys(true)} me={me.data} />
           </aside>
           <div className="min-w-0 flex-1">
             <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md sm:hidden">
@@ -295,20 +334,16 @@ export const Shell = () => {
                 <MenuIcon />
               </Button>
               <Brand collapsed={false} />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="ml-auto"
-                onClick={() => setSwitching(true)}
-                aria-label="Jump to"
-              >
+              <Button variant="ghost" size="icon" className="ml-auto" onClick={openMenu} aria-label="Jump to">
                 <SearchIcon />
               </Button>
               <ThemeMenu />
             </header>
             {lapsed && <SignedOutBanner />}
             <main className={cn("px-4 pt-5 pb-24 md:px-10 md:pt-9", !pmPage && "mx-auto max-w-[1440px]")}>
-              {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
+              <TriageCommands value={registry}>
+                {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
+              </TriageCommands>
             </main>
           </div>
         </div>
@@ -316,16 +351,17 @@ export const Shell = () => {
         <Sheet open={phoneNav} onOpenChange={setPhoneNav}>
           <SheetContent title={<Brand collapsed={false} />} side="left" className="gap-6">
             <Nav counts={counts} onGo={() => setPhoneNav(false)} />
-            <SidebarFoot
-              collapsed={false}
-              onSearch={() => setSwitching(true)}
-              onKeys={() => setKeys(true)}
-              me={me.data}
-            />
+            <SidebarFoot collapsed={false} onSearch={openMenu} onKeys={() => setKeys(true)} me={me.data} />
           </SheetContent>
         </Sheet>
-        <CommandMenu open={switching} onOpenChange={setSwitching} artifacts={me.data?.artifacts ?? false} />
-        <Shortcuts open={keys} onOpenChange={setKeys} />
+        <CommandMenu
+          open={switching}
+          onOpenChange={setSwitching}
+          artifacts={me.data?.artifacts ?? false}
+          commands={commands}
+          returnFocus={menuOpener}
+        />
+        <Shortcuts open={keys} onOpenChange={setKeys} triage={triage} />
         <Toaster />
       </TooltipProvider>
     </MeContext>
