@@ -5,6 +5,7 @@ import {
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  AssignItemRequestSchema,
   BlockSchema,
   CreateItemRequestSchema,
   DropSchema,
@@ -395,7 +396,7 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { createItem, type ItemWrite, patchItem, transitionItem } from "./work";
+import { assignItem, createItem, type ItemWrite, patchItem, transitionItem } from "./work";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
 const itemTransitionSchema = z.discriminatedUnion("to", [BlockSchema, UnblockSchema, MeetSchema, DropSchema]);
@@ -3193,7 +3194,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answer(createItem(db, caller, input.data, deps.now()), 201);
     }
 
-    if (path.length > 2 || (subresource !== undefined && subresource !== "transitions")) {
+    if (
+      path.length > 2 ||
+      (subresource !== undefined && subresource !== "transitions" && subresource !== "assignment")
+    ) {
       return error(404, "not found");
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
@@ -3207,6 +3211,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const input = itemTransitionSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
       return answer(transitionItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "assignment" && method === "PUT") {
+      const input = AssignItemRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(assignItem(db, caller, itemId.data, input.data, deps.now()));
     }
     return error(405, "method not allowed");
   };

@@ -2439,7 +2439,8 @@ export type ArtifactCommentStatus = z.infer<typeof ArtifactCommentStatusSchema>;
 export type ArtifactQuote = z.infer<typeof ArtifactQuoteSchema>;
 export type ArtifactInvite = z.infer<typeof ArtifactInviteSchema>;
 
-export type ReviewOutcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
+export type Refusal = { ok: false; status: 400 | 403 | 404 | 409; error: string };
+export type ReviewOutcome<T> = { ok: true; value: T } | Refusal;
 
 export interface CommentAuthor {
   userId: string;
@@ -2493,7 +2494,7 @@ export interface ReplyPageInput extends ReviewTarget {
   cursor: string;
 }
 
-const refusal = <T>(status: 400 | 403 | 404 | 409, error: string): ReviewOutcome<T> => ({ ok: false, status, error });
+export const refusal = (status: Refusal["status"], error: string): Refusal => ({ ok: false, status, error });
 
 const versionColumns = {
   rev: artifactVersions.rev,
