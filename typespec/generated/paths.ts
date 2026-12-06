@@ -3192,7 +3192,7 @@ export interface components {
       needsAssignment: boolean;
       /** Format: int32 */
       openQuestions: number;
-      /** @description The first line of the oldest open question addressed to You on this item. */
+      /** @description The first non-empty line of the oldest open question addressed to You on this item. */
       question: components["schemas"]["ItemQuestionPreview"] | null;
       /** Format: int32 */
       stalledDescendants: number;
@@ -3211,7 +3211,7 @@ export interface components {
       needsAssignment: boolean;
       /** Format: int32 */
       openQuestions: number;
-      /** @description The first line of the oldest open question addressed to You on this item. */
+      /** @description The first non-empty line of the oldest open question addressed to You on this item. */
       question: components["schemas"]["ItemQuestionPreview"] | null;
       /** Format: int32 */
       stalledDescendants: number;

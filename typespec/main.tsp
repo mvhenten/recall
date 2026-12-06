@@ -2597,7 +2597,7 @@ model ItemCard {
   nextStall: NextStall;
   needsAssignment: boolean;
   openQuestions: int32;
-  @doc("The first line of the oldest open question addressed to You on this item.")
+  @doc("The first non-empty line of the oldest open question addressed to You on this item.")
   question: ItemQuestionPreview | null;
   stalledDescendants: int32;
   lastMovementAt: offsetDateTime;

@@ -16285,7 +16285,7 @@
                 "type": "null"
               }
             ],
-            "description": "The first line of the oldest open question addressed to You on this item."
+            "description": "The first non-empty line of the oldest open question addressed to You on this item."
           },
           "stalledDescendants": {
             "type": "integer",
@@ -16365,7 +16365,7 @@
                 "type": "null"
               }
             ],
-            "description": "The first line of the oldest open question addressed to You on this item."
+            "description": "The first non-empty line of the oldest open question addressed to You on this item."
           },
           "stalledDescendants": {
             "type": "integer",

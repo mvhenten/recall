@@ -216,7 +216,7 @@ const readCards = <Row extends ReadCard>(
     ${workAncestry(userId, sql`(SELECT itemId FROM page)`)}
     SELECT page.*,
       ${column.id} AS column,
-      (SELECT json_object('questionId', id, 'text', substr(body, 1, 200))
+      (SELECT json_object('questionId', id, 'text', body)
        FROM inbox_messages
        WHERE user_id = ${userId} AND id = (
          SELECT id FROM open_questions WHERE about_item_id = page.itemId AND target_kind = 'you'
@@ -306,7 +306,10 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
   }
 
   const question: ItemCard["question"] = row.question === null ? null : JSON.parse(row.question);
-  if (question !== null) question.text = question.text.replace(/[\r\n][\s\S]*$/, "");
+  if (question !== null) {
+    const firstLine = question.text.split(/\r\n?|\n/).find((line) => line.trim() !== "") ?? "";
+    question.text = Array.from(firstLine).slice(0, 200).join("");
+  }
 
   return {
     item,
@@ -346,7 +349,7 @@ export const listItems = (
   };
 };
 
-const itemQuestions = async (
+export const itemQuestions = async (
   db: TenantDb,
   account: AccountDb,
   userId: string,

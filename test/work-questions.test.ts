@@ -61,7 +61,12 @@ describe("item questions", () => {
     const text = "Which release should we publish?";
     const options = ["Stable", "Beta"];
     const sessionId = "release-session";
-    const response = await ask(itemId, { text, options, sessionId });
+    const response = await ask(itemId, {
+      text,
+      options,
+      sessionId,
+      ...(mount === "/api/v2" ? { target: { kind: "ItemOwner" } } : {}),
+    });
     expect(response.status).toBe(201);
     const question: ItemQuestion = await response.json();
     expect(question).toEqual({
@@ -181,7 +186,9 @@ describe("item questions", () => {
       target: { kind: "Session", sessionId: "build-session" },
     });
     h.tick(1);
-    const oldestToYou = await askQuestion(client, taskId, { text: "Ready to publish?\r\nThe builds have passed." });
+    const oldestToYou = await askQuestion(client, taskId, {
+      text: "\r\n  \nReady to publish?\r\nThe builds have passed.",
+    });
     const longLine = "é".repeat(205);
     const newestToYou = await askQuestion(client, taskId, { text: `${longLine}\nWhat do you think?` });
     h.tick(60 * 60 * 1000);
