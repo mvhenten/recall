@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { type CSSProperties, type DragEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -15,7 +15,7 @@ import {
 import { Sheet, SheetContent } from "../components/ui/sheet";
 import { plural } from "../format";
 import { cn } from "../lib";
-import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
+import { canMoveTo, rollupText, shownStall, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
 import { ColumnsSheet } from "./work-columns";
 import { WorkItemPanel } from "./work-item";
 import { AddWorkSheet, projectDateRange } from "./work-membership";
@@ -79,12 +79,15 @@ const columnStyles = (columns: WorkColumn[]) => {
 };
 
 const matchesFilter = (card: WorkCardData, filter: string) => {
-  if (filter === "stalled") return card.stall.reason !== "None";
+  if (filter === "stalled") return shownStall(card) !== undefined;
   if (filter === "questions") return card.openQuestions > 0;
   return true;
 };
 
-const stallTime = ({ stall }: WorkCardData) => (stall.reason === "None" ? Infinity : Date.parse(stall.since));
+const stallTime = (card: WorkCardData) => {
+  const stall = shownStall(card);
+  return stall ? Date.parse(stall.since) : Infinity;
+};
 
 const FilterLink = ({ filter, search, children }: { filter: Filter; search: Search; children: string }) => {
   const active = one(search.filter) === filter;
@@ -118,7 +121,6 @@ export const WorkPage = () => {
   const level = chosenLevel === "Task" ? "Task" : chosenLevel === "Epic" && !byEpic ? "Epic" : "Story";
   const filter = one(search.filter);
   const projectId = one(search.project);
-  const client = useQueryClient();
   const [sheet, setSheet] = useState<SheetAction>();
   const [expanded, setExpanded] = useState(() => new Set(localStorage.getItem(doneKey)?.split(",").filter(Boolean)));
   const collapsed = ({ holds, columnId }: WorkColumn) => holds === "Done" && !expanded.has(columnId);
@@ -145,23 +147,21 @@ export const WorkPage = () => {
   for (const row of rows) {
     for (const card of row.data ?? []) {
       cardsById.set(card.item.itemId, card);
-      if (card.nextStall.kind === "At") nextStall = Math.min(nextStall, Date.parse(card.nextStall.at));
+      const at = card.nextStall.kind === "At" ? Date.parse(card.nextStall.at) : Infinity;
+      if (at > Date.now()) nextStall = Math.min(nextStall, at);
     }
   }
+  // A display timer only: it redraws the board when the next stall deadline passes and reads
+  // nothing. A deadline can be beyond the browser's maximum timeout, so each redraw sets it again.
+  const [redraws, redraw] = useState(0);
   useEffect(() => {
     if (!Number.isFinite(nextStall)) return;
-    let timer: number;
-    const schedule = () => {
-      // A review date can be beyond the browser's maximum timeout.
-      const delay = Math.min(2_147_483_647, Math.max(0, nextStall - Date.now()));
-      timer = window.setTimeout(() => {
-        if (Date.now() < nextStall) schedule();
-        else void client.invalidateQueries({ queryKey: boardKey });
-      }, delay);
-    };
-    schedule();
+    const timer = window.setTimeout(
+      () => redraw(redraws + 1),
+      Math.min(2_147_483_647, Math.max(0, nextStall - Date.now())),
+    );
     return () => window.clearTimeout(timer);
-  }, [client, nextStall]);
+  }, [nextStall, redraws]);
 
   const move = useMutation({
     mutationFn: ({ item, column }: { item: Schemas["Item"]; column: WorkColumn }) =>
@@ -171,6 +171,7 @@ export const WorkPage = () => {
           body: { columnId: column.columnId, itemVersion: item.itemVersion },
         }),
       ),
+    onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
   });
 
   const visible = columns.data?.columns.filter((column) => !column.hidden) ?? [];
@@ -369,6 +370,7 @@ export const WorkPage = () => {
               {lanes.map((lane, index) => {
                 const row = rows[index];
                 const cards = row?.data ?? [];
+                const newlyStalled = cards.filter((card) => card.stall.reason === "None" && shownStall(card)).length;
                 const orderedCards =
                   filter === "stalled" ? cards.toSorted((a, b) => stallTime(a) - stallTime(b)) : cards;
                 return (
@@ -438,7 +440,7 @@ export const WorkPage = () => {
                             <FilterLink
                               filter="stalled"
                               search={search}
-                            >{`${lane.project.stalledCards} stalled`}</FilterLink>
+                            >{`${lane.project.stalledCards + newlyStalled} stalled`}</FilterLink>
                             <FilterLink filter="questions" search={search}>
                               {plural(lane.project.openQuestions, "question", "questions")}
                             </FilterLink>

@@ -140,7 +140,10 @@ const ColumnEditor = ({ columns }: { columns: Column[] }) => {
   const [editing, setEditing] = useState<{ columnId: string } | "add">();
   const save = useMutation({
     mutationFn: saveColumn,
-    onSuccess: () => setEditing(undefined),
+    onSuccess: (_data, _variables, _result, { client }) => {
+      setEditing(undefined);
+      return client.invalidateQueries({ queryKey: ["pm", "work-board"] });
+    },
   });
   const startEditing = (next: typeof editing) => {
     save.reset();

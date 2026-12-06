@@ -79,6 +79,13 @@ const useThreadWrite = ({ id, subject }: Message) =>
         }),
       );
     },
+    onSuccess: (_data, { action }, _result, { client }) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ["pm", "inbox"] }),
+        client.invalidateQueries({ queryKey: ["pm", "decisions"] }),
+        // Decide also appends the Decision note to the item.
+        action === "decide" && client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
+      ]),
   });
 
 const WriteProblem = ({ error }: { error: Error }) => (

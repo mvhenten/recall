@@ -1,30 +1,28 @@
-import { type InvalidateQueryFilters, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { dashboardCsrf, type Schemas } from "./api";
+
+// How long a closed socket waits before it opens again: one fixed pause, so a Worker that restarts
+// or a dropped network comes back on its own without the tab hammering it.
+const RECONNECT_MS = 5_000;
 
 export const useWorkEvents = (enabled: boolean) => {
   const client = useQueryClient();
-  const [disconnected, setDisconnected] = useState(false);
 
   useEffect(() => {
-    if (!enabled || disconnected) return;
+    if (!enabled) return;
 
     let socket: WebSocket;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let attempts = 0;
     let lastSeq: number | undefined;
 
-    const refresh = async (filters: InvalidateQueryFilters) => {
-      // An initial read already in flight could have started before this change.
-      await client.cancelQueries(filters);
-      await client.invalidateQueries(filters);
-    };
-    const refreshAll = () => refresh({ queryKey: ["pm"], refetchType: "all" });
+    // With no replay, a fresh socket or a gap in the sequence may have missed any change, so the
+    // open pm reads are read again once.
+    const refreshAll = () => client.invalidateQueries({ queryKey: ["pm"] });
 
     const connect = () => {
       socket = new WebSocket("/dashboard/api/v2/work/events", `recall-csrf.${dashboardCsrf}`);
       socket.onopen = () => {
-        attempts = 0;
         lastSeq = undefined;
         void refreshAll();
       };
@@ -37,25 +35,17 @@ export const useWorkEvents = (enabled: boolean) => {
           return;
         }
 
+        // A frame invalidates only the items and threads it names.
         const items = new Set<unknown>(change.items);
         const threads = new Set<unknown>(change.threads);
-        // Lists and rollups can change even when no individual ID is named.
-        void refresh({
+        void client.invalidateQueries({
           queryKey: ["pm"],
-          predicate: ({ queryKey: [, resource, id] }) => {
-            if (resource === "item") return items.has(id);
-            if (resource === "thread") return threads.has(id);
-            return true;
-          },
+          predicate: ({ queryKey: [, resource, id] }) =>
+            (resource === "item" && items.has(id)) || (resource === "thread" && threads.has(id)),
         });
       };
       socket.onclose = () => {
-        if (attempts === 10) {
-          setDisconnected(true);
-          return;
-        }
-        timer = setTimeout(connect, 500 * 2 ** attempts);
-        attempts += 1;
+        timer = setTimeout(connect, RECONNECT_MS);
       };
     };
 
@@ -67,10 +57,5 @@ export const useWorkEvents = (enabled: boolean) => {
       socket.onclose = null;
       socket.close();
     };
-  }, [client, disconnected, enabled]);
-
-  return {
-    disconnected,
-    reconnect: () => setDisconnected(false),
-  };
+  }, [client, enabled]);
 };
