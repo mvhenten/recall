@@ -367,11 +367,6 @@ export const Shell = () => {
           artifacts={me.data?.artifacts ?? false}
           commands={commands}
           returnFocus={menuOpener}
-          runCommand={(label) =>
-            getCommands()
-              .find((command) => command.label === label)
-              ?.run()
-          }
         />
         <Shortcuts open={keys} onOpenChange={setKeys} triage={triage} />
         <Toaster />
