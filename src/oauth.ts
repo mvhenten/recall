@@ -1,4 +1,5 @@
-import { and, eq, gt, lte, notExists } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, notExists } from "drizzle-orm";
+import type { components } from "../typespec/generated/paths";
 import type { AccountDb } from "./db";
 import { randomToken, sameSecret, sha256Hex } from "./device";
 import { MCP_PATH } from "./mcp";
@@ -112,6 +113,8 @@ export interface AuthorizationRequest {
 }
 
 export type Issued = { accessToken: string; refreshToken: string; expiresIn: number };
+
+export type SignIn = { clientId: string; userId: string; signInId: string };
 
 export type TokenOutcome = { ok: true; issued: Issued } | { ok: false; error: string; description: string };
 
@@ -241,6 +244,37 @@ export const clientFor = async (db: AccountDb, clientId: string): Promise<OauthC
     .get();
   return row === undefined ? null : toClient(row);
 };
+
+type Party = components["schemas"]["Party"];
+type PartyRow = { partyKind: string; partyId: string };
+
+export function partiesOf(account: AccountDb, rows: readonly [PartyRow]): Promise<[Party]>;
+export function partiesOf(account: AccountDb, rows: readonly PartyRow[]): Promise<Party[]>;
+export async function partiesOf(account: AccountDb, rows: readonly PartyRow[]): Promise<Party[]> {
+  const clientIds = [
+    ...new Set(rows.filter(({ partyKind }) => partyKind === "chat_agent").map(({ partyId }) => partyId)),
+  ];
+  const clients =
+    clientIds.length === 0
+      ? []
+      : await account
+          .select({ id: oauthClients.clientId, name: oauthClients.clientName })
+          .from(oauthClients)
+          .where(inArray(oauthClients.clientId, clientIds));
+  const names = new Map(clients.map(({ id, name }) => [id, name]));
+  return rows.map(({ partyKind, partyId }) => {
+    switch (partyKind) {
+      case "you":
+        return { kind: "You" };
+      case "session":
+        return { kind: "Session", sessionId: partyId };
+      case "chat_agent":
+        return { kind: "ChatAgent", clientId: partyId, clientName: names.get(partyId) ?? partyId };
+      default:
+        throw new Error(`unknown party kind ${partyKind}`);
+    }
+  });
+}
 
 export interface AuthorizeAsk {
   responseType: string;
@@ -380,8 +414,13 @@ export const pendingAuthorization = async (
   };
 };
 
-export const forgetAuthorization = async (db: AccountDb, requestId: string): Promise<void> => {
-  await db.delete(oauthRequests).where(eq(oauthRequests.requestId, requestId)).run();
+export const consumeAuthorization = async (db: AccountDb, requestId: string): Promise<boolean> => {
+  const taken = await db
+    .delete(oauthRequests)
+    .where(eq(oauthRequests.requestId, requestId))
+    .returning({ requestId: oauthRequests.requestId })
+    .get();
+  return taken !== undefined;
 };
 
 // The code is minted out of the request row rather than out of anything the browser posted back,
@@ -390,7 +429,7 @@ export const forgetAuthorization = async (db: AccountDb, requestId: string): Pro
 export const grantCode = async (
   db: AccountDb,
   request: AuthorizationRequest,
-  userId: string,
+  { userId, signInId }: SignIn,
   now: number,
 ): Promise<string> => {
   const code = randomToken();
@@ -400,12 +439,12 @@ export const grantCode = async (
       codeSha256: await sha256Hex(code),
       clientId: request.clientId,
       userId,
+      signInId,
       redirectUri: request.redirectUri,
       codeChallenge: request.codeChallenge,
       createdAt: now,
       expiresAt: now + CODE_TTL_MS,
     }),
-    db.delete(oauthRequests).where(eq(oauthRequests.requestId, request.requestId)),
   ]);
   return code;
 };
@@ -415,7 +454,7 @@ const pkceMatches = async (verifier: string, challenge: string): Promise<boolean
   return sameSecret(base64Url(digest), challenge);
 };
 
-const issue = async (db: AccountDb, clientId: string, userId: string, now: number): Promise<Issued> => {
+const issue = async (db: AccountDb, { clientId, userId, signInId }: SignIn, now: number): Promise<Issued> => {
   const accessToken = randomToken();
   const refreshToken = randomToken();
   await db.batch([
@@ -424,6 +463,7 @@ const issue = async (db: AccountDb, clientId: string, userId: string, now: numbe
       tokenSha256: await sha256Hex(accessToken),
       clientId,
       userId,
+      signInId,
       kind: "access",
       createdAt: now,
       expiresAt: now + ACCESS_TTL_MS,
@@ -432,6 +472,7 @@ const issue = async (db: AccountDb, clientId: string, userId: string, now: numbe
       tokenSha256: await sha256Hex(refreshToken),
       clientId,
       userId,
+      signInId,
       kind: "refresh",
       createdAt: now,
       expiresAt: now + REFRESH_TTL_MS,
@@ -472,6 +513,7 @@ export const redeemCode = async (
     .returning({
       clientId: oauthCodes.clientId,
       userId: oauthCodes.userId,
+      signInId: oauthCodes.signInId,
       redirectUri: oauthCodes.redirectUri,
       codeChallenge: oauthCodes.codeChallenge,
       expiresAt: oauthCodes.expiresAt,
@@ -491,7 +533,7 @@ export const redeemCode = async (
   if (!(await pkceMatches(redemption.codeVerifier, spent.codeChallenge))) {
     return refuseGrant("invalid_grant", "code_verifier does not match the code_challenge");
   }
-  return { ok: true, issued: await issue(db, spent.clientId, spent.userId, now) };
+  return { ok: true, issued: await issue(db, spent, now) };
 };
 
 // A refresh is a rotation: the token presented is deleted as it is read and a new pair takes its
@@ -511,12 +553,17 @@ export const refreshGrant = async (
   const spent = await db
     .delete(oauthTokens)
     .where(and(eq(oauthTokens.tokenSha256, await sha256Hex(refreshToken)), eq(oauthTokens.kind, "refresh")))
-    .returning({ clientId: oauthTokens.clientId, userId: oauthTokens.userId, expiresAt: oauthTokens.expiresAt })
+    .returning({
+      clientId: oauthTokens.clientId,
+      userId: oauthTokens.userId,
+      signInId: oauthTokens.signInId,
+      expiresAt: oauthTokens.expiresAt,
+    })
     .get();
   if (spent === undefined) return refuseGrant("invalid_grant", "the refresh token is unknown or already used");
   if (spent.expiresAt <= now) return refuseGrant("invalid_grant", "the refresh token expired");
   if (spent.clientId !== clientId) return refuseGrant("invalid_grant", "the refresh token belongs to another client");
-  return { ok: true, issued: await issue(db, spent.clientId, spent.userId, now) };
+  return { ok: true, issued: await issue(db, spent, now) };
 };
 
 export const tokenResponse = (issued: Issued): unknown => ({
@@ -527,12 +574,17 @@ export const tokenResponse = (issued: Issued): unknown => ({
   scope: SCOPE,
 });
 
-export const userForAccessToken = async (db: AccountDb, token: string, now: number): Promise<string | null> => {
+export const signInForAccessToken = async (db: AccountDb, token: string, now: number): Promise<SignIn | null> => {
   const row = await db
-    .select({ userId: oauthTokens.userId, expiresAt: oauthTokens.expiresAt })
+    .select({
+      userId: oauthTokens.userId,
+      clientId: oauthTokens.clientId,
+      signInId: oauthTokens.signInId,
+      expiresAt: oauthTokens.expiresAt,
+    })
     .from(oauthTokens)
     .where(and(eq(oauthTokens.tokenSha256, await sha256Hex(token)), eq(oauthTokens.kind, "access")))
     .get();
   if (row === undefined || row.expiresAt <= now) return null;
-  return row.userId;
+  return row;
 };

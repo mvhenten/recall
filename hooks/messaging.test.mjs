@@ -81,7 +81,10 @@ test("a session registers one document the daemon and recall sessions both read"
   const cwd = repository(path.join(dir, "work"), "feat(sessions): list every host's sessions");
   const transcriptPath = path.join(dir, "s-1.jsonl");
   writeFileSync(transcriptPath, `${JSON.stringify({ type: "summary" })}\n`);
-  assert.equal(register("s-1", { cwd, repo: REPO, permissionMode: "acceptEdits", transcriptPath }, env), "registered");
+  assert.equal(
+    register("s-1", { cwd, repo: REPO, permissionMode: "acceptEdits", transcriptPath }, env).state,
+    "registered",
+  );
   const file = registryPath("s-1", env);
   const stored = JSON.parse(readFileSync(file, "utf8"));
   assert.deepEqual(stored, {
@@ -123,7 +126,7 @@ test("a session the hook passed over is recorded with the reason, a live pid and
   const { dir, env } = sandbox();
   const noInbox = { XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR };
 
-  assert.equal(register("s-2", { cwd: "/tmp", repo: REPO, permissionMode: "default" }, noInbox), "no-inbox");
+  assert.equal(register("s-2", { cwd: "/tmp", repo: REPO, permissionMode: "default" }, noInbox).state, "no-inbox");
   const skipped = JSON.parse(readFileSync(registryPath("s-2", env), "utf8"));
   assert.deepEqual(
     { state: skipped.state, cwd: skipped.cwd, repo: skipped.repo },
@@ -132,7 +135,7 @@ test("a session the hook passed over is recorded with the reason, a live pid and
   assert.equal(existsSync(`/proc/${skipped.pid}`), true, "the recorded pid outlives the hook");
 
   const parentSocket = { ...env, CLAUDE_CODE_MESSAGING_SOCKET: "/run/cc-socks/parent.sock" };
-  assert.equal(register("s-3", { cwd: "/tmp", repo: REPO, permissionMode: "default" }, parentSocket), "no-inbox");
+  assert.equal(register("s-3", { cwd: "/tmp", repo: REPO, permissionMode: "default" }, parentSocket).state, "no-inbox");
 
   record("s-4", { state: "off" }, { cwd: "/tmp", repo: "", permissionMode: "default" }, env);
   assert.equal(JSON.parse(readFileSync(registryPath("s-4", env), "utf8")).state, "off");

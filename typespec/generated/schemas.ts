@@ -14,6 +14,18 @@ export const ArtifactCommentStatusSchema = z.enum(["Open", "Resolved"]);
 
 export const ArtifactTypeSchema = z.enum(["site", "document", "audio"]);
 
+export const ItemLevelSchema = z.enum(["Epic", "Story", "Task"]);
+
+export const ProjectStateSchema = z.enum(["Open", "Archived"]);
+
+export const ReferenceTypeSchema = z.enum(["Implements", "Blocks", "Reviews", "Mentions"]);
+
+export const ColumnHoldsSchema = z.enum(["Open", "Done"]);
+
+export const NoteKindSchema = z.enum(["Supervisor", "Choice", "Decision"]);
+
+export const TimelineEntryKindSchema = z.enum(["Note", "Transition", "Edit", "Assignment", "Reference", "Bind"]);
+
 export const AppendRecordsSchema = z.object({
   file: z.string().min(1),
   from: z.int().min(0),
@@ -49,6 +61,12 @@ export const SessionSyncSchema = z.object({
   mode: SessionModeSchema,
   permissionMode: z.string().max(500),
   pid: z.int().min(0),
+  spineItem: z
+    .string()
+    .url()
+    .regex(/^https:\/\/[^/\s?#]+\/dashboard\/work\/items\/itm_[0-9a-f]{32}$/)
+    .max(2048)
+    .optional(),
 });
 
 export const UsageDeltaSchema = z.object({
@@ -434,7 +452,6 @@ export const InboxPostFieldsSchema = z.object({
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048)
     .optional(),
-  reply_to: z.int().min(1).max(9007199254740991).optional(),
 });
 
 export const InboxMessagePostSchema = z.strictObject({
@@ -446,8 +463,42 @@ export const InboxMessagePostSchema = z.strictObject({
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048)
     .optional(),
-  reply_to: z.int().min(1).max(9007199254740991).optional(),
   kind: z.literal("message").optional(),
+});
+
+export const InboxReplyPostSchema = z.strictObject({
+  sender: z.string().min(1).max(64),
+  subject: z.string().min(1).max(160),
+  body: z.string().min(1).max(4096),
+  link: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048)
+    .optional(),
+  kind: z.literal("message").optional(),
+  reply_to: z.int().min(1).max(9007199254740991),
+  session_id: z.string().min(1).max(64).optional(),
+  as: z.union([z.literal("answer"), z.literal("reply")]).optional(),
+});
+
+export const YouPartySchema = z.strictObject({
+  kind: z.literal("You"),
+});
+
+export const SessionPartySchema = z.strictObject({
+  kind: z.literal("Session"),
+  sessionId: z.string(),
+});
+
+export const ChatAgentPartySchema = z.strictObject({
+  kind: z.literal("ChatAgent"),
+  clientId: z.string(),
+  clientName: z.string(),
+});
+
+export const ItemOwnerTargetSchema = z.strictObject({
+  kind: z.literal("ItemOwner"),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
 });
 
 export const InboxQuestionPostSchema = z.strictObject({
@@ -459,9 +510,17 @@ export const InboxQuestionPostSchema = z.strictObject({
     .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
     .max(2048)
     .optional(),
-  reply_to: z.int().min(1).max(9007199254740991).optional(),
   kind: z.literal("question"),
-  session_id: z.string().min(1).max(64),
+  reply_to: z.int().min(1).max(9007199254740991).optional(),
+  session_id: z.string().min(1).max(64).optional(),
+  target: z
+    .discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema, ItemOwnerTargetSchema])
+    .optional(),
+  about: z
+    .string()
+    .regex(/^itm_[0-9a-f]{32}$/)
+    .optional(),
+  options: z.array(z.string().min(1).max(200)).max(6).optional(),
 });
 
 export const InboxUnreadSchema = z.strictObject({
@@ -501,6 +560,16 @@ export const InboxMessageSchema = z.strictObject({
   createdAt: z.int(),
   expiresAt: z.int(),
   readAt: z.union([z.int(), z.null()]),
+  answerId: z.union([z.int().min(1).max(9007199254740991), z.null()]).optional(),
+  withdrawnAt: z.union([z.int(), z.null()]).optional(),
+  target: z
+    .discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema, ItemOwnerTargetSchema])
+    .optional(),
+  about: z.union([z.string().regex(/^itm_[0-9a-f]{32}$/), z.null()]).optional(),
+  options: z.array(z.string().min(1).max(200)).max(6).optional(),
+  archived: z.boolean().optional(),
+  readerRole: z.union([z.literal("Sender"), z.literal("Target"), z.null()]).optional(),
+  unread: z.boolean().optional(),
 });
 
 export const InboxPostedSchema = z.strictObject({
@@ -515,6 +584,26 @@ export const InboxThreadSchema = z.strictObject({
 export const InboxPageSchema = z.strictObject({
   messages: z.array(InboxMessageSchema).max(20),
   nextCursor: z.int().min(0).max(9007199254740991),
+});
+
+export const InboxThreadPageSchema = z.strictObject({
+  threads: z.array(InboxMessageSchema).max(100),
+  nextCursor: z.string().max(2048),
+});
+
+export const ThreadDeleteSchema = z.strictObject({
+  ids: z.array(z.int().min(1).max(9007199254740991)).min(1).max(100),
+  session_id: z.string().min(1).max(64).optional(),
+});
+
+export const ThreadArchiveSchema = z.strictObject({
+  ids: z.array(z.int().min(1).max(9007199254740991)).min(1).max(100),
+  session_id: z.string().min(1).max(64).optional(),
+  archived: z.boolean(),
+});
+
+export const ThreadReadContextSchema = z.strictObject({
+  session_id: z.string().min(1).max(64).optional(),
 });
 
 export const InboxReadResultSchema = z.strictObject({
@@ -1099,4 +1188,679 @@ export const ArtifactShareExtendedSchema = z.object({
   share: z.union([LinkShareSchema, EmailShareSchema]),
   shares: z.array(z.union([LinkShareSchema, EmailShareSchema])),
   invites: z.array(ArtifactInviteSchema),
+});
+
+export const OpenStateSchema = z.strictObject({
+  state: z.literal("Open"),
+});
+
+export const BlockedStateSchema = z.strictObject({
+  state: z.literal("Blocked"),
+  reason: z.string().min(1).max(1000),
+});
+
+export const DoneMetStateSchema = z.strictObject({
+  state: z.literal("DoneMet"),
+});
+
+export const DoneDroppedStateSchema = z.strictObject({
+  state: z.literal("DoneDropped"),
+  reason: z.string().min(1).max(1000),
+});
+
+export const OwnedSchema = z.strictObject({
+  kind: z.literal("Owned"),
+  owner: z.union([YouPartySchema, SessionPartySchema]),
+});
+
+export const UnownedSchema = z.strictObject({
+  kind: z.literal("Unowned"),
+});
+
+export const ForemanActiveSchema = z.strictObject({
+  kind: z.literal("Active"),
+  sessionId: z.string(),
+});
+
+export const ForemanInactiveSchema = z.strictObject({
+  kind: z.literal("Inactive"),
+  sessionId: z.string(),
+});
+
+export const NoForemanSchema = z.strictObject({
+  kind: z.literal("None"),
+});
+
+export const UnderEpicSchema = z.strictObject({
+  kind: z.literal("Epic"),
+  epicItemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+});
+
+export const TopLevelSchema = z.strictObject({
+  kind: z.literal("None"),
+});
+
+export const TaskCreateSchema = z.strictObject({
+  kind: z.literal("Task"),
+  title: z.string().min(1).max(200),
+  definitionOfDone: z.string().min(1).max(4000),
+  parentItemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+});
+
+export const StoryCreateSchema = z.strictObject({
+  kind: z.literal("Story"),
+  title: z.string().min(1).max(200),
+  outcome: z.string().min(1).max(4000),
+  parent: z.union([UnderEpicSchema, TopLevelSchema]),
+});
+
+export const EpicCreateSchema = z.strictObject({
+  kind: z.literal("Epic"),
+  title: z.string().min(1).max(200),
+  endCondition: z.string().min(1).max(4000),
+  reviewAt: z.string().datetime({ offset: true }),
+});
+
+export const TaskItemSchema = z.strictObject({
+  kind: z.literal("Task"),
+  title: z.string().min(1).max(200),
+  definitionOfDone: z.string().min(1).max(4000),
+  parentItemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  owner: z.union([OwnedSchema, UnownedSchema]),
+  state: z.discriminatedUnion("state", [
+    OpenStateSchema,
+    BlockedStateSchema,
+    DoneMetStateSchema,
+    DoneDroppedStateSchema,
+  ]),
+  itemVersion: z.int(),
+  createdAt: z.int(),
+});
+
+export const StoryItemSchema = z.strictObject({
+  kind: z.literal("Story"),
+  title: z.string().min(1).max(200),
+  outcome: z.string().min(1).max(4000),
+  parent: z.union([UnderEpicSchema, TopLevelSchema]),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  direction: z.union([ForemanActiveSchema, ForemanInactiveSchema, NoForemanSchema]),
+  state: z.discriminatedUnion("state", [
+    OpenStateSchema,
+    BlockedStateSchema,
+    DoneMetStateSchema,
+    DoneDroppedStateSchema,
+  ]),
+  itemVersion: z.int(),
+  createdAt: z.int(),
+});
+
+export const EpicItemSchema = z.strictObject({
+  kind: z.literal("Epic"),
+  title: z.string().min(1).max(200),
+  endCondition: z.string().min(1).max(4000),
+  reviewAt: z.string().datetime({ offset: true }),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  owner: z.union([OwnedSchema, UnownedSchema]),
+  state: z.discriminatedUnion("state", [
+    OpenStateSchema,
+    BlockedStateSchema,
+    DoneMetStateSchema,
+    DoneDroppedStateSchema,
+  ]),
+  itemVersion: z.int(),
+  createdAt: z.int(),
+});
+
+export const ItemRefSchema = z.strictObject({
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  kind: ItemLevelSchema,
+  title: z.string().min(1).max(200),
+});
+
+export const RollupSchema = z.strictObject({
+  metTasks: z.int(),
+  allTasks: z.int(),
+});
+
+export const NotStalledSchema = z.strictObject({
+  reason: z.literal("None"),
+});
+
+export const WaitingStallSchema = z.strictObject({
+  reason: z.literal("WaitingOnQuestion"),
+  since: z.string().datetime({ offset: true }),
+  questionId: z.int().min(1).max(9007199254740991),
+});
+
+export const PastReviewStallSchema = z.strictObject({
+  reason: z.literal("PastReviewDate"),
+  since: z.string().datetime({ offset: true }),
+});
+
+export const NoMovementStallSchema = z.strictObject({
+  reason: z.literal("NoMovement"),
+  since: z.string().datetime({ offset: true }),
+});
+
+export const NoNextStallSchema = z.strictObject({
+  kind: z.literal("None"),
+});
+
+export const StallAtSchema = z.strictObject({
+  kind: z.literal("At"),
+  at: z.string().datetime({ offset: true }),
+  reason: z.union([z.literal("WaitingOnQuestion"), z.literal("PastReviewDate"), z.literal("NoMovement")]),
+});
+
+export const DirectMembershipSchema = z.strictObject({
+  kind: z.literal("Direct"),
+  projectId: z.string().regex(/^prj_[0-9a-f]{32}$/),
+  name: z.string().max(500),
+  state: ProjectStateSchema,
+});
+
+export const InheritedMembershipSchema = z.strictObject({
+  kind: z.literal("Inherited"),
+  projectId: z.string().regex(/^prj_[0-9a-f]{32}$/),
+  name: z.string().max(500),
+  state: ProjectStateSchema,
+  ancestorItemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+});
+
+export const BoundSessionSchema = z.strictObject({
+  sessionId: z.string(),
+  label: z.string().max(500),
+  host: z.string().max(500),
+  live: z.boolean(),
+  boundAt: z.int(),
+});
+
+export const ImplementsRollupSchema = z.strictObject({
+  implemented: z.int(),
+  total: z.int(),
+  readyToClose: z.boolean(),
+});
+
+export const ReferenceRollupSchema = z.strictObject({
+  implements: ImplementsRollupSchema.optional(),
+  blocks: z.int(),
+  review: z.string().optional(),
+});
+
+export const ItemCardSchema = z.strictObject({
+  item: z.union([TaskItemSchema, StoryItemSchema, EpicItemSchema]),
+  rollup: RollupSchema,
+  stall: z.discriminatedUnion("reason", [
+    NotStalledSchema,
+    WaitingStallSchema,
+    PastReviewStallSchema,
+    NoMovementStallSchema,
+  ]),
+  nextStall: z.union([NoNextStallSchema, StallAtSchema]),
+  needsAssignment: z.boolean(),
+  openQuestions: z.int(),
+  stalledDescendants: z.int(),
+  lastMovementAt: z.string().datetime({ offset: true }),
+  references: ReferenceRollupSchema,
+  column: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
+  memberships: z.array(z.union([DirectMembershipSchema, InheritedMembershipSchema])),
+});
+
+export const IssueTargetSchema = z.strictObject({
+  target: z.literal("Issue"),
+  uri: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+});
+
+export const PullRequestTargetSchema = z.strictObject({
+  target: z.literal("PullRequest"),
+  uri: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+});
+
+export const ArtifactTargetSchema = z.strictObject({
+  target: z.literal("Artifact"),
+  uri: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+  name: z.string(),
+});
+
+export const FileTargetSchema = z.strictObject({
+  target: z.literal("File"),
+  uri: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+});
+
+export const DocTargetSchema = z.strictObject({
+  target: z.literal("Doc"),
+  uri: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+});
+
+export const ItemTargetSchema = z.strictObject({
+  target: z.literal("Item"),
+  uri: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+});
+
+export const ReferenceSchema = z.strictObject({
+  referenceId: z.string(),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  type: ReferenceTypeSchema,
+  target: z.union([
+    IssueTargetSchema,
+    PullRequestTargetSchema,
+    ArtifactTargetSchema,
+    FileTargetSchema,
+    DocTargetSchema,
+    ItemTargetSchema,
+  ]),
+  createdBy: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  createdAt: z.int(),
+});
+
+export const ArtifactStateSchema = z.strictObject({
+  kind: z.literal("Artifact"),
+  version: z.int(),
+  openComments: z.int(),
+});
+
+export const FileStateSchema = z.strictObject({
+  kind: z.literal("File"),
+});
+
+export const ItemTargetStateSchema = z.strictObject({
+  kind: z.literal("Item"),
+  state: z.discriminatedUnion("state", [
+    OpenStateSchema,
+    BlockedStateSchema,
+    DoneMetStateSchema,
+    DoneDroppedStateSchema,
+  ]),
+});
+
+export const UnknownStateSchema = z.strictObject({
+  kind: z.literal("Unknown"),
+});
+
+export const ReferenceViewSchema = z.strictObject({
+  reference: ReferenceSchema,
+  state: z.union([ArtifactStateSchema, FileStateSchema, ItemTargetStateSchema, UnknownStateSchema]),
+});
+
+export const ItemDetailSchema = z.strictObject({
+  item: z.union([TaskItemSchema, StoryItemSchema, EpicItemSchema]),
+  rollup: RollupSchema,
+  stall: z.discriminatedUnion("reason", [
+    NotStalledSchema,
+    WaitingStallSchema,
+    PastReviewStallSchema,
+    NoMovementStallSchema,
+  ]),
+  nextStall: z.union([NoNextStallSchema, StallAtSchema]),
+  needsAssignment: z.boolean(),
+  openQuestions: z.int(),
+  stalledDescendants: z.int(),
+  lastMovementAt: z.string().datetime({ offset: true }),
+  references: ReferenceRollupSchema,
+  column: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
+  memberships: z.array(z.union([DirectMembershipSchema, InheritedMembershipSchema])),
+  ancestors: z.array(ItemRefSchema),
+  links: z.array(ReferenceViewSchema).max(100),
+  waitingOn: z.array(ItemRefSchema),
+  sessions: z.array(BoundSessionSchema).max(20),
+});
+
+export const ItemPageSchema = z.strictObject({
+  items: z.array(ItemCardSchema).max(100),
+  nextCursor: z.string().max(2048),
+});
+
+export const WorkWriteContextSchema = z.strictObject({
+  sessionId: z.string().optional(),
+});
+
+export const BoardColumnSchema = z.strictObject({
+  columnId: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
+  name: z.string().min(1).max(40),
+  holds: ColumnHoldsSchema,
+  hidden: z.boolean(),
+});
+
+export const BoardColumnsSchema = z.strictObject({
+  columns: z.array(BoardColumnSchema),
+});
+
+export const ColumnCreateSchema = z.strictObject({
+  name: z.string().min(1).max(40),
+  holds: ColumnHoldsSchema,
+  after: z
+    .string()
+    .regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/)
+    .optional(),
+});
+
+export const ColumnRenameSchema = z.strictObject({
+  name: z.string().min(1).max(40),
+});
+
+export const ColumnOrderSchema = z.strictObject({
+  columnIds: z.array(z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/)),
+});
+
+export const ColumnVisibilitySchema = z.strictObject({
+  hidden: z.boolean(),
+});
+
+export const ItemPlacementSchema = z.strictObject({
+  columnId: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
+  itemVersion: z.int(),
+  sessionId: z.string().optional(),
+});
+
+export const BlockSchema = z.strictObject({
+  to: z.literal("Blocked"),
+  reason: z.string().min(1).max(1000),
+  sessionId: z.string().optional(),
+});
+
+export const UnblockSchema = z.strictObject({
+  to: z.literal("Open"),
+  sessionId: z.string().optional(),
+});
+
+export const MeetSchema = z.strictObject({
+  to: z.literal("DoneMet"),
+  sessionId: z.string().optional(),
+});
+
+export const DropSchema = z.strictObject({
+  to: z.literal("DoneDropped"),
+  reason: z.string().min(1).max(1000),
+  sessionId: z.string().optional(),
+});
+
+export const AssignOwnerSchema = z.strictObject({
+  kind: z.literal("Owner"),
+  owner: z.union([YouPartySchema, SessionPartySchema]),
+});
+
+export const AssignForemanSchema = z.strictObject({
+  kind: z.literal("Foreman"),
+  sessionId: z.string(),
+});
+
+export const AssignItemRequestSchema = z.strictObject({
+  assignment: z.union([AssignOwnerSchema, AssignForemanSchema]),
+  sessionId: z.string().optional(),
+});
+
+export const CreateItemRequestSchema = z.strictObject({
+  item: z.union([TaskCreateSchema, StoryCreateSchema, EpicCreateSchema]),
+  assignment: z.union([AssignOwnerSchema, AssignForemanSchema]).optional(),
+  sessionId: z.string().optional(),
+});
+
+export const TaskPatchSchema = z.strictObject({
+  kind: z.literal("Task"),
+  itemVersion: z.int(),
+  title: z.string().min(1).max(200).optional(),
+  definitionOfDone: z.string().min(1).max(4000).optional(),
+  parentItemId: z
+    .string()
+    .regex(/^itm_[0-9a-f]{32}$/)
+    .optional(),
+  sessionId: z.string().optional(),
+});
+
+export const StoryPatchSchema = z.strictObject({
+  kind: z.literal("Story"),
+  itemVersion: z.int(),
+  title: z.string().min(1).max(200).optional(),
+  outcome: z.string().min(1).max(4000).optional(),
+  parent: z.union([UnderEpicSchema, TopLevelSchema]).optional(),
+  sessionId: z.string().optional(),
+});
+
+export const EpicPatchSchema = z.strictObject({
+  kind: z.literal("Epic"),
+  itemVersion: z.int(),
+  title: z.string().min(1).max(200).optional(),
+  endCondition: z.string().min(1).max(4000).optional(),
+  reviewAt: z.string().datetime({ offset: true }).optional(),
+  sessionId: z.string().optional(),
+});
+
+export const ProjectCreateSchema = z.strictObject({
+  name: z.string().max(500),
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }),
+});
+
+export const ProjectSchema = z.strictObject({
+  name: z.string().max(500),
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }),
+  projectId: z.string().regex(/^prj_[0-9a-f]{32}$/),
+  state: ProjectStateSchema,
+  createdAt: z.int(),
+});
+
+export const ProjectLaneSchema = z.strictObject({
+  project: ProjectSchema,
+  rollup: RollupSchema,
+  stalledCards: z.int(),
+  openQuestions: z.int(),
+  hiddenCards: z.int(),
+});
+
+export const ProjectListSchema = z.strictObject({
+  projects: z.array(ProjectLaneSchema).max(100),
+});
+
+export const CreateProjectRequestSchema = z.strictObject({
+  name: z.string().max(500),
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }),
+  sessionId: z.string().optional(),
+});
+
+export const AddProjectItemsRequestSchema = z.strictObject({
+  itemIds: z.array(z.string().regex(/^itm_[0-9a-f]{32}$/)).max(100),
+  sessionId: z.string().optional(),
+});
+
+export const NoteSchema = z.strictObject({
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  seq: z.int(),
+  kind: NoteKindSchema,
+  text: z.string().min(1).max(20000),
+  author: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  createdAt: z.int(),
+});
+
+export const NoteCreateSchema = z.strictObject({
+  kind: NoteKindSchema,
+  text: z.string().min(1).max(20000),
+  sessionId: z.string().optional(),
+});
+
+export const NoteEntrySchema = z.strictObject({
+  entry: z.literal("Note"),
+  note: NoteSchema,
+});
+
+export const TransitionEntrySchema = z.strictObject({
+  entry: z.literal("Transition"),
+  seq: z.int(),
+  from: z.discriminatedUnion("state", [
+    OpenStateSchema,
+    BlockedStateSchema,
+    DoneMetStateSchema,
+    DoneDroppedStateSchema,
+  ]),
+  to: z.discriminatedUnion("state", [OpenStateSchema, BlockedStateSchema, DoneMetStateSchema, DoneDroppedStateSchema]),
+  actor: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const EditEntrySchema = z.strictObject({
+  entry: z.literal("Edit"),
+  seq: z.int(),
+  field: z.string(),
+  oldValue: z.union([z.string(), z.null()]),
+  newValue: z.union([z.string(), z.null()]),
+  actor: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const AssignmentEntrySchema = z.strictObject({
+  entry: z.literal("Assignment"),
+  seq: z.int(),
+  from: z.union([z.union([AssignOwnerSchema, AssignForemanSchema]), z.null()]),
+  to: z.union([AssignOwnerSchema, AssignForemanSchema]),
+  actor: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const ReferenceEntrySchema = z.strictObject({
+  entry: z.literal("Reference"),
+  seq: z.int(),
+  change: z.union([z.literal("Added"), z.literal("Removed")]),
+  reference: ReferenceSchema,
+  actor: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  at: z.int(),
+});
+
+export const BindEntrySchema = z.strictObject({
+  entry: z.literal("Bind"),
+  seq: z.int(),
+  sessionId: z.string(),
+  became: z.union([z.literal("Owner"), z.literal("Foreman"), z.literal("Bound")]),
+  at: z.int(),
+});
+
+export const TimelinePageSchema = z.strictObject({
+  entries: z
+    .array(
+      z.discriminatedUnion("entry", [
+        NoteEntrySchema,
+        TransitionEntrySchema,
+        EditEntrySchema,
+        AssignmentEntrySchema,
+        ReferenceEntrySchema,
+        BindEntrySchema,
+      ]),
+    )
+    .max(50),
+  nextCursor: z.string().max(2048),
+});
+
+export const BriefSchema = z.strictObject({
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  text: z.string(),
+  omittedChoiceNotes: z.int(),
+});
+
+export const ItemPickSchema = z.strictObject({
+  kind: z.literal("Item"),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+});
+
+export const ArtifactPickSchema = z.strictObject({
+  kind: z.literal("Artifact"),
+  name: z.string(),
+});
+
+export const UrlPickSchema = z.strictObject({
+  kind: z.union([z.literal("Issue"), z.literal("PullRequest"), z.literal("Doc"), z.literal("File")]),
+  url: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048),
+});
+
+export const ReferenceAddSchema = z.strictObject({
+  type: ReferenceTypeSchema,
+  target: z.union([ItemPickSchema, ArtifactPickSchema, UrlPickSchema]),
+  sessionId: z.string().optional(),
+});
+
+export const ItemTargetMatchSchema = z.strictObject({
+  kind: z.literal("Item"),
+  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  title: z.string().min(1).max(200),
+});
+
+export const ReferenceTargetListSchema = z.strictObject({
+  targets: z.array(z.union([ItemTargetMatchSchema, ArtifactPickSchema])).max(100),
+});
+
+export const QuestionEntrySchema = z.strictObject({
+  kind: z.literal("Question"),
+  questionId: z.int().min(1).max(9007199254740991),
+  enteredAt: z.int(),
+  asker: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  about: ItemRefSchema,
+  links: z.array(ReferenceViewSchema).max(100),
+});
+
+export const AssignOwnerEntrySchema = z.strictObject({
+  kind: z.literal("AssignOwner"),
+  enteredAt: z.int(),
+  item: ItemRefSchema,
+});
+
+export const AssignForemanEntrySchema = z.strictObject({
+  kind: z.literal("AssignForeman"),
+  enteredAt: z.int(),
+  item: ItemRefSchema,
+});
+
+export const DecisionSchema = z.strictObject({
+  questionId: z.int().min(1).max(9007199254740991),
+  answerId: z.int().min(1).max(9007199254740991),
+  noteSeq: z.int(),
+  text: z.string().min(1).max(20000),
+  decidedBy: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
+  decidedAt: z.int(),
+});
+
+export const DecisionQueueSchema = z.strictObject({
+  entries: z
+    .array(z.discriminatedUnion("kind", [QuestionEntrySchema, AssignOwnerEntrySchema, AssignForemanEntrySchema]))
+    .max(100),
+  history: z.array(DecisionSchema).max(100),
+});
+
+export const DecideInputSchema = z.strictObject({
+  text: z.string().min(1).max(4096),
+  sessionId: z.string().optional(),
+});
+
+export const DashboardSocketTokenSchema = z.object({
+  type: z.literal("apiKey"),
+  in: z.literal("header"),
+  name: z.literal("Sec-WebSocket-Protocol"),
+});
+
+export const WorkChangedSchema = z.strictObject({
+  event: z.literal("WorkChanged"),
+  seq: z.int(),
+  items: z.array(z.string().regex(/^itm_[0-9a-f]{32}$/)),
+  threads: z.array(z.int().min(1).max(9007199254740991)),
 });

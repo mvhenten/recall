@@ -170,11 +170,16 @@ describe("the connector handshake", () => {
       "recall_devices",
       "recall_edit",
       "recall_get",
+      "recall_inbox_archive",
+      "recall_inbox_delete",
       "recall_inbox_mark_read",
       "recall_inbox_post",
       "recall_inbox_thread",
+      "recall_inbox_thread_read",
+      "recall_inbox_threads",
       "recall_inbox_unread",
       "recall_inbox_wait",
+      "recall_inbox_withdraw",
       "recall_list",
       "recall_peek",
       "recall_publish",
@@ -192,6 +197,31 @@ describe("the connector handshake", () => {
       "recall_unshare",
       "recall_usage",
       "recall_versions",
+      "recall_work_assign",
+      "recall_work_brief",
+      "recall_work_column_create",
+      "recall_work_column_hide",
+      "recall_work_column_rename",
+      "recall_work_columns",
+      "recall_work_columns_reorder",
+      "recall_work_decide",
+      "recall_work_decisions",
+      "recall_work_item",
+      "recall_work_item_create",
+      "recall_work_item_edit",
+      "recall_work_items",
+      "recall_work_note",
+      "recall_work_place",
+      "recall_work_project_add",
+      "recall_work_project_archive",
+      "recall_work_project_create",
+      "recall_work_project_remove",
+      "recall_work_projects",
+      "recall_work_reference_add",
+      "recall_work_reference_remove",
+      "recall_work_targets",
+      "recall_work_timeline",
+      "recall_work_transition",
     ]);
     expect(tools.every((tool) => tool.inputSchema !== undefined)).toBe(true);
   });
@@ -1374,16 +1404,21 @@ describe("sharing from the connector", () => {
 describe("the connector inbox", () => {
   const post = { sender: "builder", subject: "Ready", body: "Review the change" };
 
-  it("publishes all five closed schemas with byte and numeric bounds", async () => {
+  it("publishes closed inbox schemas with byte and numeric bounds", async () => {
     const { mcp } = await signedIn();
     const listed = await mcp.call("tools/list");
     const tools = (listed.result as { tools: typeof TOOLS }).tools.filter((t) => t.name.startsWith("recall_inbox_"));
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "recall_inbox_archive",
+      "recall_inbox_delete",
       "recall_inbox_mark_read",
       "recall_inbox_post",
       "recall_inbox_thread",
+      "recall_inbox_thread_read",
+      "recall_inbox_threads",
       "recall_inbox_unread",
       "recall_inbox_wait",
+      "recall_inbox_withdraw",
     ]);
     for (const tool of tools) expect(tool.inputSchema.additionalProperties).toBe(false);
     const schema = (name: string) => tools.find((t) => t.name === name)?.inputSchema;
@@ -1423,7 +1458,7 @@ describe("the connector inbox", () => {
     const answered = await mcp.json("recall_inbox_post", { ...post, subject: "Re: Ready", reply_to: 1 });
     expect(answered.message).toMatchObject({ id: 2, kind: "message", replyTo: 1, sessionId: null });
     expect(await mcp.json("recall_inbox_thread", { id: 1 })).toEqual({
-      message: asked.message,
+      message: { ...asked.message, answerId: answered.message.id, readerRole: "Sender", unread: false },
       replies: [answered.message],
     });
     for (const args of [{ id: 3 }, { id: 0 }, {}]) {

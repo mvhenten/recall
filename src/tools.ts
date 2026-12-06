@@ -1,4 +1,24 @@
+import { z } from "zod";
+import {
+  AssignItemRequestSchema,
+  BlockSchema,
+  CreateItemRequestSchema,
+  CreateProjectRequestSchema,
+  DropSchema,
+  EpicPatchSchema,
+  ItemLevelSchema,
+  MeetSchema,
+  NoteKindSchema,
+  ProjectStateSchema,
+  ReferenceAddSchema,
+  ReferenceTypeSchema,
+  StoryPatchSchema,
+  TaskPatchSchema,
+  TimelineEntryKindSchema,
+  UnblockSchema,
+} from "../typespec/generated/schemas";
 import type { Device } from "./device";
+import { inboxTargetNames, threadBoxes } from "./inbox";
 import {
   type DayBounds,
   dayBounds,
@@ -96,6 +116,7 @@ export interface ToolSchema {
   required?: string[];
   additionalProperties: false;
   oneOf?: Array<{ required: string[] }>;
+  anyOf?: ToolSchema[];
 }
 
 export interface ToolDefinition {
@@ -139,6 +160,23 @@ const inboxUnreadProperties = {
   },
   limit: { type: "integer", minimum: 1, maximum: 20, default: 10 },
 };
+const inboxSession = {
+  ...text(
+    "The caller's session for party resolution, at most 64 UTF-8 bytes. On a question it is also the wake address.",
+  ),
+  minLength: 1,
+  maxLength: 64,
+};
+const inboxBatch = {
+  ids: {
+    type: "array",
+    items: inboxCursor("A question id.", 1),
+    minItems: 1,
+    maxItems: 100,
+    uniqueItems: true,
+  },
+  session_id: inboxSession,
+};
 
 const INBOX_TOOLS: ToolDefinition[] = [
   {
@@ -161,17 +199,56 @@ const INBOX_TOOLS: ToolDefinition[] = [
           default: "message",
           description: "A question is one an agent waits on an answer to.",
         },
-        session_id: {
-          ...text(
-            "The asking session's id, which an answer's webhook delivery names. Required on a question and refused on a message; a caller-supplied label like sender, at most 64 UTF-8 bytes.",
-          ),
-          minLength: 1,
-          maxLength: 64,
-        },
+        session_id: inboxSession,
+        options: { type: "array", items: { type: "string", minLength: 1, maxLength: 200 }, maxItems: 6 },
         reply_to: inboxCursor("The retained message this one replies to. A reply to a question is its answer.", 1),
       },
       ["sender", "subject", "body"],
     ),
+  },
+  {
+    name: "recall_inbox_archive",
+    description:
+      "Dismiss inbox threads by archiving them for yourself and marking them read. The sender and target each manage their own archive. An open question waiting on you cannot be archived. Set archived to false to restore threads to your inbox.",
+    inputSchema: schema({ ...inboxBatch, archived: flag("Archive the threads when true, restore them when false.") }, [
+      "ids",
+      "archived",
+    ]),
+  },
+  {
+    name: "recall_inbox_delete",
+    description:
+      "Delete inbox threads for everyone. Only closed threads can be deleted. You may delete any closed thread, and other parties may delete the closed threads they sent.",
+    inputSchema: schema(inboxBatch, ["ids"]),
+  },
+  {
+    name: "recall_inbox_threads",
+    description:
+      "List inbox threads you take part in. Filter by box, subject item, target, unread status or text in the question, replies and subject item's title.",
+    inputSchema: schema(
+      {
+        box: { type: "string", enum: threadBoxes },
+        about: text("Subject item id."),
+        targetKind: { type: "string", enum: Object.values(inboxTargetNames) },
+        targetId: text("Target session or client id."),
+        q: text("Text to find."),
+        unread: flag("Filter by unread status."),
+        session_id: inboxSession,
+        cursor: { type: "string", maxLength: 2048 },
+        limit: { type: "integer", minimum: 1, maximum: 100 },
+      },
+      ["box"],
+    ),
+  },
+  {
+    name: "recall_inbox_withdraw",
+    description: "Withdraw an unanswered question as its sender. A repeat succeeds.",
+    inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
+  },
+  {
+    name: "recall_inbox_thread_read",
+    description: "Mark a thread read for yourself. Only its sender or target can record a read receipt.",
+    inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
   },
   {
     name: "recall_inbox_unread",
@@ -195,7 +272,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
     name: "recall_inbox_thread",
     description:
       "Read one retained inbox message and its replies, oldest first. Returns {message,replies}; reading acknowledges nothing. An asking agent reads its question's answers here by the question's id. An absent or expired id is an error.",
-    inputSchema: schema({ id: inboxCursor("The message whose thread to read.", 1) }, ["id"]),
+    inputSchema: schema({ id: inboxCursor("The message whose thread to read.", 1), session_id: inboxSession }, ["id"]),
   },
   {
     name: "recall_inbox_wait",
@@ -331,8 +408,231 @@ const REVIEW_TOOLS: ToolDefinition[] = [
   },
 ];
 
+const workSession = text("Your session ID.");
+const itemId = text("The item's ID.");
+const projectId = text("The project's ID.");
+const itemKind = z.toJSONSchema(ItemLevelSchema);
+const transitions = [UnblockSchema, BlockSchema, MeetSchema, DropSchema];
+const itemState = z.toJSONSchema(z.enum(transitions.map(({ shape }) => shape.to.value)));
+const noteKind = z.toJSONSchema(NoteKindSchema);
+const referenceType = z.toJSONSchema(ReferenceTypeSchema);
+const itemVersion = { type: "integer", description: "The item's current version." };
+const cursor = text("The nextCursor from the preceding page.");
+const queryText = text("Search text.");
+const trackerRead = (properties: Record<string, unknown>, required?: string[]) =>
+  schema({ ...properties, session_id: text("Your session ID.") }, required);
+const trackerWrite = (properties: Record<string, unknown>, required: string[]) =>
+  schema({ ...properties, session_id: workSession }, required);
+const contractWrite = (body: z.ZodObject) => {
+  const { properties, required = [] } = z.toJSONSchema(body.omit({ sessionId: true }));
+  if (properties === undefined) throw new Error("work request schema has no properties");
+  return trackerWrite(properties, required);
+};
+const itemWrite = (variants: z.ZodObject[], discriminator: Record<string, unknown>, required: string[]): ToolSchema => {
+  const anyOf = variants.map((body) => contractWrite(body.extend({ itemId: z.string().describe("The item's ID.") })));
+  const properties = Object.assign({}, ...anyOf.map((variant) => variant.properties), discriminator);
+  return { ...schema(properties, ["itemId", ...required]), anyOf };
+};
+
+const TRACKER_TOOLS: ToolDefinition[] = [
+  {
+    name: "recall_work_projects",
+    description: "List projects with rollups and counters. Every party can read them.",
+    inputSchema: trackerRead({ state: z.toJSONSchema(ProjectStateSchema), level: itemKind }),
+  },
+  {
+    name: "recall_work_items",
+    description: "List item cards. Every party can read them. With kind set, parent matches descendants of that kind.",
+    inputSchema: trackerRead({
+      kind: itemKind,
+      q: queryText,
+      parent: itemId,
+      state: itemState,
+      stalled: flag("Filter by stalled status."),
+      questions: flag("Filter by whether the item has open questions."),
+      project: projectId,
+      cursor,
+    }),
+  },
+  {
+    name: "recall_work_item",
+    description: "Read an item with its memberships, references and sessions. Every party can read it.",
+    inputSchema: trackerRead({ itemId }, ["itemId"]),
+  },
+  {
+    name: "recall_work_timeline",
+    description: "Read an item's timeline, newest first. Every party can read it.",
+    inputSchema: trackerRead({ itemId, entry: z.toJSONSchema(TimelineEntryKindSchema), kind: noteKind, cursor }, [
+      "itemId",
+    ]),
+  },
+  {
+    name: "recall_work_brief",
+    description: "Read an item's compiled brief. Every party can read it.",
+    inputSchema: trackerRead({ itemId }, ["itemId"]),
+  },
+  {
+    name: "recall_work_targets",
+    description: "Search item and artifact reference targets for a reference type. Every party can search.",
+    inputSchema: trackerRead({ q: queryText, type: referenceType }, ["q"]),
+  },
+  {
+    name: "recall_work_project_create",
+    description: "Create a project with a date range. Only You or a chat agent may create a project.",
+    inputSchema: contractWrite(CreateProjectRequestSchema),
+  },
+  {
+    name: "recall_work_project_archive",
+    description: "Archive a project. Only You or a chat agent may archive a project.",
+    inputSchema: trackerWrite({ projectId }, ["projectId"]),
+  },
+  {
+    name: "recall_work_project_add",
+    description: "Add items to an open project. Only You or a chat agent may edit project membership.",
+    inputSchema: trackerWrite({ projectId, itemIds: strings("The IDs of the items to add.") }, [
+      "projectId",
+      "itemIds",
+    ]),
+  },
+  {
+    name: "recall_work_project_remove",
+    description: "Remove a direct member from an open project. Only You or a chat agent may edit project membership.",
+    inputSchema: trackerWrite({ projectId, itemId }, ["projectId", "itemId"]),
+  },
+  {
+    name: "recall_work_item_create",
+    description:
+      "Create an open item. You or a chat agent may create any kind. A session may create a story under an epic it owns or a task under an item it owns or directs. An initial assignment follows the assignment rules.",
+    inputSchema: trackerWrite(
+      {
+        item: z.toJSONSchema(CreateItemRequestSchema.shape.item),
+        assignment: z.toJSONSchema(AssignItemRequestSchema.shape.assignment),
+      },
+      ["item"],
+    ),
+  },
+  {
+    name: "recall_work_item_edit",
+    description: "Edit an item. Omitted fields keep their values.",
+    inputSchema: itemWrite([TaskPatchSchema, StoryPatchSchema, EpicPatchSchema], { kind: itemKind }, [
+      "kind",
+      "itemVersion",
+    ]),
+  },
+  {
+    name: "recall_work_transition",
+    description: "Change an item's state.",
+    inputSchema: itemWrite(transitions, { to: itemState }, ["to"]),
+  },
+  {
+    name: "recall_work_assign",
+    description: "Assign a task or epic owner or a story's foreman.",
+    inputSchema: trackerWrite({ itemId, assignment: z.toJSONSchema(AssignItemRequestSchema.shape.assignment) }, [
+      "itemId",
+      "assignment",
+    ]),
+  },
+  {
+    name: "recall_work_note",
+    description:
+      "Append a note to an item. Choice is for the owner or foreman, or anyone on an item You own. A session writes Supervisor only as an ancestor's owner or foreman or on a session-led item; anyone else may.",
+    inputSchema: trackerWrite({ itemId, kind: noteKind, text: text("The note's text.") }, ["itemId", "kind", "text"]),
+  },
+  {
+    name: "recall_work_reference_add",
+    description: "Add a reference as You, a chat agent, or the item's owner or foreman.",
+    inputSchema: trackerWrite(
+      { itemId, type: referenceType, target: z.toJSONSchema(ReferenceAddSchema.shape.target) },
+      ["itemId", "type", "target"],
+    ),
+  },
+  {
+    name: "recall_work_reference_remove",
+    description: "Remove a reference as You, a chat agent, or the item's owner or foreman.",
+    inputSchema: trackerWrite({ itemId, referenceId: text("The reference's ID.") }, ["itemId", "referenceId"]),
+  },
+];
+
+const columnId = text("The board column's ID.");
+const columnName = { ...text("The column's name."), minLength: 1, maxLength: 40 };
+
+const COLUMN_TOOLS: ToolDefinition[] = [
+  {
+    name: "recall_work_columns",
+    description: "List the board's columns. Every party can read them.",
+    inputSchema: schema({ session_id: text("Your session ID.") }),
+  },
+  {
+    name: "recall_work_column_create",
+    description: "Add a board column.",
+    inputSchema: schema(
+      {
+        name: columnName,
+        holds: { type: "string", enum: ["Open", "Done"], description: "The class of items the column holds." },
+        after: text("Insert after this column ID. Omit to insert first."),
+      },
+      ["name", "holds"],
+    ),
+  },
+  {
+    name: "recall_work_column_rename",
+    description: "Rename a board column.",
+    inputSchema: schema({ columnId, name: columnName }, ["columnId", "name"]),
+  },
+  {
+    name: "recall_work_columns_reorder",
+    description: "Reorder the board's columns.",
+    inputSchema: schema(
+      {
+        columnIds: strings("Every column ID exactly once, including hidden columns, in the new order."),
+      },
+      ["columnIds"],
+    ),
+  },
+  {
+    name: "recall_work_column_hide",
+    description: "Hide or show a board column.",
+    inputSchema: schema({ columnId, hidden: flag("True to hide the column, false to show it.") }, [
+      "columnId",
+      "hidden",
+    ]),
+  },
+  {
+    name: "recall_work_place",
+    description: "Move a card to a column.",
+    inputSchema: schema(
+      {
+        itemId,
+        columnId,
+        itemVersion,
+        session_id: workSession,
+      },
+      ["itemId", "columnId", "itemVersion"],
+    ),
+  },
+];
+
 export const TOOLS: ToolDefinition[] = [
   ...INBOX_TOOLS,
+  ...COLUMN_TOOLS,
+  ...TRACKER_TOOLS,
+  {
+    name: "recall_work_decisions",
+    description: "Read the decision queue and its past seven days of decisions. Every party can read it.",
+    inputSchema: schema({}),
+  },
+  {
+    name: "recall_work_decide",
+    description: "Answer a question to You about an item and record the decision.",
+    inputSchema: schema(
+      {
+        id: inboxCursor("The question id.", 1),
+        text: { ...text("The decision text, at most 4,096 UTF-8 bytes."), minLength: 1, maxLength: 4096 },
+        session_id: workSession,
+      },
+      ["id", "text"],
+    ),
+  },
   {
     name: "recall_publish",
     description:

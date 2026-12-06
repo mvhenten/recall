@@ -130,7 +130,10 @@ describe("/v2/inbox questions", () => {
     const other = await posted(client, post);
     const answer = await posted(client, { ...post, subject: "Re", reply_to: question.id });
     expect(answer).toMatchObject({ id: 3, kind: "message", replyTo: 1, sessionId: null });
-    expect(await (await client.request("GET", "/v2/inbox/1")).json()).toEqual({ message: question, replies: [answer] });
+    expect(await (await client.request("GET", "/v2/inbox/1")).json()).toEqual({
+      message: { ...question, answerId: answer.id, readerRole: "Sender", unread: false },
+      replies: [answer],
+    });
     expect(await (await client.request("GET", `/v2/inbox/${other.id}`)).json()).toEqual({
       message: other,
       replies: [],
@@ -144,28 +147,30 @@ describe("/v2/inbox questions", () => {
     expect((await bob.request("POST", "/v2/inbox", { ...post, reply_to: 1 })).status).toBe(404);
   });
 
-  it("refuses a reply to a missing or expired message with 404", async () => {
+  it("keeps open questions until answered and refuses replies after the thread expires", async () => {
     const h = await harness();
     const client = await h.user("owner");
     expect((await client.request("POST", "/v2/inbox", { ...post, reply_to: 1 })).status).toBe(404);
-    expect((await client.request("POST", "/v2/inbox", { ...post, kind: "question", session_id: "s" })).status).toBe(
-      201,
-    );
+    await posted(client, { ...post, kind: "question", session_id: "s" });
+    h.tick(INBOX_RETENTION_MS);
+    const answer = await posted(client, { ...post, reply_to: 1 });
+    const thread = (await (await client.request("GET", "/v2/inbox/1")).json()) as { message: InboxMessage };
+    expect(thread.message.expiresAt).toBe(answer.createdAt + INBOX_RETENTION_MS);
     h.tick(INBOX_RETENTION_MS);
     expect((await client.request("POST", "/v2/inbox", { ...post, reply_to: 1 })).status).toBe(404);
     expect((await client.request("GET", "/v2/inbox/1")).status).toBe(404);
+    expect((await client.request("GET", `/v2/inbox/${answer.id}`)).status).toBe(404);
     // The refused reply allocated no id.
     expect(
       ((await (await client.request("POST", "/v2/inbox", post)).json()) as { message: InboxMessage }).message.id,
-    ).toBe(2);
+    ).toBe(3);
   });
 
-  it("requires a session id on a question, refuses one on a message, and rejects a malformed reply target", async () => {
+  it("rejects malformed question session ids, session ids on messages, and malformed reply targets", async () => {
     const h = await harness();
     const client = await h.user("owner");
     for (const invalid of [
       { ...post, kind: "answer" },
-      { ...post, kind: "question" },
       { ...post, kind: "question", session_id: " " },
       { ...post, kind: "question", session_id: "é".repeat(33) },
       { ...post, session_id: "s" },
@@ -177,7 +182,7 @@ describe("/v2/inbox questions", () => {
     }
   });
 
-  it("never evicts the question a reply answers to make room for the reply", async () => {
+  it("answers at capacity without evicting any messages", async () => {
     const h = await harness();
     const client = await h.user("owner");
     const userId = client.userId;
@@ -197,6 +202,6 @@ describe("/v2/inbox questions", () => {
     const answer = await posted(client, { ...post, reply_to: 1 });
     const thread = (await (await client.request("GET", "/v2/inbox/1")).json()) as { replies: InboxMessage[] };
     expect(thread.replies).toEqual([answer]);
-    expect((await client.request("GET", "/v2/inbox/2")).status).toBe(404);
+    expect((await client.request("GET", "/v2/inbox/2")).status).toBe(200);
   });
 });

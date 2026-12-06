@@ -8,7 +8,7 @@
 
 ## Summary
 
-The Work board is the main view of the dashboard's project-management layer. It is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards for epics, stories or tasks by project or by epic. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on the Driver. Each control's intent is listed in the appendix.
+The Work board is the main view of the dashboard's project-management layer. It is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards for epics, stories or tasks by project or by epic. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on you. Each control's intent is listed in the appendix.
 
 The views are pages of recall's existing dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The dashboard already has a Board tab, for [the session message board](../README.md#the-board), which this layer leaves alone. So the project board is called Work everywhere: in the tab, the URL and the operation names.
 
@@ -22,7 +22,7 @@ A reviewer checks these rules on the screenshots a dashboard pull request attach
 - V2. The board's columns (the product doc's F1 to F7) run left to right, Kanban style, and its project or epic rows run across them, each row's name sticking at the left edge. When the columns are wider than the screen, the board scrolls horizontally inside its own area, and the header, level control and filters stay in place. The Done column is collapsed by default to a narrow strip that shows its name and count. Its expander, reachable by keyboard, opens it, and the browser keeps that choice.
 - V3. A card's face is calm and follows the mock. It shows the kind tag and any stall or Blocked flag, the title, and the owner, plus the rollup on a story or epic. The column it sits in is its status. Nothing else sits on the card face.
 - V4. Everything else about a card (stall reason and age, parent, the other projects that hold it, the reference rollup, open questions and last movement) appears on hover, on keyboard focus, or when the item is opened. Every card can be reached with Tab and shows the same detail on focus as on hover, and Enter opens it. Nothing can be reached by hover alone.
-- V5. On a phone (390 x 844) every view stays usable and no Driver action is lost: Transfer, Open again, Decide, Reply, Assign, Transfer seat and Take away all work there. The detail of V4 opens on tap.
+- V5. On a phone (390 x 844) every view stays usable and no action is lost: Transfer, Open again, Decide, Reply and Assign all work there. The detail of V4 opens on tap.
 - V6. Every dashboard pull request for this layer attaches screenshots at 1440 x 900 and 1920 x 1080 of the screens and states it affects, one with a card's detail shown on focus and one with the item panel open over the board, and one phone sanity screenshot at 390 x 844.
 
 Not Jira. The tracker must not look or feel like Jira, and a reviewer checks these don'ts:
@@ -40,7 +40,7 @@ This doc owns layout, navigation, breadcrumbs, URLs and the mapping of each cont
 1. [States and transitions](pm-layer-product.md#states-and-transitions) and [rollup](pm-layer-product.md#rollup).
 2. [Stall rule](pm-layer-product.md#stall-rule).
 3. [Projects](pm-layer-product.md#projects): membership, inherited membership and the values that follow a shared item.
-4. [Parties](pm-layer-product.md#parties), [the Driver seat](pm-layer-product.md#the-driver-seat), the [decision queue](pm-layer-product.md#decision-queue) and [grants](pm-layer-product.md#grants).
+4. [Parties](pm-layer-product.md#parties), [decisions](pm-layer-product.md#decisions), the [decision queue](pm-layer-product.md#decision-queue) and [grants](pm-layer-product.md#grants).
 5. [Binding a session](pm-layer-product.md#binding-a-session).
 6. [Questions](pm-layer-product.md#questions): who answers, who replies, and the inbox lists.
 7. [Notes](pm-layer-product.md#notes) and [references](pm-layer-product.md#references).
@@ -50,19 +50,19 @@ Sign-in, the page frame and the error page follow the dashboard refactor's singl
 
 ## Layout
 
-The views are laid out for a wide screen and fill its width (V1). There, the dashboard's tab row gains Work, Inbox and Decisions after Sessions. Under 640 px the views stay usable (V5): inside these views Work, Inbox and Decisions sit in a bottom tab bar, and the full tab row stays one tap away in the header menu. Inbox counts the To me list. Decisions counts the open queue entries. A chip in the header names the seat holder, and a theme switch beside it offers Light, Dark and System (Theme). As in the mock, single actions (New project, Ask, Assign, Add reference, a Blocked or Drop reason, the column editor and the seat sheet) open as a sheet from the right edge, one action each, never a form listing an item's fields (V8).
+The views are laid out for a wide screen and fill its width (V1). There, the dashboard's tab row gains Work, Inbox and Decisions after Sessions. Under 640 px the views stay usable (V5): inside these views Work, Inbox and Decisions sit in a bottom tab bar, and the full tab row stays one tap away in the header menu. Inbox counts the To me list. Decisions counts the open queue entries. A theme switch in the header offers Light, Dark and System (Theme). As in the mock, single actions (New project, Ask, Assign, Add reference, a Blocked or Drop reason, the column editor) open as a sheet from the right edge, one action each, never a form listing an item's fields (V8).
 
 ## Work board
 
 ![Work board, wide screen](pm-layer/pm-board-desktop.svg)
 
-The board is a left-to-right Kanban overview of where things stand. Its columns carry the flow: To do, Planned, In progress, Review and Done by default, or the set the Driver has configured (F2). Its rows group the cards, by project or by epic, chosen by a Group by control (F1). A level control picks the card kind: epics, stories or tasks. Stalled only and Open questions filter every row. A project row shows the project's name, dates, a progress bar of its rollup and its counters, and an epic row shows its title and rollup; each counter sets the same filter, and a hidden count opens the cards in hidden columns (F6). The columns fill the width, and the board scrolls horizontally when they do not fit (V2). A card moves by drag, or by Move to in its menu, which the keyboard reaches (F5). Each card shows the face of V3, and the rest appears on hover, on focus or when it is opened (V4). Done starts collapsed (V2). On a phone the rows stack, each row's header sticks while its cards scroll, and each column shows as a labelled group of cards. New project and Columns, which names how many columns are hidden, sit in the header at both widths.
+The board is a left-to-right Kanban overview of where things stand. Its columns carry the flow: To do, Planned, In progress, Review and Done by default, or the set configured for the account (F2). Its rows group the cards, by project or by epic, chosen by a Group by control (F1). A level control picks the card kind: epics, stories or tasks. Stalled only and Open questions filter every row. A project row shows the project's name, dates, a progress bar of its rollup and its counters, and an epic row shows its title and rollup; each counter sets the same filter, and a hidden count opens the cards in hidden columns (F6). The columns fill the width, and the board scrolls horizontally when they do not fit (V2). A card moves by drag, or by Move to in its menu, which the keyboard reaches (F5). Each card shows the face of V3, and the rest appears on hover, on focus or when it is opened (V4). Done starts collapsed (V2). On a phone the rows stack, each row's header sticks while its cards scroll, and each column shows as a labelled group of cards. New project and Columns, which names how many columns are hidden, sit in the header at both widths.
 
 Changed on the phone: the Tumpel mockup opened the card menu with a long press. Here each card has a menu cell at its top right, which opens the same menu; on a wide screen it appears on hover or focus, and on a phone it is always shown. The phone mockup is redrawn with that cell in the first dashboard pull request.
 
 ### Column editor
 
-Columns, in the board header, opens the column editor as a sheet for the Driver, as in the mock; any other reader sees the columns read-only. It lists the columns in board order with their class (Open or Done). Each row has Rename, Hide or Show, and Move left and Move right besides drag. Add column asks for the name, the class and the position. A refused edit, such as hiding the last visible Done column, shows the rule in words (F4).
+Columns, in the board header, opens the column editor as a sheet, as in the mock. It lists the columns in board order with their class (Open or Done). Each row has Rename, Hide or Show, and Move left and Move right besides drag. Add column asks for the name, the class and the position. A refused edit, such as hiding the last visible Done column, shows the rule in words (F4).
 
 ## Color
 
@@ -164,7 +164,7 @@ From a lane, the first breadcrumb is that project, kept in `?project=`, and it l
 
 The timeline lists notes and transitions, newest first, with kind chips. Each composer opens on the author's default kind and shows it beside Add (N3). Under References, each link sits below its type, with its live state and Remove. Add reference asks for the type, then the target: a search field that finds items and artifacts, and, below it, a kind control (Issue, Pull request, Doc or File) beside a URL field. The phone mockup draws them at both widths with the keyboard open on the URL field, and the desktop mockup draws the same row. The picked row or the URL field sets the target kind and id that Add reference sends (K27).
 
-The forms with the keyboard open hold as the Tumpel mockup drew them, with two changes, so that mockup is not copied. The Assign and Transfer picker offers the choices the spec's K33a names: for a task or an epic, you and the live sessions; for a story, the live sessions, so a foreman is assigned from the phone. The Ask target picker offers you, the item's owner or foreman, the Driver seat when the question is about an item, and the live sessions. Live sessions are the ones the Sessions tab lists.
+The forms with the keyboard open hold as the Tumpel mockup drew them, with two changes, so that mockup is not copied. The Assign and Transfer picker offers the choices the spec's K33a names: for a task or an epic, you and the live sessions; for a story, the live sessions, so a foreman is assigned from the phone. The Ask target picker offers you, the item's owner or foreman, you about an item, which enters the decision queue (D8), and the live sessions. Live sessions are the ones the Sessions tab lists.
 
 ## Question inbox
 
@@ -176,29 +176,21 @@ The forms with the keyboard open hold as the Tumpel mockup drew them, with two c
 
 ![Sender and outside reader, phone](pm-layer/pm-inbox-waiting-phone.svg)
 
-The inbox is a triage tool, not an email client: see Triage below. As in the mock, the list (320 to 420 px) sits beside the thread's preview on a wide screen, and the decision queue has the same split. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. For the sender or the target, opening a thread row marks the thread read and then shows the thread; for anyone else it only shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. Driver seat marks a question to the seat. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the four lists. The composer follows Q6 and G2:
+The inbox is a triage tool, not an email client: see Triage below. As in the mock, the list (320 to 420 px) sits beside the thread's preview on a wide screen, and the decision queue has the same split. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. For the sender or the target, opening a thread row marks the thread read and then shows the thread; for anyone else it only shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the four lists. The composer follows Q6 and G2:
 
-| Reader                                 | Composer                       |
-| -------------------------------------- | ------------------------------ |
-| Target of an open question             | Answer, Reply                  |
-| Seat holder, open question to the seat | Decide, Reply, as in the queue |
-| Sender of an open question             | Waiting line, Reply, Withdraw  |
-| Sender or target, after the answer     | Reply                          |
-| Anyone else                            | Read-only line, no composer    |
+| Reader                                  | Composer                       |
+| --------------------------------------- | ------------------------------ |
+| Target of an open question              | Answer, Reply                  |
+| You, open question to you about an item | Decide, Reply, as in the queue |
+| Sender of an open question              | Waiting line, Reply, Withdraw  |
+| Sender or target, after the answer      | Reply                          |
+| Anyone else                             | Read-only line, no composer    |
 
 ## Decision queue
 
-Changed: the Tumpel queue and Driver mockups are not copied. Decide is one transaction here (D9 to D11), so the Deciding mark, the bound text and Finish deciding are gone, and the seat sheet reads recall's parties instead of tenant Owners. The first dashboard pull request for the queue draws both widths fresh, to the text below.
+Changed: the Tumpel queue and Driver mockups are not copied, and recall has no Driver seat. Decide is one transaction here (D9 to D11), so the Deciding mark, the bound text and Finish deciding are gone. The first dashboard pull request for the queue draws both widths fresh, to the text below.
 
 The queue lists its entries in the order of D7, with the oldest open entry expanded. A question entry shows the asker, the item and the linked references with live state, at both widths, with Decide and Reply. Assign entries carry Assign. A Decide that is refused for different text shows the decided text and its author in place. History, last 7 days lists the recent decisions.
-
-The Driver chip opens the seat sheet. It names the holder and lists the candidates (you, and each Driver grant) with Transfer seat. For you only, each grant carries Take away. A grant is given on the connector's consent page, never from the sheet (G4). Seat controls follow D3 and G2:
-
-| Reader                                  | Driver chip | Transfer seat | Take away | Decide, Reply as the Driver, Assign |
-| --------------------------------------- | ----------- | ------------- | --------- | ----------------------------------- |
-| Seat holder, you                        | Driver: you | Shown         | Shown     | Shown                               |
-| Seat holder, a chat agent (through MCP) | -           | Its tool      | -         | Its tools                           |
-| You, while a chat agent holds the seat  | Holder      | Shown         | Shown     | Read-only                           |
 
 A chat agent and a session reach the queue through the MCP tools only, so the dashboard has no row for them.
 
@@ -206,9 +198,9 @@ A chat agent and a session reach the queue through the MCP tools only, so the da
 
 The inbox and the decision queue are triage tools built for speed. They are the one dense exception to the airy, calm style of the board (V1 to V4): rows are tight, type is small, and the decision's context sits inline or in a side preview instead of behind a click. Both directions hold, each on its own pages, with the same Color and Typography tokens.
 
-- **Answer in place.** Each open question to the reader shows its options on the row: the question's options (Q9), or Yes and No when it offers none. One press answers, or decides for a seat question (D9). Reply opens an inline composer on the row.
+- **Answer in place.** Each open question to the reader shows its options on the row: the question's options (Q9), or Yes and No when it offers none. One press answers, or decides for a question to you about an item (D9). Reply opens an inline composer on the row.
 - **Dismiss, archive and delete.** Dismiss is archive for the reader (Q10). Archive and delete work on the focused row or on a selection of up to 100 (Q12). Delete asks once for confirmation and is offered only on closed threads (Q11). An open question to the reader offers no dismiss: it is answered, decided or withdrawn.
-- **Filters and search always visible.** The box tabs (To me, From me, Answered, Archived), the filters (unread, to the Driver seat, about an item: `listThreads`' `unread`, `target` and `about`) and the search field stay above the list at every scroll position.
+- **Filters and search always visible.** The box tabs (To me, From me, Answered, Archived), the filters (unread, to you, about an item: `listThreads`' `unread`, `target` and `about`) and the search field stay above the list at every scroll position.
 - **Context.** A row shows sender, subject item, age and the question's first line. The focused row's thread, item state and linked references show in a side preview on a wide screen and expand in place on a phone. The queue shows the same for its entries.
 - **Dense type.** Triage rows use `--text-pm-dense` (13 px), `--leading-pm-dense` (1.4) and `--tracking-pm-dense` (0), with the weights of Typography and rows 36 px tall. The phone keeps 44 px rows (V5).
 
@@ -218,7 +210,7 @@ Default keys, active whenever focus is not in a text field, and listed by `?`:
 | ------------------------ | ------------------------------------------------------ |
 | `j`, `k` or `Down`, `Up` | Next, previous row                                     |
 | `Enter` or `o`           | Open the focused thread in the preview                 |
-| `y`, `n`                 | Answer Yes, No; Decide on a seat question              |
+| `y`, `n`                 | Answer Yes, No; Decide on a question about an item     |
 | `1` to `6`               | Pick that option                                       |
 | `r`                      | Reply on the row                                       |
 | `e`                      | Dismiss (archive); `Shift`+`e` unarchive               |
@@ -258,8 +250,7 @@ Every view is a route of the single-page app under `/dashboard`, and the account
 | Drill-down, task story epic  | Changed: drawn as a full page; holds for the panel's content and order, apart from the title-first header (V10) and the bound session row; the first item panel pull request redraws it as a panel over the board | Changed: drawn as a full screen; holds for the sheet's content; redrawn as a sheet over the board |
 | Forms with the keyboard open | -                                                                                                                                                                                                                 | Changed: Assign and Ask pickers; not copied                                                       |
 | Question inbox               | Holds                                                                                                                                                                                                             | Holds                                                                                             |
-| Decision queue               | Changed: no Deciding, new seat sheet; not copied                                                                                                                                                                  | Changed; not copied                                                                               |
-| Driver routes                | -                                                                                                                                                                                                                 | Changed: no Finish deciding, no Owner; not copied                                                 |
+| Decision queue               | Changed: no Deciding, no seat; not copied                                                                                                                                                                         | Changed; not copied                                                                               |
 | States                       | Changed: the refactor's states; not copied                                                                                                                                                                        | Changed; not copied                                                                               |
 | Visual reference             | [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), version 3: board, columns, cards, theme, sheets, inbox and queue split                                                                 | The mock's phone layout                                                                           |
 
@@ -309,17 +300,11 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 | Queue, History last 7 days, Decisions tab count                                   | Get the decision queue                                                                         |
 | Decide                                                                            | Decide                                                                                         |
 | Assign, Transfer                                                                  | Assign or transfer an owner or foreman                                                         |
-| Driver chip                                                                       | Get the Driver seat                                                                            |
-| Transfer seat candidate list                                                      | List Driver seat candidates                                                                    |
-| Transfer seat                                                                     | Transfer the Driver seat                                                                       |
-| Consent page Driver checkbox, Take away                                           | Give or take the Driver grant                                                                  |
 | Try again                                                                         | The read that failed, per the States table                                                     |
 
 ## Appendix of terms
 
-| Term        | Meaning                                                              |
-| ----------- | -------------------------------------------------------------------- |
-| Row (lane)  | One row of the Work board, holding one project's or one epic's cards |
-| Driver chip | The header control that names the seat holder                        |
-| Seat sheet  | The panel the Driver chip opens: holder, candidates, grants          |
-| Composer    | The text field and buttons under a thread or a timeline              |
+| Term       | Meaning                                                              |
+| ---------- | -------------------------------------------------------------------- |
+| Row (lane) | One row of the Work board, holding one project's or one epic's cards |
+| Composer   | The text field and buttons under a thread or a timeline              |

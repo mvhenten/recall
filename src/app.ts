@@ -1,9 +1,41 @@
+import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
 import {
+  AddProjectItemsRequestSchema,
   ArtifactCommentCreateSchema,
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  AssignItemRequestSchema,
+  BlockSchema,
+  ColumnCreateSchema,
+  ColumnOrderSchema,
+  ColumnRenameSchema,
+  ColumnVisibilitySchema,
+  CreateItemRequestSchema,
+  CreateProjectRequestSchema,
+  DecideInputSchema,
+  DropSchema,
+  EpicPatchSchema,
+  ItemLevelSchema,
+  ItemPlacementSchema,
+  MeetSchema,
+  NoteCreateSchema,
+  NoteKindSchema,
+  ProjectSchema,
+  ProjectStateSchema,
+  ReferenceAddSchema,
+  ReferenceTypeSchema,
+  StoryPatchSchema,
+  TaskCreateSchema,
+  TaskPatchSchema,
+  ThreadArchiveSchema,
+  ThreadDeleteSchema,
+  ThreadReadContextSchema,
+  TimelineEntryKindSchema,
+  TimelinePageSchema,
+  UnblockSchema,
+  WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
@@ -64,12 +96,24 @@ import {
   randomToken,
   revokeDevice,
   sameSecret,
+  sha256Hex,
   startDeviceCode,
   TOKEN_PATTERN,
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import type { InboxMessage, InboxResult } from "./inbox";
+import {
+  boundedText,
+  INBOX_BODY_BYTES,
+  type InboxChange,
+  type InboxMessage,
+  type InboxPage,
+  type InboxResult,
+  parseInboxThread,
+  parseQuery,
+  parseThreadBatch,
+  ThreadListQuerySchema,
+} from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -79,6 +123,7 @@ import {
   type Outcome,
   type Sender,
   type SendInput,
+  SOCKET_PROTOCOL_HEADER,
 } from "./mailbox";
 import { render } from "./markdown";
 import {
@@ -136,10 +181,11 @@ import {
   CONNECTOR_ORIGINS,
   CONSENT_PATH,
   clientFor,
-  forgetAuthorization,
+  consumeAuthorization,
   grantCode,
   OPENAPI_PATH,
   PROTECTED_RESOURCE_PATH,
+  partiesOf,
   pendingAuthorization,
   protectedResourceMetadata,
   REGISTER_PATH,
@@ -152,10 +198,10 @@ import {
   registerClient,
   registrationResponse,
   resourceMetadataUrl,
+  signInForAccessToken,
   startAuthorization,
   TOKEN_PATH,
   tokenResponse,
-  userForAccessToken,
 } from "./oauth";
 import {
   APP_CSP,
@@ -190,6 +236,7 @@ import {
 } from "./records";
 import {
   ARTIFACT_PREFIX,
+  artifactBase,
   EDITOR_SEGMENT,
   FILE_SEGMENT,
   hashShareToken,
@@ -211,6 +258,7 @@ import {
   type ArtifactReads,
   type ArtifactStore,
   accountReadableElsewhere,
+  archiveThreads,
   artifactCursorDirection,
   artifactShareList,
   type ChunkCandidate,
@@ -227,10 +275,12 @@ import {
   createLinkShare,
   createWebhook,
   type DeliveryAttempt,
+  decideInboxQuestion,
   decodeCursor,
   deleteDeadEmailShare,
   deleteExpiredShare,
   deleteMemory,
+  deleteThreads,
   deleteWebhook,
   deliveryOf,
   describeMemories,
@@ -241,11 +291,14 @@ import {
   findSession,
   getMemory,
   historyCursorDirection,
+  type InboxWake,
   type IndexedChunk,
+  inboxMessageOf,
   inboxThread,
   labelTargets,
   listBoard,
   listDeliveries,
+  listInboxThreads,
   listInvites,
   listMemories,
   listPeeks,
@@ -257,6 +310,7 @@ import {
   liveTally,
   MAX_INVITES,
   markInboxRead,
+  markThreadRead,
   memoryCounts,
   memoryCursorDirection,
   nameSession,
@@ -264,6 +318,7 @@ import {
   type PendingDeletion,
   postBoardMessage,
   postInbox,
+  purgeInbox,
   putSession,
   type ReviewOutcome,
   type ReviewTarget,
@@ -307,6 +362,7 @@ import {
   usageRepos,
   vectorCandidates,
   webhookTargets,
+  withdrawInboxQuestion,
   writeInvite,
   writeLabels,
   writePeek,
@@ -384,6 +440,40 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
+import {
+  addReference,
+  appendNote,
+  assignItem,
+  buildBrief,
+  createItem,
+  editBoardColumns,
+  itemUri,
+  listBoardColumns,
+  listTimeline,
+  patchItem,
+  placeItem,
+  removeReference,
+  transitionItem,
+  type WorkWrite,
+} from "./work";
+import { readDecisionQueue, viewDecision } from "./work-decisions";
+import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
+import { getItem, listItems } from "./work-reads";
+import { searchReferenceTargets } from "./work-reference-targets";
+
+const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
+const itemTransitionSchema = z.discriminatedUnion("to", [BlockSchema, UnblockSchema, MeetSchema, DropSchema]);
+
+const itemListQuery = z.object({
+  kind: ItemLevelSchema.optional(),
+  q: z.string().max(2000).optional(),
+  parent: TaskCreateSchema.shape.parentItemId.optional(),
+  state: z.enum(["Open", "Blocked", "DoneMet", "DoneDropped"]).optional(),
+  stalled: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
+  questions: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
+  project: ProjectSchema.shape.projectId.optional(),
+  cursor: z.string().max(2048).optional(),
+});
 
 // How a surface reads the address off a board post. The two differ only there.
 type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
@@ -478,7 +568,7 @@ export interface App {
 
 export interface TenantApi {
   api(request: Request, env: TenantEnv, caller: Caller): Promise<Response>;
-  tool(made: ToolCall, env: TenantEnv, caller: Caller): Promise<ToolResult>;
+  tool(made: ToolCall, env: TenantEnv, caller: Caller, origin: string): Promise<ToolResult>;
 }
 
 // The artifacts collection, which the Worker answers for itself. Its rows are a tenant's and
@@ -569,8 +659,25 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/sessions\/[^/]+(\/(usage|manifest|reach|transcript))?$/,
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
+  /^GET \/v2\/work\/events$/,
+  /^GET \/v2\/work\/items(\/[^/]+)?$/,
+  /^(GET|POST) \/v2\/work\/columns$/,
+  /^PUT \/v2\/work\/(columns\/(order|[^/]+\/(name|hidden))|items\/[^/]+\/column)$/,
+  /^GET \/v2\/inbox\/(\d+|threads)$/,
+  /^POST \/v2\/inbox(\/(archive|delete)|\/\d+\/(withdraw|read))?$/,
+  /^PUT \/v2\/inbox\/\d+\/decision$/,
+  /^GET \/v2\/work\/decisions$/,
+  /^GET \/v2\/work\/projects$/,
+  /^GET \/v2\/work\/reference-targets$/,
+  /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
+  /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
+  /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
+  /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes|references))?$/,
+  /^PATCH \/v2\/work\/items\/[^/]+$/,
+  /^DELETE \/v2\/work\/items\/[^/]+\/references\/[^/]+$/,
+  /^PUT \/v2\/work\/items\/[^/]+\/assignment$/,
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
@@ -601,10 +708,6 @@ const MAX_INT32 = 2_147_483_647;
 const DEFAULT_REVIEW_PAGE = 20;
 const MAX_REVIEW_PAGE = 50;
 const MAX_REVIEW_CURSOR = 2_048;
-
-// Every artifact address begins with the artifact prefix, which is the one place that address is
-// built and the reason a name can never collide with a route on that hostname.
-const artifactBase = (name: string): string => `${ARTIFACT_PREFIX}/${encodeURIComponent(name)}`;
 
 const viewOf = (host: ArtifactSurface, record: ArtifactRecord, shares: number): ArtifactView => ({
   name: record.name,
@@ -836,23 +939,23 @@ const attemptDelivery = async (
     attemptedAt: now,
   });
 
-// A post, and when it answers a question, one signed delivery to every webhook registered for
-// answers. The answer is committed before anything is sent, so a delivery that fails leaves it in
-// the inbox and in the delivery log, and never turns the post into an error a poster retries.
-const postToInbox = async (
+const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxChange | undefined): Promise<void> => {
+  if (change) await mailboxFor(env, userId).publishWorkChanged(change);
+};
+
+// The post commits before any signed wake delivery. Failed deliveries are logged.
+const deliverInboxAnswer = async (
   db: TenantDb,
   userId: string,
-  input: unknown,
+  message: Pick<InboxMessage, "id" | "createdAt">,
+  wake: InboxWake | undefined,
   now: number,
-): Promise<InboxResult<{ message: InboxMessage }>> => {
-  const posted = await postInbox(db, userId, input, now);
-  if (!posted.ok) return posted;
-  const { message, question } = posted.value;
-  if (question !== null && question.sessionId !== null) {
+): Promise<void> => {
+  if (wake) {
     const payload: AnswerPosted = {
       type: "answer.posted",
       timestamp: new Date(message.createdAt).toISOString(),
-      data: { sessionId: question.sessionId, questionId: question.id, answerId: message.id },
+      data: { ...wake, answerId: message.id },
     };
     const body = JSON.stringify(payload);
     await Promise.all(
@@ -861,7 +964,20 @@ const postToInbox = async (
       ),
     );
   }
-  return { ok: true, value: { message } };
+};
+
+const postToInbox = async (
+  env: TenantEnv,
+  caller: Caller,
+  input: unknown,
+  now: number,
+): Promise<InboxResult<{ message: InboxMessage }>> => {
+  const posted = await postInbox(env.DB, caller, input, now);
+  if (!posted.ok) return posted;
+  const { message, wake, change } = posted.value;
+  await publishInboxChange(env, caller.userId, change);
+  await deliverInboxAnswer(env.DB, caller.userId, message, wake, now);
+  return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
 };
 
 export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
@@ -984,8 +1100,60 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     env: TenantEnv,
     caller: Caller,
     segment: string | undefined,
+    rest: readonly string[],
   ): Promise<Response> => {
     const now = deps.now();
+    const purged = purgeInbox(env.DB, caller.userId, now);
+    await publishInboxChange(env, caller.userId, purged);
+    const [action] = rest;
+    if (
+      rest.length === 1 &&
+      (action === "withdraw" || action === "read" || action === "decision") &&
+      segment !== undefined &&
+      /^\d+$/.test(segment)
+    ) {
+      if (request.method !== (action === "decision" ? "PUT" : "POST")) return error(405, "method not allowed");
+      const id = parseInboxThread({ id: Number(segment) });
+      if (!id.ok) return inboxResponse(id);
+      if (action === "decision") return decide(request, env, caller, id.value, now);
+      if (action === "read") {
+        const context = ThreadReadContextSchema.safeParse(request.body === null ? {} : await readJson(request));
+        if (!context.success) return error(400, context.error.message);
+        const marked = markThreadRead(env.DB, caller, id.value, context.data.session_id);
+        if (!marked.ok) return inboxResponse(marked);
+        await publishInboxChange(env, caller.userId, marked.value.change);
+        return new Response(null, { status: 204 });
+      }
+      const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
+      if (!context.success) return error(400, context.error.message);
+      const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
+      if (!withdrawn.ok) return inboxResponse(withdrawn);
+      const { message, archived, change } = withdrawn.value;
+      await publishInboxChange(env, caller.userId, change);
+      return json(await inboxMessageOf(env.ACCOUNT, message, archived));
+    }
+    if (rest.length) return error(404, "not found");
+    if (segment === "archive" || segment === "delete") {
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const body = await readJson(request);
+      const changed = (() => {
+        if (segment === "archive") {
+          const input = parseThreadBatch(body, ThreadArchiveSchema);
+          return input.ok ? archiveThreads(env.DB, caller, input.value, now) : input;
+        }
+        const input = parseThreadBatch(body, ThreadDeleteSchema);
+        return input.ok ? deleteThreads(env.DB, caller, input.value) : input;
+      })();
+      if (!changed.ok) return inboxResponse(changed);
+      await publishInboxChange(env, caller.userId, changed.value.change);
+      return new Response(null, { status: 204 });
+    }
+    if (segment === "threads") {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      const query = parseQuery(url.searchParams, ThreadListQuerySchema);
+      if (!query.ok) return inboxResponse(query);
+      return inboxResponse(await listInboxThreads(env.DB, env.ACCOUNT, caller, query.value));
+    }
     if (segment === "read") {
       return request.method === "POST"
         ? inboxResponse(await markInboxRead(env.DB, caller.userId, await readJson(request), now))
@@ -994,10 +1162,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      return inboxResponse(await inboxThread(env.DB, caller.userId, { id: Number(segment) }, now));
+      const context = parseQuery(url.searchParams, ThreadReadContextSchema);
+      if (!context.ok) return inboxResponse(context);
+      return inboxResponse(
+        await inboxThread(env.DB, env.ACCOUNT, caller, { id: Number(segment) }, context.value.session_id),
+      );
     }
     if (request.method === "POST") {
-      return inboxResponse(await postToInbox(env.DB, caller.userId, await readJson(request), now), 201);
+      return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
     }
     if (request.method !== "GET") return error(405, "method not allowed");
     const query: Record<string, unknown> = {};
@@ -1007,7 +1179,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       query[key] = Number(raw);
     }
-    return inboxResponse(await unreadInbox(env.DB, caller.userId, query, now));
+    return inboxResponse(await unreadInbox(env.DB, caller.userId, query));
   };
 
   // Where a client registers to be told of an answer, reads what was sent and sends a failed
@@ -2349,7 +2521,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     };
   };
 
-  const runTool = (env: TenantEnv, caller: Caller): RunTool => {
+  const runTool = (env: TenantEnv, caller: Caller, origin: string): RunTool => {
     // Every tool but the two listings and the send one reads or writes a memory, which is a row of
     // this account's own.
     const db = env.DB;
@@ -2368,7 +2540,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         body === undefined
           ? { method }
           : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-      return api(new Request(`https://recall${path}`, init), env, caller);
+      return api(new Request(`${origin}${path}`, init), env, caller);
     };
     const failed = async (response: Response): Promise<ToolResult> => {
       const answer: { error: string } = await response.json();
@@ -2385,21 +2557,97 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (definition === undefined) return refused(`no tool named ${call.name}`);
       const args = toolArguments(definition, call.arguments);
       if (!args.ok) return refused(args.error);
-      if (
-        call.name === "recall_inbox_post" ||
-        call.name === "recall_inbox_unread" ||
-        call.name === "recall_inbox_mark_read" ||
-        call.name === "recall_inbox_thread"
-      ) {
-        const result =
-          call.name === "recall_inbox_post"
-            ? await postToInbox(db, userId, args.value, deps.now())
-            : call.name === "recall_inbox_unread"
-              ? await unreadInbox(db, userId, args.value, deps.now())
-              : call.name === "recall_inbox_thread"
-                ? await inboxThread(db, userId, args.value, deps.now())
-                : await markInboxRead(db, userId, args.value, deps.now());
-        return result.ok ? document(result.value) : refused(result.error);
+      if (call.name === "recall_inbox_post") return routed("POST", "/v2/inbox", args.value);
+      if (call.name === "recall_inbox_mark_read") return routed("POST", "/v2/inbox/read", args.value);
+      if (call.name === "recall_inbox_thread") {
+        const { id, ...filters } = args.value;
+        const query = new URLSearchParams(Object.entries(filters).map(([key, value]) => [key, String(value)]));
+        return routed("GET", `/v2/inbox/${encodeURIComponent(String(id))}?${query}`);
+      }
+      if (call.name === "recall_inbox_archive") return routed("POST", "/v2/inbox/archive", args.value, { done: true });
+      if (call.name === "recall_inbox_delete") return routed("POST", "/v2/inbox/delete", args.value, { done: true });
+      if (call.name === "recall_inbox_threads") {
+        const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
+        return routed("GET", `/v2/inbox/threads?${query}`);
+      }
+      if (call.name === "recall_inbox_withdraw") {
+        const { id, session_id: sessionId } = args.value;
+        return routed("POST", `/v2/inbox/${encodeURIComponent(String(id))}/withdraw`, { sessionId });
+      }
+      if (call.name === "recall_inbox_thread_read") {
+        const { id, ...context } = args.value;
+        return routed("POST", `/v2/inbox/${encodeURIComponent(String(id))}/read`, context, { done: true });
+      }
+      if (call.name === "recall_inbox_unread") {
+        const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
+        return routed("GET", `/v2/inbox?${query}`);
+      }
+      if (call.name.startsWith("recall_work_")) {
+        const { session_id: sessionId, itemId, projectId, referenceId, ...input } = args.value;
+        const segment = (id: unknown) => encodeURIComponent(String(id));
+        const item = `/v2/work/items/${segment(itemId)}`;
+        const project = `/v2/work/projects/${segment(projectId)}`;
+        const body = { ...input, sessionId };
+        const get = (path: string) => {
+          const query = new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]));
+          return routed("GET", `${path}?${query}`);
+        };
+        switch (call.name) {
+          case "recall_work_projects":
+            return get("/v2/work/projects");
+          case "recall_work_items":
+            return get("/v2/work/items");
+          case "recall_work_targets":
+            return get("/v2/work/reference-targets");
+          case "recall_work_project_create":
+            return routed("POST", "/v2/work/projects", body);
+          case "recall_work_project_archive":
+            return routed("POST", `${project}/archive`, body);
+          case "recall_work_project_add":
+            return routed("POST", `${project}/items`, body);
+          case "recall_work_project_remove":
+            return routed("DELETE", `${project}/items/${segment(itemId)}`, body);
+          case "recall_work_item_create":
+            return routed("POST", "/v2/work/items", body);
+          case "recall_work_item":
+            return routed("GET", item);
+          case "recall_work_timeline":
+            return get(`${item}/timeline`);
+          case "recall_work_brief":
+            return routed("GET", `${item}/brief`);
+          case "recall_work_item_edit":
+            return routed("PATCH", item, body);
+          case "recall_work_transition":
+            return routed("POST", `${item}/transitions`, body);
+          case "recall_work_assign":
+            return routed("PUT", `${item}/assignment`, body);
+          case "recall_work_note":
+            return routed("POST", `${item}/notes`, body);
+          case "recall_work_reference_add":
+            return routed("POST", `${item}/references`, body);
+          case "recall_work_reference_remove":
+            return routed("DELETE", `${item}/references/${segment(referenceId)}`, body, { done: true });
+          case "recall_work_decisions":
+            return routed("GET", "/v2/work/decisions");
+          case "recall_work_decide": {
+            const { id, ...decision } = input;
+            return routed("PUT", `/v2/inbox/${segment(id)}/decision`, { ...decision, sessionId });
+          }
+          case "recall_work_columns":
+            return routed("GET", "/v2/work/columns");
+          case "recall_work_column_create":
+            return routed("POST", "/v2/work/columns", input);
+          case "recall_work_columns_reorder":
+            return routed("PUT", "/v2/work/columns/order", input);
+          case "recall_work_column_rename":
+          case "recall_work_column_hide": {
+            const { columnId, ...fields } = input;
+            const field = call.name === "recall_work_column_rename" ? "name" : "hidden";
+            return routed("PUT", `/v2/work/columns/${segment(columnId)}/${field}`, fields);
+          }
+          case "recall_work_place":
+            return routed("PUT", `${item}/column`, body);
+        }
       }
       if (call.name === "recall_search") {
         const input = parseSearchArgs(args.value);
@@ -2998,10 +3246,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (subresource !== undefined) return error(404, "not found");
     if (request.method === "PUT") {
-      const input = parseSessionSync(await readJson(request));
-      if (!input.ok) return error(400, input.error);
-      await putSession(db, caller, sessionId.value, input.value, deps.now());
-      return new Response(null, { status: 204 });
+      const sync = parseSessionSync(await readJson(request));
+      if (!sync.ok) return error(400, sync.error);
+      const { input, spineItem } = sync.value;
+      return answerWork(env, caller, putSession(db, caller, sessionId.value, input, deps.now(), spineItem), 204);
     }
     if (request.method !== "DELETE") return error(405, "method not allowed");
     await closeSession(bucket, db, caller.userId, sessionId.value);
@@ -3148,6 +3396,329 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(sent, 201);
   };
 
+  const answerWork = async <T>(
+    env: TenantEnv,
+    caller: Caller,
+    write: WorkWrite<T>,
+    status = 200,
+    view: (value: T) => unknown = (value) => value,
+  ): Promise<Response> => {
+    if (!write.ok) return error(write.status, write.error);
+    if (write.change !== null) await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
+    return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
+  };
+
+  const decide = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    questionId: number,
+    now: number,
+  ): Promise<Response> => {
+    const input = DecideInputSchema.safeParse(await readJson(request));
+    if (!input.success) return error(400, firstIssue(input.error.issues));
+    const { text } = input.data;
+    const issue = boundedText("text", text, INBOX_BODY_BYTES);
+    if (issue !== null) return error(400, issue);
+
+    const { via } = caller;
+    const clientName =
+      via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
+    const result = decideInboxQuestion(env.DB, caller, questionId, input.data, clientName, now);
+    if (result.ok && result.value.decision.text !== text) {
+      const prior = await viewDecision(env.ACCOUNT, result.value.decision);
+      const author = "clientName" in prior.decidedBy ? prior.decidedBy.clientName : prior.decidedBy.kind;
+      return error(409, `already decided by ${author}: ${prior.text}`);
+    }
+
+    const response = await answerWork(env, caller, result, 200, ({ decision }) => viewDecision(env.ACCOUNT, decision));
+    if (result.ok && result.value.posted) {
+      const { message, wake } = result.value.posted;
+      await deliverInboxAnswer(env.DB, caller.userId, message, wake, now);
+    }
+    return response;
+  };
+
+  const workReferences = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    itemId: string,
+    rawReferenceId: string | undefined,
+  ): Promise<Response> => {
+    const now = deps.now();
+    if (rawReferenceId === undefined && request.method === "POST") {
+      const input = ReferenceAddSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const { via } = caller;
+      const clientName =
+        via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
+      const write = await addReference(
+        env.DB,
+        caller,
+        itemId,
+        input.data,
+        {
+          hostname: new URL(request.url).hostname,
+          artifactHostname: deps.artifacts?.hostname,
+        },
+        clientName,
+        now,
+      );
+      return answerWork(env, caller, write);
+    }
+    if (rawReferenceId !== undefined && request.method === "DELETE") {
+      const referenceId = decodeSegment(rawReferenceId);
+      if (referenceId === null || !/^[0-9a-f]{64}$/.test(referenceId)) {
+        return error(400, "referenceId must be a SHA-256 reference id");
+      }
+      const body = await request.text();
+      const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
+      if (!context.success) return error(400, firstIssue(context.error.issues));
+      return answerWork(
+        env,
+        caller,
+        removeReference(env.DB, caller, itemId, referenceId, context.data.sessionId, now),
+        204,
+      );
+    }
+    return error(405, "method not allowed");
+  };
+
+  const referenceTargetQuery = z.object({
+    q: z.string().max(2000),
+    type: ReferenceTypeSchema.optional(),
+  });
+
+  const workReferenceTargets = async (
+    request: Request,
+    url: URL,
+    env: TenantEnv,
+    caller: Caller,
+  ): Promise<Response> => {
+    if (request.method !== "GET") return error(405, "method not allowed");
+    const input = referenceTargetQuery.safeParse(Object.fromEntries(url.searchParams));
+    if (!input.success) return error(400, firstIssue(input.error.issues));
+    const { q, type } = input.data;
+    return json(await searchReferenceTargets(env.DB, caller.userId, q, type, deps.artifacts !== null));
+  };
+
+  const workColumns = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    path: readonly string[],
+  ): Promise<Response> => {
+    const [rawColumnId, subresource] = path;
+    const { method } = request;
+    const db = env.DB;
+    if (rawColumnId === undefined) {
+      if (method === "GET") return json(listBoardColumns(db, caller.userId));
+      if (method !== "POST") return error(405, "method not allowed");
+      const input = ColumnCreateSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, editBoardColumns(db, caller, { kind: "create", ...input.data }, deps.now()), 201);
+    }
+
+    if (rawColumnId === "order" && subresource === undefined) {
+      if (method !== "PUT") return error(405, "method not allowed");
+      const input = ColumnOrderSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, editBoardColumns(db, caller, { kind: "reorder", ...input.data }, deps.now()));
+    }
+    if (path.length !== 2 || (subresource !== "name" && subresource !== "hidden")) return error(404, "not found");
+    if (method !== "PUT") return error(405, "method not allowed");
+    const columnId = ItemPlacementSchema.shape.columnId.safeParse(decodeSegment(rawColumnId));
+    if (!columnId.success) return error(400, "columnId must be a column id");
+    const body = await readJson(request);
+    if (subresource === "name") {
+      const input = ColumnRenameSchema.safeParse(body);
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(
+        env,
+        caller,
+        editBoardColumns(db, caller, { kind: "rename", columnId: columnId.data, ...input.data }, deps.now()),
+      );
+    }
+
+    const input = ColumnVisibilitySchema.safeParse(body);
+    if (!input.success) return error(400, firstIssue(input.error.issues));
+    return answerWork(
+      env,
+      caller,
+      editBoardColumns(db, caller, { kind: "hide", columnId: columnId.data, ...input.data }, deps.now()),
+    );
+  };
+
+  const workItems = async (
+    request: Request,
+    url: URL,
+    env: TenantEnv,
+    caller: Caller,
+    path: readonly string[],
+  ): Promise<Response> => {
+    const [rawItemId, subresource, rawReferenceId] = path;
+    const { method } = request;
+    const db = env.DB;
+    if (rawItemId === undefined) {
+      if (method === "GET") {
+        const query = itemListQuery.safeParse(Object.fromEntries(url.searchParams));
+        if (!query.success) return error(400, firstIssue(query.error.issues));
+        const { cursor: rawCursor = "", ...filters } = query.data;
+        const cursor = decodeCursor(rawCursor, "desc");
+        if (cursor === null) return error(400, "invalid item cursor");
+        return json(listItems(db, caller.userId, filters, cursor, deps.now()));
+      }
+      if (method !== "POST") return error(405, "method not allowed");
+      const input = CreateItemRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, createItem(db, caller, input.data, deps.now()), 201);
+    }
+
+    if (
+      path.length > (subresource === "references" ? 3 : 2) ||
+      (subresource !== undefined &&
+        !["transitions", "notes", "timeline", "brief", "column", "assignment", "references"].includes(subresource))
+    ) {
+      return error(404, "not found");
+    }
+    const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
+    if (!itemId.success) return error(400, "itemId must be an item id");
+    if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
+    if (subresource === undefined && method === "GET") {
+      const targetId = await sha256Hex(itemUri(url.hostname, itemId.data));
+      const item = getItem(db, caller.userId, itemId.data, targetId, deps.now());
+      return item === null ? error(404, `no item ${itemId.data}`) : json(item);
+    }
+    if (subresource === undefined && method === "PATCH") {
+      const input = itemPatchSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, patchItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "transitions" && method === "POST") {
+      const input = itemTransitionSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, transitionItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "assignment" && method === "PUT") {
+      const input = AssignItemRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, assignItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "column" && method === "PUT") {
+      const input = ItemPlacementSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, placeItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "notes" && method === "POST") {
+      const input = NoteCreateSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const write = appendNote(db, caller, itemId.data, input.data, deps.now());
+      return answerWork(env, caller, write, 200, async ({ author: party, ...note }) => {
+        const [author] = await partiesOf(env.ACCOUNT, [party]);
+        return { ...note, author };
+      });
+    }
+    if (subresource === "timeline" && method === "GET") {
+      const entry = TimelineEntryKindSchema.optional().safeParse(url.searchParams.get("entry") ?? undefined);
+      const kind = NoteKindSchema.optional().safeParse(url.searchParams.get("kind") ?? undefined);
+      if (!entry.success) return error(400, firstIssue(entry.error.issues));
+      if (!kind.success) return error(400, firstIssue(kind.error.issues));
+      const cursor = url.searchParams.get("cursor");
+      const key = decodeCursor(cursor ?? "", "desc");
+      if (key === null || (cursor && key[1] !== itemId.data))
+        return error(400, "cursor is malformed; pass the nextCursor of a previous page");
+      const page = listTimeline(
+        db,
+        caller.userId,
+        itemId.data,
+        {
+          entry: entry.data,
+          kind: kind.data,
+        },
+        key,
+      );
+      if (page === undefined) return error(404, `no item ${itemId.data}`);
+      const withActor = page.entries.filter(({ entry }) => entry !== "Bind");
+      const parties = await partiesOf(
+        env.ACCOUNT,
+        withActor.map(({ actorKind, actorId }) => ({ partyKind: actorKind, partyId: actorId })),
+      );
+      const actors = new Map(withActor.map(({ seq }, index) => [seq, parties[index]]));
+      const schema = TimelinePageSchema.shape.entries.element;
+      const entries = page.entries.map(({ itemId, entry, kind, text, seq, at, detail }) => {
+        if (entry === "Note") {
+          const author = actors.get(seq);
+          return schema.parse({ entry, note: { itemId, seq, kind, text, author, createdAt: at } });
+        }
+        const { sessionLabel: _label, ...fields } = JSON.parse(detail) as Record<string, unknown>;
+        if (entry === "Bind") return schema.parse({ ...fields, entry, seq, at });
+        return schema.parse({ ...fields, entry, seq, at, actor: actors.get(seq) });
+      });
+      return json({ entries, nextCursor: page.nextCursor });
+    }
+    if (subresource === "brief" && method === "GET") {
+      const brief = buildBrief(db, caller.userId, itemId.data, deps.now());
+      return brief.ok ? json(brief.value) : error(brief.status, brief.error);
+    }
+    return error(405, "method not allowed");
+  };
+
+  const v2Projects = async (
+    request: Request,
+    url: URL,
+    env: TenantEnv,
+    caller: Caller,
+    rest: readonly string[],
+  ): Promise<Response> => {
+    const db = env.DB;
+
+    if (rest.length === 0) {
+      if (request.method === "GET") {
+        const state = ProjectStateSchema.safeParse(url.searchParams.get("state") ?? "Open");
+        if (!state.success) return error(400, "state must be Open or Archived");
+        const level = ItemLevelSchema.optional().safeParse(url.searchParams.get("level") ?? undefined);
+        if (!level.success) {
+          return error(400, "level must be Epic, Story or Task");
+        }
+        return json({ projects: listProjects(db, caller.userId, { state: state.data }, deps.now(), level.data) });
+      }
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const input = CreateProjectRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, createProject(db, caller, input.data, deps.now()), 201);
+    }
+
+    const [rawProjectId, action, rawItemId] = rest;
+    const validAction = action === "items" || (action === "archive" && rawItemId === undefined);
+    if (rawProjectId === undefined || rest.length > 3 || !validAction) return error(404, "not found");
+    if (request.method !== (rawItemId === undefined ? "POST" : "DELETE")) return error(405, "method not allowed");
+    const projectId = ProjectSchema.shape.projectId.safeParse(decodeSegment(rawProjectId));
+    if (!projectId.success) return error(400, "projectId must be a project id");
+    if (action === "items" && rawItemId === undefined) {
+      const input = AddProjectItemsRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(
+        env,
+        caller,
+        editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, deps.now(), input.data.sessionId),
+      );
+    }
+    const body = await request.text();
+    const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
+    if (!context.success) return error(400, firstIssue(context.error.issues));
+    if (rawItemId === undefined) {
+      return answerWork(env, caller, archiveProject(db, caller, projectId.data, context.data.sessionId));
+    }
+    const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
+    if (!itemId.success) return error(400, "itemId must be an item id");
+    return answerWork(
+      env,
+      caller,
+      editProjectItems(db, caller, projectId.data, { remove: itemId.data }, deps.now(), context.data.sessionId),
+    );
+  };
+
   // The tenant half of the API, which is every collection below the device token. The Worker
   // weighed the shape of the address and proved the caller; nothing here reaches back for a
   // binding.
@@ -3162,7 +3733,16 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
-    if (collection === "inbox") return inbox(request, url, env, caller, rawName);
+    if (collection === "work" && rawName === "decisions" && rest.length === 0) {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      return json(await readDecisionQueue(db, env.ACCOUNT, caller.userId, deps.now()));
+    }
+    if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
+    if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
+    if (collection === "work" && rawName === "reference-targets" && rest.length === 0)
+      return workReferenceTargets(request, url, env, caller);
+    if (collection === "work" && rawName === "columns") return workColumns(request, env, caller, rest);
+    if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
@@ -3241,13 +3821,18 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       };
       return publishArtifact(account, store, host, caller, name, manifest, "replace", async () => null, record);
     },
-    tool(made: ToolCall, env: TenantEnv, caller: Caller): Promise<ToolResult> {
-      return runTool(env, caller)(made);
+    tool(made: ToolCall, env: TenantEnv, caller: Caller, origin: string): Promise<ToolResult> {
+      return runTool(env, caller, origin)(made);
     },
   };
 };
 
 export const createApp = (deps: Deps): App => {
+  const connectorForToken = async (db: AccountDb, token: string): Promise<Caller | null> => {
+    const signIn = await signInForAccessToken(db, token, deps.now());
+    return signIn === null ? null : connectorDevice(db, signIn, deps.now());
+  };
+
   const authenticate = async (request: Request, db: AccountDb): Promise<Caller | Response> => {
     const authorization = request.headers.get("authorization") ?? "";
     const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
@@ -3256,9 +3841,9 @@ export const createApp = (deps: Deps): App => {
     }
     const device = await deviceForToken(db, token, deps.now());
     if (device !== null) return device;
-    const userId = await userForAccessToken(db, token, deps.now());
-    if (userId === null) return error(401, "this token is unknown, expired or revoked; run recall login");
-    return connectorDevice(db, userId, deps.now());
+    return (
+      (await connectorForToken(db, token)) ?? error(401, "this token is unknown, expired or revoked; run recall login")
+    );
   };
 
   const grantError = (code: string, description: string): Response =>
@@ -3310,16 +3895,13 @@ export const createApp = (deps: Deps): App => {
     return grantError(outcome.error, GRANT_ERRORS[outcome.error]);
   };
 
-  const listen = (request: Request, env: WorkerEnv, caller: Caller): Promise<Response> => {
-    const upgrade = new Request(request.url, {
-      headers: {
-        upgrade: "websocket",
-        [DEVICE_HEADER]: caller.deviceId,
-        [ORDERS_HEADER]: request.headers.get(ORDERS_HEADER) ?? "",
-      },
-    });
-    return mailboxFor(env, caller.userId).fetch(upgrade);
-  };
+  const listen = (
+    request: Request,
+    env: WorkerEnv,
+    userId: string,
+    headers: Record<string, string>,
+  ): Promise<Response> =>
+    mailboxFor(env, userId).fetch(new Request(request.url, { headers: { upgrade: "websocket", ...headers } }));
 
   const approver = async (
     request: Request,
@@ -3721,14 +4303,14 @@ export const createApp = (deps: Deps): App => {
         { "www-authenticate": `Bearer resource_metadata="${metadata}"`, ...corsHeaders(request) },
       );
     }
-    const userId = await userForAccessToken(env.DB, authorization.slice(7), deps.now());
-    if (userId === null) {
+    const caller = await connectorForToken(env.DB, authorization.slice(7));
+    if (caller === null) {
       return mcpRefusal(401, "this access token is unknown, expired or revoked; connect the connector again", {
         "www-authenticate": `Bearer error="invalid_token", resource_metadata="${metadata}"`,
         ...corsHeaders(request),
       });
     }
-    return connectorDevice(env.DB, userId, deps.now());
+    return caller;
   };
 
   const oauthError = (error: string, description: string, status = 400): Response =>
@@ -3820,14 +4402,15 @@ export const createApp = (deps: Deps): App => {
     if (request.headers.get("origin") !== url.origin || cookie === null || !sameSecret(cookie, csrf)) {
       return messagePage(403, "Request refused", "The form did not come from this page. Reload it and try again.");
     }
-    const asked = await pendingAuthorization(env.DB, form.get("request") ?? "", deps.now());
+    const now = deps.now();
+    const asked = await pendingAuthorization(env.DB, form.get("request") ?? "", now);
     if (asked === null) return expired();
     const action = form.get("action");
     if (action !== "approve" && action !== "deny") {
       return messagePage(400, "Bad request", "Choose Connect or Cancel.");
     }
+    if (!(await consumeAuthorization(env.DB, asked.requestId))) return expired();
     if (action === "deny") {
-      await forgetAuthorization(env.DB, asked.requestId);
       return seeOther(
         redirectBack(asked.redirectUri, asked.state, url.origin, {
           error: "access_denied",
@@ -3835,7 +4418,8 @@ export const createApp = (deps: Deps): App => {
         }),
       );
     }
-    const code = await grantCode(env.DB, asked, userId, deps.now());
+    const signIn = { userId, clientId: asked.clientId, signInId: randomToken() };
+    const code = await grantCode(env.DB, asked, signIn, now);
     return seeOther(redirectBack(asked.redirectUri, asked.state, url.origin, { code }));
   };
 
@@ -3893,6 +4477,7 @@ export const createApp = (deps: Deps): App => {
   };
 
   const mcp = async (request: Request, env: WorkerEnv): Promise<Response> => {
+    const { origin } = new URL(request.url);
     const answered = await mcpEndpoint(request, async () => {
       const caller = await mcpCaller(request, env);
       if (caller instanceof Response) return caller;
@@ -3907,11 +4492,23 @@ export const createApp = (deps: Deps): App => {
           made.name === "recall_inbox_wait"
             ? waitInbox(
                 made.arguments,
-                (query) => tenant.inboxUnread(caller.userId, query, deps.now()),
+                async ({ after, limit }) => {
+                  const response = await tenant.api(
+                    new Request(`https://recall/v2/inbox?after=${after}&limit=${limit}`),
+                    caller,
+                    handed(),
+                  );
+                  if (response.ok) return { ok: true, value: await response.json<InboxPage>() };
+                  return {
+                    ok: false,
+                    status: response.status,
+                    error: (await response.json<{ error: string }>()).error,
+                  };
+                },
                 request.signal,
                 deps.now,
               )
-            : tenant.tool(made, caller, handed()),
+            : tenant.tool(made, caller, handed(), origin),
       );
     });
     return withHeaders(answered, corsHeaders(request));
@@ -3962,11 +4559,19 @@ export const createApp = (deps: Deps): App => {
       collection !== "sessions" &&
       collection !== "artifacts" &&
       collection !== "memories" &&
-      collection !== "webhooks"
+      collection !== "inbox" &&
+      collection !== "webhooks" &&
+      collection !== "work"
     ) {
       return error(404, "not found");
     }
-    if (rest.length > 1 && collection !== "artifacts" && collection !== "sessions" && collection !== "webhooks") {
+    if (
+      rest.length > 1 &&
+      collection !== "artifacts" &&
+      collection !== "sessions" &&
+      collection !== "webhooks" &&
+      collection !== "work"
+    ) {
       return error(404, "not found");
     }
     // The device grant is RFC 8628 and its snake_case is the standard rather than a slip, so it is
@@ -4010,7 +4615,10 @@ export const createApp = (deps: Deps): App => {
       if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
         return error(426, "/v2/messages/listen only answers a WebSocket upgrade; send Upgrade: websocket");
       }
-      return listen(request, env, caller);
+      return listen(request, env, caller.userId, {
+        [DEVICE_HEADER]: caller.deviceId,
+        [ORDERS_HEADER]: request.headers.get(ORDERS_HEADER) ?? "",
+      });
     }
     if (collection === "artifacts") {
       return account.artifacts(request, url, env.DB, artifactStoreFor(env), caller, rawName, rest);
@@ -4029,6 +4637,7 @@ export const createApp = (deps: Deps): App => {
   // changes something must also name this origin.
   const dashboardApi = async (request: Request, url: URL, env: WorkerEnv): Promise<Response> => {
     const path = url.pathname.slice(DASHBOARD_API_PATH.length);
+    const workEvents = path === "/v2/work/events";
     if (!DASHBOARD_OPERATIONS.some((operation) => operation.test(`${request.method} ${path}`))) {
       return error(404, "the dashboard calls no such operation");
     }
@@ -4038,6 +4647,24 @@ export const createApp = (deps: Deps): App => {
     const userId = await invited(env.DB, email, refuse);
     if (userId instanceof Response) return userId;
     const cookie = readCookie(request.headers.get("cookie"), CSRF_COOKIE) ?? "";
+    if (workEvents) {
+      if ((request.headers.get("upgrade") ?? "").toLowerCase() !== "websocket") {
+        return error(426, "/v2/work/events only answers a WebSocket upgrade; send Upgrade: websocket");
+      }
+      const protocol = `${CSRF_META}.${cookie}`;
+      const offered = (request.headers.get(SOCKET_PROTOCOL_HEADER) ?? "").split(",");
+      if (
+        request.headers.get("origin") !== url.origin ||
+        !TOKEN_PATTERN.test(cookie) ||
+        !offered.some((value) => sameSecret(protocol, value.trim()))
+      ) {
+        return error(
+          403,
+          "the work socket requires this origin and a recall-csrf subprotocol matching the dashboard's",
+        );
+      }
+      return listen(request, env, userId, { [SOCKET_PROTOCOL_HEADER]: protocol });
+    }
     const token = request.headers.get(CSRF_HEADER) ?? "";
     const reading = request.method === "GET" || request.method === "HEAD";
     if (
@@ -4049,7 +4676,13 @@ export const createApp = (deps: Deps): App => {
       const text = `the request carries no ${CSRF_HEADER} matching the dashboard's; reload the dashboard`;
       return json({ error: text }, 403, { [CSRF_HEADER]: "stale" });
     }
-    const caller: Caller = { userId, deviceId: DASHBOARD_DEVICE, name: email, host: DASHBOARD_DEVICE };
+    const caller: Caller = {
+      userId,
+      deviceId: DASHBOARD_DEVICE,
+      name: email,
+      host: DASHBOARD_DEVICE,
+      via: { kind: "dashboard" },
+    };
     const routed = new URL(`${path}${url.search}`, url.origin);
     const [, collection, rawName, ...rest] = path.split("/").filter((part) => part !== "");
     return dispatchV2(new Request(routed, request), routed, env, caller, collection, rawName, rest);
@@ -4103,7 +4736,7 @@ export const createApp = (deps: Deps): App => {
     if (request.headers.get("origin") !== url.origin || cookie === null || !sameSecret(cookie, token)) {
       return error(403, "the publish did not come from an edit page of this host; reload the page and try again");
     }
-    const caller: Caller = { userId, deviceId: "", name: "browser", host: url.hostname };
+    const caller: Caller = { userId, deviceId: "", name: "browser", host: url.hostname, via: { kind: "dashboard" } };
     return account.artifacts(request, url, env.DB, artifactStoreFor(env), caller, rawName, rest);
   };
 

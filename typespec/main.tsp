@@ -130,6 +130,11 @@ model SessionFocus {
   latest: FocusText;
 }
 
+@format("uri")
+@maxLength(2048)
+@pattern("^https://[^/\\s?#]+/dashboard/work/items/itm_[0-9a-f]{32}$")
+scalar ItemUri extends string;
+
 model SessionSync {
   @minLength(1)
   host: SessionText;
@@ -147,6 +152,8 @@ model SessionSync {
 
   @minValue(0)
   pid: safeint;
+
+  spineItem?: ItemUri;
 }
 
 model UsageDelta {
@@ -635,13 +642,15 @@ union InboxKind {
 @maxLength(64)
 scalar InboxSessionId extends string;
 
+@minLength(1)
+@maxLength(200)
+scalar InboxOption extends string;
+
 model InboxPostFields {
   sender: InboxSender;
   subject: InboxSubject;
   body: InboxBody;
   link?: InboxLink;
-  @doc("The retained message this one replies to. A missing or expired one is a 404.")
-  reply_to?: InboxId;
 }
 
 @extension("additionalProperties", false)
@@ -651,17 +660,36 @@ model InboxMessagePost {
   kind?: "message";
 }
 
-@doc("A question names the session that asks it, which an answer's delivery wakes.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model InboxReplyPost {
+  ...InboxPostFields;
+  kind?: "message";
+  @doc("The retained message this one replies to. A missing or expired one is a 404.")
+  reply_to: InboxId;
+  @doc("The caller's session for party resolution.")
+  session_id?: InboxSessionId;
+  @doc("When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.")
+  as?: "answer" | "reply";
+}
+
+@doc("A question may name the session that an answer's delivery wakes.")
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model InboxQuestionPost {
   ...InboxPostFields;
   kind: "question";
-  session_id: InboxSessionId;
+  reply_to?: InboxId;
+  session_id?: InboxSessionId;
+  target?: QuestionTarget;
+  about?: ItemId;
+  @maxItems(6)
+  options?: InboxOption[];
 }
 
 union InboxPost {
   InboxMessagePost,
+  InboxReplyPost,
   InboxQuestionPost,
 }
 
@@ -718,6 +746,24 @@ model InboxMessage {
   expiresAt: safeint;
   @doc("Epoch milliseconds, null until explicitly acknowledged.")
   readAt: safeint | null;
+
+  @doc("On a question, the id of its answer, or null until answered.")
+  answerId?: InboxId | null;
+  @doc("On a question, when it was withdrawn in epoch milliseconds, or null.")
+  withdrawnAt?: safeint | null;
+  @doc("On a question, the resolved target.")
+  target?: QuestionTarget;
+  @doc("On a question, its subject item, or null.")
+  about?: ItemId | null;
+  @doc("On a question, the offered answer texts.")
+  @maxItems(6)
+  options?: InboxOption[];
+  @doc("On a question, whether the calling reader archived its thread.")
+  archived?: boolean;
+  @doc("On a thread read, the caller's role. Sender takes precedence when the caller is both. Null for a reader who does not take part.")
+  readerRole?: "Sender" | "Target" | null;
+  @doc("On a thread read, whether the caller has an unread question or replies from another party.")
+  unread?: boolean;
 }
 
 @extension("additionalProperties", false)
@@ -741,6 +787,46 @@ model InboxPage {
   @maxItems(20)
   messages: InboxMessage[];
   nextCursor: InboxCursor;
+}
+
+@maxLength(2048)
+scalar ThreadCursor extends string;
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model InboxThreadPage {
+  @doc("Question messages. Read a thread to get its replies.")
+  @maxItems(maxListRows)
+  threads: InboxMessage[];
+
+  @doc("Opaque cursor for the next page. Empty on the last page.")
+  nextCursor: ThreadCursor;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ThreadDelete {
+  @doc("Distinct question ids.")
+  @minItems(1)
+  @maxItems(100)
+  @uniqueItems
+  @TypeSpec.OpenAPI.extension("uniqueItems", true)
+  ids: InboxId[];
+  session_id?: InboxSessionId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ThreadArchive {
+  ...ThreadDelete;
+  archived: boolean;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ThreadReadContext {
+  @doc("The caller's session for party resolution.")
+  session_id?: InboxSessionId;
 }
 
 @extension("additionalProperties", false)
@@ -2053,3 +2139,1307 @@ interface DashboardArtifacts extends ArtifactsOperations {}
 @@TypeSpec.OpenAPI.operationId(DashboardArtifacts.extend, "dashboardExtendArtifactShare");
 @@TypeSpec.OpenAPI.operationId(Artifacts.revoke, "revokeArtifactShare");
 @@TypeSpec.OpenAPI.operationId(DashboardArtifacts.revoke, "dashboardRevokeArtifactShare");
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model YouParty {
+  kind: "You";
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model SessionParty {
+  kind: "Session";
+  sessionId: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ChatAgentParty {
+  kind: "ChatAgent";
+  clientId: string;
+  clientName: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemOwnerTarget {
+  kind: "ItemOwner";
+  itemId: ItemId;
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union Party {
+  You: YouParty,
+  Session: SessionParty,
+  ChatAgent: ChatAgentParty,
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union QuestionTarget {
+  You: YouParty,
+  Session: SessionParty,
+  ChatAgent: ChatAgentParty,
+  ItemOwner: ItemOwnerTarget,
+}
+
+@pattern("^itm_[0-9a-f]{32}$")
+scalar ItemId extends string;
+
+@minLength(1)
+@maxLength(200)
+scalar ItemTitle extends string;
+
+@minLength(1)
+@maxLength(4000)
+scalar ItemStatement extends string;
+
+@minLength(1)
+@maxLength(1000)
+scalar ItemReason extends string;
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model OpenState {
+  state: "Open";
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BlockedState {
+  state: "Blocked";
+  reason: ItemReason;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DoneMetState {
+  state: "DoneMet";
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DoneDroppedState {
+  state: "DoneDropped";
+  reason: ItemReason;
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "state" })
+union ItemState {
+  Open: OpenState,
+  Blocked: BlockedState,
+  DoneMet: DoneMetState,
+  DoneDropped: DoneDroppedState,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Owned {
+  kind: "Owned";
+  owner: YouParty | SessionParty;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Unowned {
+  kind: "Unowned";
+}
+
+union Ownership {
+  Owned: Owned,
+  Unowned: Unowned,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ForemanActive {
+  kind: "Active";
+  sessionId: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ForemanInactive {
+  kind: "Inactive";
+  sessionId: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model NoForeman {
+  kind: "None";
+}
+
+union Direction {
+  Active: ForemanActive,
+  Inactive: ForemanInactive,
+  None: NoForeman,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model UnderEpic {
+  kind: "Epic";
+  epicItemId: ItemId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model TopLevel {
+  kind: "None";
+}
+
+union StoryParent {
+  Epic: UnderEpic,
+  None: TopLevel,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model TaskCreate {
+  kind: "Task";
+  title: ItemTitle;
+  definitionOfDone: ItemStatement;
+  parentItemId: ItemId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model StoryCreate {
+  kind: "Story";
+  title: ItemTitle;
+  outcome: ItemStatement;
+  parent: StoryParent;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model EpicCreate {
+  kind: "Epic";
+  title: ItemTitle;
+  endCondition: ItemStatement;
+  reviewAt: offsetDateTime;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model TaskItem {
+  ...TaskCreate;
+  itemId: ItemId;
+  owner: Ownership;
+  state: ItemState;
+  itemVersion: safeint;
+  createdAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model StoryItem {
+  ...StoryCreate;
+  itemId: ItemId;
+  direction: Direction;
+  state: ItemState;
+  itemVersion: safeint;
+  createdAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model EpicItem {
+  ...EpicCreate;
+  itemId: ItemId;
+  owner: Ownership;
+  state: ItemState;
+  itemVersion: safeint;
+  createdAt: safeint;
+}
+
+union Item {
+  Task: TaskItem,
+  Story: StoryItem,
+  Epic: EpicItem,
+}
+
+enum ItemLevel {
+  Epic,
+  Story,
+  Task,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemRef {
+  itemId: ItemId;
+  kind: ItemLevel;
+  title: ItemTitle;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Rollup {
+  metTasks: int32;
+  allTasks: int32;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model NotStalled {
+  reason: "None";
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WaitingStall {
+  reason: "WaitingOnQuestion";
+  since: offsetDateTime;
+  questionId: InboxId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model PastReviewStall {
+  reason: "PastReviewDate";
+  since: offsetDateTime;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model NoMovementStall {
+  reason: "NoMovement";
+  since: offsetDateTime;
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "reason" })
+union Stall {
+  None: NotStalled,
+  WaitingOnQuestion: WaitingStall,
+  PastReviewDate: PastReviewStall,
+  NoMovement: NoMovementStall,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model NoNextStall {
+  kind: "None";
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model StallAt {
+  kind: "At";
+  at: offsetDateTime;
+  reason: "WaitingOnQuestion" | "PastReviewDate" | "NoMovement";
+}
+
+union NextStall {
+  None: NoNextStall,
+  At: StallAt,
+}
+
+@pattern("^prj_[0-9a-f]{32}$")
+scalar ProjectId extends string;
+
+enum ProjectState {
+  Open,
+  Archived,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DirectMembership {
+  kind: "Direct";
+  projectId: ProjectId;
+  name: SessionText;
+  state: ProjectState;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model InheritedMembership {
+  kind: "Inherited";
+  projectId: ProjectId;
+  name: SessionText;
+  state: ProjectState;
+  ancestorItemId: ItemId;
+}
+
+union ProjectMembership {
+  Direct: DirectMembership,
+  Inherited: InheritedMembership,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BoundSession {
+  sessionId: string;
+  label: SessionText;
+  host: SessionText;
+  live: boolean;
+  boundAt: safeint;
+}
+
+@pattern("^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$")
+scalar ColumnId extends string;
+
+@doc("An item as a card shows it. Every field but item is derived on read (S13).")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemCard {
+  item: Item;
+  rollup: Rollup;
+  stall: Stall;
+  nextStall: NextStall;
+  needsAssignment: boolean;
+  openQuestions: int32;
+  stalledDescendants: int32;
+  lastMovementAt: offsetDateTime;
+  references: ReferenceRollup;
+  column: ColumnId;
+  memberships: ProjectMembership[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemDetail {
+  ...ItemCard;
+
+  @doc("Nearest ancestor first.")
+  ancestors: ItemRef[];
+
+  @maxItems(100)
+  links: ReferenceView[];
+  waitingOn: ItemRef[];
+
+  @doc("Newest bind first.")
+  @maxItems(20)
+  sessions: BoundSession[];
+}
+
+@maxLength(2048)
+scalar ItemCursor extends string;
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemPage {
+  @maxItems(maxListRows)
+  items: ItemCard[];
+
+  nextCursor: ItemCursor;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WorkWriteContext {
+  sessionId?: string;
+}
+
+@minLength(1)
+@maxLength(40)
+scalar ColumnName extends string;
+
+enum ColumnHolds {
+  Open,
+  Done,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BoardColumn {
+  columnId: ColumnId;
+  name: ColumnName;
+  holds: ColumnHolds;
+  hidden: boolean;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BoardColumns {
+  columns: BoardColumn[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ColumnCreate {
+  name: ColumnName;
+  holds: ColumnHolds;
+  @doc("Insert after this column. Omit to insert first.")
+  after?: ColumnId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ColumnRename {
+  name: ColumnName;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ColumnOrder {
+  columnIds: ColumnId[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ColumnVisibility {
+  hidden: boolean;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemPlacement {
+  columnId: ColumnId;
+  itemVersion: safeint;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Block {
+  to: "Blocked";
+  reason: ItemReason;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Unblock {
+  to: "Open";
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Meet {
+  to: "DoneMet";
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Drop {
+  to: "DoneDropped";
+  reason: ItemReason;
+  ...WorkWriteContext;
+}
+
+union ItemTransition {
+  Block: Block,
+  Unblock: Unblock,
+  Meet: Meet,
+  Drop: Drop,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AssignOwner {
+  kind: "Owner";
+  owner: YouParty | SessionParty;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AssignForeman {
+  kind: "Foreman";
+  sessionId: string;
+}
+
+union ItemAssignment {
+  Owner: AssignOwner,
+  Foreman: AssignForeman,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AssignItemRequest {
+  assignment: ItemAssignment;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model CreateItemRequest {
+  item: TaskCreate | StoryCreate | EpicCreate;
+  assignment?: ItemAssignment;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model TaskPatch {
+  kind: "Task";
+  itemVersion: safeint;
+  title?: ItemTitle;
+  definitionOfDone?: ItemStatement;
+  parentItemId?: ItemId;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model StoryPatch {
+  kind: "Story";
+  itemVersion: safeint;
+  title?: ItemTitle;
+  outcome?: ItemStatement;
+  parent?: StoryParent;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model EpicPatch {
+  kind: "Epic";
+  itemVersion: safeint;
+  title?: ItemTitle;
+  endCondition?: ItemStatement;
+  reviewAt?: offsetDateTime;
+  ...WorkWriteContext;
+}
+
+union ItemPatch {
+  Task: TaskPatch,
+  Story: StoryPatch,
+  Epic: EpicPatch,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ProjectCreate {
+  name: SessionText;
+  startsAt: offsetDateTime;
+  endsAt: offsetDateTime;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Project {
+  ...ProjectCreate;
+  projectId: ProjectId;
+  state: ProjectState;
+  createdAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ProjectLane {
+  project: Project;
+  rollup: Rollup;
+  stalledCards: int32;
+  openQuestions: int32;
+  hiddenCards: int32;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ProjectList {
+  @maxItems(maxListRows)
+  projects: ProjectLane[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model CreateProjectRequest {
+  ...ProjectCreate;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AddProjectItemsRequest {
+  @maxItems(100)
+  itemIds: ItemId[];
+
+  ...WorkWriteContext;
+}
+
+enum ReferenceType {
+  Implements,
+  Blocks,
+  Reviews,
+  Mentions,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model IssueTarget {
+  target: "Issue";
+  uri: InboxLink;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model PullRequestTarget {
+  target: "PullRequest";
+  uri: InboxLink;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactTarget {
+  target: "Artifact";
+  uri: InboxLink;
+  name: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model FileTarget {
+  target: "File";
+  uri: InboxLink;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DocTarget {
+  target: "Doc";
+  uri: InboxLink;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemTarget {
+  target: "Item";
+  uri: InboxLink;
+  itemId: ItemId;
+}
+
+union ReferenceTarget {
+  Issue: IssueTarget,
+  PullRequest: PullRequestTarget,
+  Artifact: ArtifactTarget,
+  File: FileTarget,
+  Doc: DocTarget,
+  Item: ItemTarget,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactState {
+  kind: "Artifact";
+  version: safeint;
+  openComments: int32;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model FileState {
+  kind: "File";
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemTargetState {
+  kind: "Item";
+  state: ItemState;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model UnknownState {
+  kind: "Unknown";
+}
+
+union TargetState {
+  Artifact: ArtifactState,
+  File: FileState,
+  Item: ItemTargetState,
+  Unknown: UnknownState,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Reference {
+  referenceId: string;
+  itemId: ItemId;
+  type: ReferenceType;
+  target: ReferenceTarget;
+  createdBy: Party;
+  createdAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ReferenceView {
+  reference: Reference;
+  state: TargetState;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ImplementsRollup {
+  implemented: int32;
+  total: int32;
+  readyToClose: boolean;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ReferenceRollup {
+  implements?: ImplementsRollup;
+  blocks: int32;
+  review?: string;
+}
+
+enum NoteKind {
+  Supervisor,
+  Choice,
+  Decision,
+}
+
+@minLength(1)
+@maxLength(20000)
+scalar NoteText extends string;
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Note {
+  itemId: ItemId;
+  seq: safeint;
+  kind: NoteKind;
+  text: NoteText;
+  author: Party;
+  createdAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model NoteCreate {
+  kind: NoteKind;
+  text: NoteText;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model NoteEntry {
+  entry: "Note";
+  note: Note;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model TransitionEntry {
+  entry: "Transition";
+  seq: safeint;
+  from: ItemState;
+  to: ItemState;
+  actor: Party;
+  at: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model EditEntry {
+  entry: "Edit";
+  seq: safeint;
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+  actor: Party;
+  at: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AssignmentEntry {
+  entry: "Assignment";
+  seq: safeint;
+  from: ItemAssignment | null;
+  to: ItemAssignment;
+  actor: Party;
+  at: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ReferenceEntry {
+  entry: "Reference";
+  seq: safeint;
+  change: "Added" | "Removed";
+  reference: Reference;
+  actor: Party;
+  at: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BindEntry {
+  entry: "Bind";
+  seq: safeint;
+  sessionId: string;
+  became: "Owner" | "Foreman" | "Bound";
+  at: safeint;
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "entry" })
+union TimelineEntry {
+  Note: NoteEntry,
+  Transition: TransitionEntry,
+  Edit: EditEntry,
+  Assignment: AssignmentEntry,
+  Reference: ReferenceEntry,
+  Bind: BindEntry,
+}
+
+enum TimelineEntryKind {
+  Note,
+  Transition,
+  Edit,
+  Assignment,
+  Reference,
+  Bind,
+}
+
+@maxLength(2048)
+scalar TimelineCursor extends string;
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model TimelinePage {
+  @maxItems(50)
+  entries: TimelineEntry[];
+
+  @doc("Opaque cursor for the next page. Empty on the last page.")
+  nextCursor: TimelineCursor;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Brief {
+  itemId: ItemId;
+
+  @doc("Compiled Markdown, at most 32768 UTF-8 bytes.")
+  text: string;
+
+  omittedChoiceNotes: int32;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemPick {
+  kind: "Item";
+  itemId: ItemId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactPick {
+  kind: "Artifact";
+  name: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model UrlPick {
+  kind: "Issue" | "PullRequest" | "Doc" | "File";
+  url: InboxLink;
+}
+
+union ReferencePick {
+  Item: ItemPick,
+  Artifact: ArtifactPick,
+  Url: UrlPick,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ReferenceAdd {
+  type: ReferenceType;
+  target: ReferencePick;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemTargetMatch {
+  ...ItemPick;
+  title: ItemTitle;
+}
+
+union ReferenceTargetMatch {
+  Item: ItemTargetMatch,
+  Artifact: ArtifactPick,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ReferenceTargetList {
+  @maxItems(maxListRows)
+  targets: ReferenceTargetMatch[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model QuestionEntry {
+  kind: "Question";
+  questionId: InboxId;
+  enteredAt: safeint;
+  asker: Party;
+  about: ItemRef;
+
+  @maxItems(100)
+  links: ReferenceView[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AssignOwnerEntry {
+  kind: "AssignOwner";
+  enteredAt: safeint;
+  item: ItemRef;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AssignForemanEntry {
+  kind: "AssignForeman";
+  enteredAt: safeint;
+  item: ItemRef;
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union QueueEntry {
+  Question: QuestionEntry,
+  AssignOwner: AssignOwnerEntry,
+  AssignForeman: AssignForemanEntry,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Decision {
+  questionId: InboxId;
+  answerId: InboxId;
+  noteSeq: safeint;
+  text: NoteText;
+  decidedBy: Party;
+  decidedAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DecisionQueue {
+  @doc("Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued.")
+  @maxItems(maxListRows)
+  entries: QueueEntry[];
+
+  @doc("Decisions from the last seven days, newest first. Only the newest 100 are returned.")
+  @maxItems(maxListRows)
+  history: Decision[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DecideInput {
+  text: InboxBody;
+  ...WorkWriteContext;
+}
+
+@doc("The WebSocket subprotocol recall-csrf.<token>, matching the dashboard's CSRF cookie.")
+model DashboardSocketToken is ApiKeyAuth<ApiKeyLocation.header, "Sec-WebSocket-Protocol">;
+
+@doc("A text frame sent to the dashboard WebSocket after a work change commits.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WorkChanged {
+  event: "WorkChanged";
+  seq: safeint;
+  items: ItemId[];
+  threads: InboxId[];
+}
+
+interface WorkOperations<Mount = void> {
+  @doc("List columns in board order, including hidden columns.")
+  @get
+  @route("/work/columns")
+  op listBoardColumns(): BoardColumns | Refusal;
+
+  @post
+  @route("/work/columns")
+  op createBoardColumn(@body input: ColumnCreate): {
+    @statusCode statusCode: 201;
+    @body column: BoardColumn;
+  } | Refusal;
+
+  @put
+  @route("/work/columns/{columnId}/name")
+  op renameBoardColumn(@path columnId: ColumnId, @body input: ColumnRename): BoardColumn | Refusal;
+
+  @put
+  @route("/work/columns/order")
+  op reorderBoardColumns(@body input: ColumnOrder): BoardColumns | Refusal;
+
+  @put
+  @route("/work/columns/{columnId}/hidden")
+  op hideBoardColumn(@path columnId: ColumnId, @body input: ColumnVisibility): BoardColumn | Refusal;
+
+  @get
+  @route("/work/projects")
+  op listProjects(
+    @query state?: ProjectState = ProjectState.Open,
+    @query level?: ItemLevel,
+  ): ProjectList | Refusal;
+
+  @doc("Create a project with a date range. An end before the start is refused.")
+  @post
+  @route("/work/projects")
+  op createProject(@body input: CreateProjectRequest): {
+    @statusCode statusCode: 201;
+    @body project: Project;
+  } | Refusal;
+
+  @doc("Archive a project. An already archived project is returned unchanged.")
+  @post
+  @route("/work/projects/{projectId}/archive")
+  op archiveProject(@path projectId: ProjectId, @body context?: WorkWriteContext): Project | Refusal;
+
+  @doc("Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.")
+  @post
+  @route("/work/projects/{projectId}/items")
+  op addProjectItems(@path projectId: ProjectId, @body input: AddProjectItemsRequest): ProjectLane | Refusal;
+
+  @doc("Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals.")
+  @delete
+  @route("/work/projects/{projectId}/items/{itemId}")
+  op removeProjectItem(
+    @path projectId: ProjectId,
+    @path itemId: ItemId,
+    @body context?: WorkWriteContext,
+  ): ProjectLane | Refusal;
+
+  @doc("List item cards. With kind set, parent matches every descendant of that kind.")
+  @get
+  @route("/work/items")
+  op listItems(
+    @query kind?: ItemLevel,
+    @query @maxLength(2000) q?: string,
+    @query parent?: ItemId,
+    @query state?: "Open" | "Blocked" | "DoneMet" | "DoneDropped",
+    @query stalled?: boolean,
+    @query questions?: boolean,
+    @query project?: ProjectId,
+    @query cursor?: ItemCursor,
+  ): ItemPage | Refusal;
+
+  @get
+  @route("/work/items/{itemId}")
+  op getItem(@path itemId: ItemId): ItemDetail | Refusal;
+
+  @doc("Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused.")
+  @post
+  @route("/work/items")
+  op createItem(@body input: CreateItemRequest): {
+    @statusCode statusCode: 201;
+    @body item: Item;
+  } | Refusal;
+
+  @doc("Edit an item. Omitted fields keep their values. A mismatched kind is refused. A stale version or a Done item conflicts.")
+  @patch
+  @route("/work/items/{itemId}")
+  op patchItem(@path itemId: ItemId, @body patch: ItemPatch): Item | Refusal;
+
+  @doc("Change an item's state. An invalid transition conflicts and names the current state. A Done item cannot transition (S7).")
+  @post
+  @route("/work/items/{itemId}/transitions")
+  op transitionItem(@path itemId: ItemId, @body transition: ItemTransition): Item | Refusal;
+
+  @put
+  @route("/work/items/{itemId}/column")
+  op placeItem(@path itemId: ItemId, @body input: ItemPlacement): Item | Refusal;
+
+  @doc("Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7).")
+  @put
+  @route("/work/items/{itemId}/assignment")
+  op assignItem(@path itemId: ItemId, @body input: AssignItemRequest): Item | Refusal;
+
+  @doc("Read up to 50 entries, newest first by sequence. Use kind to filter notes.")
+  @get
+  @route("/work/items/{itemId}/timeline")
+  op listTimeline(
+    @path itemId: ItemId,
+    @query entry?: TimelineEntryKind,
+    @query kind?: NoteKind,
+    @query cursor?: TimelineCursor,
+  ): TimelinePage | Refusal;
+
+  @doc("Append a note of a kind the author is allowed to write (N3).")
+  @post
+  @route("/work/items/{itemId}/notes")
+  op appendNote(@path itemId: ItemId, @body input: NoteCreate): Note | Refusal;
+
+  @doc("Read the compiled brief. A brief that still exceeds 32768 UTF-8 bytes after dropping Choice notes is refused.")
+  @get
+  @route("/work/items/{itemId}/brief")
+  op getBrief(@path itemId: ItemId): Brief | Refusal | {
+    @statusCode statusCode: 413;
+    @body problem: Problem;
+  };
+
+  @doc("Add a typed reference. If it already exists, return the existing reference.")
+  @post
+  @route("/work/items/{itemId}/references")
+  op addReference(@path itemId: ItemId, @body input: ReferenceAdd): Reference | Refusal;
+
+  @delete
+  @route("/work/items/{itemId}/references/{referenceId}")
+  op removeReference(
+    @path itemId: ItemId,
+    @path referenceId: Reference.referenceId,
+    @body context?: WorkWriteContext,
+  ): {
+    @statusCode statusCode: 204;
+  } | Refusal;
+
+  @doc("Search item titles and artifact names for targets accepted by the reference type.")
+  @get
+  @route("/work/reference-targets")
+  op searchReferenceTargets(
+    @query @maxLength(2000) q: string,
+    @query type?: ReferenceType,
+  ): ReferenceTargetList | Refusal;
+
+  @get
+  @route("/work/decisions")
+  op getDecisionQueue(): DecisionQueue | Refusal;
+
+  @doc("Answer a question to You about an item and append its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.")
+  @put
+  @route("/inbox/{id}/decision")
+  op decide(@path id: InboxId, @body input: DecideInput): Decision | Refusal;
+
+  @post
+  @route("/inbox")
+  op postInbox(@body post: InboxPost): {
+    @statusCode statusCode: 201;
+    @body posted: InboxPosted;
+  } | Refusal | {
+    @statusCode statusCode: 429;
+    @body problem: Problem;
+  };
+
+  @get
+  @route("/inbox/{id}")
+  op getThread(@path id: InboxId, @query session_id?: InboxSessionId): InboxThread | Refusal;
+
+  @get
+  @route("/inbox/threads")
+  op listThreads(
+    @query box: "to-me" | "from-me" | "answered" | "archived",
+    @query about?: ItemId,
+    @query targetKind?: "You" | "Session" | "ChatAgent",
+    @query targetId?: string,
+    @query q?: string,
+    @query unread?: boolean,
+    @query session_id?: InboxSessionId,
+    @query cursor?: ThreadCursor,
+    @query @minValue(1) @maxValue(maxListRows) limit?: int32,
+  ): InboxThreadPage | Refusal;
+
+  @post
+  @route("/inbox/archive")
+  op archiveThreads(@body input: ThreadArchive): NoContentResponse | Refusal;
+
+  @post
+  @route("/inbox/delete")
+  op deleteThreads(@body input: ThreadDelete): NoContentResponse | Refusal;
+
+  @doc("Withdraw an unanswered question as its sender. A repeat succeeds.")
+  @post
+  @route("/inbox/{id}/withdraw")
+  op withdrawQuestion(@path id: InboxId, @body context?: WorkWriteContext): InboxMessage | Refusal;
+
+  @doc("Record the sender's or target's read receipt for this thread.")
+  @post
+  @route("/inbox/{id}/read")
+  op markThreadRead(@path id: InboxId, @body context?: ThreadReadContext): NoContentResponse | Refusal;
+}
+
+@useAuth(BearerAuth)
+@route("/v2")
+interface Work extends WorkOperations {}
+
+@useAuth([DashboardSignIn, DashboardRequestToken])
+@route("/dashboard/api/v2")
+interface DashboardWork extends WorkOperations {
+  @doc("Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie.")
+  @useAuth([DashboardSignIn, DashboardSocketToken])
+  @get
+  @route("/work/events")
+  op workEvents(
+    @header("Upgrade") upgrade: "websocket",
+    @header("Origin") origin: string,
+  ): {
+    @statusCode statusCode: 101;
+
+    @header("Sec-WebSocket-Protocol") protocol: string;
+  } | Refusal | {
+    @statusCode statusCode: 426;
+    @body problem: Problem;
+  };
+}
+
+@@TypeSpec.OpenAPI.operationId(Work.listBoardColumns, "listBoardColumns");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listBoardColumns, "dashboardListBoardColumns");
+@@TypeSpec.OpenAPI.operationId(Work.createBoardColumn, "createBoardColumn");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.createBoardColumn, "dashboardCreateBoardColumn");
+@@TypeSpec.OpenAPI.operationId(Work.renameBoardColumn, "renameBoardColumn");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.renameBoardColumn, "dashboardRenameBoardColumn");
+@@TypeSpec.OpenAPI.operationId(Work.reorderBoardColumns, "reorderBoardColumns");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.reorderBoardColumns, "dashboardReorderBoardColumns");
+@@TypeSpec.OpenAPI.operationId(Work.hideBoardColumn, "hideBoardColumn");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.hideBoardColumn, "dashboardHideBoardColumn");
+@@TypeSpec.OpenAPI.operationId(Work.placeItem, "placeItem");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.placeItem, "dashboardPlaceItem");
+@@TypeSpec.OpenAPI.operationId(Work.listProjects, "listProjects");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listProjects, "dashboardListProjects");
+@@TypeSpec.OpenAPI.operationId(Work.createProject, "createProject");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.createProject, "dashboardCreateProject");
+@@TypeSpec.OpenAPI.operationId(Work.archiveProject, "archiveProject");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.archiveProject, "dashboardArchiveProject");
+@@TypeSpec.OpenAPI.operationId(Work.addProjectItems, "addProjectItems");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.addProjectItems, "dashboardAddProjectItems");
+@@TypeSpec.OpenAPI.operationId(Work.removeProjectItem, "removeProjectItem");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.removeProjectItem, "dashboardRemoveProjectItem");
+@@TypeSpec.OpenAPI.operationId(Work.listItems, "listItems");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listItems, "dashboardListItems");
+@@TypeSpec.OpenAPI.operationId(Work.getItem, "getItem");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.getItem, "dashboardGetItem");
+@@TypeSpec.OpenAPI.operationId(Work.createItem, "createItem");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.createItem, "dashboardCreateItem");
+@@TypeSpec.OpenAPI.operationId(Work.patchItem, "patchItem");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.patchItem, "dashboardPatchItem");
+@@TypeSpec.OpenAPI.operationId(Work.transitionItem, "transitionItem");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.transitionItem, "dashboardTransitionItem");
+@@TypeSpec.OpenAPI.operationId(Work.assignItem, "assignItem");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.assignItem, "dashboardAssignItem");
+@@TypeSpec.OpenAPI.operationId(Work.listTimeline, "listTimeline");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listTimeline, "dashboardListTimeline");
+@@TypeSpec.OpenAPI.operationId(Work.appendNote, "appendNote");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.appendNote, "dashboardAppendNote");
+@@TypeSpec.OpenAPI.operationId(Work.getBrief, "getBrief");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.getBrief, "dashboardGetBrief");
+@@TypeSpec.OpenAPI.operationId(Work.addReference, "addReference");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.addReference, "dashboardAddReference");
+@@TypeSpec.OpenAPI.operationId(Work.removeReference, "removeReference");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.removeReference, "dashboardRemoveReference");
+@@TypeSpec.OpenAPI.operationId(Work.searchReferenceTargets, "searchReferenceTargets");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.searchReferenceTargets, "dashboardSearchReferenceTargets");
+@@TypeSpec.OpenAPI.operationId(Work.getDecisionQueue, "getDecisionQueue");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.getDecisionQueue, "dashboardGetDecisionQueue");
+@@TypeSpec.OpenAPI.operationId(Work.decide, "decide");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.decide, "dashboardDecide");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.workEvents, "dashboardWorkEvents");
+
+@@TypeSpec.OpenAPI.operationId(Work.postInbox, "postInbox");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.postInbox, "dashboardPostInbox");
+@@TypeSpec.OpenAPI.operationId(Work.getThread, "getThread");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.getThread, "dashboardGetThread");
+@@TypeSpec.OpenAPI.operationId(Work.listThreads, "listThreads");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listThreads, "dashboardListThreads");
+@@TypeSpec.OpenAPI.operationId(Work.archiveThreads, "archiveThreads");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.archiveThreads, "dashboardArchiveThreads");
+@@TypeSpec.OpenAPI.operationId(Work.deleteThreads, "deleteThreads");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.deleteThreads, "dashboardDeleteThreads");
+@@TypeSpec.OpenAPI.operationId(Work.withdrawQuestion, "withdrawQuestion");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.withdrawQuestion, "dashboardWithdrawQuestion");
+@@TypeSpec.OpenAPI.operationId(Work.markThreadRead, "markThreadRead");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.markThreadRead, "dashboardMarkThreadRead");

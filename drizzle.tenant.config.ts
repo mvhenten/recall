@@ -6,6 +6,6 @@ import { defineConfig } from "drizzle-kit";
 // tenant already on record would have its first migration run a second time.
 export default defineConfig({
   dialect: "sqlite",
-  schema: "./src/schema/tenant.ts",
+  schema: ["./src/schema/tenant.ts", "./src/schema/work.ts"],
   out: "./migrations/tenant",
 });

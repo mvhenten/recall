@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useLocation } from "@tanstack/react-router";
+import { Link, Outlet, useMatches, useNavigate } from "@tanstack/react-router";
 import {
   CheckIcon,
   KeyboardIcon,
@@ -11,16 +11,20 @@ import {
   SearchIcon,
   SunIcon,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
+import { decisionQueue, inboxList } from "../inbox-queries";
 import { cn } from "../lib";
-import { PAGES } from "../pages-list";
+import { PM_COUNT_LIMIT } from "../limits";
+import { PAGES, PM_TABS } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
+import { useWorkEvents } from "../use-work-events";
 import { CommandMenu } from "./command-menu";
 import { Logo } from "./logo";
 import { Problem } from "./parts";
 import { Shortcuts } from "./shortcuts";
+import { type TriageCommand, TriageCommands, triageKey } from "./triage";
 import { Dot } from "./ui/badge";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
@@ -32,8 +36,8 @@ const COLLAPSED_KEY = "recall-sidebar-collapsed";
 
 const mod = (event: KeyboardEvent): boolean => event.metaKey || event.ctrlKey;
 
-// Who is signed in, what this deployment publishes, and the line on now. The shell is the one
-// observer: it reads /me on load and again on each page opened, and hands the answer down, so no
+// Who is signed in, what this deployment publishes, and a snapshot of sessions as the page loaded.
+// The shell is the one observer: it reads /me once per page load and hands the answer down, so no
 // page starts a read of its own.
 const MeContext = createContext<Schemas["Me"] | undefined>(undefined);
 
@@ -57,24 +61,19 @@ const THEMES: Array<{ choice: ThemeChoice; label: string; icon: typeof SunIcon }
   { choice: "dark", label: "Dark", icon: MoonIcon },
 ];
 
-const ThemeMenu = ({ collapsed }: { collapsed: boolean }) => {
+const ThemeMenu = () => {
   const { choice, resolved, choose } = useTheme();
   const Current = resolved === "dark" ? MoonIcon : SunIcon;
   return (
     <DropdownMenu>
-      <Tooltip label="Theme" disabled={!collapsed}>
+      <Tooltip label="Theme">
         <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size={collapsed ? "icon" : "default"}
-            className={cn(!collapsed && "justify-start px-3")}
-          >
+          <Button variant="ghost" size="icon-sm" aria-label="Theme">
             <Current />
-            {!collapsed && "Theme"}
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent side="right" align="end">
+      <DropdownMenuContent align="end">
         {THEMES.map((theme) => (
           <DropdownMenuItem key={theme.choice} onSelect={() => choose(theme.choice)}>
             <theme.icon />
@@ -87,12 +86,13 @@ const ThemeMenu = ({ collapsed }: { collapsed: boolean }) => {
   );
 };
 
-// The line on now: live and busy sessions, what today cost and how many sessions it held.
+// A snapshot taken when the page loaded: busy and running sessions, what that day cost and how
+// many sessions it held.
 const Now = ({ live }: { live: Schemas["LiveTally"] }) => (
   <div className="grid gap-1 rounded-md bg-card/70 px-3.5 py-3 text-[13px] shadow-xs">
     <p className="flex items-center gap-2">
       <Dot tone={live.busy > 0 ? "live" : "faint"} />
-      {live.busy} busy · {live.sessions} live
+      {live.busy} busy · {live.sessions} running
     </p>
     <p className="text-muted-foreground">
       {live.today.cost === null ? "unpriced" : money(live.today.cost)} today ·{" "}
@@ -101,11 +101,31 @@ const Now = ({ live }: { live: Schemas["LiveTally"] }) => (
   </div>
 );
 
-const Nav = ({ collapsed, onGo }: { collapsed: boolean; onGo?: () => void }) => {
+type NavCounts = Partial<Record<(typeof PAGES)[number]["to"], string | number>>;
+
+const Nav = ({
+  collapsed = false,
+  bottom = false,
+  counts,
+  onGo,
+}: {
+  collapsed?: boolean;
+  bottom?: boolean;
+  counts: NavCounts;
+  onGo?: () => void;
+}) => {
   const me = useMe();
+  const pages = bottom ? PM_TABS : PAGES.filter((page) => page.to !== "/artifacts" || me?.artifacts !== false);
   return (
-    <nav aria-label="Dashboard" className="grid gap-1">
-      {PAGES.filter((page) => page.to !== "/artifacts" || me?.artifacts !== false).map((page) => (
+    <nav
+      aria-label={bottom ? "Project management" : "Dashboard"}
+      className={cn(
+        "grid gap-1",
+        bottom &&
+          "fixed inset-x-0 bottom-0 z-30 grid-cols-3 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:hidden",
+      )}
+    >
+      {pages.map((page) => (
         <Tooltip key={page.to} label={page.label} disabled={!collapsed}>
           <Link
             to={page.to}
@@ -114,10 +134,14 @@ const Nav = ({ collapsed, onGo }: { collapsed: boolean; onGo?: () => void }) => 
             className={cn(
               "flex h-10 items-center gap-3 rounded-full px-3 text-sm text-muted-foreground hover:bg-card/70 hover:text-foreground data-[status=active]:bg-card data-[status=active]:text-foreground data-[status=active]:shadow-xs",
               collapsed && "justify-center px-0",
+              bottom && "h-14 justify-center gap-1 rounded-none px-1 data-[status=active]:font-pm-label",
             )}
           >
-            <page.icon className="size-[18px] shrink-0" aria-hidden="true" />
+            {!bottom && <page.icon className="size-[18px] shrink-0" aria-hidden="true" />}
             {!collapsed && page.label}
+            {!collapsed && !!counts[page.to] && (
+              <span className="tint rounded-full px-1.5 text-xs [--c:var(--pm-state-open)]">{counts[page.to]}</span>
+            )}
           </Link>
         </Tooltip>
       ))}
@@ -181,7 +205,6 @@ const SidebarFoot = ({
         )}
       </Button>
     </Tooltip>
-    <ThemeMenu collapsed={collapsed} />
     {!collapsed && me !== undefined && <p className="truncate px-3 pt-2 text-xs text-faint">{me.email}</p>}
   </div>
 );
@@ -194,29 +217,54 @@ export const Shell = () => {
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/me", { signal })),
   });
   const lapsed = useSignedOut();
-  // The line on now is read again on every page opened, as every page used to draw it, and never on
-  // a timer: one query, read again when the address changes.
-  const { pathname } = useLocation();
-  const { refetch } = me;
-  const shown = useRef(pathname);
-  useEffect(() => {
-    if (shown.current === pathname) return;
-    shown.current = pathname;
-    void refetch();
-  }, [pathname, refetch]);
+  useWorkEvents(!lapsed);
+  const inbox = useQuery(inboxList({ box: "to-me" }));
+  const decisions = useQuery(decisionQueue);
+  const decisionsCount = decisions.data?.entries.length;
+  const counts = {
+    "/inbox": inbox.data?.nextCursor ? `${inbox.data.threads.length}+` : inbox.data?.threads.length,
+    "/decisions": decisionsCount === PM_COUNT_LIMIT ? `${decisionsCount}+` : decisionsCount,
+  };
+  const pmPage = useMatches({
+    select: (matches) => matches.some(({ routeId }) => PM_TABS.some(({ to }) => to === routeId)),
+  });
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [switching, setSwitching] = useState(false);
   const [keys, setKeys] = useState(false);
+  const triage = useMatches({
+    select: (matches) => matches.some(({ routeId }) => routeId === "/inbox" || routeId === "/decisions"),
+  });
+  const navigate = useNavigate();
+  const [registry] = useState(() => new Map<string, TriageCommand[]>());
+  const [commands, setCommands] = useState<TriageCommand[]>([]);
+  const menuOpener = useRef<HTMLElement>(null);
+  const getCommands = useCallback(
+    () => [
+      ...(triage ? [{ label: "Show triage shortcuts", keys: ["?"], run: () => setKeys(true) }] : []),
+      ...[...registry.values()].flat(),
+    ],
+    [registry, triage],
+  );
+  const openMenu = useCallback(() => {
+    menuOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Keep commands bound to the row or selection shown when the menu opened.
+    setCommands(getCommands());
+    setSwitching(true);
+  }, [getCommands]);
   const [phoneNav, setPhoneNav] = useState(false);
   const collapse = (next: boolean) => {
     setCollapsed(next);
     localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
   };
   useEffect(() => {
+    const destinations = { i: "/inbox", d: "/decisions", w: "/work" } as const;
+    let prefix = 0;
     const key = (event: KeyboardEvent) => {
       if (mod(event) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setSwitching((open) => !open);
+        if (switching) setSwitching(false);
+        else openMenu();
+        return;
       }
       if (mod(event) && event.key === "/") {
         event.preventDefault();
@@ -229,76 +277,91 @@ export const Shell = () => {
           return !was;
         });
       }
+      if (!triage || keys || switching || phoneNav) return;
+      const pressed = triageKey(event);
+      const pending = performance.now() < prefix;
+      prefix = 0;
+      if (!pressed) return;
+      if (pressed === "g") {
+        prefix = performance.now() + 1000;
+        event.preventDefault();
+        return;
+      }
+      if (pending && (pressed === "i" || pressed === "d" || pressed === "w")) {
+        event.preventDefault();
+        void navigate({ to: destinations[pressed] });
+        return;
+      }
+      const command = getCommands().find(({ keys }) => keys?.includes(pressed));
+      if (!command) return;
+      event.preventDefault();
+      if (!event.repeat || ["j", "k", "ArrowDown", "ArrowUp", "Shift+j", "Shift+k"].includes(pressed)) command.run();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [getCommands, keys, navigate, openMenu, phoneNav, switching, triage]);
   return (
     <MeContext value={me.data}>
       <TooltipProvider delayDuration={300}>
         <div className="flex min-h-screen">
           <aside
             className={cn(
-              "sticky top-0 hidden h-screen shrink-0 flex-col gap-6 px-3 py-5 transition-[width] duration-200 md:flex",
+              "sticky top-0 hidden h-screen shrink-0 flex-col gap-6 overflow-y-auto px-3 py-5 transition-[width] duration-200 sm:flex",
               collapsed ? "w-[76px]" : "w-[248px]",
             )}
           >
-            <div className={cn("flex items-center", collapsed ? "flex-col gap-2" : "justify-between")}>
+            <header className={cn("flex flex-wrap items-center gap-y-2", collapsed && "flex-col")}>
               <Brand collapsed={collapsed} />
+              <ThemeMenu />
               <Tooltip label={collapsed ? "Expand · ⌘B" : "Collapse · ⌘B"} side="right">
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  className={cn(!collapsed && "ml-auto")}
                   onClick={() => collapse(!collapsed)}
                   aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
                 >
                   {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
                 </Button>
               </Tooltip>
-            </div>
-            <Nav collapsed={collapsed} />
-            <SidebarFoot
-              collapsed={collapsed}
-              onSearch={() => setSwitching(true)}
-              onKeys={() => setKeys(true)}
-              me={me.data}
-            />
+            </header>
+            <Nav collapsed={collapsed} counts={counts} />
+            <SidebarFoot collapsed={collapsed} onSearch={openMenu} onKeys={() => setKeys(true)} me={me.data} />
           </aside>
           <div className="min-w-0 flex-1">
-            <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md md:hidden">
+            <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md sm:hidden">
               <Button variant="ghost" size="icon" onClick={() => setPhoneNav(true)} aria-label="Open the navigation">
                 <MenuIcon />
               </Button>
               <Brand collapsed={false} />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="ml-auto"
-                onClick={() => setSwitching(true)}
-                aria-label="Jump to"
-              >
+              <Button variant="ghost" size="icon" className="ml-auto" onClick={openMenu} aria-label="Jump to">
                 <SearchIcon />
               </Button>
+              <ThemeMenu />
             </header>
             {lapsed && <SignedOutBanner />}
-            <main className="mx-auto max-w-[1440px] px-4 pt-5 pb-24 md:px-10 md:pt-9">
-              {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
+            <main className={cn("px-4 pt-5 pb-24 md:px-10 md:pt-9", !pmPage && "mx-auto max-w-[1440px]")}>
+              <TriageCommands value={registry}>
+                {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
+              </TriageCommands>
             </main>
           </div>
         </div>
+        {pmPage && <Nav bottom counts={counts} />}
         <Sheet open={phoneNav} onOpenChange={setPhoneNav}>
           <SheetContent title={<Brand collapsed={false} />} side="left" className="gap-6">
-            <Nav collapsed={false} onGo={() => setPhoneNav(false)} />
-            <SidebarFoot
-              collapsed={false}
-              onSearch={() => setSwitching(true)}
-              onKeys={() => setKeys(true)}
-              me={me.data}
-            />
+            <Nav counts={counts} onGo={() => setPhoneNav(false)} />
+            <SidebarFoot collapsed={false} onSearch={openMenu} onKeys={() => setKeys(true)} me={me.data} />
           </SheetContent>
         </Sheet>
-        <CommandMenu open={switching} onOpenChange={setSwitching} artifacts={me.data?.artifacts ?? false} />
-        <Shortcuts open={keys} onOpenChange={setKeys} />
+        <CommandMenu
+          open={switching}
+          onOpenChange={setSwitching}
+          artifacts={me.data?.artifacts ?? false}
+          commands={commands}
+          returnFocus={menuOpener}
+        />
+        <Shortcuts open={keys} onOpenChange={setKeys} triage={triage} />
         <Toaster />
       </TooltipProvider>
     </MeContext>

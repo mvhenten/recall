@@ -3,7 +3,9 @@ import { createRootRoute, createRoute, createRouter, Link, RouterProvider } from
 import { Shell } from "./components/shell";
 import { ArtifactsPage } from "./pages/artifacts";
 import { BoardPage } from "./pages/board";
+import { DecisionsPage } from "./pages/decisions";
 import { HistoryPage } from "./pages/history";
+import { InboxPage } from "./pages/inbox";
 import { InsightsPage } from "./pages/insights";
 import { LabelsPage } from "./pages/labels";
 import { MemoryPage } from "./pages/memory";
@@ -11,6 +13,7 @@ import { SessionPage } from "./pages/session";
 import { SessionsPage } from "./pages/sessions";
 import { SharesPage } from "./pages/shares";
 import { StatsPage } from "./pages/stats";
+import { WorkPage } from "./pages/work";
 
 // Every page's state lives in its address, as plain query parameters, so a filtered list or a
 // search is a link. A parameter left blank is a parameter not given, and one given more than once,
@@ -77,6 +80,34 @@ const sessionRoute = createRoute({
   component: SessionPage,
   validateSearch: searchOf,
 });
+const workRoute = createRoute({
+  getParentRoute: () => root,
+  path: "/work",
+  component: WorkPage,
+  validateSearch: searchOf,
+});
+// Work renders its matched item route over the board.
+const workItemRoute = createRoute({
+  getParentRoute: () => workRoute,
+  path: "items/$id",
+});
+const inboxRoute = createRoute({
+  getParentRoute: () => root,
+  path: "/inbox",
+  component: InboxPage,
+  validateSearch: searchOf,
+});
+const inboxThreadRoute = createRoute({
+  getParentRoute: () => inboxRoute,
+  path: "$id",
+  component: () => null,
+});
+const decisionsRoute = createRoute({
+  getParentRoute: () => root,
+  path: "/decisions",
+  component: DecisionsPage,
+  validateSearch: searchOf,
+});
 const boardRoute = createRoute({
   getParentRoute: () => root,
   path: "/board",
@@ -137,6 +168,9 @@ const router = createRouter({
   routeTree: root.addChildren([
     sessionsRoute,
     sessionRoute,
+    workRoute.addChildren([workItemRoute]),
+    inboxRoute.addChildren([inboxThreadRoute]),
+    decisionsRoute,
     boardRoute,
     historyRoute,
     memoryRoute,
@@ -157,11 +191,23 @@ declare module "@tanstack/react-router" {
   }
 }
 
-// Nothing is read again on a timer or on focus: a page reads what it shows when it opens, and the
-// one live box, a session's transcript, follows its own file.
+// Nothing is read again on a timer, on focus or on reconnect, and a failed read is never retried: a
+// page reads what it shows when it opens, the work events name what changed, and the one live box, a
+// session's transcript, follows its own file.
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 0 } },
+  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false } },
 });
+
+// Reread cached PM data on mount if an event invalidated it while the view was closed.
+queryClient.setQueryDefaults(["pm"], {
+  refetchOnMount: ({ state }) => state.isInvalidated,
+  refetchOnReconnect: false,
+});
+
+queryClient.setQueryDefaults(["transcript"], { gcTime: 0 });
+
+// A transcript's manifest is the fixed snapshot its walk back and its follow share as a boundary.
+queryClient.setQueryDefaults(["transcript", "manifest"], { staleTime: Number.POSITIVE_INFINITY });
 
 export const App = () => (
   <QueryClientProvider client={queryClient}>

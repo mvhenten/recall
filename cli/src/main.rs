@@ -85,6 +85,17 @@ enum InboxCommand {
     Thread {
         #[arg(value_parser = clap::value_parser!(u64).range(1..=api::MAX_INBOX_ID))]
         id: u64,
+        #[arg(long)]
+        session_id: Option<String>,
+    },
+    #[command(about = "List question threads in an inbox box as JSON")]
+    Threads(api::ThreadListQuery),
+    #[command(about = "Withdraw an unanswered question you asked")]
+    Withdraw {
+        #[arg(value_parser = clap::value_parser!(u64).range(1..=api::MAX_INBOX_ID))]
+        id: u64,
+        #[arg(long)]
+        session_id: Option<String>,
     },
     #[command(about = "Read unread inbox messages without acknowledging them")]
     Unread {
@@ -116,6 +127,24 @@ fn print_inbox_message(message: &api::InboxMessage) {
     if let Some(link) = &message.link {
         println!("{link}\n");
     }
+}
+
+#[derive(Subcommand)]
+enum WorkCommand {
+    /// List work items as JSON with optional filters.
+    Items(api::ItemListQuery),
+    /// Read an item as JSON by ID or dashboard URL.
+    Item { item: String },
+    /// Read the compiled Markdown brief by item ID or dashboard URL.
+    Brief { item: String },
+    /// Create an epic, story or task.
+    Create(api::CreateItemRequest),
+    /// Block, unblock, meet or drop an item.
+    Transition(api::ItemTransition),
+    /// Append a note. Read text from stdin when omitted or -.
+    Note(api::NoteCreate),
+    /// Add a typed reference to an item.
+    Link(api::ReferenceAdd),
 }
 
 #[derive(Subcommand)]
@@ -174,6 +203,11 @@ enum Command {
     Inbox {
         #[command(subcommand)]
         action: InboxCommand,
+    },
+    /// Read and update the work tracker.
+    Work {
+        #[command(subcommand)]
+        action: WorkCommand,
     },
     #[command(about = "Save a memory from a markdown file with frontmatter, or from stdin")]
     Save {
@@ -1165,6 +1199,29 @@ fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
     Ok(())
 }
 
+fn run_work(client: &Client, json: bool, action: WorkCommand) -> Result<()> {
+    let result = match action {
+        WorkCommand::Items(query) => client.work_items(&query)?,
+        WorkCommand::Item { item } => client.work_item(&item)?,
+        WorkCommand::Brief { item } => {
+            let brief = client.work_brief(&item)?;
+            if json {
+                return print_json(&brief);
+            }
+            print!("{}", brief.text);
+            return Ok(());
+        }
+        WorkCommand::Create(input) => client.create_item(&input)?,
+        WorkCommand::Transition(input) => client.transition_item(&input)?,
+        WorkCommand::Note(mut input) => {
+            input.text = message_body(&input.words)?;
+            client.append_note(&input)?
+        }
+        WorkCommand::Link(input) => client.add_reference(&input)?,
+    };
+    print_json(&result)
+}
+
 fn print_saved(json: bool, saved: &api::Saved) -> Result<()> {
     if json {
         return print_json(saved);
@@ -1329,6 +1386,7 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                 println!("posted {} to {to}", posted.message_id);
             }
         }
+        Command::Work { action } => run_work(&client()?, cli.json, action)?,
         Command::Inbox { action } => match action {
             InboxCommand::Post {
                 sender,
@@ -1348,6 +1406,7 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                     kind,
                     session_id,
                     reply_to,
+                    options: None,
                 })?;
                 if cli.json {
                     print_json(&posted)?;
@@ -1367,8 +1426,9 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                     println!("next cursor: {}", page.next_cursor);
                 }
             }
-            InboxCommand::Thread { id } => {
-                let thread = client()?.inbox_thread(&api::InboxThreadQuery { id })?;
+            InboxCommand::Threads(query) => print_json(&client()?.inbox_threads(&query)?)?,
+            InboxCommand::Thread { id, session_id } => {
+                let thread = client()?.inbox_thread(&api::InboxThreadQuery { id, session_id })?;
                 if cli.json {
                     print_json(&thread)?;
                 } else {
@@ -1377,6 +1437,14 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                         println!("no replies yet");
                     }
                     thread.replies.iter().for_each(print_inbox_message);
+                }
+            }
+            InboxCommand::Withdraw { id, session_id } => {
+                let withdrawn = client()?.inbox_withdraw(&api::InboxThreadQuery { id, session_id })?;
+                if cli.json {
+                    print_json(&withdrawn)?;
+                } else {
+                    println!("withdrew question {id}");
                 }
             }
             InboxCommand::Read { id, up_to } => {

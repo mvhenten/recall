@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { BookmarkIcon, ClockIcon, DiscIcon, FileTextIcon } from "lucide-react";
-import { useState } from "react";
-import { api, settled } from "../api";
+import { type RefObject, useRef, useState } from "react";
 import { PAGES } from "../pages-list";
+import { sessionList } from "../session-queries";
+import type { TriageCommand } from "./triage";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Dialog, DialogContent } from "./ui/dialog";
 
@@ -20,41 +21,67 @@ export const CommandMenu = ({
   open,
   onOpenChange,
   artifacts,
+  commands,
+  returnFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   artifacts: boolean;
+  commands: TriageCommand[];
+  returnFocus: RefObject<HTMLElement | null>;
 }) => {
   const navigate = useNavigate();
+  const afterClose = useRef<() => void>(undefined);
   const [typed, setTyped] = useState("");
   const query = typed.trim();
-  const live = useQuery({
-    queryKey: ["sessions"],
-    queryFn: () => settled(api.GET("/dashboard/api/v2/sessions")),
-    enabled: open,
-  });
+  const live = useQuery({ ...sessionList, enabled: open });
   const words = query.toLowerCase();
   const matches = (text: string): boolean => text.toLowerCase().includes(words);
   const go = (to: () => void) => {
+    afterClose.current = to;
     onOpenChange(false);
-    setTyped("");
-    to();
   };
-  const pages = PAGES.filter((page) => (page.to !== "/artifacts" || artifacts) && matches(page.label));
+  const triage = commands.filter(({ label }) => matches(label));
+  const pages = PAGES.filter(
+    (page) => (page.to !== "/artifacts" || artifacts) && (matches(page.label) || matches(`Go to ${page.label}`)),
+  );
   const sessions = (live.data?.sessions ?? []).filter((session) =>
     matches(`${session.label} ${session.hostLabel} ${session.repo} ${session.focus.latest}`),
   );
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Jump to" hideTitle className="gap-0 p-0">
+      <DialogContent
+        title="Command menu"
+        hideTitle
+        className="gap-0 p-0"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus.current?.focus();
+          const run = afterClose.current;
+          afterClose.current = undefined;
+          setTyped("");
+          run?.();
+        }}
+      >
         <Command shouldFilter={false} loop>
           <CommandInput
             value={typed}
             onValueChange={setTyped}
-            placeholder="Jump to a page or a live session, or search…"
+            placeholder={
+              commands.length ? "Find a triage action, filter or page…" : "Jump to a page or a live session, or search…"
+            }
           />
           <CommandList>
-            <CommandEmpty>No page or live session is called that.</CommandEmpty>
+            <CommandEmpty>No matching commands.</CommandEmpty>
+            {triage.length > 0 && (
+              <CommandGroup heading="Triage">
+                {triage.map(({ label, run }) => (
+                  <CommandItem key={label} value={`triage ${label}`} onSelect={() => go(run)}>
+                    {label}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
             {pages.length > 0 && (
               <CommandGroup heading="Pages">
                 {pages.map((page) => (

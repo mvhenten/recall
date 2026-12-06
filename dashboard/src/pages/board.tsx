@@ -12,6 +12,7 @@ import { NativeSelect } from "../components/ui/input";
 import { EmojiText } from "../emoji";
 import { age } from "../format";
 import { MAX_MESSAGE_BYTES } from "../limits";
+import { sessionList } from "../session-queries";
 
 const FLEET = "fleet";
 
@@ -38,7 +39,7 @@ export const BoardPage = () => {
     queryFn: () => settled(api.GET("/dashboard/api/v2/board", { params: { query: { cursor } } })),
   });
   const devices = useQuery({ queryKey: ["devices"], queryFn: () => settled(api.GET("/dashboard/api/v2/devices")) });
-  const sessions = useQuery({ queryKey: ["sessions"], queryFn: () => settled(api.GET("/dashboard/api/v2/sessions")) });
+  const sessions = useQuery(sessionList);
   const post = useMutation({
     mutationFn: (body: string) =>
       settled(api.POST("/dashboard/api/v2/board", { body: { address: addressOf(to), fromSessionId: "", body } })),
@@ -131,14 +132,7 @@ export const BoardPage = () => {
           description="It reads as from the dashboard and your email"
           className="lg:sticky lg:top-9"
         >
-          <Composer
-            label="Message"
-            placeholder="What should the next session read?"
-            limit={MAX_MESSAGE_BYTES}
-            busy={post.isPending}
-            memory="recall-board-last"
-            send={(body) => post.mutateAsync(body)}
-          >
+          <div className="grid gap-3">
             <NativeSelect
               value={to}
               onChange={(event) => setTo(event.target.value)}
@@ -151,7 +145,15 @@ export const BoardPage = () => {
                 </option>
               ))}
             </NativeSelect>
-          </Composer>
+            <Composer
+              label="Message"
+              placeholder="What should the next session read?"
+              limit={MAX_MESSAGE_BYTES}
+              busy={post.isPending}
+              memory="recall-board-last"
+              send={(body) => post.mutateAsync(body)}
+            />
+          </div>
         </Panel>
       </div>
     </>

@@ -1,24 +1,63 @@
 import { z } from "zod";
+import type { components } from "../typespec/generated/paths";
 import {
   InboxMessagePostSchema,
   type InboxMessageSchema,
   InboxQuestionPostSchema,
   InboxReadOneSchema,
   InboxReadThroughSchema,
+  InboxReplyPostSchema,
+  InboxThreadPageSchema,
   InboxUnreadSchema,
   InboxWaitSchema,
+  type ThreadArchiveSchema,
+  type ThreadDeleteSchema,
 } from "../typespec/generated/schemas";
 import { DAY_MS } from "./model";
 
 export const INBOX_RETENTION_MS = 30 * DAY_MS;
 export const INBOX_CAPACITY = 1000;
+export const INBOX_BODY_BYTES = 4096;
 export const INBOX_PAGE_BYTES = 96 * 1024;
 
-// A plain message or a question, which alone names the session asking it. The emitter writes no
-// schema for a union of models, so the union is drawn here.
-const InboxPostSchema = z.union([InboxMessagePostSchema, InboxQuestionPostSchema]);
+// The emitter writes no schema for a union of these models.
+const InboxPostSchema = z.union([InboxMessagePostSchema, InboxReplyPostSchema, InboxQuestionPostSchema]);
 export type InboxPost = z.infer<typeof InboxPostSchema>;
 export type InboxMessage = z.infer<typeof InboxMessageSchema>;
+export type InboxChange = Omit<components["schemas"]["WorkChanged"], "event">;
+export type InboxThreadPage = z.infer<typeof InboxThreadPageSchema>;
+export type ThreadArchive = z.infer<typeof ThreadArchiveSchema>;
+export type ThreadDelete = z.infer<typeof ThreadDeleteSchema>;
+
+export const inboxTargetNames = {
+  you: "You",
+  session: "Session",
+  chat_agent: "ChatAgent",
+} as const;
+
+type StoredTargetKind = keyof typeof inboxTargetNames;
+type TargetName = (typeof inboxTargetNames)[StoredTargetKind];
+export const inboxTargetKinds = Object.fromEntries(
+  Object.entries(inboxTargetNames).map(([kind, name]) => [name, kind]),
+) as Record<TargetName, StoredTargetKind>;
+
+export const threadBoxes = ["to-me", "from-me", "answered", "archived"] as const;
+export const ThreadListQuerySchema = z.strictObject({
+  box: z.enum(threadBoxes),
+  about: InboxQuestionPostSchema.shape.about,
+  targetKind: z
+    .enum(inboxTargetNames)
+    .transform((kind) => inboxTargetKinds[kind])
+    .optional(),
+  targetId: z.string().optional(),
+  q: z.string().trim().optional(),
+  unread: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
+  session_id: InboxQuestionPostSchema.shape.session_id,
+  cursor: InboxThreadPageSchema.shape.nextCursor.default(""),
+  limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(1).max(100)).optional(),
+});
+
+export type ThreadListQuery = z.infer<typeof ThreadListQuerySchema>;
 
 export interface InboxQuery {
   after: number;
@@ -40,12 +79,20 @@ export interface InboxPage {
   nextCursor: number;
 }
 
-export type InboxResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 429; error: string };
-export const inboxRefusal = (status: 400 | 404 | 429, error: string): InboxResult<never> => ({
+type InboxStatus = 400 | 403 | 404 | 409 | 429;
+export type InboxResult<T, Status extends number = InboxStatus> =
+  | { ok: true; value: T }
+  | { ok: false; status: Status; error: string };
+export const inboxRefusal = (status: InboxStatus, error: string): InboxResult<never> => ({
   ok: false,
   status,
   error,
 });
+
+export const boundedText = (key: string, value: string, max: number): string | null =>
+  value.trim() === "" || new TextEncoder().encode(value).length > max
+    ? `${key} must be nonblank and at most ${max} UTF-8 bytes`
+    : null;
 
 export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
   const parsed = InboxPostSchema.safeParse(input);
@@ -54,13 +101,12 @@ export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
   const labels: [string, string, number][] = [
     ["sender", post.sender, 64],
     ["subject", post.subject, 160],
-    ["body", post.body, 4096],
+    ["body", post.body, INBOX_BODY_BYTES],
   ];
-  if (post.kind === "question") labels.push(["session_id", post.session_id, 64]);
+  if ("session_id" in post && post.session_id !== undefined) labels.push(["session_id", post.session_id, 64]);
   for (const [key, value, max] of labels) {
-    if (value.trim() === "" || new TextEncoder().encode(value).length > max) {
-      return inboxRefusal(400, `${key} must be nonblank and at most ${max} UTF-8 bytes`);
-    }
+    const issue = boundedText(key, value, max);
+    if (issue !== null) return inboxRefusal(400, issue);
   }
   if (post.link !== undefined) {
     if (typeof post.link !== "string" || new TextEncoder().encode(post.link).length > 2048) {
@@ -79,6 +125,22 @@ export const parseInboxQuery = (input: unknown): InboxResult<InboxQuery> => {
   if (!parsed.success) return inboxRefusal(400, parsed.error.message);
   const { after = 0, limit = 10 } = parsed.data;
   return { ok: true, value: { after, limit } };
+};
+
+export const parseQuery = <T>(params: URLSearchParams, schema: z.ZodType<T>): InboxResult<T> => {
+  const query = Object.fromEntries(params);
+  if (params.size !== Object.keys(query).length) return inboxRefusal(400, "query parameters may be given once");
+  const parsed = schema.safeParse(query);
+  return parsed.success ? { ok: true, value: parsed.data } : inboxRefusal(400, parsed.error.message);
+};
+
+export const parseThreadBatch = <T extends ThreadDelete>(input: unknown, schema: z.ZodType<T>): InboxResult<T> => {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) return inboxRefusal(400, parsed.error.message);
+  const duplicates = parsed.data.ids.filter((id, index, ids) => ids.indexOf(id) !== index);
+  return duplicates.length
+    ? inboxRefusal(400, `thread ids must be distinct: ${[...new Set(duplicates)].join(", ")}`)
+    : { ok: true, value: parsed.data };
 };
 
 export const parseInboxWait = (input: unknown): InboxResult<InboxWait> => {

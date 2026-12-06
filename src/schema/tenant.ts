@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
 import { vector } from "./columns";
 
@@ -413,16 +414,50 @@ export const inboxMessages = sqliteTable(
     kind: text("kind", { enum: ["message", "question"] })
       .notNull()
       .default("message"),
-    // The message this one replies to, which was retained when the reply was posted. Nothing
-    // follows it after that: expiry or eviction of the one leaves the other standing.
+    // The retained parent at posting time. Replies in a question thread follow its root's
+    // retention deadline and eviction.
     replyTo: integer("reply_to"),
     // The asking session, a caller-supplied label like `sender` and never checked.
     sessionId: text("session_id"),
     createdAt: integer("created_at").notNull(),
     expiresAt: integer("expires_at").notNull(),
     readAt: integer("read_at"),
+    answerId: integer("answer_id").notNull().default(0),
+    partyKind: text("party_kind").notNull().default(""),
+    partyId: text("party_id").notNull().default(""),
+    targetKind: text("target_kind", { enum: ["you", "session", "chat_agent"] })
+      .notNull()
+      .default("you"),
+    targetId: text("target_id").notNull().default(""),
+    aboutItemId: text("about_item_id").notNull().default(""),
+    withdrawnAt: integer("withdrawn_at").notNull().default(0),
+    options: text("options", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
   },
   (table) => [primaryKey({ columns: [table.userId, table.id] })],
+);
+
+export const inboxThreadReads = sqliteTable(
+  "inbox_thread_reads",
+  {
+    userId: text("user_id").notNull(),
+    questionId: integer("question_id").notNull(),
+    readerKind: text("reader_kind").notNull(),
+    readerId: text("reader_id").notNull(),
+    readThrough: integer("read_through").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.questionId, table.readerKind, table.readerId] })],
+);
+
+export const inboxThreadArchives = sqliteTable(
+  "inbox_thread_archives",
+  {
+    userId: text("user_id").notNull(),
+    questionId: integer("question_id").notNull(),
+    readerKind: text("reader_kind").notNull(),
+    readerId: text("reader_id").notNull(),
+    archivedAt: integer("archived_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.questionId, table.readerKind, table.readerId] })],
 );
 
 // Where an inbox event is POSTed. The secret signs every delivery, so it is kept as it was handed

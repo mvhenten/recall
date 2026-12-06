@@ -1,10 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { createTenant, type TenantApi, type TenantCall, type TenantEnv } from "./app";
+import { getArtifact } from "./artifact-store";
 import type { ArtifactListInput, ArtifactRecord, ArtifactVersionRecord } from "./artifacts";
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "./db";
 import type { Caller } from "./device";
 import { migrateDurableObject } from "./durable-migrate";
-import type { InboxMessage, InboxPage, InboxResult } from "./inbox";
+import type { InboxResult } from "./inbox";
 import type { Env } from "./index";
 import type { ToolCall, ToolResult } from "./mcp";
 import {
@@ -28,7 +29,6 @@ import {
   createArtifact,
   dropVersions,
   finishDeletion,
-  getArtifact,
   listArtifactPage,
   listArtifactVersions,
   markInboxRead,
@@ -51,7 +51,6 @@ import {
   searchArtifacts,
   setCommentStatus,
   type TrimVersion,
-  unreadInbox,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
 
@@ -94,9 +93,9 @@ export class Tenant extends DurableObject<Env> {
     }
   }
 
-  async tool(made: ToolCall, caller: Caller, call: TenantCall): Promise<ToolResult> {
+  async tool(made: ToolCall, caller: Caller, call: TenantCall, origin: string): Promise<ToolResult> {
     try {
-      return await this.half(call).tool(made, this.store(), caller);
+      return await this.half(call).tool(made, this.store(), caller, origin);
     } finally {
       release(call);
     }
@@ -107,7 +106,7 @@ export class Tenant extends DurableObject<Env> {
   // that through here would carry sixty-four megabytes Worker to object to storage for nothing;
   // what the Worker cannot hold is the rows, so those and nothing else cross here. Every one
   // names the account it is for, and an id that is not this object's matches no row of it.
-  artifact(userId: string, name: string): Promise<ArtifactRecord | null> {
+  async artifact(userId: string, name: string): Promise<ArtifactRecord | null> {
     return getArtifact(this.db, userId, name);
   }
 
@@ -195,12 +194,8 @@ export class Tenant extends DurableObject<Env> {
     return adoptArtifacts(this.db, bucket, userId);
   }
 
-  inboxPost(userId: string, input: unknown, now: number): Promise<InboxResult<{ message: InboxMessage }>> {
-    return postInbox(this.db, userId, input, now);
-  }
-
-  inboxUnread(userId: string, input: unknown, now: number): Promise<InboxResult<InboxPage>> {
-    return unreadInbox(this.db, userId, input, now);
+  inboxPost(caller: Caller, input: unknown, now: number): ReturnType<typeof postInbox> {
+    return postInbox(this.db, caller, input, now);
   }
 
   inboxMarkRead(userId: string, input: unknown, now: number): Promise<InboxResult<{ updated: number }>> {
