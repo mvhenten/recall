@@ -157,7 +157,15 @@ import { workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
-import { bumpWorkChangeSeq, checkDriver, recordHarnessEvidence, resolveParty } from "./work";
+import {
+  bumpWorkChangeSeq,
+  checkDriver,
+  recordHarnessEvidence,
+  resolveParty,
+  settleBinding,
+  tieSession,
+  type WorkWrite,
+} from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -542,15 +550,18 @@ const expireSessions = (db: TenantTx, userId: string, now: number): void => {
     .run();
 };
 
-export const putSession = async (
+export const putSession = (
   db: TenantDb,
   caller: Caller,
   sessionId: string,
   input: SessionInput,
   now: number,
-): Promise<number | undefined> =>
+  spineItem?: string,
+): WorkWrite<null> =>
   db.transaction((tx) => {
-    expireSessions(tx, caller.userId, now);
+    const { userId } = caller;
+    tieSession(tx, caller, sessionId);
+    expireSessions(tx, userId, now);
     tx.insert(sessions)
       .values({
         userId: caller.userId,
@@ -604,7 +615,18 @@ export const putSession = async (
         ${sessions.focusLatest}, ${sessions.mode}, ${sessions.agentName}
       FROM ${sessions}
       WHERE ${sessions.userId} = ${caller.userId} AND ${sessions.sessionId} = ${sessionId}`);
-    return recordHarnessEvidence(tx, caller, sessionId);
+    const itemId =
+      spineItem !== undefined && resolveParty(tx, caller, sessionId).partyKind === "session"
+        ? settleBinding(tx, caller, sessionId, spineItem, now)
+        : undefined;
+    const seq =
+      recordHarnessEvidence(tx, caller, sessionId) ??
+      (itemId === undefined ? undefined : bumpWorkChangeSeq(tx, userId));
+    return {
+      ok: true,
+      value: null,
+      change: seq === undefined ? null : { seq, items: itemId === undefined ? [] : [itemId], threads: [] },
+    };
   });
 
 // RETURNING is what counts the rows a delete reached, which a Durable Object's SQLite does not

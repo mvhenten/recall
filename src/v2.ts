@@ -284,7 +284,7 @@ export const parseWriteLabel = (body: unknown): Parsed<V2WriteLabel> => validate
 // What one call of the session copy is told. It is a body rather than a query string because both
 // of its fields are the run's own state carried between calls, and a contract is what says so.
 
-export const parseSessionSync = (body: unknown): Parsed<SessionInput> => {
+export const parseSessionSync = (body: unknown): Parsed<{ input: SessionInput; spineItem?: string }> => {
   const read = validated(SessionSyncSchema, body);
   if (!read.ok) return read;
   const input = read.value;
@@ -296,18 +296,21 @@ export const parseSessionSync = (body: unknown): Parsed<SessionInput> => {
   return {
     ok: true,
     value: {
-      host: input.host,
-      cwd: input.cwd,
-      repo: input.repo,
-      branch: input.branch,
-      commit: input.commit,
-      startedAt,
-      lastActivityAt,
-      prompts: input.prompts,
-      focus: input.focus,
-      mode: MODE_IN[input.mode],
-      permissionMode: input.permissionMode,
-      pid: input.pid,
+      input: {
+        host: input.host,
+        cwd: input.cwd,
+        repo: input.repo,
+        branch: input.branch,
+        commit: input.commit,
+        startedAt,
+        lastActivityAt,
+        prompts: input.prompts,
+        focus: input.focus,
+        mode: MODE_IN[input.mode],
+        permissionMode: input.permissionMode,
+        pid: input.pid,
+      },
+      spineItem: input.spineItem,
     },
   };
 };
