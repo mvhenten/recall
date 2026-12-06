@@ -36,6 +36,7 @@ type CardRow = Omit<ItemRow, "owner"> & {
   waitingId: number | null;
   waitingSince: number | null;
   column: string;
+  memberships: string;
 };
 
 type SessionRow = Pick<BoundSession, "sessionId" | "host" | "boundAt"> & {
@@ -51,7 +52,7 @@ type ReadCard = CardRow & { aggregateMovementAt: number } & (
     | { stall: "WaitingOnQuestion"; stallSince: number; waitingId: number }
     | { stall: Exclude<StallReason, "WaitingOnQuestion">; stallSince: number }
   );
-type DetailRow = ReadCard & { ancestors: string; memberships: string; waitingOn: string; boundSessions: string };
+type DetailRow = ReadCard & { ancestors: string; waitingOn: string; boundSessions: string };
 type DetailKey = { itemId: string; targetId: string };
 
 const ITEM_PAGE = 100;
@@ -185,7 +186,6 @@ const readCards = <Row extends ReadCard>(
   return db.all<Row>(sql`
     WITH RECURSIVE
     ${workContent(userId, roots)},
-    ${detail === undefined ? sql`` : sql`${workAncestry(userId, [detail.itemId])},`}
     ${cardMetrics(userId, now, metricMembers, detail === undefined ? undefined : sql`(SELECT item_id FROM content)`)},
     page AS (
       SELECT f.*, m.lastMovementAt AS aggregateMovementAt, m.allTasks, m.metTasks, m.openQuestions, s.stall, s.stallSince
@@ -210,11 +210,24 @@ const readCards = <Row extends ReadCard>(
         ${project === undefined ? sql`` : sql`AND f.itemId IN (SELECT item_id FROM content WHERE root_id = ${project})`}
       ORDER BY f.itemSeq DESC, f.itemId DESC
       LIMIT ${detail === undefined ? ITEM_PAGE + 1 : 1}
-    )
+    ),
+    ${workAncestry(userId, sql`(SELECT itemId FROM page)`)}
     SELECT page.*,
       ${column.id} AS column,
       (SELECT COUNT(*) FROM content JOIN stalls s ON s.itemId = content.item_id
-        WHERE content.root_id = page.itemId AND content.item_id <> content.root_id AND s.stall IS NOT NULL) AS stalledDescendants
+        WHERE content.root_id = page.itemId AND content.item_id <> content.root_id AND s.stall IS NOT NULL) AS stalledDescendants,
+      (SELECT json_group_array(
+         CASE WHEN depth = 0 THEN json_object('kind', 'Direct', 'projectId', project_id, 'name', name, 'state', state)
+         ELSE json_object('kind', 'Inherited', 'projectId', project_id, 'name', name, 'state', state, 'ancestorItemId', ancestor_id)
+         END ORDER BY project_id)
+       FROM (
+         SELECT p.project_id, p.name, p.state, a.ancestor_id, a.depth,
+           ROW_NUMBER() OVER (PARTITION BY p.project_id ORDER BY a.depth) AS nearest
+         FROM ancestors a
+         JOIN work_project_items m ON m.user_id = ${userId} AND m.item_id = a.ancestor_id
+         JOIN work_projects p USING (user_id, project_id)
+         WHERE a.item_id = page.itemId
+       ) WHERE nearest = 1) AS memberships
       ${detail === undefined ? sql`` : itemDetailColumns(userId, detail.targetId)}
     FROM page
     ${column.join}
@@ -227,17 +240,6 @@ const itemDetailColumns = (userId: string, targetId: string) => sql`
        ORDER BY a.depth)
      FROM ancestors a JOIN work_items i ON i.user_id = ${userId} AND i.item_id = a.ancestor_id
      WHERE a.depth > 0) AS ancestors
-  , (SELECT json_group_array(
-       CASE WHEN depth = 0 THEN json_object('kind', 'Direct', 'projectId', project_id, 'name', name, 'state', state)
-       ELSE json_object('kind', 'Inherited', 'projectId', project_id, 'name', name, 'state', state, 'ancestorItemId', ancestor_id)
-       END ORDER BY project_id)
-     FROM (
-       SELECT p.project_id, p.name, p.state, a.ancestor_id, a.depth,
-         ROW_NUMBER() OVER (PARTITION BY p.project_id ORDER BY a.depth) AS nearest
-       FROM ancestors a
-       JOIN work_project_items m ON m.user_id = ${userId} AND m.item_id = a.ancestor_id
-       JOIN work_projects p USING (user_id, project_id)
-     ) WHERE nearest = 1) AS memberships
   , (SELECT json_group_array(json_object('itemId', i.item_id, 'kind', i.kind, 'title', i.title) ORDER BY i.item_seq)
      FROM work_references r
      JOIN work_reference_targets t USING (user_id, target_id)
@@ -307,7 +309,7 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
     stalledDescendants: row.stalledDescendants,
     lastMovementAt: isoOf(aggregateMovementAt),
     references: referenceRollup(links, row.state),
-    memberships: [],
+    memberships: JSON.parse(row.memberships) as ProjectMembership[],
     column: row.column,
   };
 };
@@ -348,7 +350,6 @@ export const getItem = async (
   return {
     ...cardOf(row, now, links),
     ancestors: JSON.parse(row.ancestors) as ItemRef[],
-    memberships: JSON.parse(row.memberships) as ProjectMembership[],
     waitingOn: JSON.parse(row.waitingOn) as ItemRef[],
     sessions: sessions.map(({ sessionId, label, agentName, deviceName, host, liveActivityAt, boundAt }) => ({
       sessionId,

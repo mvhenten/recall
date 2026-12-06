@@ -3,15 +3,16 @@ import type { paths } from "../../typespec/generated/paths";
 import { api, settled } from "./api";
 import { PM_COUNT_LIMIT } from "./limits";
 
-export type InboxBox = paths["/dashboard/api/v2/inbox/threads"]["get"]["parameters"]["query"]["box"];
+type InboxQuery = paths["/dashboard/api/v2/inbox/threads"]["get"]["parameters"]["query"];
+export type InboxFilters = Pick<InboxQuery, "box" | "cursor" | "unread" | "about" | "q">;
 
-export const inboxList = (box: InboxBox, cursor?: string) =>
+export const inboxList = (filters: InboxFilters) =>
   queryOptions({
-    queryKey: ["pm", "inbox", box, cursor],
+    queryKey: ["pm", "inbox", filters],
     queryFn: ({ signal }) =>
       settled(
         api.GET("/dashboard/api/v2/inbox/threads", {
-          params: { query: { box, cursor, limit: PM_COUNT_LIMIT } },
+          params: { query: { ...filters, limit: PM_COUNT_LIMIT } },
           signal,
         }),
       ),
@@ -22,3 +23,8 @@ export const inboxThread = (id: number) =>
     queryKey: ["pm", "thread", id],
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/inbox/{id}", { params: { path: { id } }, signal })),
   });
+
+export const decisionQueue = queryOptions({
+  queryKey: ["pm", "decisions"],
+  queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/decisions", { signal })),
+});
