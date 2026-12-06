@@ -7,6 +7,7 @@ import {
   InboxReadOneSchema,
   InboxReadThroughSchema,
   InboxReplyPostSchema,
+  InboxThreadPageSchema,
   InboxUnreadSchema,
   InboxWaitSchema,
 } from "../typespec/generated/schemas";
@@ -21,6 +22,28 @@ const InboxPostSchema = z.union([InboxMessagePostSchema, InboxReplyPostSchema, I
 export type InboxPost = z.infer<typeof InboxPostSchema>;
 export type InboxMessage = z.infer<typeof InboxMessageSchema>;
 export type InboxChange = Omit<components["schemas"]["WorkChanged"], "event">;
+export type InboxThreadPage = z.infer<typeof InboxThreadPageSchema>;
+
+const threadTargetKinds = {
+  You: "you",
+  Session: "session",
+  ChatAgent: "chat_agent",
+  DriverSeat: "driver_seat",
+} as const;
+
+const threadListSchema = z.strictObject({
+  box: z.enum(["to-me", "from-me", "answered"]),
+  about: InboxQuestionPostSchema.shape.about,
+  targetKind: z
+    .enum(["You", "Session", "ChatAgent", "DriverSeat"])
+    .transform((kind) => threadTargetKinds[kind])
+    .optional(),
+  targetId: z.string().optional(),
+  cursor: InboxThreadPageSchema.shape.nextCursor.default(""),
+  limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(1).max(100)).optional(),
+});
+
+export type ThreadListQuery = z.infer<typeof threadListSchema>;
 
 export interface InboxQuery {
   after: number;
@@ -82,6 +105,13 @@ export const parseInboxQuery = (input: unknown): InboxResult<InboxQuery> => {
   if (!parsed.success) return inboxRefusal(400, parsed.error.message);
   const { after = 0, limit = 10 } = parsed.data;
   return { ok: true, value: { after, limit } };
+};
+
+export const parseThreadList = (params: URLSearchParams): InboxResult<ThreadListQuery> => {
+  const query = Object.fromEntries(params);
+  if ([...params].length !== Object.keys(query).length) return inboxRefusal(400, "thread filters may be given once");
+  const parsed = threadListSchema.safeParse(query);
+  return parsed.success ? { ok: true, value: parsed.data } : inboxRefusal(400, parsed.error.message);
 };
 
 export const parseInboxWait = (input: unknown): InboxResult<InboxWait> => {

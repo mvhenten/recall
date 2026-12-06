@@ -4,6 +4,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   getTableName,
   gt,
   gte,
@@ -17,7 +18,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { type SQLiteColumn, type SQLiteTable, union, unionAll } from "drizzle-orm/sqlite-core";
+import { alias, type SQLiteColumn, type SQLiteTable, union, unionAll } from "drizzle-orm/sqlite-core";
 import type { z } from "zod";
 import type {
   ArtifactCommentAnchorSchema,
@@ -64,11 +65,13 @@ import {
   type InboxPost,
   type InboxResult,
   type InboxThread,
+  type InboxThreadPage,
   inboxRefusal,
   parseInboxPost,
   parseInboxQuery,
   parseInboxRead,
   parseInboxThread,
+  type ThreadListQuery,
 } from "./inbox";
 import {
   DAY_MS,
@@ -131,6 +134,7 @@ import {
   countedFiles as countedFilesTable,
   inboxCounters,
   inboxMessages,
+  inboxThreadReads,
   labels as labelsTable,
   memories,
   memoryTags,
@@ -3968,6 +3972,133 @@ export const inboxThread = async (
     },
   };
 };
+
+export const listInboxThreads = async (
+  db: TenantDb,
+  account: AccountDb,
+  caller: Caller,
+  query: ThreadListQuery,
+  now: number,
+): Promise<InboxResult<InboxThreadPage>> => {
+  const { box, about, targetKind, targetId, cursor, limit = 50 } = query;
+  const key = decodeCursor(cursor, "desc");
+  const [createdAt, rawId] = key ?? [];
+  const id = Number(rawId);
+  if (
+    typeof createdAt !== "number" ||
+    !Number.isSafeInteger(createdAt) ||
+    (cursor !== "" && !parseInboxThread({ id }).ok)
+  )
+    return inboxRefusal(400, "invalid thread cursor");
+  const { userId } = caller;
+  const rows = db.transaction((tx) => {
+    purgeInbox(tx, userId, now);
+    const { partyKind, partyId } = resolveParty(tx, caller);
+    const question = inboxMessages;
+    const receipt = inboxThreadReads;
+    const reply = alias(inboxMessages, "inbox_reply");
+    const sender = and(eq(question.partyKind, partyKind), eq(question.partyId, partyId));
+    const target = or(
+      and(eq(question.targetKind, partyKind), eq(question.targetId, partyId)),
+      checkDriver(tx, caller) === null ? eq(question.targetKind, "driver_seat") : undefined,
+    );
+    const open = and(eq(question.answerId, 0), eq(question.withdrawnAt, 0));
+    const unreadReply = exists(
+      tx
+        .select({ id: reply.id })
+        .from(reply)
+        .where(
+          and(
+            eq(reply.userId, question.userId),
+            eq(reply.replyTo, question.id),
+            gt(reply.id, sql`coalesce(${receipt.readThrough}, 0)`),
+          ),
+        ),
+    );
+    return tx
+      .select({ question })
+      .from(question)
+      .leftJoin(
+        receipt,
+        and(
+          eq(receipt.userId, question.userId),
+          eq(receipt.questionId, question.id),
+          eq(receipt.readerKind, partyKind),
+          eq(receipt.readerId, partyId),
+        ),
+      )
+      .where(
+        and(
+          eq(question.userId, userId),
+          eq(question.kind, "question"),
+          isNull(question.replyTo),
+          or(sender, target),
+          sql`case
+            when (${open} and ${target}) or ${unreadReply} then 'to-me'
+            when ${open} and ${sender} then 'from-me'
+            else 'answered'
+          end = ${box}`,
+          about === undefined ? undefined : eq(question.aboutItemId, about),
+          targetKind === undefined ? undefined : eq(question.targetKind, targetKind),
+          targetId === undefined ? undefined : eq(question.targetId, targetId),
+          cursor === ""
+            ? undefined
+            : or(lt(question.createdAt, createdAt), and(eq(question.createdAt, createdAt), lt(question.id, id))),
+        ),
+      )
+      .orderBy(desc(question.createdAt), desc(question.id))
+      .limit(limit + 1)
+      .all();
+  });
+  const page = rows.slice(0, limit);
+  const last = page.at(-1)?.question;
+  return {
+    ok: true,
+    value: {
+      threads: await Promise.all(page.map(({ question }) => inboxMessageOf(account, question))),
+      nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, String(last.id)) : "",
+    },
+  };
+};
+
+export const markThreadRead = (
+  db: TenantDb,
+  caller: Caller,
+  id: number,
+  now: number,
+): InboxResult<{ change?: InboxChange }> =>
+  db.transaction((tx) => {
+    const { userId } = caller;
+    purgeInbox(tx, userId, now);
+    const question = retainedInboxMessage(tx, userId, id);
+    if (question?.kind !== "question" || question.replyTo !== null) return inboxRefusal(404, "no such inbox thread");
+    const party = resolveParty(tx, caller);
+    const { partyKind, partyId } = party;
+    const isTarget =
+      (question.targetKind === partyKind && question.targetId === partyId) ||
+      (question.targetKind === "driver_seat" && checkDriver(tx, caller) === null);
+    if (!sentBy(question, party) && !isTarget)
+      return inboxRefusal(403, "only the question's sender and target may mark it read");
+    const latest = tx
+      .select({ id: inboxMessages.id })
+      .from(inboxMessages)
+      .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.replyTo, id)))
+      .orderBy(desc(inboxMessages.id))
+      .get();
+    const readThrough = latest?.id ?? id;
+    const receipt = inboxThreadReads;
+    const changed = tx
+      .insert(receipt)
+      .values({ userId, questionId: id, readerKind: partyKind, readerId: partyId, readThrough })
+      .onConflictDoUpdate({
+        target: [receipt.userId, receipt.questionId, receipt.readerKind, receipt.readerId],
+        set: { readThrough },
+        setWhere: lt(receipt.readThrough, readThrough),
+      })
+      .returning({ questionId: receipt.questionId })
+      .get();
+    return { ok: true, value: { change: changed ? inboxChange(tx, userId, [question]) : undefined } };
+  });
 
 export const unreadInbox = async (
   db: TenantDb,
