@@ -30,6 +30,7 @@ import type {
   ArtifactInviteSchema,
   ArtifactQuoteSchema,
 } from "../typespec/generated/schemas";
+import { ARTIFACT_FIELDS, type ArtifactRow, toArtifact } from "./artifact-store";
 import {
   type ArtifactFile,
   type ArtifactListInput,
@@ -305,7 +306,7 @@ export type Cursor = [number | string, string];
 
 const encodeCursor = (at: number | string, id: string): string => btoa(JSON.stringify([at, id]));
 
-export const readCursorJson = (cursor: string): unknown => {
+const readCursorJson = (cursor: string): unknown => {
   try {
     return JSON.parse(atob(cursor));
   } catch {
@@ -1669,66 +1670,6 @@ export const countedFiles = async (db: TenantDb, userId: string, sessionId: stri
     .all()
     .map((row) => row.file);
 
-interface ArtifactRow {
-  name: string;
-  rev: number;
-  type: ArtifactType;
-  title: string;
-  description: string;
-  readPerm: ReadPermission;
-  writePerm: WritePermission;
-  entryPath: string;
-  files: string;
-  fileCount: number;
-  bytes: number;
-  createdAt: number;
-  updatedAt: number;
-  userId: string;
-  lastWriter: string;
-  artifactId: string;
-}
-
-// `lastWriter` is the address the publish wrote onto the row. An account whose emails had all been
-// withdrawn when it published names none, which is the empty string the refusal already prints as
-// "a device of this account".
-const ARTIFACT_FIELDS = {
-  name: artifacts.name,
-  rev: artifacts.rev,
-  type: artifacts.type,
-  title: artifacts.title,
-  description: artifacts.description,
-  readPerm: artifacts.readPerm,
-  writePerm: artifacts.writePerm,
-  entryPath: artifacts.entryPath,
-  files: artifacts.files,
-  fileCount: artifacts.fileCount,
-  bytes: artifacts.bytes,
-  createdAt: artifacts.createdAt,
-  updatedAt: artifacts.updatedAt,
-  userId: artifacts.userId,
-  lastWriter: artifacts.lastWriter,
-  artifactId: artifacts.artifactId,
-};
-
-const toArtifact = (row: ArtifactRow): ArtifactRecord => ({
-  name: row.name,
-  rev: row.rev,
-  type: row.type,
-  title: row.title,
-  description: row.description,
-  read: row.readPerm,
-  write: row.writePerm,
-  entryPath: row.entryPath,
-  files: JSON.parse(row.files) as ArtifactFile[],
-  fileCount: row.fileCount,
-  bytes: row.bytes,
-  createdAt: row.createdAt,
-  updatedAt: row.updatedAt,
-  ownerUserId: row.userId,
-  lastWriter: row.lastWriter,
-  artifactId: row.artifactId,
-});
-
 // artifacts_by_updated, the unique (user_id, name) and artifacts_by_bytes in that order.
 const ARTIFACT_ORDERS: Record<string, Order<ArtifactRecord>> = {
   newest: {
@@ -1797,15 +1738,6 @@ export interface ArtifactStore extends ArtifactReads {
   replyPage(input: ReplyPageInput): Promise<ReviewOutcome<ArtifactCommentReplyPage>>;
 }
 
-export const getArtifact = async (db: TenantDb, userId: string, name: string): Promise<ArtifactRecord | null> => {
-  const row = db
-    .select(ARTIFACT_FIELDS)
-    .from(artifacts)
-    .where(and(eq(artifacts.userId, userId), eq(artifacts.name, name)))
-    .get();
-  return row === undefined ? null : toArtifact(row);
-};
-
 const ofType = (type: string): SQL => (type === "" ? sql`1 = 1` : eq(artifacts.type, sql`${type}`));
 
 export const listArtifactPage = async (
@@ -1836,21 +1768,13 @@ export const searchArtifacts = async (
   type: string,
   match: string,
   limit: number,
-  afterName?: string,
 ): Promise<{ artifacts: ArtifactRecord[]; cut: boolean }> => {
   const results = db
     .select(ARTIFACT_FIELDS)
     .from(artifactsFts)
     .innerJoin(artifacts, eq(artifacts.artifactSeq, artifactsFts.rowid))
-    .where(
-      and(
-        sql`${artifactsFts} MATCH ${match}`,
-        eq(artifacts.userId, userId),
-        ofType(type),
-        afterName === undefined ? undefined : gt(artifacts.name, afterName),
-      ),
-    )
-    .orderBy(afterName === undefined ? sql`bm25(${artifactsFts}, 5.0, 2.0, 1.0)` : artifacts.name)
+    .where(and(sql`${artifactsFts} MATCH ${match}`, eq(artifacts.userId, userId), ofType(type)))
+    .orderBy(sql`bm25(${artifactsFts}, 5.0, 2.0, 1.0)`)
     .limit(limit + 1)
     .all();
   return { artifacts: results.slice(0, limit).map(toArtifact), cut: results.length > limit };
@@ -2072,7 +1996,7 @@ export const accountReadableElsewhere = async (db: AccountDb, userId: string, na
 // all the caller's 404.
 export const resolveArtifact = async (
   account: AccountDb,
-  store: Pick<ArtifactReads, "artifact">,
+  store: ArtifactReads,
   readerUserId: string,
   name: string,
 ): Promise<ArtifactRecord | null> => {
@@ -3177,7 +3101,7 @@ export type Readable =
 // because picking one would be a tie-break the reader never sees.
 export const resolveReadable = async (
   account: AccountDb,
-  store: Pick<ArtifactReads, "artifact">,
+  store: ArtifactReads,
   readerUserId: string,
   name: string,
   now: number,

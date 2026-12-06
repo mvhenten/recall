@@ -1837,7 +1837,6 @@ export const ItemTargetMatchSchema = z.strictObject({
 
 export const ReferenceTargetListSchema = z.strictObject({
   targets: z.array(z.union([ItemTargetMatchSchema, ArtifactPickSchema])).max(100),
-  nextCursor: z.string().max(2048),
 });
 
 export const SeatGrantHolderSchema = z.strictObject({

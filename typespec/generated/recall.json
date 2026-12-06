@@ -6687,13 +6687,9 @@
             "$ref": "ReferenceTargetMatch.json"
           },
           "maxItems": 100
-        },
-        "nextCursor": {
-          "$ref": "ItemCursor.json",
-          "description": "Opaque cursor for the next page. Empty on the last page."
         }
       },
-      "required": ["targets", "nextCursor"],
+      "required": ["targets"],
       "additionalProperties": false
     },
     "ReferenceTargetMatch": {

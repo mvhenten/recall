@@ -3070,9 +3070,6 @@ union ReferenceTargetMatch {
 model ReferenceTargetList {
   @maxItems(maxListRows)
   targets: ReferenceTargetMatch[];
-
-  @doc("Opaque cursor for the next page. Empty on the last page.")
-  nextCursor: ItemCursor;
 }
 
 @extension("additionalProperties", false)
@@ -3356,7 +3353,6 @@ interface WorkOperations<Mount = void> {
   op searchReferenceTargets(
     @query @maxLength(2000) q: string,
     @query type?: ReferenceType,
-    @query cursor?: ItemCursor,
   ): ReferenceTargetList | Refusal;
 
   @get

@@ -149,6 +149,7 @@ export const workReferences = sqliteTable(
     targetId: text("target_id").notNull(),
     createdByKind: text("created_by_kind").notNull(),
     createdById: text("created_by_id").notNull(),
+    clientName: text("client_name").notNull(),
     createdAt: integer("created_at").notNull(),
   },
   (table) => [

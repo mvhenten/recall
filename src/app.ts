@@ -216,6 +216,7 @@ import {
 } from "./records";
 import {
   ARTIFACT_PREFIX,
+  artifactBase,
   EDITOR_SEGMENT,
   FILE_SEGMENT,
   hashShareToken,
@@ -265,7 +266,6 @@ import {
   endSession,
   extendShare,
   findSession,
-  getArtifact,
   getMemory,
   historyCursorDirection,
   type IndexedChunk,
@@ -506,7 +506,6 @@ const workerEnv = (env: AppEnv): WorkerEnv => ({ ...env, DB: accountStoreOf(env.
 export interface TenantEnv {
   DB: TenantDb;
   ACCOUNT: AccountDb;
-  TENANT: DurableObjectNamespace<Tenant>;
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TRANSCRIPTS: R2Bucket;
 }
@@ -664,10 +663,6 @@ const MAX_INT32 = 2_147_483_647;
 const DEFAULT_REVIEW_PAGE = 20;
 const MAX_REVIEW_PAGE = 50;
 const MAX_REVIEW_CURSOR = 2_048;
-
-// Every artifact address begins with the artifact prefix, which is the one place that address is
-// built and the reason a name can never collide with a route on that hostname.
-const artifactBase = (name: string): string => `${ARTIFACT_PREFIX}/${encodeURIComponent(name)}`;
 
 const viewOf = (host: ArtifactSurface, record: ArtifactRecord, shares: number): ArtifactView => ({
   name: record.name,
@@ -3285,7 +3280,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     write: WorkWrite<T>,
     status = 200,
   ): Promise<Response> => {
-    if (write.change != null) {
+    // A refused action can still revoke a connector grant when it names a session.
+    if (write.change !== null) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
     if (!write.ok) return error(write.status, write.error);
@@ -3303,45 +3299,19 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (rawReferenceId === undefined && request.method === "POST") {
       const input = ReferenceAddSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      const host = deps.artifacts;
+      const { via } = caller;
+      const clientName =
+        via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
       const write = await addReference(
         env.DB,
-        env.ACCOUNT,
         caller,
         itemId,
         input.data,
         {
           origin: new URL(request.url).origin,
-          artifactHostname: host?.hostname,
-          async artifactAddress(name) {
-            const parsed = parseName(name);
-            if (!parsed.ok) return { ...parsed, status: 400 };
-            if (host === null) return { ok: false, status: 404, error: "this recall publishes no artifacts" };
-            const readable = await resolveReadable(
-              env.ACCOUNT,
-              {
-                artifact: (userId, name) =>
-                  userId === caller.userId
-                    ? getArtifact(env.DB, userId, name)
-                    : tenantOf(env, userId).artifact(userId, name),
-              },
-              caller.userId,
-              name,
-              now,
-            );
-            if (readable.kind === "ambiguous") {
-              return {
-                ok: false,
-                status: 409,
-                error: `${name} is shared with you by 2 accounts; ask one owner to remove the invite`,
-              };
-            }
-            if (readable.kind === "none") {
-              return { ok: false, status: 404, error: `no readable artifact named ${name} (K27)` };
-            }
-            return { ok: true, value: `https://${host.hostname}${artifactBase(name)}` };
-          },
+          artifactHostname: deps.artifacts?.hostname,
         },
+        clientName,
         now,
       );
       return answerWork(env, caller, write);
@@ -3357,7 +3327,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(
         env,
         caller,
-        await removeReference(env.DB, env.ACCOUNT, caller, itemId, referenceId, context.data.sessionId, now),
+        removeReference(env.DB, caller, itemId, referenceId, context.data.sessionId, now),
         204,
       );
     }
@@ -3367,7 +3337,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const referenceTargetQuery = z.object({
     q: z.string().max(2000),
     type: ReferenceTypeSchema.optional(),
-    cursor: z.string().max(2048).default(""),
   });
 
   const workReferenceTargets = async (
@@ -3379,9 +3348,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (request.method !== "GET") return error(405, "method not allowed");
     const input = referenceTargetQuery.safeParse(Object.fromEntries(url.searchParams));
     if (!input.success) return error(400, firstIssue(input.error.issues));
-    const { q, type, cursor } = input.data;
-    const found = await searchReferenceTargets(env.DB, caller.userId, q, type, cursor, deps.artifacts !== null);
-    return found.ok ? json(found.value) : error(400, found.error);
+    const { q, type } = input.data;
+    return json(await searchReferenceTargets(env.DB, caller.userId, q, type, deps.artifacts !== null));
   };
 
   const workColumns = async (
