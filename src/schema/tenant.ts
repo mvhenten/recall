@@ -413,8 +413,8 @@ export const inboxMessages = sqliteTable(
     kind: text("kind", { enum: ["message", "question"] })
       .notNull()
       .default("message"),
-    // The retained parent at posting time. A reply of kind "message" follows its question's
-    // retention deadline and eviction.
+    // The retained parent at posting time. Replies follow their root's retention deadline
+    // and eviction.
     replyTo: integer("reply_to"),
     // The asking session, a caller-supplied label like `sender` and never checked.
     sessionId: text("session_id"),
@@ -426,7 +426,9 @@ export const inboxMessages = sqliteTable(
     partyId: text("party_id").notNull().default(""),
     authorKind: text("author_kind").notNull().default(""),
     authorId: text("author_id").notNull().default(""),
-    targetKind: text("target_kind").notNull().default("you"),
+    targetKind: text("target_kind", { enum: ["you", "driver_seat", "session", "chat_agent"] })
+      .notNull()
+      .default("you"),
     targetId: text("target_id").notNull().default(""),
     aboutItemId: text("about_item_id").notNull().default(""),
     withdrawnAt: integer("withdrawn_at").notNull().default(0),

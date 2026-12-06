@@ -1,19 +1,27 @@
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
+import type { components } from "../typespec/generated/paths";
 import {
+  AddProjectItemsRequestSchema,
   ArtifactCommentCreateSchema,
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
   BlockSchema,
   CreateItemRequestSchema,
+  CreateProjectRequestSchema,
   DropSchema,
   EpicPatchSchema,
+  ItemLevelSchema,
   MeetSchema,
+  ProjectSchema,
+  ProjectStateSchema,
+  SeatTransferSchema,
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
   UnblockSchema,
+  WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
@@ -79,7 +87,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import type { InboxMessage, InboxResult } from "./inbox";
+import { type InboxChange, type InboxPage, type InboxResult, inboxRefusal, parseInboxThread } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -147,7 +155,7 @@ import {
   CONNECTOR_ORIGINS,
   CONSENT_PATH,
   clientFor,
-  forgetAuthorization,
+  consumeAuthorization,
   grantCode,
   OPENAPI_PATH,
   PROTECTED_RESOURCE_PATH,
@@ -252,8 +260,8 @@ import {
   findSession,
   getMemory,
   historyCursorDirection,
-  type InboxWriteResult,
   type IndexedChunk,
+  inboxMessageOf,
   inboxThread,
   labelTargets,
   listBoard,
@@ -319,6 +327,7 @@ import {
   usageRepos,
   vectorCandidates,
   webhookTargets,
+  withdrawInboxQuestion,
   writeInvite,
   writeLabels,
   writePeek,
@@ -396,7 +405,9 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { createItem, type ItemWrite, patchItem, transitionItem } from "./work";
+import { createItem, patchItem, readDriverSeat, transitionItem, type WorkWrite } from "./work";
+import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
+import { listDriverGrants, revokeDriverGrant, transferDriverSeat } from "./work-seat";
 
 const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
 const itemTransitionSchema = z.discriminatedUnion("to", [BlockSchema, UnblockSchema, MeetSchema, DropSchema]);
@@ -586,6 +597,11 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
   /^GET \/v2\/work\/events$/,
+  /^GET \/v2\/inbox\/\d+$/,
+  /^POST \/v2\/inbox(\/\d+\/withdraw)?$/,
+  /^GET \/v2\/work\/projects$/,
+  /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
+  /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
@@ -593,6 +609,9 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
+  /^GET \/v2\/work\/seat(\/grants)?$/,
+  /^POST \/v2\/work\/seat\/transfer$/,
+  /^DELETE \/v2\/work\/seat\/grants\/[^/]+$/,
 ];
 
 // How many board messages one page of the listing holds, for the dashboard and `recall board`
@@ -735,13 +754,14 @@ const decodeSegment = (segment: string): string | null => {
 const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: string): DurableObjectStub<Mailbox> =>
   env.MAILBOX.get(env.MAILBOX.idFromName(userId));
 
-export const publishInboxChange = async <T>(
-  env: TenantEnv,
-  caller: Pick<Caller, "userId">,
-  { change, ...result }: InboxWriteResult<T>,
-): Promise<InboxResult<T>> => {
-  if (change) await mailboxFor(env, caller.userId).publishWorkChanged(change);
-  return result;
+const publishSeatChange = async (env: Pick<AppEnv, "MAILBOX">, userId: string, seq: number | undefined) => {
+  if (seq !== undefined) await mailboxFor(env, userId).publishWorkChanged({ seq, items: [], threads: [] });
+};
+
+const driverSeatView = (seat: ReturnType<typeof readDriverSeat>): components["schemas"]["DriverSeat"] => {
+  if (seat === undefined) return { holder: { kind: "You" }, since: 0 };
+  const { since, ...grant } = seat;
+  return { holder: { kind: "ChatAgent", ...grant }, since };
 };
 
 // One file of one artifact, streamed. The request's own headers are handed to R2, so the slice is
@@ -864,21 +884,34 @@ const attemptDelivery = async (
     attemptedAt: now,
   });
 
-// A post, and when it answers a question, one signed delivery to every webhook registered for
-// answers. The answer is committed before anything is sent, so a delivery that fails leaves it in
-// the inbox and in the delivery log, and never turns the post into an error a poster retries.
-const postToInbox = async (
+const inboxResponse = async <T extends object>(
   env: TenantEnv,
   caller: Caller,
-  input: unknown,
-  now: number,
-): Promise<InboxResult<{ message: InboxMessage }>> => {
-  const { DB: db } = env;
+  result: InboxResult<T & { change?: InboxChange }>,
+  status = 200,
+): Promise<Response> => {
+  const change = result.value?.change;
+  if (change) await mailboxFor(env, caller.userId).publishWorkChanged(change);
+  if (!result.ok) return error(result.status, result.error);
+  const { change: _, ...value } = result.value;
+  return json(value, status);
+};
+
+// Every reply to a question with a wake address sends one signed delivery per registered webhook.
+// The reply commits first, so a failed delivery stays in the delivery log without failing the post.
+const postToInbox = async (env: TenantEnv, caller: Caller, input: unknown, now: number): Promise<Response> => {
+  const db = env.DB;
   const { userId } = caller;
-  const posted = await publishInboxChange(env, caller, await postInbox(db, userId, input, now));
-  if (!posted.ok) return posted;
-  const { message, question } = posted.value;
-  if (question !== null && question.sessionId !== null) {
+  const posted = await postInbox(db, caller, input, now);
+  if (!posted.ok) return inboxResponse(env, caller, posted);
+  const { message, question, change } = posted.value;
+  const response = await inboxResponse(
+    env,
+    caller,
+    { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message), change } },
+    201,
+  );
+  if (question && question.sessionId !== null) {
     const payload: AnswerPosted = {
       type: "answer.posted",
       timestamp: new Date(message.createdAt).toISOString(),
@@ -891,7 +924,7 @@ const postToInbox = async (
       ),
     );
   }
-  return { ok: true, value: { message } };
+  return response;
 };
 
 export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
@@ -1005,36 +1038,46 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return request.method === "POST" ? postToBoard(request, env, caller, read) : error(405, "method not allowed");
   };
 
-  const inboxResponse = <T>(result: InboxResult<T>, status = 200): Response =>
-    result.ok ? json(result.value, status) : error(result.status, result.error);
-
   const inbox = async (
     request: Request,
     url: URL,
     env: TenantEnv,
     caller: Caller,
     segment: string | undefined,
+    rest: readonly string[],
   ): Promise<Response> => {
     const now = deps.now();
+    if (rest.length === 1 && rest[0] === "withdraw" && segment !== undefined && /^\d+$/.test(segment)) {
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const id = parseInboxThread({ id: Number(segment) });
+      if (!id.ok) return error(id.status, id.error);
+      const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
+      if (!context.success) return error(400, context.error.message);
+      const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
+      if (!withdrawn.ok) return inboxResponse(env, caller, withdrawn);
+      const { message, change } = withdrawn.value;
+      return inboxResponse(env, caller, {
+        ok: true,
+        value: { ...(await inboxMessageOf(env.ACCOUNT, message)), change },
+      });
+    }
+    if (rest.length) return error(404, "not found");
     if (segment === "read") {
       return request.method === "POST"
-        ? inboxResponse(
-            await publishInboxChange(
-              env,
-              caller,
-              await markInboxRead(env.DB, caller.userId, await readJson(request), now),
-            ),
-          )
+        ? inboxResponse(env, caller, await markInboxRead(env.DB, caller.userId, await readJson(request), now))
         : error(405, "method not allowed");
     }
     if (segment !== undefined) {
       if (!/^\d+$/.test(segment)) return error(404, "not found");
       if (request.method !== "GET") return error(405, "method not allowed");
-      const thread = await inboxThread(env.DB, caller.userId, { id: Number(segment) }, now);
-      return inboxResponse(await publishInboxChange(env, caller, thread));
+      return inboxResponse(
+        env,
+        caller,
+        await inboxThread(env.DB, env.ACCOUNT, caller.userId, { id: Number(segment) }, now),
+      );
     }
     if (request.method === "POST") {
-      return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
+      return postToInbox(env, caller, await readJson(request), now);
     }
     if (request.method !== "GET") return error(405, "method not allowed");
     const query: Record<string, unknown> = {};
@@ -1044,7 +1087,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       }
       query[key] = Number(raw);
     }
-    return inboxResponse(await publishInboxChange(env, caller, await unreadInbox(env.DB, caller.userId, query, now)));
+    return inboxResponse(env, caller, await unreadInbox(env.DB, caller.userId, query, now));
   };
 
   // Where a client registers to be told of an answer, reads what was sent and sends a failed
@@ -2422,22 +2465,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (definition === undefined) return refused(`no tool named ${call.name}`);
       const args = toolArguments(definition, call.arguments);
       if (!args.ok) return refused(args.error);
-      if (
-        call.name === "recall_inbox_post" ||
-        call.name === "recall_inbox_unread" ||
-        call.name === "recall_inbox_mark_read" ||
-        call.name === "recall_inbox_thread"
-      ) {
-        const result =
-          call.name === "recall_inbox_post"
-            ? await postToInbox(env, caller, args.value, deps.now())
-            : call.name === "recall_inbox_unread"
-              ? await unreadInbox(db, userId, args.value, deps.now())
-              : call.name === "recall_inbox_thread"
-                ? await inboxThread(db, userId, args.value, deps.now())
-                : await markInboxRead(db, userId, args.value, deps.now());
-        if ("change" in result) await publishInboxChange<unknown>(env, caller, result);
-        return result.ok ? document(result.value) : refused(result.error);
+      if (call.name === "recall_inbox_post") return routed("POST", "/v2/inbox", args.value);
+      if (call.name === "recall_inbox_mark_read") return routed("POST", "/v2/inbox/read", args.value);
+      if (call.name === "recall_inbox_thread") return routed("GET", `/v2/inbox/${args.value.id}`);
+      if (call.name === "recall_inbox_unread") {
+        const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
+        return routed("GET", `/v2/inbox?${query}`);
       }
       if (call.name === "recall_search") {
         const input = parseSearchArgs(args.value);
@@ -3038,7 +3071,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (request.method === "PUT") {
       const input = parseSessionSync(await readJson(request));
       if (!input.ok) return error(400, input.error);
-      await putSession(db, caller, sessionId.value, input.value, deps.now());
+      const seq = await putSession(db, caller, sessionId.value, input.value, deps.now());
+      await publishSeatChange(env, caller.userId, seq);
       return new Response(null, { status: 204 });
     }
     if (request.method !== "DELETE") return error(405, "method not allowed");
@@ -3186,6 +3220,60 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(sent, 201);
   };
 
+  const v2DriverSeat = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    path: readonly string[],
+  ): Promise<Response> => {
+    const { method } = request;
+    const { userId } = caller;
+    const [resource, rawSignInId] = path;
+    if (path.length === 0 && method === "GET") {
+      return json(driverSeatView(readDriverSeat(env.DB, userId)));
+    }
+    if (resource === "grants" && path.length === 1 && method === "GET") {
+      const result = listDriverGrants(env.DB, caller);
+      if (!result.ok) return error(result.status, result.error);
+      return json({ seat: driverSeatView(result.seat), grants: result.grants });
+    }
+    if (resource === "transfer" && path.length === 1 && method === "POST") {
+      const input = SeatTransferSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      const result = transferDriverSeat(env.DB, caller, input.data, deps.now());
+      await publishSeatChange(env, userId, result.seq);
+      return result.ok ? json(driverSeatView(result.seat)) : error(result.status, result.error);
+    }
+    if (
+      caller.via.kind === "dashboard" &&
+      resource === "grants" &&
+      path.length === 2 &&
+      rawSignInId !== undefined &&
+      method === "DELETE"
+    ) {
+      const signInId = decodeSegment(rawSignInId);
+      if (signInId === null) return error(400, "signInId is not a percent-encoded path segment");
+      const result = revokeDriverGrant(env.DB, caller, signInId);
+      if (!result.ok) return error(result.status, result.error);
+      await publishSeatChange(env, userId, result.seq);
+      return json(driverSeatView(result.seat));
+    }
+    return error(404, "not found");
+  };
+
+  const answerWork = async <T>(
+    env: TenantEnv,
+    caller: Caller,
+    write: WorkWrite<T>,
+    status = 200,
+  ): Promise<Response> => {
+    if (!write.ok) return error(write.status, write.error);
+    if (write.change !== null) {
+      await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
+    }
+    return json(write.value, status);
+  };
+
   const workItems = async (
     request: Request,
     env: TenantEnv,
@@ -3195,22 +3283,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const [rawItemId, subresource] = path;
     const { method } = request;
     const db = env.DB;
-    const answer = async (write: ItemWrite, status = 200): Promise<Response> => {
-      if (!write.ok) return error(write.status, write.error);
-      if (write.seq !== null) {
-        await mailboxFor(env, caller.userId).publishWorkChanged({
-          seq: write.seq,
-          items: [write.item.itemId],
-          threads: [],
-        });
-      }
-      return json(write.item, status);
-    };
     if (rawItemId === undefined) {
       if (method !== "POST") return error(405, "method not allowed");
       const input = CreateItemRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answer(createItem(db, caller, input.data, deps.now()), 201);
+      return answerWork(env, caller, createItem(db, caller, input.data, deps.now()), 201);
     }
 
     if (path.length > 2 || (subresource !== undefined && subresource !== "transitions")) {
@@ -3221,14 +3298,69 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (subresource === undefined && method === "PATCH") {
       const input = itemPatchSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answer(patchItem(db, caller, itemId.data, input.data, deps.now()));
+      return answerWork(env, caller, patchItem(db, caller, itemId.data, input.data, deps.now()));
     }
     if (subresource === "transitions" && method === "POST") {
       const input = itemTransitionSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answer(transitionItem(db, caller, itemId.data, input.data, deps.now()));
+      return answerWork(env, caller, transitionItem(db, caller, itemId.data, input.data, deps.now()));
     }
     return error(405, "method not allowed");
+  };
+
+  const v2Projects = async (
+    request: Request,
+    url: URL,
+    env: TenantEnv,
+    caller: Caller,
+    rest: readonly string[],
+  ): Promise<Response> => {
+    const db = env.DB;
+
+    if (rest.length === 0) {
+      if (request.method === "GET") {
+        const state = ProjectStateSchema.safeParse(url.searchParams.get("state") ?? "Open");
+        if (!state.success) return error(400, "state must be Open or Archived");
+        const level = url.searchParams.get("level");
+        if (level !== null && !ItemLevelSchema.safeParse(level).success) {
+          return error(400, "level must be Epic, Story or Task");
+        }
+        return json({ projects: listProjects(db, caller.userId, { state: state.data }) });
+      }
+      if (request.method !== "POST") return error(405, "method not allowed");
+      const input = CreateProjectRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, createProject(db, caller, input.data, deps.now()), 201);
+    }
+
+    const [rawProjectId, action, rawItemId] = rest;
+    const validAction = action === "items" || (action === "archive" && rawItemId === undefined);
+    if (rawProjectId === undefined || rest.length > 3 || !validAction) return error(404, "not found");
+    if (request.method !== (rawItemId === undefined ? "POST" : "DELETE")) return error(405, "method not allowed");
+    const projectId = ProjectSchema.shape.projectId.safeParse(decodeSegment(rawProjectId));
+    if (!projectId.success) return error(400, "projectId must be a project id");
+    if (action === "items" && rawItemId === undefined) {
+      const input = AddProjectItemsRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(
+        env,
+        caller,
+        editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, input.data.sessionId),
+      );
+    }
+    const body = await request.text();
+    const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
+    if (!context.success) return error(400, firstIssue(context.error.issues));
+    if (rawItemId === undefined) {
+      return answerWork(env, caller, archiveProject(db, caller, projectId.data, context.data.sessionId));
+    }
+    const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
+    if (!itemId.success) return error(400, "itemId must be an item id");
+    return answerWork(
+      env,
+      caller,
+      editProjectItems(db, caller, projectId.data, { remove: itemId.data }, context.data.sessionId),
+    );
   };
 
   // The tenant half of the API, which is every collection below the device token. The Worker
@@ -3245,8 +3377,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
-    if (collection === "inbox") return inbox(request, url, env, caller, rawName);
+    if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "work" && rawName === "items") return workItems(request, env, caller, rest);
+    if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
@@ -3259,6 +3392,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "insights" && rawName === undefined) return v2Insights(request, db, caller);
     if (collection === "labels" && rawName === undefined) return v2Labels(request, db, caller);
     if (collection === "usage") return v2Readings(request, url, db, caller, rawName);
+    if (collection === "work" && rawName === "seat") return v2DriverSeat(request, env, caller, rest);
     if (collection === "memories") return v2Memories(request, url, env, caller, rawName, rest[0]);
     if (collection !== "messages") return error(404, "not found");
     if (rawName !== undefined) return error(404, "not found");
@@ -3906,14 +4040,15 @@ export const createApp = (deps: Deps): App => {
     if (request.headers.get("origin") !== url.origin || cookie === null || !sameSecret(cookie, csrf)) {
       return messagePage(403, "Request refused", "The form did not come from this page. Reload it and try again.");
     }
-    const asked = await pendingAuthorization(env.DB, form.get("request") ?? "", deps.now());
+    const now = deps.now();
+    const asked = await pendingAuthorization(env.DB, form.get("request") ?? "", now);
     if (asked === null) return expired();
     const action = form.get("action");
     if (action !== "approve" && action !== "deny") {
       return messagePage(400, "Bad request", "Choose Connect or Cancel.");
     }
+    if (!(await consumeAuthorization(env.DB, asked.requestId))) return expired();
     if (action === "deny") {
-      await forgetAuthorization(env.DB, asked.requestId);
       return seeOther(
         redirectBack(asked.redirectUri, asked.state, url.origin, {
           error: "access_denied",
@@ -3921,7 +4056,13 @@ export const createApp = (deps: Deps): App => {
         }),
       );
     }
-    const code = await grantCode(env.DB, asked, userId, deps.now());
+    const signIn = { userId, clientId: asked.clientId, signInId: randomToken() };
+    const seq =
+      form.get("driver") === "yes"
+        ? await tenantOf(env, userId).grantDriver({ ...signIn, clientName: asked.clientName, createdAt: now })
+        : undefined;
+    const code = await grantCode(env.DB, asked, signIn, now);
+    await publishSeatChange(env, userId, seq);
     return seeOther(redirectBack(asked.redirectUri, asked.state, url.origin, { code }));
   };
 
@@ -3993,7 +4134,15 @@ export const createApp = (deps: Deps): App => {
           made.name === "recall_inbox_wait"
             ? waitInbox(
                 made.arguments,
-                (query) => tenant.inboxUnread(caller.userId, query, deps.now()),
+                async ({ after, limit }) => {
+                  const response = await tenant.api(
+                    new Request(`https://recall/v2/inbox?after=${after}&limit=${limit}`),
+                    caller,
+                    handed(),
+                  );
+                  if (response.ok) return { ok: true, value: await response.json<InboxPage>() };
+                  return inboxRefusal(400, (await response.json<{ error: string }>()).error);
+                },
                 request.signal,
                 deps.now,
               )
@@ -4048,6 +4197,7 @@ export const createApp = (deps: Deps): App => {
       collection !== "sessions" &&
       collection !== "artifacts" &&
       collection !== "memories" &&
+      collection !== "inbox" &&
       collection !== "webhooks" &&
       collection !== "work"
     ) {

@@ -1,12 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
-import { createTenant, publishInboxChange, type TenantApi, type TenantCall, type TenantEnv } from "./app";
+import { createTenant, type TenantApi, type TenantCall, type TenantEnv } from "./app";
 import type { ArtifactListInput, ArtifactRecord, ArtifactVersionRecord } from "./artifacts";
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "./db";
 import type { Caller } from "./device";
 import { migrateDurableObject } from "./durable-migrate";
-import type { InboxMessage, InboxPage, InboxResult } from "./inbox";
+import type { InboxPage, InboxResult } from "./inbox";
 import type { Env } from "./index";
 import type { ToolCall, ToolResult } from "./mcp";
+import { workDriverGrants } from "./schema/work";
 import {
   type ArtifactComment,
   type ArtifactCommentPage,
@@ -54,6 +55,7 @@ import {
   unreadInbox,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
+import { bumpWorkChangeSeq } from "./work";
 
 // The embedder comes over as a function, which RPC hands this object as a live capability back
 // into the Worker's request. Held past the answer it keeps the session open until the request that
@@ -100,6 +102,13 @@ export class Tenant extends DurableObject<Env> {
     } finally {
       release(call);
     }
+  }
+
+  async grantDriver(grant: typeof workDriverGrants.$inferInsert): Promise<number> {
+    return this.db.transaction((tx) => {
+      tx.insert(workDriverGrants).values(grant).run();
+      return bumpWorkChangeSeq(tx, grant.userId);
+    });
   }
 
   // The artifact rows, which the Worker reads rather than the object's own halves. The collection
@@ -195,16 +204,16 @@ export class Tenant extends DurableObject<Env> {
     return adoptArtifacts(this.db, bucket, userId);
   }
 
-  async inboxPost(userId: string, input: unknown, now: number): Promise<InboxResult<{ message: InboxMessage }>> {
-    return publishInboxChange(this.store(), { userId }, await postInbox(this.db, userId, input, now));
+  inboxPost(caller: Caller, input: unknown, now: number): ReturnType<typeof postInbox> {
+    return postInbox(this.db, caller, input, now);
   }
 
-  async inboxUnread(userId: string, input: unknown, now: number): Promise<InboxResult<InboxPage>> {
-    return publishInboxChange(this.store(), { userId }, await unreadInbox(this.db, userId, input, now));
+  inboxUnread(userId: string, input: unknown, now: number): Promise<InboxResult<InboxPage>> {
+    return unreadInbox(this.db, userId, input, now);
   }
 
-  async inboxMarkRead(userId: string, input: unknown, now: number): Promise<InboxResult<{ updated: number }>> {
-    return publishInboxChange(this.store(), { userId }, await markInboxRead(this.db, userId, input, now));
+  inboxMarkRead(userId: string, input: unknown, now: number): Promise<InboxResult<{ updated: number }>> {
+    return markInboxRead(this.db, userId, input, now);
   }
 
   private store(): TenantEnv {

@@ -1885,6 +1885,16 @@
             }
           }
         },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
         "security": [
           {
             "DashboardSignIn": [],
@@ -8317,6 +8327,16 @@
             }
           }
         },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
         "security": [
           {
             "BearerAuth": []
@@ -14365,18 +14385,9 @@
           "link": {
             "$ref": "#/components/schemas/InboxLink"
           },
-          "reply_to": {
-            "$ref": "#/components/schemas/InboxId",
-            "description": "The retained message this one replies to. A missing or expired one is a 404."
-          },
           "kind": {
             "type": "string",
             "enum": ["message"]
-          },
-          "as": {
-            "type": "string",
-            "enum": ["answer", "reply"],
-            "description": "Requires reply_to. When omitted, a reply to an open, unanswered question is its answer if the caller may answer it."
           }
         },
         "additionalProperties": false
@@ -14404,6 +14415,9 @@
             "$ref": "#/components/schemas/InboxMessagePost"
           },
           {
+            "$ref": "#/components/schemas/InboxReplyPost"
+          },
+          {
             "$ref": "#/components/schemas/InboxQuestionPost"
           }
         ]
@@ -14423,10 +14437,6 @@
           },
           "link": {
             "$ref": "#/components/schemas/InboxLink"
-          },
-          "reply_to": {
-            "$ref": "#/components/schemas/InboxId",
-            "description": "The retained message this one replies to. A missing or expired one is a 404."
           }
         }
       },
@@ -14456,13 +14466,12 @@
           "link": {
             "$ref": "#/components/schemas/InboxLink"
           },
-          "reply_to": {
-            "$ref": "#/components/schemas/InboxId",
-            "description": "The retained message this one replies to. A missing or expired one is a 404."
-          },
           "kind": {
             "type": "string",
             "enum": ["question"]
+          },
+          "reply_to": {
+            "$ref": "#/components/schemas/InboxId"
           },
           "session_id": {
             "$ref": "#/components/schemas/InboxSessionId"
@@ -14506,6 +14515,42 @@
         "properties": {
           "up_to": {
             "$ref": "#/components/schemas/InboxCursor"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InboxReplyPost": {
+        "type": "object",
+        "required": ["sender", "subject", "body", "reply_to"],
+        "properties": {
+          "sender": {
+            "$ref": "#/components/schemas/InboxSender"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/InboxSubject"
+          },
+          "body": {
+            "$ref": "#/components/schemas/InboxBody"
+          },
+          "link": {
+            "$ref": "#/components/schemas/InboxLink"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["message"]
+          },
+          "reply_to": {
+            "$ref": "#/components/schemas/InboxId",
+            "description": "The retained message this one replies to. A missing or expired one is a 404."
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/InboxSessionId",
+            "description": "The caller's session for party resolution."
+          },
+          "as": {
+            "type": "string",
+            "enum": ["answer", "reply"],
+            "description": "When omitted, a reply to an open, unanswered question is its answer if the caller may answer it."
           }
         },
         "additionalProperties": false
