@@ -1,7 +1,22 @@
-import { and, eq } from "drizzle-orm";
-import type { TenantTx } from "./db";
+import { and, eq, getTableColumns, max } from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import type { components } from "../typespec/generated/paths";
+import type { TenantDb, TenantTx } from "./db";
 import type { Caller } from "./device";
-import { workDriverSeat, workSessionCredentials } from "./schema/work";
+import { SESSION_TTL_MS } from "./model";
+import { sessions } from "./schema/tenant";
+import {
+  workDriverSeat,
+  workEpicReviews,
+  workForemen,
+  workItems,
+  workOwners,
+  workSessionCredentials,
+  workStoryEpics,
+  workTaskParents,
+  workTimeline,
+} from "./schema/work";
+import { epochOf, isoOf } from "./v2";
 
 type ResolvedParty =
   | { partyKind: "session"; partyId: string }
@@ -51,3 +66,352 @@ export const checkDriver = (
   const holder = seat === undefined ? "You" : `chat agent sign-in ${seat.signInId}`;
   return { ok: false, status: 403, error: `Driver action: the Driver seat is held by ${holder}` };
 };
+
+type Item = components["schemas"]["Item"];
+type ItemState = components["schemas"]["ItemState"];
+type CreateItemRequest = components["schemas"]["CreateItemRequest"];
+type ItemPatch = components["schemas"]["ItemPatch"];
+type ItemTransition = components["schemas"]["ItemTransition"];
+type ItemAssignment = components["schemas"]["ItemAssignment"];
+
+type WorkRefusal = { ok: false; status: 400 | 403 | 404 | 409; error: string };
+export type ItemWrite = { ok: true; item: Item } | WorkRefusal;
+
+type ItemKey = { userId: string; itemId: string };
+
+const forItem = (table: { userId: SQLiteColumn; itemId: SQLiteColumn }, key: ItemKey) =>
+  and(eq(table.userId, key.userId), eq(table.itemId, key.itemId));
+
+const readItem = (tx: TenantTx, key: ItemKey) =>
+  tx
+    .select({
+      ...getTableColumns(workItems),
+      parentItemId: workTaskParents.parentItemId,
+      epicItemId: workStoryEpics.epicItemId,
+      reviewAt: workEpicReviews.reviewAt,
+      owner: { kind: workOwners.partyKind, id: workOwners.partyId },
+      foremanId: workForemen.sessionId,
+      foremanActivityAt: sessions.lastActivityAt,
+    })
+    .from(workItems)
+    .leftJoin(workTaskParents, forItem(workTaskParents, key))
+    .leftJoin(workStoryEpics, forItem(workStoryEpics, key))
+    .leftJoin(workEpicReviews, forItem(workEpicReviews, key))
+    .leftJoin(workOwners, forItem(workOwners, key))
+    .leftJoin(workForemen, forItem(workForemen, key))
+    .leftJoin(sessions, and(eq(sessions.userId, key.userId), eq(sessions.sessionId, workForemen.sessionId)))
+    .where(forItem(workItems, key))
+    .get();
+
+type ItemRow = NonNullable<ReturnType<typeof readItem>>;
+
+const stateOf = ({ state, reason }: Pick<ItemRow, "state" | "reason">): ItemState =>
+  state === "Blocked" || state === "DoneDropped" ? { state, reason } : { state };
+
+const itemView = (row: ItemRow, now: number): Item => {
+  const { itemId, kind, title, statement, itemVersion, createdAt, foremanId, foremanActivityAt } = row;
+  const common = { itemId, title, itemVersion, createdAt, state: stateOf(row) };
+  if (kind === "Story") {
+    return {
+      ...common,
+      kind,
+      outcome: statement,
+      parent: row.epicItemId === null ? { kind: "None" } : { kind: "Epic", epicItemId: row.epicItemId },
+      direction:
+        foremanId === null
+          ? { kind: "None" }
+          : {
+              kind: foremanActivityAt !== null && foremanActivityAt > now - SESSION_TTL_MS ? "Active" : "Inactive",
+              sessionId: foremanId,
+            },
+    };
+  }
+  const owner: components["schemas"]["Ownership"] =
+    row.owner === null
+      ? { kind: "Unowned" }
+      : {
+          kind: "Owned",
+          owner: row.owner.kind === "you" ? { kind: "You" } : { kind: "Session", sessionId: row.owner.id },
+        };
+  if (kind === "Task") {
+    if (row.parentItemId === null) throw new Error(`task ${itemId} has no parent`);
+    return { ...common, kind, definitionOfDone: statement, parentItemId: row.parentItemId, owner };
+  }
+  if (row.reviewAt === null) throw new Error(`epic ${itemId} has no review date`);
+  return { ...common, kind, endCondition: statement, reviewAt: isoOf(row.reviewAt), owner };
+};
+
+const ownsOrDirects = (item: ItemRow | undefined, party: ResolvedParty): boolean =>
+  item !== undefined &&
+  (item.kind === "Story"
+    ? party.partyKind === "session" && item.foremanId === party.partyId
+    : item.owner?.kind === party.partyKind && item.owner.id === party.partyId);
+
+const setTaskParent = (tx: TenantTx, key: ItemKey, parentItemId: string): void => {
+  tx.insert(workTaskParents)
+    .values({ ...key, parentItemId })
+    .onConflictDoUpdate({ target: [workTaskParents.userId, workTaskParents.itemId], set: { parentItemId } })
+    .run();
+};
+
+const setStoryParent = (tx: TenantTx, key: ItemKey, epicItemId: string | null): void => {
+  if (epicItemId === null) {
+    tx.delete(workStoryEpics).where(forItem(workStoryEpics, key)).run();
+    return;
+  }
+  tx.insert(workStoryEpics)
+    .values({ ...key, epicItemId })
+    .onConflictDoUpdate({ target: [workStoryEpics.userId, workStoryEpics.itemId], set: { epicItemId } })
+    .run();
+};
+
+type Actor = { party: ResolvedParty; asDriver: boolean; sessionLabel: string };
+type Edit = Pick<components["schemas"]["EditEntry"], "field" | "oldValue" | "newValue">;
+type Transition = Pick<components["schemas"]["TransitionEntry"], "from" | "to">;
+type TimelineWrite =
+  | { entry: "Edit"; detail: Edit }
+  | { entry: "Transition"; detail: Transition }
+  | { entry: "Assignment"; detail: { from: null; to: ItemAssignment } };
+
+const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, entries: TimelineWrite[]): void => {
+  const seq =
+    tx
+      .select({ seq: max(workTimeline.seq) })
+      .from(workTimeline)
+      .where(forItem(workTimeline, key))
+      .get()?.seq ?? 0;
+  tx.insert(workTimeline)
+    .values(
+      entries.map(({ entry, detail }, index) => ({
+        ...key,
+        seq: seq + index + 1,
+        entry,
+        kind: "",
+        text: "",
+        actorKind: actor.party.partyKind,
+        actorId: actor.party.partyId,
+        asDriver: actor.asDriver,
+        detail: JSON.stringify({ ...detail, sessionLabel: actor.sessionLabel }),
+        at,
+      })),
+    )
+    .run();
+};
+
+const writtenItem = (tx: TenantTx, key: ItemKey, now: number): ItemWrite => {
+  const row = readItem(tx, key);
+  if (row === undefined) throw new Error(`item ${key.itemId} vanished inside its write`);
+  return { ok: true, item: itemView(row, now) };
+};
+
+const newItemId = (): string => {
+  let id = "itm_";
+  for (const byte of crypto.getRandomValues(new Uint8Array(16))) id += byte.toString(16).padStart(2, "0");
+  return id;
+};
+
+const done = (item: ItemRow): boolean => item.state === "DoneMet" || item.state === "DoneDropped";
+
+const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: string) => {
+  const item = readItem(tx, key);
+  if (item === undefined) return { ok: false, status: 404, error: `no item ${key.itemId}` } as const;
+  if (done(item)) return { ok: false, status: 409, error: "item is done (S7)" } as const;
+  const party = resolveParty(tx, caller, sessionId);
+  const asDriver = !ownsOrDirects(item, party);
+  if (asDriver) {
+    const refused = checkDriver(tx, caller, sessionId);
+    if (refused !== null) return refused;
+  }
+  return { ok: true, item, actor: { party, asDriver, sessionLabel: sessionId ?? "" } } as const;
+};
+
+export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): ItemWrite =>
+  db.transaction((tx): ItemWrite => {
+    const { item, assignment, sessionId } = input;
+    const { kind } = item;
+    const { userId } = caller;
+    const statement = kind === "Task" ? item.definitionOfDone : kind === "Story" ? item.outcome : item.endCondition;
+    if (statement.trim() === "") return { ok: false, status: 400, error: "the item statement must not be empty (K10)" };
+
+    const parentId =
+      kind === "Task"
+        ? item.parentItemId
+        : kind === "Story" && item.parent.kind === "Epic"
+          ? item.parent.epicItemId
+          : null;
+    const parent = parentId === null ? undefined : readItem(tx, { userId, itemId: parentId });
+    if (kind === "Task" && parent?.kind !== "Story" && parent?.kind !== "Epic") {
+      return { ok: false, status: 400, error: "a task's parent must be a story or an epic (S1)" };
+    }
+    if (kind === "Story" && parentId !== null && parent?.kind !== "Epic") {
+      return { ok: false, status: 400, error: "a story's parent must be an epic or absent (S1)" };
+    }
+
+    const reviewAt = kind === "Epic" ? epochOf(item.reviewAt) : null;
+    if (reviewAt !== null && !(reviewAt > now)) {
+      return { ok: false, status: 400, error: "reviewAt must be in the future (K10)" };
+    }
+
+    const party = resolveParty(tx, caller, sessionId);
+    const parentAuthority = ownsOrDirects(parent, party);
+    if (party.partyKind === "session" && (kind === "Epic" || !parentAuthority)) {
+      const rule =
+        kind === "Epic"
+          ? "only You or a chat agent creates an epic"
+          : kind === "Story"
+            ? "a session creates a story only under an epic it owns"
+            : "a session creates a task only under an item it owns or directs";
+      return { ok: false, status: 403, error: rule };
+    }
+
+    const assignmentAsDriver = assignment !== undefined && !(kind === "Task" && parentAuthority);
+    if (assignment !== undefined && (assignment.kind === "Foreman") !== (kind === "Story")) {
+      return { ok: false, status: 400, error: "a story takes a foreman and a task or epic takes an owner (S2)" };
+    }
+    if (assignmentAsDriver) {
+      const refused = checkDriver(tx, caller, sessionId);
+      if (refused !== null) return refused;
+    }
+
+    const key = { userId, itemId: newItemId() };
+    tx.insert(workItems)
+      .values({
+        ...key,
+        kind,
+        title: item.title,
+        statement,
+        state: "Open",
+        reason: "",
+        itemVersion: 1,
+        lastMovementAt: now,
+        createdAt: now,
+      })
+      .run();
+    if (kind === "Task") setTaskParent(tx, key, item.parentItemId);
+    if (kind === "Story" && parentId !== null) setStoryParent(tx, key, parentId);
+    if (reviewAt !== null)
+      tx.insert(workEpicReviews)
+        .values({ ...key, reviewAt })
+        .run();
+
+    const actor = { party, asDriver: false, sessionLabel: sessionId ?? "" };
+    appendTimeline(tx, key, actor, now, [
+      { entry: "Edit", detail: { field: "title", oldValue: null, newValue: item.title } },
+    ]);
+    if (assignment !== undefined) {
+      if (assignment.kind === "Foreman") {
+        tx.insert(workForemen)
+          .values({ ...key, sessionId: assignment.sessionId })
+          .run();
+      } else {
+        const { owner } = assignment;
+        const assigned =
+          owner.kind === "You"
+            ? ({ partyKind: "you", partyId: "" } as const)
+            : ({ partyKind: "session", partyId: owner.sessionId } as const);
+        tx.insert(workOwners)
+          .values({ ...key, ...assigned })
+          .run();
+      }
+      appendTimeline(tx, key, { ...actor, asDriver: assignmentAsDriver }, now, [
+        { entry: "Assignment", detail: { from: null, to: assignment } },
+      ]);
+    }
+    return writtenItem(tx, key, now);
+  });
+
+export const patchItem = (db: TenantDb, caller: Caller, itemId: string, patch: ItemPatch, now: number): ItemWrite =>
+  db.transaction((tx): ItemWrite => {
+    const key = { userId: caller.userId, itemId };
+    const editable = editableItem(tx, caller, key, patch.sessionId);
+    if (!editable.ok) return editable;
+    const { item, actor } = editable;
+    if (patch.kind !== item.kind) return { ok: false, status: 400, error: `patch kind must be ${item.kind} (K10)` };
+    if (patch.itemVersion !== item.itemVersion) {
+      return { ok: false, status: 409, error: `stale itemVersion: current version is ${item.itemVersion} (K10)` };
+    }
+
+    const edits: TimelineWrite[] = [];
+    const edit = (field: string, oldValue: string | null, newValue: string | null): void => {
+      if (oldValue !== newValue) edits.push({ entry: "Edit", detail: { field, oldValue, newValue } });
+    };
+    const { kind } = patch;
+    const statement = kind === "Task" ? patch.definitionOfDone : kind === "Story" ? patch.outcome : patch.endCondition;
+    if (statement?.trim() === "")
+      return { ok: false, status: 400, error: "the item statement must not be empty (K10)" };
+    if (patch.title !== undefined) edit("title", item.title, patch.title);
+    if (statement !== undefined) {
+      edit(
+        kind === "Task" ? "definitionOfDone" : kind === "Story" ? "outcome" : "endCondition",
+        item.statement,
+        statement,
+      );
+    }
+
+    if (kind === "Task" && patch.parentItemId !== undefined) {
+      const parent = readItem(tx, { ...key, itemId: patch.parentItemId });
+      if (parent?.kind !== "Story" && parent?.kind !== "Epic") {
+        return { ok: false, status: 400, error: "a task's parent must be a story or an epic (S1)" };
+      }
+      edit("parentItemId", item.parentItemId, patch.parentItemId);
+      if (item.parentItemId !== patch.parentItemId) setTaskParent(tx, key, patch.parentItemId);
+    }
+    if (kind === "Story" && patch.parent !== undefined) {
+      const epicId = patch.parent.kind === "Epic" ? patch.parent.epicItemId : null;
+      if (epicId !== null && readItem(tx, { ...key, itemId: epicId })?.kind !== "Epic") {
+        return { ok: false, status: 400, error: "a story's parent must be an epic or absent (S1)" };
+      }
+      edit("parent", item.epicItemId, epicId);
+      if (item.epicItemId !== epicId) setStoryParent(tx, key, epicId);
+    }
+    if (kind === "Epic" && patch.reviewAt !== undefined) {
+      const reviewAt = epochOf(patch.reviewAt);
+      if (!(reviewAt > now)) return { ok: false, status: 400, error: "reviewAt must be in the future (K10)" };
+      edit("reviewAt", item.reviewAt === null ? null : isoOf(item.reviewAt), isoOf(reviewAt));
+      if (item.reviewAt !== reviewAt)
+        tx.update(workEpicReviews).set({ reviewAt }).where(forItem(workEpicReviews, key)).run();
+    }
+
+    if (edits.length === 0) return { ok: true, item: itemView(item, now) };
+    tx.update(workItems)
+      .set({ title: patch.title, statement, itemVersion: item.itemVersion + 1, lastMovementAt: now })
+      .where(forItem(workItems, key))
+      .run();
+    appendTimeline(tx, key, actor, now, edits);
+    return writtenItem(tx, key, now);
+  });
+
+const transitions: Partial<Record<ItemState["state"], readonly ItemTransition["to"][]>> = {
+  Open: ["Blocked", "DoneMet", "DoneDropped"],
+  Blocked: ["Open", "DoneDropped"],
+};
+
+export const transitionItem = (
+  db: TenantDb,
+  caller: Caller,
+  itemId: string,
+  transition: ItemTransition,
+  now: number,
+): ItemWrite =>
+  db.transaction((tx): ItemWrite => {
+    const key = { userId: caller.userId, itemId };
+    const editable = editableItem(tx, caller, key, transition.sessionId);
+    if (!editable.ok) return editable;
+    const { item, actor } = editable;
+    const { to } = transition;
+    if (!transitions[item.state]?.includes(to)) {
+      return { ok: false, status: 409, error: `cannot transition from ${item.state} to ${to} (K11)` };
+    }
+    const reason = "reason" in transition ? transition.reason : "";
+    if ("reason" in transition && reason.trim() === "") {
+      return { ok: false, status: 400, error: `a transition to ${to} requires a reason` };
+    }
+    tx.update(workItems)
+      .set({ state: to, reason, itemVersion: item.itemVersion + 1, lastMovementAt: now })
+      .where(forItem(workItems, key))
+      .run();
+    appendTimeline(tx, key, actor, now, [
+      { entry: "Transition", detail: { from: stateOf(item), to: stateOf({ state: to, reason }) } },
+    ]);
+    return writtenItem(tx, key, now);
+  });

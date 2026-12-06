@@ -1,9 +1,19 @@
+import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
 import {
   ArtifactCommentCreateSchema,
   ArtifactCommentStatusChangeSchema,
   ArtifactCommentStatusSchema,
   ArtifactReplyCreateSchema,
+  BlockSchema,
+  CreateItemRequestSchema,
+  DropSchema,
+  EpicPatchSchema,
+  MeetSchema,
+  StoryPatchSchema,
+  TaskCreateSchema,
+  TaskPatchSchema,
+  UnblockSchema,
 } from "../typespec/generated/schemas";
 import { EMAIL_ONLY, emailOf } from "./access";
 import {
@@ -384,6 +394,10 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
+import { createItem, type ItemWrite, patchItem, transitionItem } from "./work";
+
+const itemPatchSchema = z.discriminatedUnion("kind", [TaskPatchSchema, StoryPatchSchema, EpicPatchSchema]);
+const itemTransitionSchema = z.discriminatedUnion("to", [BlockSchema, UnblockSchema, MeetSchema, DropSchema]);
 
 // How a surface reads the address off a board post. The two differ only there.
 type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
@@ -571,6 +585,8 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
+  /^POST \/v2\/work\/items(\/[^/]+\/transitions)?$/,
+  /^PATCH \/v2\/work\/items\/[^/]+$/,
   /^PUT \/v2\/labels$/,
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
@@ -3148,6 +3164,41 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return json(sent, 201);
   };
 
+  const workItems = async (
+    request: Request,
+    db: TenantDb,
+    caller: Caller,
+    path: readonly string[],
+  ): Promise<Response> => {
+    const [rawItemId, subresource] = path;
+    const { method } = request;
+    const answer = (write: ItemWrite, status = 200): Response =>
+      write.ok ? json(write.item, status) : error(write.status, write.error);
+    if (rawItemId === undefined) {
+      if (method !== "POST") return error(405, "method not allowed");
+      const input = CreateItemRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(createItem(db, caller, input.data, deps.now()), 201);
+    }
+
+    if (path.length > 2 || (subresource !== undefined && subresource !== "transitions")) {
+      return error(404, "not found");
+    }
+    const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
+    if (!itemId.success) return error(400, "itemId must be an item id");
+    if (subresource === undefined && method === "PATCH") {
+      const input = itemPatchSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(patchItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    if (subresource === "transitions" && method === "POST") {
+      const input = itemTransitionSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answer(transitionItem(db, caller, itemId.data, input.data, deps.now()));
+    }
+    return error(405, "method not allowed");
+  };
+
   // The tenant half of the API, which is every collection below the device token. The Worker
   // weighed the shape of the address and proved the caller; nothing here reaches back for a
   // binding.
@@ -3163,6 +3214,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const db = env.DB;
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "inbox") return inbox(request, url, env, caller, rawName);
+    if (collection === "work" && rawName === "items") return workItems(request, db, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
