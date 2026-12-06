@@ -8,6 +8,7 @@ import { fieldClass } from "./ui/input";
 
 // The last message each box sent, for ↑ to bring back while the tab is open.
 const lastSent = new Map<string, string>();
+type Send = (body: string) => Promise<unknown>;
 
 // A message box the way a chat app has one: ⌘Enter sends, ":" offers emoji, and ↑ in an empty box
 // brings back the last message sent from it, to change and send again. Nothing recall sends can be
@@ -20,6 +21,7 @@ export const Composer = ({
   disabled = false,
   send,
   children,
+  actions,
   memory,
 }: {
   label: string;
@@ -27,20 +29,20 @@ export const Composer = ({
   limit: number;
   busy: boolean;
   disabled?: boolean;
-  send: (body: string) => Promise<unknown>;
+  send: Send;
   children?: ReactNode;
+  actions?: (ready: boolean, submit: (send?: Send) => void) => ReactNode;
   memory: string;
 }) => {
   const [body, setBody] = useState("");
   const lapsed = useSignedOut();
   const tooLong = new TextEncoder().encode(body).byteLength > limit;
   const ready = body.trim() !== "" && !tooLong && !busy && !disabled && !lapsed;
-  const submit = async (event?: FormEvent) => {
-    event?.preventDefault();
+  const submit = async (sendDraft = send) => {
     if (!ready) return;
     // A refused send keeps the typing in the box; the page says why it was refused.
     const sending = body;
-    const sent = await send(sending).then(
+    const sent = await sendDraft(sending).then(
       () => true,
       () => false,
     );
@@ -48,6 +50,10 @@ export const Composer = ({
     lastSent.set(memory, sending);
     // The reader may have typed on while it was in flight; only the text that was sent is cleared.
     setBody((now) => (now === sending ? "" : now));
+  };
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submit();
   };
   const key = (event: KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
@@ -64,7 +70,7 @@ export const Composer = ({
     }
   };
   return (
-    <form onSubmit={submit} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+    <form onSubmit={onSubmit} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       {children}
       <EmojiField
         multiline
@@ -83,11 +89,19 @@ export const Composer = ({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <span className="ml-auto hidden text-xs text-faint sm:inline">⌘Enter sends · ↑ brings back the last one</span>
-        <Button type="submit" disabled={!ready}>
-          <SendHorizonalIcon />
-          Send
-        </Button>
+        {actions ? (
+          actions(ready, submit)
+        ) : (
+          <>
+            <span className="ml-auto hidden text-xs text-faint sm:inline">
+              ⌘Enter sends · ↑ brings back the last one
+            </span>
+            <Button type="submit" disabled={!ready}>
+              <SendHorizonalIcon />
+              Send
+            </Button>
+          </>
+        )}
       </div>
     </form>
   );

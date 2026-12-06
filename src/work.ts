@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, inArray, max, ne, notExists, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, max, ne, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { components } from "../typespec/generated/paths";
 import { getArtifact } from "./artifact-store";
@@ -206,6 +206,21 @@ export type WorkWrite<T> =
   | (Refusal & { change: WorkChange });
 
 type ItemKey = { userId: string; itemId: string };
+
+// UNION gives the project's content set semantics even when a descendant is a direct member too.
+export const workContent = (userId: string, roots: SQL) => sql`
+  content(root_id, item_id) AS (
+    ${roots}
+    UNION
+    SELECT content.root_id, tasks.item_id
+    FROM content JOIN ${workTaskParents} AS tasks ON tasks.parent_item_id = content.item_id
+    WHERE tasks.user_id = ${userId}
+    UNION
+    SELECT content.root_id, stories.item_id
+    FROM content JOIN ${workStoryEpics} AS stories ON stories.epic_item_id = content.item_id
+    WHERE stories.user_id = ${userId}
+  )
+`;
 
 const forItem = (table: { userId: SQLiteColumn; itemId: SQLiteColumn }, key: ItemKey) =>
   and(eq(table.userId, key.userId), eq(table.itemId, key.itemId));
@@ -743,7 +758,7 @@ type ColumnEdit =
   | ({ kind: "reorder" } & components["schemas"]["ColumnOrder"])
   | ({ kind: "hide"; columnId: string } & components["schemas"]["ColumnVisibility"]);
 
-export const defaultColumns: readonly BoardColumn[] = [
+const defaultColumns: readonly BoardColumn[] = [
   { columnId: "todo", name: "To do", holds: "Open", hidden: false },
   { columnId: "planned", name: "Planned", holds: "Open", hidden: false },
   { columnId: "in-progress", name: "In progress", holds: "Open", hidden: false },
@@ -762,20 +777,20 @@ export const listBoardColumns = (db: TenantDb | TenantTx, userId: string): Board
   return { columns: columns.length ? columns : [...defaultColumns] };
 };
 
-const columnClass = (state: ItemState["state"]): BoardColumn["holds"] =>
-  state === "DoneMet" || state === "DoneDropped" ? "Done" : "Open";
-
-export const columnOf = (
-  columns: readonly BoardColumn[],
-  state: ItemState["state"],
-  placement: string | null | undefined,
-): BoardColumn => {
-  const holds = columnClass(state);
-  const column =
-    columns.find((column) => column.holds === holds && column.columnId === placement) ??
-    columns.find((column) => column.holds === holds && !column.hidden);
-  if (column === undefined) throw new Error(`no visible ${holds} column`);
-  return column;
+export const itemColumn = (userId: string, itemId: SQL, state: SQL, columns: readonly BoardColumn[]) => {
+  const holds = sql`CASE WHEN ${state} IN ('DoneMet', 'DoneDropped') THEN 'Done' ELSE 'Open' END`;
+  const open = columns.find((column) => column.holds === "Open" && !column.hidden);
+  const done = columns.find((column) => column.holds === "Done" && !column.hidden);
+  if (open === undefined || done === undefined) throw new Error("each column class needs a visible column");
+  return {
+    join: sql`
+      LEFT JOIN work_item_columns placement ON placement.user_id = ${userId} AND placement.item_id = ${itemId}
+      LEFT JOIN json_each(${JSON.stringify(columns)}) placed_column
+        ON placed_column.value ->> 'columnId' = placement.column_id AND placed_column.value ->> 'holds' = ${holds}
+    `,
+    id: sql`COALESCE(placed_column.value ->> 'columnId', CASE ${holds} WHEN 'Done' THEN ${done.columnId} ELSE ${open.columnId} END)`,
+    hidden: sql`placed_column.value ->> 'hidden' = 1`,
+  };
 };
 
 export const editBoardColumns = (
@@ -864,16 +879,17 @@ export const placeItem = (
       return refusal(409, "item is done (S7)");
     }
 
-    if (target.holds !== columnClass(item.state)) {
+    if (target.holds === "Done" && !done(item)) {
       const refused = applyTransition(tx, key, item, actor, { to: "DoneMet" }, now);
       if (refused) return refused;
     } else {
-      const placement = tx
-        .select({ columnId: workItemColumns.columnId })
-        .from(workItemColumns)
-        .where(forItem(workItemColumns, key))
-        .get();
-      const oldValue = columnOf(columns, item.state, placement?.columnId).columnId;
+      const column = itemColumn(key.userId, sql`items.item_id`, sql`items.state`, columns);
+      const { columnId: oldValue } = tx.get<{ columnId: string }>(sql`
+        SELECT ${column.id} AS columnId FROM work_items items
+        ${column.join}
+        WHERE items.user_id = ${key.userId} AND items.item_id = ${itemId}
+      `);
+      if (oldValue === columnId) return { ok: true, value: itemView(item, now), change: null };
       tx.update(workItems)
         .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
         .where(forItem(workItems, key))

@@ -3606,11 +3606,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (request.method === "GET") {
         const state = ProjectStateSchema.safeParse(url.searchParams.get("state") ?? "Open");
         if (!state.success) return error(400, "state must be Open or Archived");
-        const level = url.searchParams.get("level");
-        if (level !== null && !ItemLevelSchema.safeParse(level).success) {
+        const level = ItemLevelSchema.optional().safeParse(url.searchParams.get("level") ?? undefined);
+        if (!level.success) {
           return error(400, "level must be Epic, Story or Task");
         }
-        return json({ projects: listProjects(db, caller.userId, { state: state.data }) });
+        return json({ projects: listProjects(db, caller.userId, { state: state.data }, deps.now(), level.data) });
       }
       if (request.method !== "POST") return error(405, "method not allowed");
       const input = CreateProjectRequestSchema.safeParse(await readJson(request));
@@ -3630,7 +3630,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(
         env,
         caller,
-        editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, input.data.sessionId),
+        editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, deps.now(), input.data.sessionId),
       );
     }
     const body = await request.text();
@@ -3644,7 +3644,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return answerWork(
       env,
       caller,
-      editProjectItems(db, caller, projectId.data, { remove: itemId.data }, context.data.sessionId),
+      editProjectItems(db, caller, projectId.data, { remove: itemId.data }, deps.now(), context.data.sessionId),
     );
   };
 
