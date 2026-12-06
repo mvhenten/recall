@@ -29,10 +29,6 @@ import { api, settled } from "./api";
 // head of the file one fetch at a time on opening.
 const BLANK_STEPS = 4;
 
-// The slowest the box beats. Each beat that brings nothing doubles the wait up to this, and the
-// first that brings some puts it back to the quickest.
-const FOLLOW_SLOWEST_MS = 60_000;
-
 // A turn as the box holds it, under a key of its own: turns only ever land at either end, so one
 // counter running down for the walk back and up for the follow names each once.
 export interface HeldTurn {
@@ -200,21 +196,16 @@ export const useTranscript = (
     );
   }, [spans, loadEarlier, box]);
 
-  // Following a file still being written: one query, beating at a pace of its own. Only the
+  // Following a file still being written: one query, beating every TRANSCRIPT_FOLLOW_MS. Only the
   // session's own file keeps a mark cheap enough to beat against, a hidden tab does not beat, and a
-  // beat that fails is retried with the query's bounded backoff and then said once.
-  const pace = useRef(TRANSCRIPT_FOLLOW_MS);
+  // beat that fails stops the follow and is said once.
   const follow = useQuery<Beat>({
     queryKey: ["follow", sessionId, file],
     enabled: manifest.data !== undefined && running && file === MAIN_FILE,
-    retry: 2,
     // A beat's turns are appended once; a remount starts from its own manifest, never a cached beat.
     gcTime: 0,
-    refetchIntervalInBackground: false,
-    refetchInterval: (query) => {
-      if (query.state.status === "error" || query.state.data?.running === false) return false;
-      return pace.current;
-    },
+    refetchInterval: (query) =>
+      query.state.status === "error" || query.state.data?.running === false ? false : TRANSCRIPT_FOLLOW_MS,
     queryFn: async ({ signal }) => {
       const place = walk.current;
       const reach = await settled(
@@ -229,14 +220,6 @@ export const useTranscript = (
       place.at = window.through;
       place.bytes += window.bytes;
       place.loaded += window.bytes;
-      const listed = reach.spans.at(-1);
-      const behind = listed !== undefined && place.at < listed.from + listed.held;
-      // refetchInterval reads 0 as off, so a follow still behind beats again after one millisecond.
-      pace.current = behind
-        ? 1
-        : window.bytes > 0
-          ? TRANSCRIPT_FOLLOW_MS
-          : Math.min(pace.current * 2, FOLLOW_SLOWEST_MS);
       return { turns: readTurns(text, file), bytes: window.bytes, running: reach.running };
     },
   });

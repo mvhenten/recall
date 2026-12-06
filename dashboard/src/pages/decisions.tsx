@@ -318,7 +318,7 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
 };
 
 export const DecisionsPage = () => {
-  const queue = useQuery({ ...decisionQueue, refetchOnMount: false });
+  const queue = useQuery(decisionQueue);
   const count = queue.data?.entries.length;
   const waiting =
     count === PM_COUNT_LIMIT

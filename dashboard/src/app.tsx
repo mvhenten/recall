@@ -191,10 +191,11 @@ declare module "@tanstack/react-router" {
   }
 }
 
-// Nothing is read again on a timer or on focus: a page reads what it shows when it opens, and the
-// one live box, a session's transcript, follows its own file.
+// Nothing is read again on a timer, on focus or on reconnect, and a failed read is never retried: a
+// page reads what it shows when it opens, the work events name what changed, and the one live box, a
+// session's transcript, follows its own file.
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 0 } },
+  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false } },
 });
 
 export const App = () => (

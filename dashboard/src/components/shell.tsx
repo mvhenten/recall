@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useLocation, useMatches } from "@tanstack/react-router";
+import { Link, Outlet, useMatches } from "@tanstack/react-router";
 import {
   CheckIcon,
   KeyboardIcon,
@@ -217,7 +217,7 @@ export const Shell = () => {
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/me", { signal })),
   });
   const lapsed = useSignedOut();
-  const { disconnected, reconnect } = useWorkEvents(!lapsed);
+  useWorkEvents(!lapsed);
   const inbox = useQuery(inboxList("to-me"));
   const decisions = useQuery(decisionQueue);
   const decisionsCount = decisions.data?.entries.length;
@@ -244,19 +244,9 @@ export const Shell = () => {
       {driverLabel}
     </button>
   );
-  // The line on now is read again on every page opened, as every page used to draw it, and never on
-  // a timer: one query, read again when the address changes.
-  const { pathname } = useLocation();
   const pmPage = useMatches({
     select: (matches) => matches.some(({ routeId }) => PM_TABS.some(({ to }) => to === routeId)),
   });
-  const { refetch } = me;
-  const shown = useRef(pathname);
-  useEffect(() => {
-    if (shown.current === pathname) return;
-    shown.current = pathname;
-    void refetch();
-  }, [pathname, refetch]);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [switching, setSwitching] = useState(false);
   const [keys, setKeys] = useState(false);
@@ -339,14 +329,6 @@ export const Shell = () => {
               <ThemeMenu />
             </header>
             {lapsed && <SignedOutBanner />}
-            {disconnected && !lapsed && (
-              <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-2 text-sm">
-                <span role="status">Live updates disconnected</span>
-                <Button size="sm" variant="outline" onClick={reconnect}>
-                  Reconnect
-                </Button>
-              </div>
-            )}
             <main className={cn("px-4 pt-5 pb-24 md:px-10 md:pt-9", !pmPage && "mx-auto max-w-[1440px]")}>
               {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
             </main>

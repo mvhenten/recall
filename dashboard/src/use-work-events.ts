@@ -1,17 +1,19 @@
 import { type InvalidateQueryFilters, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { dashboardCsrf, type Schemas } from "./api";
+
+// How long a closed socket waits before it opens again: one fixed pause, so a Worker that restarts
+// or a dropped network comes back on its own without the tab hammering it.
+const RECONNECT_MS = 5_000;
 
 export const useWorkEvents = (enabled: boolean) => {
   const client = useQueryClient();
-  const [disconnected, setDisconnected] = useState(false);
 
   useEffect(() => {
-    if (!enabled || disconnected) return;
+    if (!enabled) return;
 
     let socket: WebSocket;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let attempts = 0;
     let lastSeq: number | undefined;
 
     const refresh = async (filters: InvalidateQueryFilters) => {
@@ -19,12 +21,11 @@ export const useWorkEvents = (enabled: boolean) => {
       await client.cancelQueries(filters);
       await client.invalidateQueries(filters);
     };
-    const refreshAll = () => refresh({ queryKey: ["pm"], refetchType: "all" });
+    const refreshAll = () => refresh({ queryKey: ["pm"] });
 
     const connect = () => {
       socket = new WebSocket("/dashboard/api/v2/work/events", `recall-csrf.${dashboardCsrf}`);
       socket.onopen = () => {
-        attempts = 0;
         lastSeq = undefined;
         void refreshAll();
       };
@@ -50,12 +51,7 @@ export const useWorkEvents = (enabled: boolean) => {
         });
       };
       socket.onclose = () => {
-        if (attempts === 10) {
-          setDisconnected(true);
-          return;
-        }
-        timer = setTimeout(connect, 500 * 2 ** attempts);
-        attempts += 1;
+        timer = setTimeout(connect, RECONNECT_MS);
       };
     };
 
@@ -67,10 +63,5 @@ export const useWorkEvents = (enabled: boolean) => {
       socket.onclose = null;
       socket.close();
     };
-  }, [client, disconnected, enabled]);
-
-  return {
-    disconnected,
-    reconnect: () => setDisconnected(false),
-  };
+  }, [client, enabled]);
 };

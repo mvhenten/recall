@@ -1,7 +1,7 @@
-import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useSearch } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PlusIcon } from "lucide-react";
-import { type CSSProperties, type DragEvent, type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, type DragEvent, type ReactNode, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem, Toggles } from "../components/parts";
@@ -116,7 +116,6 @@ export const WorkPage = () => {
   const chosenLevel = one(search.level);
   const level = chosenLevel === "Task" ? "Task" : chosenLevel === "Epic" && !byEpic ? "Epic" : "Story";
   const filter = one(search.filter);
-  const client = useQueryClient();
   const [sheet, setSheet] = useState<SheetAction>();
   const [expanded, setExpanded] = useState(() => new Set(localStorage.getItem(doneKey)?.split(",").filter(Boolean)));
   const collapsed = ({ holds, columnId }: WorkColumn) => holds === "Done" && !expanded.has(columnId);
@@ -148,27 +147,9 @@ export const WorkPage = () => {
   });
 
   const cardsById = new Map<string, WorkCardData>(byEpic ? epics.data?.map((card) => [card.item.itemId, card]) : []);
-  let nextStall = Infinity;
   for (const row of rows) {
-    for (const card of row.data ?? []) {
-      cardsById.set(card.item.itemId, card);
-      if (card.nextStall.kind === "At") nextStall = Math.min(nextStall, Date.parse(card.nextStall.at));
-    }
+    for (const card of row.data ?? []) cardsById.set(card.item.itemId, card);
   }
-  useEffect(() => {
-    if (!Number.isFinite(nextStall)) return;
-    let timer: number;
-    const schedule = () => {
-      // A review date can be beyond the browser's maximum timeout.
-      const delay = Math.min(2_147_483_647, Math.max(0, nextStall - Date.now()));
-      timer = window.setTimeout(() => {
-        if (Date.now() < nextStall) schedule();
-        else void client.invalidateQueries({ queryKey: boardKey });
-      }, delay);
-    };
-    schedule();
-    return () => window.clearTimeout(timer);
-  }, [client, nextStall]);
 
   const move = useMutation({
     mutationFn: ({ item, column }: { item: Schemas["Item"]; column: WorkColumn }) =>
