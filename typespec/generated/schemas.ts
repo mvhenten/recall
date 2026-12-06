@@ -1505,6 +1505,7 @@ export const WaitingStallSchema = z.strictObject({
   reason: z.literal("WaitingOnQuestion"),
   since: z.string().datetime({ offset: true }),
   questionId: z.int().min(1).max(9007199254740991),
+  toYou: z.boolean(),
 });
 
 export const NoMovementStallSchema = z.strictObject({
@@ -1512,14 +1513,9 @@ export const NoMovementStallSchema = z.strictObject({
   since: z.string().datetime({ offset: true }),
 });
 
-export const NoNextStallSchema = z.strictObject({
-  kind: z.literal("None"),
-});
-
-export const StallAtSchema = z.strictObject({
-  kind: z.literal("At"),
+export const UpcomingStallSchema = z.strictObject({
   at: z.string().datetime({ offset: true }),
-  reason: z.union([z.literal("WaitingOnQuestion"), z.literal("NoMovement")]),
+  stall: z.union([WaitingStallSchema, NoMovementStallSchema]),
 });
 
 export const DirectMembershipSchema = z.strictObject({
@@ -1566,7 +1562,7 @@ export const ItemCardSchema = z.strictObject({
   item: z.union([TaskItemSchema, StoryItemSchema, EpicItemSchema]),
   rollup: RollupSchema,
   stall: z.discriminatedUnion("reason", [NotStalledSchema, WaitingStallSchema, NoMovementStallSchema]),
-  nextStall: z.union([NoNextStallSchema, StallAtSchema]),
+  upcoming: z.array(UpcomingStallSchema).max(2),
   needsAssignment: z.boolean(),
   openQuestions: z.int(),
   question: z.union([ItemQuestionPreviewSchema, z.null()]),
@@ -1694,7 +1690,7 @@ export const ItemDetailSchema = z.strictObject({
   item: z.union([TaskItemSchema, StoryItemSchema, EpicItemSchema]),
   rollup: RollupSchema,
   stall: z.discriminatedUnion("reason", [NotStalledSchema, WaitingStallSchema, NoMovementStallSchema]),
-  nextStall: z.union([NoNextStallSchema, StallAtSchema]),
+  upcoming: z.array(UpcomingStallSchema).max(2),
   needsAssignment: z.boolean(),
   openQuestions: z.int(),
   question: z.union([ItemQuestionPreviewSchema, z.null()]),

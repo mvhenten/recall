@@ -2499,6 +2499,7 @@ model WaitingStall {
   reason: "WaitingOnQuestion";
   since: offsetDateTime;
   questionId: InboxId;
+  toYou: boolean;
 }
 
 @extension("additionalProperties", false)
@@ -2517,21 +2518,9 @@ union Stall {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model NoNextStall {
-  kind: "None";
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model StallAt {
-  kind: "At";
+model UpcomingStall {
   at: offsetDateTime;
-  reason: "WaitingOnQuestion" | "NoMovement";
-}
-
-union NextStall {
-  None: NoNextStall,
-  At: StallAt,
+  stall: WaitingStall | NoMovementStall;
 }
 
 @pattern("^prj_[0-9a-f]{32}$")
@@ -2594,7 +2583,9 @@ model ItemCard {
   item: Item;
   rollup: Rollup;
   stall: Stall;
-  nextStall: NextStall;
+  @doc("Future stall thresholds that outrank the current stall, in priority order.")
+  @maxItems(2)
+  upcoming: UpcomingStall[];
   needsAssignment: boolean;
   openQuestions: int32;
   @doc("The first non-empty line of the oldest open question addressed to You on this item.")
