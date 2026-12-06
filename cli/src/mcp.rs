@@ -805,38 +805,6 @@ impl Recall {
     }
 
     #[tool(
-        name = "recall_work_column_create",
-        description = "Add a board column. Only the Driver can edit columns."
-    )]
-    async fn work_column_create(&self, Parameters(params): Parameters<api::ColumnCreate>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.create_board_column(&params)?)).await
-    }
-
-    #[tool(
-        name = "recall_work_column_rename",
-        description = "Rename a board column. Only the Driver can edit columns."
-    )]
-    async fn work_column_rename(&self, Parameters(params): Parameters<api::ColumnRename>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.rename_board_column(&params)?)).await
-    }
-
-    #[tool(
-        name = "recall_work_columns_reorder",
-        description = "Reorder the board's columns. Only the Driver can edit columns."
-    )]
-    async fn work_columns_reorder(&self, Parameters(params): Parameters<api::ColumnOrder>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.reorder_board_columns(&params)?)).await
-    }
-
-    #[tool(
-        name = "recall_work_column_hide",
-        description = "Hide or show a board column. Only the Driver can edit columns."
-    )]
-    async fn work_column_hide(&self, Parameters(params): Parameters<api::ColumnVisibility>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.hide_board_column(&params)?)).await
-    }
-
-    #[tool(
         name = "recall_work_place",
         description = "Move a card to a column as its owner, foreman, or the Driver. Column edits are the Driver's."
     )]
@@ -1339,11 +1307,7 @@ mod tests {
                 "recall_search",
                 "recall_unpublish",
                 "recall_versions",
-                "recall_work_column_create",
-                "recall_work_column_hide",
-                "recall_work_column_rename",
                 "recall_work_columns",
-                "recall_work_columns_reorder",
                 "recall_work_place"
             ]
         );
