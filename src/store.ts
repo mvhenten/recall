@@ -299,7 +299,7 @@ export const deleteMemory = async (db: TenantDb, userId: string, memoryId: strin
 // on it. The value is a string where the order is a name, which is why it is not a number alone.
 export type Cursor = [number | string, string];
 
-const encodeCursor = (at: number | string, id: string): string => btoa(JSON.stringify([at, id]));
+export const encodeCursor = (at: number | string, id: string): string => btoa(JSON.stringify([at, id]));
 
 const readCursorJson = (cursor: string): unknown => {
   try {

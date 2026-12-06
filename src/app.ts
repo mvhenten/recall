@@ -1,3 +1,4 @@
+import { inArray } from "drizzle-orm";
 import { z } from "zod";
 import openapi from "../typespec/generated/openapi.json";
 import type { components } from "../typespec/generated/paths";
@@ -23,6 +24,7 @@ import {
   TaskCreateSchema,
   TaskPatchSchema,
   TimelineEntryKindSchema,
+  TimelinePageSchema,
   UnblockSchema,
   WorkWriteContextSchema,
 } from "../typespec/generated/schemas";
@@ -210,6 +212,7 @@ import {
   recordsFault,
   recordsReach,
 } from "./records";
+import { oauthClients } from "./schema/account";
 import {
   ARTIFACT_PREFIX,
   EDITOR_SEGMENT,
@@ -3252,12 +3255,39 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     write: WorkWrite<T>,
     status = 200,
+    view: (value: T) => unknown = (value) => value,
   ): Promise<Response> => {
     // A refused action can still revoke a connector grant when it names a session.
-    if (write.change) {
+    if (write.change !== null) {
       await mailboxFor(env, caller.userId).publishWorkChanged(write.change);
     }
-    return write.ok ? json(write.value, status) : error(write.status, write.error);
+    return write.ok ? json(await view(write.value), status) : error(write.status, write.error);
+  };
+
+  const workAuthors = async (account: AccountDb, clientIds: string[]) => {
+    const clients =
+      clientIds.length === 0
+        ? []
+        : await account
+            .select({ id: oauthClients.clientId, name: oauthClients.clientName })
+            .from(oauthClients)
+            .where(inArray(oauthClients.clientId, [...new Set(clientIds)]));
+    const names = new Map(clients.map(({ id, name }) => [id, name]));
+    return (kind: string, id: string): components["schemas"]["Party"] => {
+      switch (kind) {
+        case "you":
+          return { kind: "You" };
+        case "session":
+          return { kind: "Session", sessionId: id };
+        case "chat_agent": {
+          const clientName = names.get(id);
+          if (clientName === undefined) throw new Error(`no OAuth client ${id} for timeline author`);
+          return { kind: "ChatAgent", clientId: id, clientName };
+        }
+        default:
+          throw new Error(`unknown timeline actor ${kind}`);
+      }
+    };
   };
 
   const workItems = async (
@@ -3298,35 +3328,49 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (subresource === "notes" && method === "POST") {
       const input = NoteCreateSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answerWork(env, caller, await appendNote(db, env.ACCOUNT, caller, itemId.data, input.data, deps.now()));
+      const write = appendNote(db, caller, itemId.data, input.data, deps.now());
+      return answerWork(env, caller, write, 200, async ({ author: { partyKind, partyId }, ...note }) => {
+        const authorOf = await workAuthors(env.ACCOUNT, partyKind === "chat_agent" ? [partyId] : []);
+        return { ...note, author: authorOf(partyKind, partyId) };
+      });
     }
     if (subresource === "timeline" && method === "GET") {
       const entry = TimelineEntryKindSchema.optional().safeParse(url.searchParams.get("entry") ?? undefined);
       const kind = NoteKindSchema.optional().safeParse(url.searchParams.get("kind") ?? undefined);
       if (!entry.success) return error(400, firstIssue(entry.error.issues));
       if (!kind.success) return error(400, firstIssue(kind.error.issues));
-      const cursor = url.searchParams.get("cursor") ?? "";
-      let before: number | undefined;
-      if (cursor !== "") {
-        const key = cursor.length <= 2048 ? decodeCursor(cursor, "desc") : null;
-        if (
-          key === null ||
-          typeof key[0] !== "number" ||
-          !Number.isSafeInteger(key[0]) ||
-          key[0] < 1 ||
-          key[1] !== itemId.data ||
-          btoa(JSON.stringify(key)) !== cursor
-        ) {
-          return error(400, "cursor is malformed; pass the nextCursor of a previous page");
-        }
-        before = key[0];
-      }
-      const page = await listTimeline(db, env.ACCOUNT, caller.userId, itemId.data, {
-        entry: entry.data,
-        kind: kind.data,
-        before,
-      });
-      return page === undefined ? error(404, `no item ${itemId.data}`) : json(page);
+      const cursor = url.searchParams.get("cursor");
+      const key = decodeCursor(cursor ?? "", "desc");
+      if (key === null || (cursor && key[1] !== itemId.data))
+        return error(400, "cursor is malformed; pass the nextCursor of a previous page");
+      const page = listTimeline(
+        db,
+        caller.userId,
+        itemId.data,
+        {
+          entry: entry.data,
+          kind: kind.data,
+        },
+        key,
+      );
+      if (page === undefined) return error(404, `no item ${itemId.data}`);
+      const authorOf = await workAuthors(
+        env.ACCOUNT,
+        page.entries.filter(({ actorKind }) => actorKind === "chat_agent").map(({ actorId }) => actorId),
+      );
+      const schema = TimelinePageSchema.shape.entries.element;
+      const entries = page.entries.map(
+        ({ itemId, entry, kind, text, seq, at, asDriver, actorKind, actorId, detail }) => {
+          if (entry === "Note") {
+            const author = authorOf(actorKind, actorId);
+            return schema.parse({ entry, note: { itemId, seq, kind, text, author, asDriver, createdAt: at } });
+          }
+          const { sessionLabel: _label, ...fields } = JSON.parse(detail) as Record<string, unknown>;
+          if (entry === "Bind") return schema.parse({ ...fields, entry, seq, at });
+          return schema.parse({ ...fields, entry, seq, at, actor: authorOf(actorKind, actorId) });
+        },
+      );
+      return json({ entries, nextCursor: page.nextCursor });
     }
     if (subresource === "brief" && method === "GET") {
       const brief = buildBrief(db, caller.userId, itemId.data, deps.now());
