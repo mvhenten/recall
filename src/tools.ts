@@ -221,6 +221,16 @@ const INBOX_TOOLS: ToolDefinition[] = [
     ),
   },
   {
+    name: "recall_inbox_withdraw",
+    description: "Withdraw an unanswered question as its sender. A repeat succeeds.",
+    inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
+  },
+  {
+    name: "recall_inbox_thread_read",
+    description: "Mark a thread read for yourself. Only its sender or target can record a read receipt.",
+    inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
+  },
+  {
     name: "recall_inbox_unread",
     description:
       "Read this user's retained unread messages in ascending id order. Returns {messages,nextCursor}, bounded to 96 KiB. Reading and advancing the cursor do not acknowledge messages. Shared across chats; reads do not claim work.",
@@ -380,6 +390,53 @@ const REVIEW_TOOLS: ToolDefinition[] = [
 
 export const TOOLS: ToolDefinition[] = [
   ...INBOX_TOOLS,
+  {
+    name: "recall_work_decisions",
+    description: "Read the Driver's decision queue and its past seven days of decisions. Every party can read it.",
+    inputSchema: schema({}),
+  },
+  {
+    name: "recall_work_seat",
+    description: "Read who holds the Driver seat. Every party can read it.",
+    inputSchema: schema({}),
+  },
+  {
+    name: "recall_work_seat_grants",
+    description: "List eligible sign-ins for the Driver seat. Only the current Driver can call this tool.",
+    inputSchema: schema({}),
+  },
+  {
+    name: "recall_work_decide",
+    description: "Answer a question addressed to the Driver seat and record the decision. Only the Driver can decide.",
+    inputSchema: schema(
+      {
+        id: inboxCursor("The question id.", 1),
+        text: { ...text("The decision text, at most 4,096 UTF-8 bytes."), minLength: 1, maxLength: 4096 },
+        session_id: text("Your session ID. Omit it for Driver actions."),
+      },
+      ["id", "text"],
+    ),
+  },
+  {
+    name: "recall_work_seat_transfer",
+    description:
+      "Transfer the Driver seat to You or a granted connector sign-in. Only the current Driver can call this tool.",
+    inputSchema: schema(
+      {
+        to: {
+          oneOf: [
+            schema({ kind: { const: "You" } }, ["kind"]),
+            schema({ kind: { const: "ChatAgent" }, signInId: text("The target grant's sign-in id.") }, [
+              "kind",
+              "signInId",
+            ]),
+          ],
+        },
+        session_id: text("Your session ID. Omit it for Driver actions."),
+      },
+      ["to"],
+    ),
+  },
   {
     name: "recall_publish",
     description:

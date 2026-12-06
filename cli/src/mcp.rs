@@ -829,6 +829,50 @@ impl Recall {
     }
 
     #[tool(
+        name = "recall_inbox_withdraw",
+        description = "Withdraw an unanswered question as its sender. A repeat succeeds."
+    )]
+    async fn inbox_withdraw(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.inbox_withdraw(params.id, params.session_id)?)).await
+    }
+
+    #[tool(
+        name = "recall_inbox_thread_read",
+        description = "Mark a thread read for yourself. Only its sender or target can record a read receipt."
+    )]
+    async fn inbox_thread_read(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
+        blocking(move || {
+            client()?.inbox_thread_read(&params)?;
+            Ok(r#"{"done":true}"#.to_owned())
+        })
+        .await
+    }
+
+    #[tool(
+        name = "recall_work_decisions",
+        description = "Read the Driver's decision queue and its past seven days of decisions. Every party can read it."
+    )]
+    async fn work_decisions(&self) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_decisions()?)).await
+    }
+
+    #[tool(
+        name = "recall_work_seat",
+        description = "Read who holds the Driver seat. Every party can read it."
+    )]
+    async fn work_seat(&self) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_seat()?)).await
+    }
+
+    #[tool(
+        name = "recall_work_seat_grants",
+        description = "List Driver seat grants. The route permits only the current Driver or the dashboard."
+    )]
+    async fn work_seat_grants(&self) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_seat_grants()?)).await
+    }
+
+    #[tool(
         name = "recall_send",
         description = "Message one Claude Code session running on another host signed in as this user, named by the handle recall sessions prints, or every session on a host named by its label or as recall devices shows it. The message arrives as a user turn there. This is the only route to a session on another machine: Claude Code's own SendMessage and ListAgents see only sessions on this one, so answering a message from another host through them reaches a local session instead. A message is a ping that is relevant now, not a board a session reads when it starts: it is published to the hosts listening the moment it is sent and expires unread where none are, so nothing is kept for a session that starts later. Use recall_order instead where you need to know which session took the work."
     )]
@@ -1316,8 +1360,10 @@ mod tests {
                 "recall_inbox_mark_read",
                 "recall_inbox_post",
                 "recall_inbox_thread",
+                "recall_inbox_thread_read",
                 "recall_inbox_threads",
                 "recall_inbox_unread",
+                "recall_inbox_withdraw",
                 "recall_list",
                 "recall_publish",
                 "recall_read",
@@ -1325,7 +1371,10 @@ mod tests {
                 "recall_save",
                 "recall_search",
                 "recall_unpublish",
-                "recall_versions"
+                "recall_versions",
+                "recall_work_decisions",
+                "recall_work_seat",
+                "recall_work_seat_grants"
             ]
         );
     }
