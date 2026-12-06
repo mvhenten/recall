@@ -995,6 +995,927 @@
           }
         ]
       }
+    },
+    "/v2/work/items": {
+      "get": {
+        "operationId": "listItems",
+        "description": "List item cards. With kind set, parent matches every descendant of that kind.",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ItemLevel"
+            },
+            "explode": false
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          },
+          {
+            "name": "parent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "explode": false
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["Open", "Blocked", "DoneMet", "DoneDropped"]
+            },
+            "explode": false
+          },
+          {
+            "name": "stalled",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "explode": false
+          },
+          {
+            "name": "questions",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "explode": false
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            },
+            "explode": false
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createItem",
+        "description": "Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused.",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "The request has succeeded and a new resource has been created as a result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateItemRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/items/{itemId}": {
+      "get": {
+        "operationId": "getItem",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "patchItem",
+        "description": "Edit an item. Omitted fields keep their values. A mismatched kind is refused. A stale version or a Done item conflicts.",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemPatch"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/items/{itemId}/assignment": {
+      "put": {
+        "operationId": "assignItem",
+        "description": "Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7).",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignItemRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/items/{itemId}/transitions": {
+      "post": {
+        "operationId": "transitionItem",
+        "description": "Change an item's state. An invalid transition conflicts and names the current state. A Done item cannot transition (S7).",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemTransition"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/projects": {
+      "get": {
+        "operationId": "listProjects",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectState",
+              "default": "Open"
+            },
+            "explode": false
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ItemLevel"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createProject",
+        "description": "Create a project with a date range. An end before the start is refused.",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "The request has succeeded and a new resource has been created as a result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProjectRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/projects/{projectId}/archive": {
+      "post": {
+        "operationId": "archiveProject",
+        "description": "Archive a project. An already archived project is returned unchanged.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/projects/{projectId}/items": {
+      "post": {
+        "operationId": "addProjectItems",
+        "description": "Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectLane"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddProjectItemsRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/projects/{projectId}/items/{itemId}": {
+      "delete": {
+        "operationId": "removeProjectItem",
+        "description": "Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ItemId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectLane"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1031,6 +1952,23 @@
       }
     },
     "schemas": {
+      "AddProjectItemsRequest": {
+        "type": "object",
+        "required": ["itemIds"],
+        "properties": {
+          "itemIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemId"
+            },
+            "maxItems": 100
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "AnswerPosted": {
         "type": "object",
         "required": ["type", "timestamp", "data"],
@@ -1386,6 +2324,42 @@
         },
         "additionalProperties": false
       },
+      "ArtifactState": {
+        "type": "object",
+        "required": ["kind", "version", "openComments"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Artifact"]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "openComments": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ArtifactTarget": {
+        "type": "object",
+        "required": ["target", "uri", "name"],
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": ["Artifact"]
+          },
+          "uri": {
+            "$ref": "#/components/schemas/InboxLink"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ArtifactType": {
         "type": "string",
         "enum": ["site", "document", "audio"]
@@ -1459,6 +2433,176 @@
         },
         "additionalProperties": false
       },
+      "AssignForeman": {
+        "type": "object",
+        "required": ["kind", "sessionId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Foreman"]
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AssignItemRequest": {
+        "type": "object",
+        "required": ["assignment"],
+        "properties": {
+          "assignment": {
+            "$ref": "#/components/schemas/ItemAssignment"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AssignOwner": {
+        "type": "object",
+        "required": ["kind", "owner"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Owner"]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/YouParty"
+              },
+              {
+                "$ref": "#/components/schemas/SessionParty"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Block": {
+        "type": "object",
+        "required": ["to", "reason"],
+        "properties": {
+          "to": {
+            "type": "string",
+            "enum": ["Blocked"]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ItemReason"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BlockedState": {
+        "type": "object",
+        "required": ["state", "reason"],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["Blocked"]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ItemReason"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BoundSession": {
+        "type": "object",
+        "required": ["sessionId", "label", "host", "live", "boundAt"],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/components/schemas/SessionText"
+          },
+          "host": {
+            "$ref": "#/components/schemas/SessionText"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "boundAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChatAgentParty": {
+        "type": "object",
+        "required": ["kind", "clientId", "clientName"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["ChatAgent"]
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ColumnId": {
+        "type": "string",
+        "pattern": "^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$"
+      },
+      "CreateItemRequest": {
+        "type": "object",
+        "required": ["item"],
+        "properties": {
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskCreate"
+              },
+              {
+                "$ref": "#/components/schemas/StoryCreate"
+              },
+              {
+                "$ref": "#/components/schemas/EpicCreate"
+              }
+            ]
+          },
+          "assignment": {
+            "$ref": "#/components/schemas/ItemAssignment"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateProjectRequest": {
+        "type": "object",
+        "required": ["name", "startsAt", "endsAt"],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/SessionText"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "Device": {
         "type": "object",
         "required": ["deviceId", "name", "host", "hostLabel", "createdAt", "lastUsedAt", "current"],
@@ -1491,9 +2635,277 @@
           }
         }
       },
+      "DirectMembership": {
+        "type": "object",
+        "required": ["kind", "projectId", "name", "state"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Direct"]
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/ProjectId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/SessionText"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ProjectState"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Direction": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ForemanActive"
+          },
+          {
+            "$ref": "#/components/schemas/ForemanInactive"
+          },
+          {
+            "$ref": "#/components/schemas/NoForeman"
+          }
+        ]
+      },
+      "DocTarget": {
+        "type": "object",
+        "required": ["target", "uri"],
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": ["Doc"]
+          },
+          "uri": {
+            "$ref": "#/components/schemas/InboxLink"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DoneDroppedState": {
+        "type": "object",
+        "required": ["state", "reason"],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["DoneDropped"]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ItemReason"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DoneMetState": {
+        "type": "object",
+        "required": ["state"],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["DoneMet"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DriverSeatParty": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["DriverSeat"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Drop": {
+        "type": "object",
+        "required": ["to", "reason"],
+        "properties": {
+          "to": {
+            "type": "string",
+            "enum": ["DoneDropped"]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ItemReason"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EpicCreate": {
+        "type": "object",
+        "required": ["kind", "title", "endCondition", "reviewAt"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Epic"]
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          },
+          "endCondition": {
+            "$ref": "#/components/schemas/ItemStatement"
+          },
+          "reviewAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EpicItem": {
+        "type": "object",
+        "required": [
+          "kind",
+          "title",
+          "endCondition",
+          "reviewAt",
+          "itemId",
+          "owner",
+          "state",
+          "itemVersion",
+          "createdAt"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Epic"]
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          },
+          "endCondition": {
+            "$ref": "#/components/schemas/ItemStatement"
+          },
+          "reviewAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/Ownership"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "itemVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EpicPatch": {
+        "type": "object",
+        "required": ["kind", "itemVersion"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Epic"]
+          },
+          "itemVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          },
+          "endCondition": {
+            "$ref": "#/components/schemas/ItemStatement"
+          },
+          "reviewAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FileState": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["File"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "FileTarget": {
+        "type": "object",
+        "required": ["target", "uri"],
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": ["File"]
+          },
+          "uri": {
+            "$ref": "#/components/schemas/InboxLink"
+          }
+        },
+        "additionalProperties": false
+      },
       "FocusText": {
         "type": "string",
         "maxLength": 200
+      },
+      "ForemanActive": {
+        "type": "object",
+        "required": ["kind", "sessionId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Active"]
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ForemanInactive": {
+        "type": "object",
+        "required": ["kind", "sessionId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Inactive"]
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImplementsRollup": {
+        "type": "object",
+        "required": ["implemented", "total", "readyToClose"],
+        "properties": {
+          "implemented": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "readyToClose": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "InboxBody": {
         "type": "string",
@@ -1847,6 +3259,29 @@
         },
         "additionalProperties": false
       },
+      "InheritedMembership": {
+        "type": "object",
+        "required": ["kind", "projectId", "name", "state", "ancestorItemId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Inherited"]
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/ProjectId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/SessionText"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ProjectState"
+          },
+          "ancestorItemId": {
+            "$ref": "#/components/schemas/ItemId"
+          }
+        },
+        "additionalProperties": false
+      },
       "InjectMemories": {
         "type": "object",
         "required": ["query", "preferScope", "limit", "minScore"],
@@ -1909,6 +3344,372 @@
         },
         "description": "One memory worth putting in front of a prompt, without its body: enough to decide whether to read it."
       },
+      "IssueState": {
+        "type": "object",
+        "required": ["kind", "state", "readAt"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Issue"]
+          },
+          "state": {
+            "type": "string",
+            "enum": ["Open", "Completed", "NotPlanned"]
+          },
+          "readAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "IssueTarget": {
+        "type": "object",
+        "required": ["target", "uri", "repository", "number"],
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": ["Issue"]
+          },
+          "uri": {
+            "$ref": "#/components/schemas/InboxLink"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Item": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TaskItem"
+          },
+          {
+            "$ref": "#/components/schemas/StoryItem"
+          },
+          {
+            "$ref": "#/components/schemas/EpicItem"
+          }
+        ]
+      },
+      "ItemAssignment": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AssignOwner"
+          },
+          {
+            "$ref": "#/components/schemas/AssignForeman"
+          }
+        ]
+      },
+      "ItemCard": {
+        "type": "object",
+        "required": [
+          "item",
+          "rollup",
+          "stall",
+          "nextStall",
+          "needsAssignment",
+          "openQuestions",
+          "stalledDescendants",
+          "lastMovementAt",
+          "references",
+          "column",
+          "memberships"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "rollup": {
+            "$ref": "#/components/schemas/Rollup"
+          },
+          "stall": {
+            "$ref": "#/components/schemas/Stall"
+          },
+          "nextStall": {
+            "$ref": "#/components/schemas/NextStall"
+          },
+          "needsAssignment": {
+            "type": "boolean"
+          },
+          "openQuestions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stalledDescendants": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastMovementAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "references": {
+            "$ref": "#/components/schemas/ReferenceRollup"
+          },
+          "column": {
+            "$ref": "#/components/schemas/ColumnId"
+          },
+          "memberships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectMembership"
+            }
+          }
+        },
+        "description": "An item as a card shows it. Every field but item is derived on read (S13).",
+        "additionalProperties": false
+      },
+      "ItemDetail": {
+        "type": "object",
+        "required": [
+          "item",
+          "rollup",
+          "stall",
+          "nextStall",
+          "needsAssignment",
+          "openQuestions",
+          "stalledDescendants",
+          "lastMovementAt",
+          "references",
+          "column",
+          "memberships",
+          "ancestors",
+          "links",
+          "waitingOn",
+          "sessions"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "rollup": {
+            "$ref": "#/components/schemas/Rollup"
+          },
+          "stall": {
+            "$ref": "#/components/schemas/Stall"
+          },
+          "nextStall": {
+            "$ref": "#/components/schemas/NextStall"
+          },
+          "needsAssignment": {
+            "type": "boolean"
+          },
+          "openQuestions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stalledDescendants": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastMovementAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "references": {
+            "$ref": "#/components/schemas/ReferenceRollup"
+          },
+          "column": {
+            "$ref": "#/components/schemas/ColumnId"
+          },
+          "memberships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectMembership"
+            }
+          },
+          "ancestors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRef"
+            },
+            "description": "Nearest ancestor first."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferenceView"
+            }
+          },
+          "waitingOn": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRef"
+            }
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoundSession"
+            },
+            "maxItems": 20,
+            "description": "Newest bind first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemId": {
+        "type": "string",
+        "pattern": "^itm_[0-9a-f]{32}$"
+      },
+      "ItemLevel": {
+        "type": "string",
+        "enum": ["Epic", "Story", "Task"]
+      },
+      "ItemOwnerTarget": {
+        "type": "object",
+        "required": ["kind", "itemId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["ItemOwner"]
+          },
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemPage": {
+        "type": "object",
+        "required": ["items", "nextCursor"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemCard"
+            }
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemPatch": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TaskPatch"
+          },
+          {
+            "$ref": "#/components/schemas/StoryPatch"
+          },
+          {
+            "$ref": "#/components/schemas/EpicPatch"
+          }
+        ]
+      },
+      "ItemReason": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      },
+      "ItemRef": {
+        "type": "object",
+        "required": ["itemId", "kind", "title"],
+        "properties": {
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemLevel"
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemState": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/OpenState"
+          },
+          {
+            "$ref": "#/components/schemas/BlockedState"
+          },
+          {
+            "$ref": "#/components/schemas/DoneMetState"
+          },
+          {
+            "$ref": "#/components/schemas/DoneDroppedState"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "state",
+          "mapping": {
+            "Open": "#/components/schemas/OpenState",
+            "Blocked": "#/components/schemas/BlockedState",
+            "DoneMet": "#/components/schemas/DoneMetState",
+            "DoneDropped": "#/components/schemas/DoneDroppedState"
+          }
+        }
+      },
+      "ItemStatement": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "ItemTarget": {
+        "type": "object",
+        "required": ["target", "uri", "itemId"],
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": ["Item"]
+          },
+          "uri": {
+            "$ref": "#/components/schemas/InboxLink"
+          },
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemTargetState": {
+        "type": "object",
+        "required": ["kind", "state"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Item"]
+          },
+          "state": {
+            "$ref": "#/components/schemas/ItemState"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ItemTitle": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "ItemTransition": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Block"
+          },
+          {
+            "$ref": "#/components/schemas/Unblock"
+          },
+          {
+            "$ref": "#/components/schemas/Meet"
+          },
+          {
+            "$ref": "#/components/schemas/Drop"
+          }
+        ]
+      },
       "ListMemories": {
         "type": "object",
         "required": ["tags", "type", "since", "limit", "cursor"],
@@ -1940,6 +3741,20 @@
             "type": "string"
           }
         }
+      },
+      "Meet": {
+        "type": "object",
+        "required": ["to"],
+        "properties": {
+          "to": {
+            "type": "string",
+            "enum": ["DoneMet"]
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "Memory": {
         "type": "object",
@@ -2117,6 +3932,143 @@
         },
         "description": "One model's reading. `cost` is null where the price table names no such model."
       },
+      "NextStall": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NoNextStall"
+          },
+          {
+            "$ref": "#/components/schemas/StallAt"
+          }
+        ]
+      },
+      "NoForeman": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["None"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "NoMovementStall": {
+        "type": "object",
+        "required": ["reason", "since"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": ["NoMovement"]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NoNextStall": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["None"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotStalled": {
+        "type": "object",
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": ["None"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "OpenState": {
+        "type": "object",
+        "required": ["state"],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["Open"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Owned": {
+        "type": "object",
+        "required": ["kind", "owner"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Owned"]
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/YouParty"
+              },
+              {
+                "$ref": "#/components/schemas/SessionParty"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Ownership": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Owned"
+          },
+          {
+            "$ref": "#/components/schemas/Unowned"
+          }
+        ]
+      },
+      "Party": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/YouParty"
+          },
+          {
+            "$ref": "#/components/schemas/SessionParty"
+          },
+          {
+            "$ref": "#/components/schemas/ChatAgentParty"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "You": "#/components/schemas/YouParty",
+            "Session": "#/components/schemas/SessionParty",
+            "ChatAgent": "#/components/schemas/ChatAgentParty"
+          }
+        }
+      },
+      "PastReviewStall": {
+        "type": "object",
+        "required": ["reason", "since"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": ["PastReviewDate"]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "PastSession": {
         "type": "object",
         "required": [
@@ -2222,11 +4174,187 @@
           }
         }
       },
+      "Project": {
+        "type": "object",
+        "required": ["name", "startsAt", "endsAt", "projectId", "state", "createdAt"],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/SessionText"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/ProjectId"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ProjectState"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProjectCreate": {
+        "type": "object",
+        "required": ["name", "startsAt", "endsAt"],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/SessionText"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProjectId": {
+        "type": "string",
+        "pattern": "^prj_[0-9a-f]{32}$"
+      },
+      "ProjectLane": {
+        "type": "object",
+        "required": ["project", "rollup", "stalledCards", "openQuestions", "hiddenCards"],
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/Project"
+          },
+          "rollup": {
+            "$ref": "#/components/schemas/Rollup"
+          },
+          "stalledCards": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "openQuestions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "hiddenCards": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProjectList": {
+        "type": "object",
+        "required": ["projects"],
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectLane"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProjectMembership": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DirectMembership"
+          },
+          {
+            "$ref": "#/components/schemas/InheritedMembership"
+          }
+        ]
+      },
+      "ProjectState": {
+        "type": "string",
+        "enum": ["Open", "Archived"]
+      },
       "PromptCount": {
         "type": "integer",
         "format": "int32",
         "minimum": 0,
         "maximum": 1000000
+      },
+      "PullRequestState": {
+        "type": "object",
+        "required": ["kind", "state", "review", "readAt"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["PullRequest"]
+          },
+          "state": {
+            "type": "string",
+            "enum": ["Draft", "Open", "Merged", "Closed"]
+          },
+          "review": {
+            "type": "string",
+            "enum": ["None", "ChangesRequested", "Approved"]
+          },
+          "readAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PullRequestTarget": {
+        "type": "object",
+        "required": ["target", "uri", "repository", "number"],
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": ["PullRequest"]
+          },
+          "uri": {
+            "$ref": "#/components/schemas/InboxLink"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuestionTarget": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/YouParty"
+          },
+          {
+            "$ref": "#/components/schemas/SessionParty"
+          },
+          {
+            "$ref": "#/components/schemas/ChatAgentParty"
+          },
+          {
+            "$ref": "#/components/schemas/DriverSeatParty"
+          },
+          {
+            "$ref": "#/components/schemas/ItemOwnerTarget"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "You": "#/components/schemas/YouParty",
+            "Session": "#/components/schemas/SessionParty",
+            "ChatAgent": "#/components/schemas/ChatAgentParty",
+            "DriverSeat": "#/components/schemas/DriverSeatParty",
+            "ItemOwner": "#/components/schemas/ItemOwnerTarget"
+          }
+        }
       },
       "RecordsAccepted": {
         "type": "object",
@@ -2257,6 +4385,103 @@
             "minimum": 0
           }
         }
+      },
+      "Reference": {
+        "type": "object",
+        "required": ["referenceId", "itemId", "type", "target", "createdBy", "createdAt"],
+        "properties": {
+          "referenceId": {
+            "type": "string"
+          },
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ReferenceType"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ReferenceTarget"
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReferenceRollup": {
+        "type": "object",
+        "required": ["blocks"],
+        "properties": {
+          "implements": {
+            "$ref": "#/components/schemas/ImplementsRollup"
+          },
+          "blocks": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "review": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReferenceTarget": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/IssueTarget"
+          },
+          {
+            "$ref": "#/components/schemas/PullRequestTarget"
+          },
+          {
+            "$ref": "#/components/schemas/ArtifactTarget"
+          },
+          {
+            "$ref": "#/components/schemas/FileTarget"
+          },
+          {
+            "$ref": "#/components/schemas/DocTarget"
+          },
+          {
+            "$ref": "#/components/schemas/ItemTarget"
+          }
+        ]
+      },
+      "ReferenceType": {
+        "type": "string",
+        "enum": ["Implements", "Blocks", "Reviews", "Mentions"]
+      },
+      "ReferenceView": {
+        "type": "object",
+        "required": ["reference", "state"],
+        "properties": {
+          "reference": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TargetState"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Rollup": {
+        "type": "object",
+        "required": ["metTasks", "allTasks"],
+        "properties": {
+          "metTasks": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "allTasks": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "SaveMemory": {
         "type": "object",
@@ -2526,6 +4751,20 @@
         "type": "string",
         "enum": ["Interactive", "Headless", "Unknown"]
       },
+      "SessionParty": {
+        "type": "object",
+        "required": ["kind", "sessionId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Session"]
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "SessionSync": {
         "type": "object",
         "required": [
@@ -2739,6 +4978,261 @@
         },
         "description": "What each session spent over one window, newest activity first."
       },
+      "Stall": {
+        "type": "object",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NotStalled"
+          },
+          {
+            "$ref": "#/components/schemas/WaitingStall"
+          },
+          {
+            "$ref": "#/components/schemas/PastReviewStall"
+          },
+          {
+            "$ref": "#/components/schemas/NoMovementStall"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "reason",
+          "mapping": {
+            "None": "#/components/schemas/NotStalled",
+            "WaitingOnQuestion": "#/components/schemas/WaitingStall",
+            "PastReviewDate": "#/components/schemas/PastReviewStall",
+            "NoMovement": "#/components/schemas/NoMovementStall"
+          }
+        }
+      },
+      "StallAt": {
+        "type": "object",
+        "required": ["kind", "at", "reason"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["At"]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["WaitingOnQuestion", "PastReviewDate", "NoMovement"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "StoryCreate": {
+        "type": "object",
+        "required": ["kind", "title", "outcome", "parent"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Story"]
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ItemStatement"
+          },
+          "parent": {
+            "$ref": "#/components/schemas/StoryParent"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StoryItem": {
+        "type": "object",
+        "required": ["kind", "title", "outcome", "parent", "itemId", "direction", "state", "itemVersion", "createdAt"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Story"]
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ItemStatement"
+          },
+          "parent": {
+            "$ref": "#/components/schemas/StoryParent"
+          },
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "itemVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StoryParent": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/UnderEpic"
+          },
+          {
+            "$ref": "#/components/schemas/TopLevel"
+          }
+        ]
+      },
+      "StoryPatch": {
+        "type": "object",
+        "required": ["kind", "itemVersion"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Story"]
+          },
+          "itemVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ItemStatement"
+          },
+          "parent": {
+            "$ref": "#/components/schemas/StoryParent"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TargetState": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/IssueState"
+          },
+          {
+            "$ref": "#/components/schemas/PullRequestState"
+          },
+          {
+            "$ref": "#/components/schemas/ArtifactState"
+          },
+          {
+            "$ref": "#/components/schemas/FileState"
+          },
+          {
+            "$ref": "#/components/schemas/ItemTargetState"
+          },
+          {
+            "$ref": "#/components/schemas/UnknownState"
+          }
+        ]
+      },
+      "TaskCreate": {
+        "type": "object",
+        "required": ["kind", "title", "definitionOfDone", "parentItemId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Task"]
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          },
+          "definitionOfDone": {
+            "$ref": "#/components/schemas/ItemStatement"
+          },
+          "parentItemId": {
+            "$ref": "#/components/schemas/ItemId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TaskItem": {
+        "type": "object",
+        "required": [
+          "kind",
+          "title",
+          "definitionOfDone",
+          "parentItemId",
+          "itemId",
+          "owner",
+          "state",
+          "itemVersion",
+          "createdAt"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Task"]
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          },
+          "definitionOfDone": {
+            "$ref": "#/components/schemas/ItemStatement"
+          },
+          "parentItemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "itemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/Ownership"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "itemVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TaskPatch": {
+        "type": "object",
+        "required": ["kind", "itemVersion"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Task"]
+          },
+          "itemVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "$ref": "#/components/schemas/ItemTitle"
+          },
+          "definitionOfDone": {
+            "$ref": "#/components/schemas/ItemStatement"
+          },
+          "parentItemId": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "TokenCount": {
         "type": "integer",
         "format": "int64",
@@ -2846,10 +5340,75 @@
         },
         "description": "The four token classes a reading is kept in, never folded into one number, and its cache-hit rate."
       },
+      "TopLevel": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["None"]
+          }
+        },
+        "additionalProperties": false
+      },
       "TranscriptLine": {
         "type": "string",
         "minLength": 1,
         "description": "One line of a transcript file, redacted, under the ordinal it holds in that file. A line that is\nnot valid UTF-8 would cross as a JSON string lossily, so it is carried as the marker\n`\\u0000base64:` and the line's own bytes in base64; the archive decodes it back and holds the\nbytes the host read. A line that is valid UTF-8 and opens with that marker is carried the same\nway, which is what makes reading one unambiguous."
+      },
+      "Unblock": {
+        "type": "object",
+        "required": ["to"],
+        "properties": {
+          "to": {
+            "type": "string",
+            "enum": ["Open"]
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UnderEpic": {
+        "type": "object",
+        "required": ["kind", "epicItemId"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Epic"]
+          },
+          "epicItemId": {
+            "$ref": "#/components/schemas/ItemId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UnknownState": {
+        "type": "object",
+        "required": ["kind", "readAt"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Unknown"]
+          },
+          "readAt": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Unowned": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Unowned"]
+          }
+        },
+        "additionalProperties": false
       },
       "UsageBucket": {
         "type": "object",
@@ -3188,6 +5747,24 @@
           }
         }
       },
+      "WaitingStall": {
+        "type": "object",
+        "required": ["reason", "since", "questionId"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": ["WaitingOnQuestion"]
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "questionId": {
+            "$ref": "#/components/schemas/InboxId"
+          }
+        },
+        "additionalProperties": false
+      },
       "Webhook": {
         "type": "object",
         "required": ["id", "url", "events", "createdAt"],
@@ -3322,6 +5899,15 @@
         "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?(/\\S*)?$",
         "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
       },
+      "WorkWriteContext": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "WriteLabel": {
         "type": "object",
         "required": ["label"],
@@ -3342,6 +5928,17 @@
           }
         },
         "description": "What a summariser puts back on the peek it was handed. A digest of no characters is what a\npending peek already holds, so one is refused rather than taken for an answer."
+      },
+      "YouParty": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["You"]
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

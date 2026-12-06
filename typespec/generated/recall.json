@@ -2465,6 +2465,1817 @@
       "description": "One invite, listed in the `invites` array of the hand-written shares route.",
       "additionalProperties": false
     },
+    "YouParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "YouParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "You"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "SessionParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "SessionParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Session"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "sessionId"],
+      "additionalProperties": false
+    },
+    "ChatAgentParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ChatAgentParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "ChatAgent"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "clientName": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "clientId", "clientName"],
+      "additionalProperties": false
+    },
+    "DriverSeatParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DriverSeatParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "DriverSeat"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "ItemOwnerTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemOwnerTarget.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "ItemOwner"
+        },
+        "itemId": {
+          "$ref": "ItemId.json"
+        }
+      },
+      "required": ["kind", "itemId"],
+      "additionalProperties": false
+    },
+    "ItemId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemId.json",
+      "type": "string",
+      "pattern": "^itm_[0-9a-f]{32}$"
+    },
+    "OpenState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "OpenState.json",
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "Open"
+        }
+      },
+      "required": ["state"],
+      "additionalProperties": false
+    },
+    "BlockedState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BlockedState.json",
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "Blocked"
+        },
+        "reason": {
+          "$ref": "ItemReason.json"
+        }
+      },
+      "required": ["state", "reason"],
+      "additionalProperties": false
+    },
+    "ItemReason": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemReason.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "DoneMetState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DoneMetState.json",
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "DoneMet"
+        }
+      },
+      "required": ["state"],
+      "additionalProperties": false
+    },
+    "DoneDroppedState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DoneDroppedState.json",
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "const": "DoneDropped"
+        },
+        "reason": {
+          "$ref": "ItemReason.json"
+        }
+      },
+      "required": ["state", "reason"],
+      "additionalProperties": false
+    },
+    "Owned": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Owned.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Owned"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "YouParty.json"
+            },
+            {
+              "$ref": "SessionParty.json"
+            }
+          ]
+        }
+      },
+      "required": ["kind", "owner"],
+      "additionalProperties": false
+    },
+    "Unowned": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Unowned.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Unowned"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "ForemanActive": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ForemanActive.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Active"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "sessionId"],
+      "additionalProperties": false
+    },
+    "ForemanInactive": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ForemanInactive.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Inactive"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "sessionId"],
+      "additionalProperties": false
+    },
+    "NoForeman": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "NoForeman.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "None"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "UnderEpic": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "UnderEpic.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Epic"
+        },
+        "epicItemId": {
+          "$ref": "ItemId.json"
+        }
+      },
+      "required": ["kind", "epicItemId"],
+      "additionalProperties": false
+    },
+    "TopLevel": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "TopLevel.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "None"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "TaskCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "TaskCreate.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Task"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        },
+        "definitionOfDone": {
+          "$ref": "ItemStatement.json"
+        },
+        "parentItemId": {
+          "$ref": "ItemId.json"
+        }
+      },
+      "required": ["kind", "title", "definitionOfDone", "parentItemId"],
+      "additionalProperties": false
+    },
+    "ItemTitle": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemTitle.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "ItemStatement": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemStatement.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "StoryCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "StoryCreate.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Story"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        },
+        "outcome": {
+          "$ref": "ItemStatement.json"
+        },
+        "parent": {
+          "$ref": "StoryParent.json"
+        }
+      },
+      "required": ["kind", "title", "outcome", "parent"],
+      "additionalProperties": false
+    },
+    "StoryParent": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "StoryParent.json",
+      "anyOf": [
+        {
+          "$ref": "UnderEpic.json"
+        },
+        {
+          "$ref": "TopLevel.json"
+        }
+      ]
+    },
+    "EpicCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "EpicCreate.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Epic"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        },
+        "endCondition": {
+          "$ref": "ItemStatement.json"
+        },
+        "reviewAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["kind", "title", "endCondition", "reviewAt"],
+      "additionalProperties": false
+    },
+    "TaskItem": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "TaskItem.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Task"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        },
+        "definitionOfDone": {
+          "$ref": "ItemStatement.json"
+        },
+        "parentItemId": {
+          "$ref": "ItemId.json"
+        },
+        "itemId": {
+          "$ref": "ItemId.json"
+        },
+        "owner": {
+          "$ref": "Ownership.json"
+        },
+        "state": {
+          "$ref": "ItemState.json"
+        },
+        "itemVersion": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "title",
+        "definitionOfDone",
+        "parentItemId",
+        "itemId",
+        "owner",
+        "state",
+        "itemVersion",
+        "createdAt"
+      ],
+      "additionalProperties": false
+    },
+    "Ownership": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Ownership.json",
+      "anyOf": [
+        {
+          "$ref": "Owned.json"
+        },
+        {
+          "$ref": "Unowned.json"
+        }
+      ]
+    },
+    "ItemState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemState.json",
+      "anyOf": [
+        {
+          "$ref": "OpenState.json"
+        },
+        {
+          "$ref": "BlockedState.json"
+        },
+        {
+          "$ref": "DoneMetState.json"
+        },
+        {
+          "$ref": "DoneDroppedState.json"
+        }
+      ]
+    },
+    "StoryItem": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "StoryItem.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Story"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        },
+        "outcome": {
+          "$ref": "ItemStatement.json"
+        },
+        "parent": {
+          "$ref": "StoryParent.json"
+        },
+        "itemId": {
+          "$ref": "ItemId.json"
+        },
+        "direction": {
+          "$ref": "Direction.json"
+        },
+        "state": {
+          "$ref": "ItemState.json"
+        },
+        "itemVersion": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["kind", "title", "outcome", "parent", "itemId", "direction", "state", "itemVersion", "createdAt"],
+      "additionalProperties": false
+    },
+    "Direction": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Direction.json",
+      "anyOf": [
+        {
+          "$ref": "ForemanActive.json"
+        },
+        {
+          "$ref": "ForemanInactive.json"
+        },
+        {
+          "$ref": "NoForeman.json"
+        }
+      ]
+    },
+    "EpicItem": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "EpicItem.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Epic"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        },
+        "endCondition": {
+          "$ref": "ItemStatement.json"
+        },
+        "reviewAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "itemId": {
+          "$ref": "ItemId.json"
+        },
+        "owner": {
+          "$ref": "Ownership.json"
+        },
+        "state": {
+          "$ref": "ItemState.json"
+        },
+        "itemVersion": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["kind", "title", "endCondition", "reviewAt", "itemId", "owner", "state", "itemVersion", "createdAt"],
+      "additionalProperties": false
+    },
+    "ItemRef": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemRef.json",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "$ref": "ItemId.json"
+        },
+        "kind": {
+          "$ref": "ItemLevel.json"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        }
+      },
+      "required": ["itemId", "kind", "title"],
+      "additionalProperties": false
+    },
+    "ItemLevel": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemLevel.json",
+      "type": "string",
+      "enum": ["Epic", "Story", "Task"]
+    },
+    "Rollup": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Rollup.json",
+      "type": "object",
+      "properties": {
+        "metTasks": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "allTasks": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        }
+      },
+      "required": ["metTasks", "allTasks"],
+      "additionalProperties": false
+    },
+    "NotStalled": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "NotStalled.json",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "const": "None"
+        }
+      },
+      "required": ["reason"],
+      "additionalProperties": false
+    },
+    "WaitingStall": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WaitingStall.json",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "const": "WaitingOnQuestion"
+        },
+        "since": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "questionId": {
+          "$ref": "InboxId.json"
+        }
+      },
+      "required": ["reason", "since", "questionId"],
+      "additionalProperties": false
+    },
+    "PastReviewStall": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "PastReviewStall.json",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "const": "PastReviewDate"
+        },
+        "since": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reason", "since"],
+      "additionalProperties": false
+    },
+    "NoMovementStall": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "NoMovementStall.json",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "const": "NoMovement"
+        },
+        "since": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reason", "since"],
+      "additionalProperties": false
+    },
+    "NoNextStall": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "NoNextStall.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "None"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "StallAt": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "StallAt.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "At"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "WaitingOnQuestion"
+            },
+            {
+              "type": "string",
+              "const": "PastReviewDate"
+            },
+            {
+              "type": "string",
+              "const": "NoMovement"
+            }
+          ]
+        }
+      },
+      "required": ["kind", "at", "reason"],
+      "additionalProperties": false
+    },
+    "DirectMembership": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DirectMembership.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Direct"
+        },
+        "projectId": {
+          "$ref": "ProjectId.json"
+        },
+        "name": {
+          "$ref": "SessionText.json"
+        },
+        "state": {
+          "$ref": "ProjectState.json"
+        }
+      },
+      "required": ["kind", "projectId", "name", "state"],
+      "additionalProperties": false
+    },
+    "ProjectId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ProjectId.json",
+      "type": "string",
+      "pattern": "^prj_[0-9a-f]{32}$"
+    },
+    "ProjectState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ProjectState.json",
+      "type": "string",
+      "enum": ["Open", "Archived"]
+    },
+    "InheritedMembership": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InheritedMembership.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Inherited"
+        },
+        "projectId": {
+          "$ref": "ProjectId.json"
+        },
+        "name": {
+          "$ref": "SessionText.json"
+        },
+        "state": {
+          "$ref": "ProjectState.json"
+        },
+        "ancestorItemId": {
+          "$ref": "ItemId.json"
+        }
+      },
+      "required": ["kind", "projectId", "name", "state", "ancestorItemId"],
+      "additionalProperties": false
+    },
+    "BoundSession": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "BoundSession.json",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "label": {
+          "$ref": "SessionText.json"
+        },
+        "host": {
+          "$ref": "SessionText.json"
+        },
+        "live": {
+          "type": "boolean"
+        },
+        "boundAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["sessionId", "label", "host", "live", "boundAt"],
+      "additionalProperties": false
+    },
+    "ItemCard": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemCard.json",
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "Item.json"
+        },
+        "rollup": {
+          "$ref": "Rollup.json"
+        },
+        "stall": {
+          "$ref": "Stall.json"
+        },
+        "nextStall": {
+          "$ref": "NextStall.json"
+        },
+        "needsAssignment": {
+          "type": "boolean"
+        },
+        "openQuestions": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "stalledDescendants": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "lastMovementAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "references": {
+          "$ref": "ReferenceRollup.json"
+        },
+        "column": {
+          "$ref": "ColumnId.json"
+        },
+        "memberships": {
+          "type": "array",
+          "items": {
+            "$ref": "ProjectMembership.json"
+          }
+        }
+      },
+      "required": [
+        "item",
+        "rollup",
+        "stall",
+        "nextStall",
+        "needsAssignment",
+        "openQuestions",
+        "stalledDescendants",
+        "lastMovementAt",
+        "references",
+        "column",
+        "memberships"
+      ],
+      "description": "An item as a card shows it. Every field but item is derived on read (S13).",
+      "additionalProperties": false
+    },
+    "Item": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Item.json",
+      "anyOf": [
+        {
+          "$ref": "TaskItem.json"
+        },
+        {
+          "$ref": "StoryItem.json"
+        },
+        {
+          "$ref": "EpicItem.json"
+        }
+      ]
+    },
+    "Stall": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Stall.json",
+      "anyOf": [
+        {
+          "$ref": "NotStalled.json"
+        },
+        {
+          "$ref": "WaitingStall.json"
+        },
+        {
+          "$ref": "PastReviewStall.json"
+        },
+        {
+          "$ref": "NoMovementStall.json"
+        }
+      ]
+    },
+    "NextStall": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "NextStall.json",
+      "anyOf": [
+        {
+          "$ref": "NoNextStall.json"
+        },
+        {
+          "$ref": "StallAt.json"
+        }
+      ]
+    },
+    "ReferenceRollup": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ReferenceRollup.json",
+      "type": "object",
+      "properties": {
+        "implements": {
+          "$ref": "ImplementsRollup.json"
+        },
+        "blocks": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "review": {
+          "type": "string"
+        }
+      },
+      "required": ["blocks"],
+      "additionalProperties": false
+    },
+    "ImplementsRollup": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ImplementsRollup.json",
+      "type": "object",
+      "properties": {
+        "implemented": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "total": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "readyToClose": {
+          "type": "boolean"
+        }
+      },
+      "required": ["implemented", "total", "readyToClose"],
+      "additionalProperties": false
+    },
+    "ColumnId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ColumnId.json",
+      "type": "string",
+      "pattern": "^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$"
+    },
+    "ProjectMembership": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ProjectMembership.json",
+      "anyOf": [
+        {
+          "$ref": "DirectMembership.json"
+        },
+        {
+          "$ref": "InheritedMembership.json"
+        }
+      ]
+    },
+    "ItemDetail": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemDetail.json",
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "Item.json"
+        },
+        "rollup": {
+          "$ref": "Rollup.json"
+        },
+        "stall": {
+          "$ref": "Stall.json"
+        },
+        "nextStall": {
+          "$ref": "NextStall.json"
+        },
+        "needsAssignment": {
+          "type": "boolean"
+        },
+        "openQuestions": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "stalledDescendants": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "lastMovementAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "references": {
+          "$ref": "ReferenceRollup.json"
+        },
+        "column": {
+          "$ref": "ColumnId.json"
+        },
+        "memberships": {
+          "type": "array",
+          "items": {
+            "$ref": "ProjectMembership.json"
+          }
+        },
+        "ancestors": {
+          "type": "array",
+          "items": {
+            "$ref": "ItemRef.json"
+          },
+          "description": "Nearest ancestor first."
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "ReferenceView.json"
+          }
+        },
+        "waitingOn": {
+          "type": "array",
+          "items": {
+            "$ref": "ItemRef.json"
+          }
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "BoundSession.json"
+          },
+          "maxItems": 20,
+          "description": "Newest bind first."
+        }
+      },
+      "required": [
+        "item",
+        "rollup",
+        "stall",
+        "nextStall",
+        "needsAssignment",
+        "openQuestions",
+        "stalledDescendants",
+        "lastMovementAt",
+        "references",
+        "column",
+        "memberships",
+        "ancestors",
+        "links",
+        "waitingOn",
+        "sessions"
+      ],
+      "additionalProperties": false
+    },
+    "ReferenceView": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ReferenceView.json",
+      "type": "object",
+      "properties": {
+        "reference": {
+          "$ref": "Reference.json"
+        },
+        "state": {
+          "$ref": "TargetState.json"
+        }
+      },
+      "required": ["reference", "state"],
+      "additionalProperties": false
+    },
+    "Reference": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Reference.json",
+      "type": "object",
+      "properties": {
+        "referenceId": {
+          "type": "string"
+        },
+        "itemId": {
+          "$ref": "ItemId.json"
+        },
+        "type": {
+          "$ref": "ReferenceType.json"
+        },
+        "target": {
+          "$ref": "ReferenceTarget.json"
+        },
+        "createdBy": {
+          "$ref": "Party.json"
+        },
+        "createdAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["referenceId", "itemId", "type", "target", "createdBy", "createdAt"],
+      "additionalProperties": false
+    },
+    "ReferenceType": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ReferenceType.json",
+      "type": "string",
+      "enum": ["Implements", "Blocks", "Reviews", "Mentions"]
+    },
+    "ReferenceTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ReferenceTarget.json",
+      "anyOf": [
+        {
+          "$ref": "IssueTarget.json"
+        },
+        {
+          "$ref": "PullRequestTarget.json"
+        },
+        {
+          "$ref": "ArtifactTarget.json"
+        },
+        {
+          "$ref": "FileTarget.json"
+        },
+        {
+          "$ref": "DocTarget.json"
+        },
+        {
+          "$ref": "ItemTarget.json"
+        }
+      ]
+    },
+    "IssueTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "IssueTarget.json",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "const": "Issue"
+        },
+        "uri": {
+          "$ref": "InboxLink.json"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        }
+      },
+      "required": ["target", "uri", "repository", "number"],
+      "additionalProperties": false
+    },
+    "PullRequestTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "PullRequestTarget.json",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "const": "PullRequest"
+        },
+        "uri": {
+          "$ref": "InboxLink.json"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        }
+      },
+      "required": ["target", "uri", "repository", "number"],
+      "additionalProperties": false
+    },
+    "ArtifactTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactTarget.json",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "const": "Artifact"
+        },
+        "uri": {
+          "$ref": "InboxLink.json"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["target", "uri", "name"],
+      "additionalProperties": false
+    },
+    "FileTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "FileTarget.json",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "const": "File"
+        },
+        "uri": {
+          "$ref": "InboxLink.json"
+        }
+      },
+      "required": ["target", "uri"],
+      "additionalProperties": false
+    },
+    "DocTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DocTarget.json",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "const": "Doc"
+        },
+        "uri": {
+          "$ref": "InboxLink.json"
+        }
+      },
+      "required": ["target", "uri"],
+      "additionalProperties": false
+    },
+    "ItemTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemTarget.json",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "const": "Item"
+        },
+        "uri": {
+          "$ref": "InboxLink.json"
+        },
+        "itemId": {
+          "$ref": "ItemId.json"
+        }
+      },
+      "required": ["target", "uri", "itemId"],
+      "additionalProperties": false
+    },
+    "Party": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Party.json",
+      "anyOf": [
+        {
+          "$ref": "YouParty.json"
+        },
+        {
+          "$ref": "SessionParty.json"
+        },
+        {
+          "$ref": "ChatAgentParty.json"
+        }
+      ]
+    },
+    "TargetState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "TargetState.json",
+      "anyOf": [
+        {
+          "$ref": "IssueState.json"
+        },
+        {
+          "$ref": "PullRequestState.json"
+        },
+        {
+          "$ref": "ArtifactState.json"
+        },
+        {
+          "$ref": "FileState.json"
+        },
+        {
+          "$ref": "ItemTargetState.json"
+        },
+        {
+          "$ref": "UnknownState.json"
+        }
+      ]
+    },
+    "IssueState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "IssueState.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Issue"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "Open"
+            },
+            {
+              "type": "string",
+              "const": "Completed"
+            },
+            {
+              "type": "string",
+              "const": "NotPlanned"
+            }
+          ]
+        },
+        "readAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["kind", "state", "readAt"],
+      "additionalProperties": false
+    },
+    "PullRequestState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "PullRequestState.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "PullRequest"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "Draft"
+            },
+            {
+              "type": "string",
+              "const": "Open"
+            },
+            {
+              "type": "string",
+              "const": "Merged"
+            },
+            {
+              "type": "string",
+              "const": "Closed"
+            }
+          ]
+        },
+        "review": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "None"
+            },
+            {
+              "type": "string",
+              "const": "ChangesRequested"
+            },
+            {
+              "type": "string",
+              "const": "Approved"
+            }
+          ]
+        },
+        "readAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["kind", "state", "review", "readAt"],
+      "additionalProperties": false
+    },
+    "ArtifactState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactState.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Artifact"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "openComments": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        }
+      },
+      "required": ["kind", "version", "openComments"],
+      "additionalProperties": false
+    },
+    "FileState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "FileState.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "File"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "ItemTargetState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemTargetState.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Item"
+        },
+        "state": {
+          "$ref": "ItemState.json"
+        }
+      },
+      "required": ["kind", "state"],
+      "additionalProperties": false
+    },
+    "UnknownState": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "UnknownState.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Unknown"
+        },
+        "readAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["kind", "readAt"],
+      "additionalProperties": false
+    },
+    "ItemPage": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemPage.json",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "ItemCard.json"
+          }
+        },
+        "nextCursor": {
+          "type": "string"
+        }
+      },
+      "required": ["items", "nextCursor"],
+      "additionalProperties": false
+    },
+    "Block": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Block.json",
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "Blocked"
+        },
+        "reason": {
+          "$ref": "ItemReason.json"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["to", "reason"],
+      "additionalProperties": false
+    },
+    "Unblock": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Unblock.json",
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "Open"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["to"],
+      "additionalProperties": false
+    },
+    "Meet": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Meet.json",
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "DoneMet"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["to"],
+      "additionalProperties": false
+    },
+    "Drop": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Drop.json",
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string",
+          "const": "DoneDropped"
+        },
+        "reason": {
+          "$ref": "ItemReason.json"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["to", "reason"],
+      "additionalProperties": false
+    },
+    "AssignOwner": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AssignOwner.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Owner"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "YouParty.json"
+            },
+            {
+              "$ref": "SessionParty.json"
+            }
+          ]
+        }
+      },
+      "required": ["kind", "owner"],
+      "additionalProperties": false
+    },
+    "AssignForeman": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AssignForeman.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Foreman"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "sessionId"],
+      "additionalProperties": false
+    },
+    "AssignItemRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AssignItemRequest.json",
+      "type": "object",
+      "properties": {
+        "assignment": {
+          "$ref": "ItemAssignment.json"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["assignment"],
+      "additionalProperties": false
+    },
+    "ItemAssignment": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemAssignment.json",
+      "anyOf": [
+        {
+          "$ref": "AssignOwner.json"
+        },
+        {
+          "$ref": "AssignForeman.json"
+        }
+      ]
+    },
+    "CreateItemRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "CreateItemRequest.json",
+      "type": "object",
+      "properties": {
+        "item": {
+          "anyOf": [
+            {
+              "$ref": "TaskCreate.json"
+            },
+            {
+              "$ref": "StoryCreate.json"
+            },
+            {
+              "$ref": "EpicCreate.json"
+            }
+          ]
+        },
+        "assignment": {
+          "$ref": "ItemAssignment.json"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["item"],
+      "additionalProperties": false
+    },
+    "TaskPatch": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "TaskPatch.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Task"
+        },
+        "itemVersion": {
+          "type": "integer"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        },
+        "definitionOfDone": {
+          "$ref": "ItemStatement.json"
+        },
+        "parentItemId": {
+          "$ref": "ItemId.json"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "itemVersion"],
+      "additionalProperties": false
+    },
+    "StoryPatch": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "StoryPatch.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Story"
+        },
+        "itemVersion": {
+          "type": "integer"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        },
+        "outcome": {
+          "$ref": "ItemStatement.json"
+        },
+        "parent": {
+          "$ref": "StoryParent.json"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "itemVersion"],
+      "additionalProperties": false
+    },
+    "EpicPatch": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "EpicPatch.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Epic"
+        },
+        "itemVersion": {
+          "type": "integer"
+        },
+        "title": {
+          "$ref": "ItemTitle.json"
+        },
+        "endCondition": {
+          "$ref": "ItemStatement.json"
+        },
+        "reviewAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "itemVersion"],
+      "additionalProperties": false
+    },
+    "ProjectCreate": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ProjectCreate.json",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "SessionText.json"
+        },
+        "startsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endsAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "startsAt", "endsAt"],
+      "additionalProperties": false
+    },
+    "Project": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "Project.json",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "SessionText.json"
+        },
+        "startsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "projectId": {
+          "$ref": "ProjectId.json"
+        },
+        "state": {
+          "$ref": "ProjectState.json"
+        },
+        "createdAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["name", "startsAt", "endsAt", "projectId", "state", "createdAt"],
+      "additionalProperties": false
+    },
+    "ProjectLane": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ProjectLane.json",
+      "type": "object",
+      "properties": {
+        "project": {
+          "$ref": "Project.json"
+        },
+        "rollup": {
+          "$ref": "Rollup.json"
+        },
+        "stalledCards": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "openQuestions": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "hiddenCards": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        }
+      },
+      "required": ["project", "rollup", "stalledCards", "openQuestions", "hiddenCards"],
+      "additionalProperties": false
+    },
+    "ProjectList": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ProjectList.json",
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "ProjectLane.json"
+          }
+        }
+      },
+      "required": ["projects"],
+      "additionalProperties": false
+    },
+    "CreateProjectRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "CreateProjectRequest.json",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "SessionText.json"
+        },
+        "startsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["name", "startsAt", "endsAt"],
+      "additionalProperties": false
+    },
+    "AddProjectItemsRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "AddProjectItemsRequest.json",
+      "type": "object",
+      "properties": {
+        "itemIds": {
+          "type": "array",
+          "items": {
+            "$ref": "ItemId.json"
+          },
+          "maxItems": 100
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["itemIds"],
+      "additionalProperties": false
+    },
+    "WorkWriteContext": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "WorkWriteContext.json",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
     "InboxPost": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "InboxPost.json",
@@ -2486,6 +4297,60 @@
         },
         {
           "$ref": "InboxReadThrough.json"
+        }
+      ]
+    },
+    "QuestionTarget": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "QuestionTarget.json",
+      "anyOf": [
+        {
+          "$ref": "YouParty.json"
+        },
+        {
+          "$ref": "SessionParty.json"
+        },
+        {
+          "$ref": "ChatAgentParty.json"
+        },
+        {
+          "$ref": "DriverSeatParty.json"
+        },
+        {
+          "$ref": "ItemOwnerTarget.json"
+        }
+      ]
+    },
+    "ItemTransition": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemTransition.json",
+      "anyOf": [
+        {
+          "$ref": "Block.json"
+        },
+        {
+          "$ref": "Unblock.json"
+        },
+        {
+          "$ref": "Meet.json"
+        },
+        {
+          "$ref": "Drop.json"
+        }
+      ]
+    },
+    "ItemPatch": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemPatch.json",
+      "anyOf": [
+        {
+          "$ref": "TaskPatch.json"
+        },
+        {
+          "$ref": "StoryPatch.json"
+        },
+        {
+          "$ref": "EpicPatch.json"
         }
       ]
     }
