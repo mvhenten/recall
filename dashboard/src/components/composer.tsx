@@ -1,5 +1,5 @@
 import { SendHorizonalIcon } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, type Ref, useState } from "react";
 import { useSignedOut } from "../api";
 import { EmojiField } from "../emoji";
 import { cn } from "../lib";
@@ -22,6 +22,7 @@ export const Composer = ({
   memory,
   submitLabel,
   actions,
+  fieldRef,
 }: {
   label: string;
   placeholder: string;
@@ -31,6 +32,7 @@ export const Composer = ({
   send: (body: string) => Promise<unknown>;
   submitLabel?: string;
   actions?: ReactNode;
+  fieldRef?: Ref<HTMLTextAreaElement | HTMLInputElement | null>;
   memory: string;
 }) => {
   const [body, setBody] = useState("");
@@ -69,6 +71,7 @@ export const Composer = ({
     <form onSubmit={onSubmit} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       <EmojiField
         multiline
+        ref={fieldRef}
         value={body}
         onValue={setBody}
         onKeyDown={key}

@@ -1,10 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { moment } from "../format";
 import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
 import { Composer } from "./composer";
 import { Note } from "./parts";
+import { type TriageCommand, useTriageCommands } from "./triage";
 import { Button } from "./ui/button";
 
 type Message = Schemas["InboxMessage"];
@@ -93,6 +94,8 @@ const WriteProblem = ({ error }: { error: Error }) => (
   </Note>
 );
 
+const choicesOf = (options: Message["options"]) => (options?.length ? [...new Set(options)] : defaultOptions);
+
 const OptionButtons = ({
   options,
   action,
@@ -104,7 +107,7 @@ const OptionButtons = ({
   disabled: boolean;
   send: (body: string) => void;
 }) =>
-  (options?.length ? [...new Set(options)] : defaultOptions).map((body) => (
+  choicesOf(options).map((body) => (
     <Button
       key={body}
       size="sm"
@@ -118,25 +121,62 @@ const OptionButtons = ({
     </Button>
   ));
 
-export const ThreadOptions = ({ message }: { message: Message }) => {
+export const ThreadOptions = ({
+  message,
+  active,
+  onPick,
+}: {
+  message: Message;
+  active: boolean;
+  onPick: () => void;
+}) => {
   const write = useThreadWrite(message);
   const signedOut = useSignedOut();
+  const disabled = write.isPending || signedOut;
+  const send = (body: string) => {
+    onPick();
+    write.mutate({ action: "answer", body });
+  };
+  const choices = choicesOf(message.options);
+  const commands = choices.map(
+    (body, index): TriageCommand => ({
+      label: `${actionLabel.answer}: ${body}`,
+      keys: [
+        ...(index < 6 ? [String(index + 1)] : []),
+        ...(body.toLowerCase() === "yes" ? ["y"] : body.toLowerCase() === "no" ? ["n"] : []),
+      ],
+      run: () => send(body),
+    }),
+  );
+  useTriageCommands(
+    active && !disabled
+      ? [
+          ...commands,
+          ...defaultOptions.flatMap((body) =>
+            choices.some((choice) => choice.toLowerCase() === body.toLowerCase())
+              ? []
+              : [
+                  {
+                    label: `${actionLabel.answer}: ${body}`,
+                    keys: [body === "Yes" ? "y" : "n"],
+                    run: () => send(body),
+                  },
+                ],
+          ),
+        ]
+      : [],
+  );
   return (
     <div className="grid gap-2 pb-1.5 pl-9">
       {write.isError && <WriteProblem error={write.error} />}
       <div className="flex flex-wrap gap-1">
-        <OptionButtons
-          action="answer"
-          options={message.options}
-          disabled={write.isPending || signedOut}
-          send={(body) => write.mutate({ action: "answer", body })}
-        />
+        <OptionButtons options={message.options} action="answer" disabled={disabled} send={send} />
       </div>
     </div>
   );
 };
 
-export const ThreadActions = ({ message }: { message: Message }) => {
+export const ThreadActions = ({ message, active }: { message: Message; active: boolean }) => {
   const signedOut = useSignedOut();
   const open = isOpen(message);
   const sender = message.readerRole === "Sender";
@@ -144,10 +184,24 @@ export const ThreadActions = ({ message }: { message: Message }) => {
   const driver = target && message.target?.kind === "DriverSeat";
   const primary = open && target && (driver ? "decide" : message.target?.kind === "You" ? "answer" : null);
   const [reply, setReply] = useState(false);
+  const field = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   const mode = primary && !reply ? primary : "reply";
   const write = useThreadWrite(message);
   const canPost = isParticipant(message) && !message.withdrawnAt;
   const disabled = write.isPending || signedOut;
+  const startReply = () => {
+    setReply(true);
+    field.current?.focus();
+  };
+  const withdraw = () => write.mutate({ action: "withdraw", body: "" });
+  useTriageCommands(
+    active && canPost && !disabled
+      ? [
+          { label: "Reply", keys: ["r"], run: startReply },
+          ...(sender && open ? [{ label: "Withdraw", keys: ["w"], run: withdraw }] : []),
+        ]
+      : [],
+  );
   return (
     <div className="grid gap-2">
       {write.isError && <WriteProblem error={write.error} />}
@@ -161,8 +215,8 @@ export const ThreadActions = ({ message }: { message: Message }) => {
           {primary && (
             <>
               <OptionButtons
-                action={primary}
                 options={message.options}
+                action={primary}
                 disabled={disabled}
                 send={(body) => write.mutate({ action: primary, body })}
               />
@@ -176,28 +230,20 @@ export const ThreadActions = ({ message }: { message: Message }) => {
               >
                 {actionLabel[primary]}
               </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-11 sm:h-8"
+                aria-pressed={mode === "reply"}
+                disabled={disabled}
+                onClick={startReply}
+              >
+                Reply
+              </Button>
             </>
           )}
-          {primary && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-11 sm:h-8"
-              aria-pressed={mode === "reply"}
-              disabled={disabled}
-              onClick={() => setReply(true)}
-            >
-              Reply
-            </Button>
-          )}
           {sender && open && (
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-11 sm:h-8"
-              disabled={disabled}
-              onClick={() => write.mutate({ action: "withdraw", body: "" })}
-            >
+            <Button size="sm" variant="destructive" className="h-11 sm:h-8" disabled={disabled} onClick={withdraw}>
               Withdraw
             </Button>
           )}
@@ -205,6 +251,7 @@ export const ThreadActions = ({ message }: { message: Message }) => {
       )}
       {(canPost || write.isPending || write.isError) && (
         <Composer
+          fieldRef={field}
           label={actionLabel[mode]}
           placeholder={mode === "decide" ? "Write a decision" : "Write a message"}
           memory={`recall-thread-${message.id}`}
