@@ -840,7 +840,7 @@ model Problem {
   error: string;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth)
 @route("/v2/webhooks")
 namespace Webhooks {
   @doc("Register a webhook. The secret is returned this once.")
@@ -887,7 +887,7 @@ namespace Webhooks {
   };
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth)
 @route("/v2/usage")
 namespace Usage {
   @doc("What the account's sessions spent, as the recall_usage tool reports it.")
@@ -1122,7 +1122,7 @@ model ArtifactInvite {
   expiresAt: safeint;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth)
 @route("/v2/artifacts/{name}")
 namespace ArtifactReview {
   @doc("The current version and the previous versions the artifact keeps, newest first.")
@@ -1210,11 +1210,18 @@ namespace ArtifactReview {
 
 @doc("""
   The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`
-  cookie. A request that sends no `Authorization` header is read as one, and it must also carry the
-  `x-recall-csrf` header holding the token the dashboard page was served with; a request that
-  changes something must come from this origin as well.
+  cookie. The dashboard app calls each of its operations under `/dashboard/api`, inside the
+  dashboard's Access application, so the edge checks the sign-in on every call; `/v2` itself takes
+  a bearer token alone. It goes with `DashboardRequestToken`.
   """)
 model DashboardSignIn is ApiKeyAuth<ApiKeyLocation.cookie, "CF_Authorization">;
+
+@doc("""
+  The token the dashboard app's page was served with, in a `<meta name="recall-csrf">` tag, matching
+  the cookie that page set. Every call under a dashboard sign-in carries it, and a call that changes
+  something must also come from this origin.
+  """)
+model DashboardRequestToken is ApiKeyAuth<ApiKeyLocation.header, "x-recall-csrf">;
 
 @doc("The session's whole life to the session page, a window of it to the usage tools.")
 model SessionPath {
@@ -1608,17 +1615,14 @@ model ArtifactTypeCount {
   count: safeint;
 }
 
-model ArtifactCounts {
-  total: safeint;
-  byType: ArtifactTypeCount[];
-}
-
 model ArtifactListing {
   artifacts: ListedArtifact[];
   nextCursor: string;
   total: safeint;
   cut: boolean;
-  counts: ArtifactCounts;
+
+  @doc("How many artifacts of each type the account publishes, for the type chips.")
+  byType: ArtifactTypeCount[];
 }
 
 model ArtifactRecord {
@@ -1695,7 +1699,7 @@ alias Refusal = {
   @body problem: Problem;
 };
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/me")
 namespace Whoami {
   @TypeSpec.OpenAPI.operationId("readMe")
@@ -1703,7 +1707,7 @@ namespace Whoami {
   op read(): Me | Refusal;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/devices")
 namespace Devices {
   @TypeSpec.OpenAPI.operationId("listDevices")
@@ -1711,7 +1715,7 @@ namespace Devices {
   op list(): DeviceList | Refusal;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/sessions")
 namespace Sessions {
   @doc("The live sessions of every host, newest activity first.")
@@ -1745,7 +1749,8 @@ namespace Sessions {
 
   @doc("""
     One transcript file as JSON lines: the whole file, or the window `records` names as
-    `<from>-<through>`, which opens and ends on the span boundaries the manifest lists.
+    `<from>.<through>`, which opens and ends on the span boundaries the manifest lists. `through`
+    is exclusive: it is the ordinal of the first record the window does not hold.
     """)
   @TypeSpec.OpenAPI.operationId("readTranscript")
   @get
@@ -1762,7 +1767,7 @@ namespace Sessions {
   op reach(...SessionPath, @query file: string, @query since: safeint): RecordReach | Refusal;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/messages")
 namespace Messages {
   @doc("Publish a message to a host or a session on the bus. A dashboard sign-in sends it as the dashboard and the signed-in email.")
@@ -1777,7 +1782,7 @@ namespace Messages {
   };
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/board")
 namespace Board {
   @doc("The board, newest first.")
@@ -1797,7 +1802,7 @@ namespace Board {
   };
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/history")
 namespace History {
   @doc("""
@@ -1823,7 +1828,7 @@ namespace History {
   op filters(): HistoryFilters | Refusal;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/memories")
 namespace Memories {
   @doc("Memories, newest created first unless `sort` says otherwise.")
@@ -1851,7 +1856,7 @@ namespace Memories {
   op read(...MemoryPath): MemoryRecord | Refusal;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/stats")
 namespace Stats {
   @TypeSpec.OpenAPI.operationId("readStats")
@@ -1865,7 +1870,7 @@ namespace Stats {
   op memories(): MemoryCounts | Refusal;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/insights")
 namespace Insights {
   @TypeSpec.OpenAPI.operationId("readInsights")
@@ -1873,7 +1878,7 @@ namespace Insights {
   op read(): InsightsReport | Refusal;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/labels")
 namespace Labels {
   @doc("Every host and account on record, live or past, with the name each is shown under.")
@@ -1889,7 +1894,7 @@ namespace Labels {
   } | Refusal;
 }
 
-@useAuth(BearerAuth | DashboardSignIn)
+@useAuth(BearerAuth | [DashboardSignIn, DashboardRequestToken])
 @route("/v2/artifacts")
 namespace Artifacts {
   @doc("The artifacts this account publishes. `q` searches name, title and description in one page.")

@@ -135,7 +135,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -230,7 +231,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -346,9 +348,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       },
@@ -429,9 +428,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -533,9 +529,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -640,9 +633,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       },
@@ -731,9 +721,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -829,7 +816,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       },
@@ -933,7 +921,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       },
@@ -1063,7 +1052,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -1167,7 +1157,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       },
@@ -1268,7 +1259,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -1342,9 +1334,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -1447,9 +1436,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -1546,7 +1532,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       },
@@ -1651,7 +1638,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -1737,7 +1725,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -1824,7 +1813,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -1970,7 +1960,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -2056,7 +2047,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -2143,7 +2135,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       },
@@ -2231,7 +2224,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -2317,7 +2311,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -2468,7 +2463,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -2565,7 +2561,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -2656,7 +2653,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -2763,7 +2761,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -2850,7 +2849,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -2951,7 +2951,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -3061,7 +3062,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -3069,7 +3071,7 @@
     "/v2/sessions/{sessionId}/transcript": {
       "get": {
         "operationId": "readTranscript",
-        "description": "One transcript file as JSON lines: the whole file, or the window `records` names as\n`<from>-<through>`, which opens and ends on the span boundaries the manifest lists.",
+        "description": "One transcript file as JSON lines: the whole file, or the window `records` names as\n`<from>.<through>`, which opens and ends on the span boundaries the manifest lists. `through`\nis exclusive: it is the ordinal of the first record the window does not hold.",
         "parameters": [
           {
             "$ref": "#/components/parameters/SessionPath"
@@ -3170,7 +3172,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -3261,7 +3264,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -3357,7 +3361,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -3443,7 +3448,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -3530,7 +3536,8 @@
             "BearerAuth": []
           },
           {
-            "DashboardSignIn": []
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
           }
         ]
       }
@@ -3586,9 +3593,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -3657,9 +3661,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -3714,9 +3715,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       },
@@ -3738,9 +3736,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -3776,9 +3771,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -3822,9 +3814,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -3876,9 +3865,6 @@
         "security": [
           {
             "BearerAuth": []
-          },
-          {
-            "DashboardSignIn": []
           }
         ]
       }
@@ -4227,22 +4213,6 @@
         },
         "additionalProperties": false
       },
-      "ArtifactCounts": {
-        "type": "object",
-        "required": ["total", "byType"],
-        "properties": {
-          "total": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "byType": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ArtifactTypeCount"
-            }
-          }
-        }
-      },
       "ArtifactInvite": {
         "type": "object",
         "required": ["artifactInviteId", "name", "address", "createdAt", "expiresAt"],
@@ -4270,7 +4240,7 @@
       },
       "ArtifactListing": {
         "type": "object",
-        "required": ["artifacts", "nextCursor", "total", "cut", "counts"],
+        "required": ["artifacts", "nextCursor", "total", "cut", "byType"],
         "properties": {
           "artifacts": {
             "type": "array",
@@ -4288,8 +4258,12 @@
           "cut": {
             "type": "boolean"
           },
-          "counts": {
-            "$ref": "#/components/schemas/ArtifactCounts"
+          "byType": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtifactTypeCount"
+            },
+            "description": "How many artifacts of each type the account publishes, for the type chips."
           }
         }
       },
@@ -7715,7 +7689,13 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "CF_Authorization",
-        "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. A request that sends no `Authorization` header is read as one, and it must also carry the\n`x-recall-csrf` header holding the token the dashboard page was served with; a request that\nchanges something must come from this origin as well."
+        "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. The dashboard app calls each of its operations under `/dashboard/api`, inside the\ndashboard's Access application, so the edge checks the sign-in on every call; `/v2` itself takes\na bearer token alone. It goes with `DashboardRequestToken`."
+      },
+      "DashboardRequestToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-recall-csrf",
+        "description": "The token the dashboard app's page was served with, in a `<meta name=\"recall-csrf\">` tag, matching\nthe cookie that page set. Every call under a dashboard sign-in carries it, and a call that changes\nsomething must also come from this origin."
       }
     }
   },

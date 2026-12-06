@@ -57,6 +57,12 @@ const BASE_CSP =
 // only host the page may fetch from is this one, which is where the transcript comes from.
 export const SCRIPT_CSP = `${BASE_CSP}; script-src 'self'; connect-src 'self'`;
 
+// The dashboard app: the session page's policy with the app's own stylesheets, fonts and inline
+// images allowed, still framed by nothing.
+export const APP_CSP =
+  "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; " +
+  "script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+
 // recall's own pages on the artifact hostname. They are not the publisher's bytes, so they take
 // none of the sandbox a site takes; they carry no form either, so nothing may be submitted from
 // one at all. `img-src 'self'` is what a rendered document needs, and no wider: the renderer

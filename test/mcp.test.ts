@@ -1001,7 +1001,7 @@ describe("publishing from the connector", () => {
       nextCursor: "",
       total: 1,
       cut: false,
-      counts: { total: 1, byType: [{ type: "site", count: 1 }] },
+      byType: [{ type: "site", count: 1 }],
     });
     h.advance(1000);
     const second = (await mcp.json("recall_publish", { name: "my-page", content: "<p>updated</p>" })) as ArtifactView;

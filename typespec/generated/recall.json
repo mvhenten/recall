@@ -24,7 +24,31 @@
         }
       },
       "required": ["type", "in", "name"],
-      "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. A request that sends no `Authorization` header is read as one, and it must also carry the\n`x-recall-csrf` header holding the token the dashboard page was served with; a request that\nchanges something must come from this origin as well."
+      "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. The dashboard app calls each of its operations under `/dashboard/api`, inside the\ndashboard's Access application, so the edge checks the sign-in on every call; `/v2` itself takes\na bearer token alone. It goes with `DashboardRequestToken`."
+    },
+    "DashboardRequestToken": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DashboardRequestToken.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "apiKey",
+          "description": "API key authentication"
+        },
+        "in": {
+          "type": "string",
+          "const": "header",
+          "description": "location of the API key"
+        },
+        "name": {
+          "type": "string",
+          "const": "x-recall-csrf",
+          "description": "name of the API key"
+        }
+      },
+      "required": ["type", "in", "name"],
+      "description": "The token the dashboard app's page was served with, in a `<meta name=\"recall-csrf\">` tag, matching\nthe cookie that page set. Every call under a dashboard sign-in carries it, and a call that changes\nsomething must also come from this origin."
     },
     "AppendRecords": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3849,23 +3873,6 @@
       },
       "required": ["type", "count"]
     },
-    "ArtifactCounts": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ArtifactCounts.json",
-      "type": "object",
-      "properties": {
-        "total": {
-          "type": "integer"
-        },
-        "byType": {
-          "type": "array",
-          "items": {
-            "$ref": "ArtifactTypeCount.json"
-          }
-        }
-      },
-      "required": ["total", "byType"]
-    },
     "ArtifactListing": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "ArtifactListing.json",
@@ -3886,11 +3893,15 @@
         "cut": {
           "type": "boolean"
         },
-        "counts": {
-          "$ref": "ArtifactCounts.json"
+        "byType": {
+          "type": "array",
+          "items": {
+            "$ref": "ArtifactTypeCount.json"
+          },
+          "description": "How many artifacts of each type the account publishes, for the type chips."
         }
       },
-      "required": ["artifacts", "nextCursor", "total", "cut", "counts"]
+      "required": ["artifacts", "nextCursor", "total", "cut", "byType"]
     },
     "ArtifactRecord": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
