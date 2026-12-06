@@ -12,12 +12,6 @@ import {
   removeDriverGrant,
 } from "./work";
 
-export const grantDriver = (db: TenantDb, grant: typeof workDriverGrants.$inferInsert): number =>
-  db.transaction((tx) => {
-    tx.insert(workDriverGrants).values(grant).run();
-    return bumpWorkChangeSeq(tx, grant.userId);
-  });
-
 export const listDriverGrants = (db: TenantDb, caller: Caller) =>
   db.transaction((tx) => {
     if (caller.via.kind !== "dashboard") {
@@ -28,6 +22,7 @@ export const listDriverGrants = (db: TenantDb, caller: Caller) =>
       .select({
         signInId: workDriverGrants.signInId,
         clientId: workDriverGrants.clientId,
+        clientName: workDriverGrants.clientName,
         createdAt: workDriverGrants.createdAt,
       })
       .from(workDriverGrants)
@@ -44,27 +39,36 @@ export const transferDriverSeat = (
 ) =>
   db.transaction((tx) => {
     const { userId } = caller;
-    const evidenceSeq = recordHarnessEvidence(tx, caller, sessionId, now);
+    const evidenceSeq = recordHarnessEvidence(tx, caller, sessionId);
     if (caller.via.kind !== "dashboard") {
       const refusal = checkDriver(tx, caller, sessionId);
       if (refusal !== null) return { ...refusal, seq: evidenceSeq };
     }
-    const signInId = to.kind === "You" ? "" : to.signInId;
-    if (to.kind === "ChatAgent" && !eligibleDriverGrant(tx, userId, signInId)) {
-      return { ok: false, status: 404, error: "no eligible Driver grant for that sign-in", seq: evidenceSeq } as const;
+    if (to.kind === "You") {
+      tx.delete(workDriverSeat).where(eq(workDriverSeat.userId, userId)).run();
+    } else {
+      const { signInId } = to;
+      if (!eligibleDriverGrant(tx, userId, signInId)) {
+        return {
+          ok: false,
+          status: 404,
+          error: "no eligible Driver grant for that sign-in",
+          seq: evidenceSeq,
+        } as const;
+      }
+      tx.insert(workDriverSeat)
+        .values({ userId, signInId, since: now })
+        .onConflictDoUpdate({ target: workDriverSeat.userId, set: { signInId, since: now } })
+        .run();
     }
-    tx.insert(workDriverSeat)
-      .values({ userId, signInId, since: now })
-      .onConflictDoUpdate({ target: workDriverSeat.userId, set: { signInId, since: now } })
-      .run();
     return { ok: true, seat: readDriverSeat(tx, userId), seq: bumpWorkChangeSeq(tx, userId) } as const;
   });
 
-export const revokeDriverGrant = (db: TenantDb, caller: Caller, signInId: string, now: number) =>
+export const revokeDriverGrant = (db: TenantDb, caller: Caller, signInId: string) =>
   db.transaction((tx) => {
     if (caller.via.kind !== "dashboard") {
       return { ok: false, status: 403, error: "only the dashboard can revoke a Driver grant (G4)" } as const;
     }
-    const seq = removeDriverGrant(tx, caller.userId, signInId, now);
+    const seq = removeDriverGrant(tx, caller.userId, signInId);
     return { ok: true, seat: readDriverSeat(tx, caller.userId), seq } as const;
   });

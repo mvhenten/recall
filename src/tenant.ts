@@ -7,7 +7,7 @@ import { migrateDurableObject } from "./durable-migrate";
 import type { InboxMessage, InboxPage, InboxResult } from "./inbox";
 import type { Env } from "./index";
 import type { ToolCall, ToolResult } from "./mcp";
-import type { SignIn } from "./oauth";
+import { workDriverGrants } from "./schema/work";
 import {
   type ArtifactComment,
   type ArtifactCommentPage,
@@ -55,16 +55,17 @@ import {
   unreadInbox,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
-import { grantDriver } from "./work-seat";
+import { bumpWorkChangeSeq } from "./work";
 
-// RPC functions stay attached to the Worker's request. Dispose them when the call answers
-// so workerd can close the session. In process there is no stub to dispose.
+// The embedder comes over as a function, which RPC hands this object as a live capability back
+// into the Worker's request. Held past the answer it keeps the session open until the request that
+// owns it ends, and workerd books every such invocation a client disconnect, so the capability goes
+// back the moment the call is answered. In process there is no stub and nothing to give back.
 const release = (call: TenantCall): void => {
-  for (const capability of [call.embed, call.driverClientName]) {
-    if (typeof capability !== "function" || !(Symbol.dispose in capability)) continue;
-    const dispose = capability[Symbol.dispose];
-    if (typeof dispose === "function") dispose.call(capability);
-  }
+  const embed: unknown = call.embed;
+  if (typeof embed !== "function" || !(Symbol.dispose in embed)) return;
+  const dispose = embed[Symbol.dispose];
+  if (typeof dispose === "function") dispose.call(embed);
 };
 
 // One account's own rows, in one object addressed by its user id. The Worker proves who is asking
@@ -89,7 +90,7 @@ export class Tenant extends DurableObject<Env> {
 
   async api(request: Request, caller: Caller, call: TenantCall): Promise<Response> {
     try {
-      return await this.half(call).api(request, this.store(call), caller);
+      return await this.half(call).api(request, this.store(), caller);
     } finally {
       release(call);
     }
@@ -97,14 +98,17 @@ export class Tenant extends DurableObject<Env> {
 
   async tool(made: ToolCall, caller: Caller, call: TenantCall): Promise<ToolResult> {
     try {
-      return await this.half(call).tool(made, this.store(call), caller);
+      return await this.half(call).tool(made, this.store(), caller);
     } finally {
       release(call);
     }
   }
 
-  async grantDriver(signIn: SignIn, createdAt: number): Promise<number> {
-    return grantDriver(this.db, { ...signIn, createdAt });
+  async grantDriver(grant: typeof workDriverGrants.$inferInsert): Promise<number> {
+    return this.db.transaction((tx) => {
+      tx.insert(workDriverGrants).values(grant).run();
+      return bumpWorkChangeSeq(tx, grant.userId);
+    });
   }
 
   // The artifact rows, which the Worker reads rather than the object's own halves. The collection
@@ -212,11 +216,10 @@ export class Tenant extends DurableObject<Env> {
     return markInboxRead(this.db, userId, input, now);
   }
 
-  private store(call: TenantCall): TenantEnv {
+  private store(): TenantEnv {
     return {
       DB: this.db,
       ACCOUNT: accountStoreOf(this.env.DB),
-      driverClientName: (clientId) => call.driverClientName(clientId),
       MAILBOX: this.env.MAILBOX,
       TRANSCRIPTS: this.env.TRANSCRIPTS,
     };

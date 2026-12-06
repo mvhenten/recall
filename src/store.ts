@@ -593,7 +593,7 @@ export const putSession = async (
         ${sessions.focusLatest}, ${sessions.mode}, ${sessions.agentName}
       FROM ${sessions}
       WHERE ${sessions.userId} = ${caller.userId} AND ${sessions.sessionId} = ${sessionId}`);
-    return recordHarnessEvidence(tx, caller, sessionId, now);
+    return recordHarnessEvidence(tx, caller, sessionId);
   });
 
 // RETURNING is what counts the rows a delete reached, which a Durable Object's SQLite does not
