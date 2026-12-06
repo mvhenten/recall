@@ -161,7 +161,8 @@ type ItemTransition = components["schemas"]["ItemTransition"];
 type ItemAssignment = components["schemas"]["ItemAssignment"];
 type AssignItemRequest = components["schemas"]["AssignItemRequest"];
 
-export type ItemWrite = { ok: true; item: Item; seq: number | null } | Refusal;
+type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
+export type WorkWrite<T> = { ok: true; value: T; change: WorkChange | null } | Refusal;
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -284,14 +285,18 @@ const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, en
     .run();
 };
 
-const writtenItem = (tx: TenantTx, key: ItemKey, now: number): ItemWrite => {
+const writtenItem = (tx: TenantTx, key: ItemKey, now: number): WorkWrite<Item> => {
   const row = readItem(tx, key);
   if (row === undefined) throw new Error(`item ${key.itemId} vanished inside its write`);
-  return { ok: true, item: itemView(row, now), seq: bumpWorkChangeSeq(tx, key.userId) };
+  return {
+    ok: true,
+    value: itemView(row, now),
+    change: { seq: bumpWorkChangeSeq(tx, key.userId), items: [key.itemId], threads: [] },
+  };
 };
 
-const newItemId = (): string => {
-  let id = "itm_";
+export const newId = (prefix: string): string => {
+  let id = prefix;
   for (const byte of crypto.getRandomValues(new Uint8Array(16))) id += byte.toString(16).padStart(2, "0");
   return id;
 };
@@ -301,9 +306,9 @@ const done = (item: ItemRow): boolean => item.state === "DoneMet" || item.state 
 const assign = (
   tx: TenantTx,
   key: ItemKey,
-  actor: { caller: Caller; party: ResolvedParty; sessionId?: string; now: number },
+  actor: { caller: Caller; party: ResolvedParty; sessionId?: string; now: number; creating: boolean },
   assignment: ItemAssignment,
-): Refusal | null => {
+): WorkWrite<Item> => {
   const item = readItem(tx, key);
   if (item === undefined) return refusal(404, `no item ${key.itemId}`);
   if (done(item)) return refusal(409, "item is done (S7)");
@@ -352,7 +357,13 @@ const assign = (
   appendTimeline(tx, key, { party, asDriver, sessionId }, now, [
     { entry: "Assignment", detail: { from, to: assignment } },
   ]);
-  return null;
+  if (!actor.creating) {
+    tx.update(workItems)
+      .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
+      .where(forItem(workItems, key))
+      .run();
+  }
+  return writtenItem(tx, key, now);
 };
 
 const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: string) => {
@@ -368,10 +379,10 @@ const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: st
   return { ok: true, item, actor: { party, asDriver, sessionId } } as const;
 };
 
-export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): ItemWrite => {
+export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): WorkWrite<Item> => {
   let assignmentRefusal: Refusal | null = null;
   try {
-    return db.transaction((tx): ItemWrite => {
+    return db.transaction((tx): WorkWrite<Item> => {
       const { item, assignment, sessionId } = input;
       const { kind } = item;
       const { userId } = caller;
@@ -407,7 +418,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
         return { ok: false, status: 403, error: rule };
       }
 
-      const key = { userId, itemId: newItemId() };
+      const key = { userId, itemId: newId("itm_") };
       tx.insert(workItems)
         .values({
           ...key,
@@ -432,12 +443,14 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
       appendTimeline(tx, key, actor, now, [
         { entry: "Edit", detail: { field: "title", oldValue: null, newValue: item.title } },
       ]);
-      if (assignment !== undefined) {
-        assignmentRefusal = assign(tx, key, { caller, party, sessionId, now }, assignment);
+      if (assignment === undefined) return writtenItem(tx, key, now);
+      const write = assign(tx, key, { caller, party, sessionId, now, creating: true }, assignment);
+      if (!write.ok) {
         // A refusal rolls back the item and its creation entry with the assignment.
-        if (assignmentRefusal !== null) throw assignmentRefusal;
+        assignmentRefusal = write;
+        throw write;
       }
-      return writtenItem(tx, key, now);
+      return write;
     });
   } catch (error) {
     if (assignmentRefusal === null || error !== assignmentRefusal) throw error;
@@ -451,22 +464,22 @@ export const assignItem = (
   itemId: string,
   input: AssignItemRequest,
   now: number,
-): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
     const { assignment, sessionId } = input;
     const party = resolveParty(tx, caller, sessionId);
-    const refused = assign(tx, key, { caller, party, sessionId, now }, assignment);
-    if (refused !== null) return refused;
-    tx.update(workItems)
-      .set({ itemVersion: sql`${workItems.itemVersion} + 1`, lastMovementAt: now })
-      .where(forItem(workItems, key))
-      .run();
-    return writtenItem(tx, key, now);
+    return assign(tx, key, { caller, party, sessionId, now, creating: false }, assignment);
   });
 
-export const patchItem = (db: TenantDb, caller: Caller, itemId: string, patch: ItemPatch, now: number): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+export const patchItem = (
+  db: TenantDb,
+  caller: Caller,
+  itemId: string,
+  patch: ItemPatch,
+  now: number,
+): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
     const editable = editableItem(tx, caller, key, patch.sessionId);
     if (!editable.ok) return editable;
@@ -515,7 +528,7 @@ export const patchItem = (db: TenantDb, caller: Caller, itemId: string, patch: I
         tx.update(workEpicReviews).set({ reviewAt }).where(forItem(workEpicReviews, key)).run();
     }
 
-    if (edits.length === 0) return { ok: true, item: itemView(item, now), seq: null };
+    if (edits.length === 0) return { ok: true, value: itemView(item, now), change: null };
     tx.update(workItems)
       .set({ title: patch.title, statement, itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))
@@ -535,8 +548,8 @@ export const transitionItem = (
   itemId: string,
   transition: ItemTransition,
   now: number,
-): ItemWrite =>
-  db.transaction((tx): ItemWrite => {
+): WorkWrite<Item> =>
+  db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
     const editable = editableItem(tx, caller, key, transition.sessionId);
     if (!editable.ok) return editable;
