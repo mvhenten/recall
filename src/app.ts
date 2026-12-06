@@ -4019,11 +4019,18 @@ export const createApp = (deps: Deps): App => {
       collection !== "sessions" &&
       collection !== "artifacts" &&
       collection !== "memories" &&
-      collection !== "webhooks"
+      collection !== "webhooks" &&
+      collection !== "work"
     ) {
       return error(404, "not found");
     }
-    if (rest.length > 1 && collection !== "artifacts" && collection !== "sessions" && collection !== "webhooks") {
+    if (
+      rest.length > 1 &&
+      collection !== "artifacts" &&
+      collection !== "sessions" &&
+      collection !== "webhooks" &&
+      collection !== "work"
+    ) {
       return error(404, "not found");
     }
     // The device grant is RFC 8628 and its snake_case is the standard rather than a slip, so it is
