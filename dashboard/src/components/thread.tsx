@@ -62,8 +62,14 @@ export const ThreadConversation = ({ message, replies }: Schemas["InboxThread"])
 
 const defaultOptions = ["Yes", "No"];
 
-// A question to You about an item is answered by Decide, so its answer and Decision note commit together.
-const answerAction = (message: Message) => (message.about === null ? "answer" : "decide");
+// The one rule for the row and the preview: an open question to You about an item is answered by
+// Decide, whatever the readerRole badge says (it reads Sender when You asked You), so its answer and
+// Decision note commit together. Any other open question to You is answered by its target.
+export const answerAction = (message: Message): "answer" | "decide" | undefined => {
+  if (!isOpen(message) || message.target?.kind !== "You") return undefined;
+  if (message.about !== null) return "decide";
+  return message.readerRole === "Target" ? "answer" : undefined;
+};
 const actionLabel = { answer: "Answer", decide: "Decide", reply: "Reply" };
 
 const useThreadWrite = ({ id, subject }: Message) =>
@@ -136,7 +142,7 @@ export const ThreadOptions = ({
   const write = useThreadWrite(message);
   const signedOut = useSignedOut();
   const disabled = write.isPending || signedOut;
-  const action = answerAction(message);
+  const action = answerAction(message) ?? "answer";
   const send = (body: string) => {
     onPick();
     write.mutate({ action, body });
@@ -184,10 +190,7 @@ export const ThreadActions = ({ message, active }: { message: Message; active: b
   const signedOut = useSignedOut();
   const open = isOpen(message);
   const sender = message.readerRole === "Sender";
-  const target = message.readerRole === "Target";
-  const action = message.target?.kind === "You" ? answerAction(message) : undefined;
-  // Decide does not wait on the readerRole badge, which reads Sender when You asked You.
-  const primary = open && (action === "decide" || target) ? action : undefined;
+  const primary = answerAction(message);
   const [reply, setReply] = useState(false);
   const field = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   const mode = primary && !reply ? primary : "reply";

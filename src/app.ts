@@ -313,6 +313,7 @@ import {
   markThreadRead,
   memoryCounts,
   memoryCursorDirection,
+  nameDecisionAnswer,
   nameSession,
   openChunks,
   type PendingDeletion,
@@ -453,7 +454,6 @@ import {
   patchItem,
   placeItem,
   removeReference,
-  resolveParty,
   transitionItem,
   type WorkWrite,
 } from "./work";
@@ -3422,12 +3422,19 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const issue = boundedText("text", text, INBOX_BODY_BYTES);
     if (issue !== null) return error(400, issue);
 
-    // The answer's sender names the party the Decision note and history name.
-    const party = env.DB.transaction((tx) => resolveParty(tx, caller, input.data.sessionId));
-    const [decider] = await partiesOf(env.ACCOUNT, [party]);
-    const sender =
-      decider.kind === "ChatAgent" ? decider.clientName : decider.kind === "Session" ? decider.sessionId : "You";
-    const result = decideInboxQuestion(env.DB, caller, questionId, input.data, sender, now);
+    const result = decideInboxQuestion(env.DB, caller, questionId, input.data, now);
+    if (result.ok && result.value.posted) {
+      // The answer names the author the write recorded, through the lookup history uses.
+      const { decidedBy } = await viewDecision(env.ACCOUNT, result.value.decision);
+      const sender =
+        decidedBy.kind === "ChatAgent"
+          ? decidedBy.clientName
+          : decidedBy.kind === "Session"
+            ? decidedBy.sessionId
+            : "You";
+      nameDecisionAnswer(env.DB, caller.userId, result.value.decision.answerId, sender);
+      result.value.posted.message.sender = sender;
+    }
     if (result.ok && result.value.decision.text !== text) {
       const prior = await viewDecision(env.ACCOUNT, result.value.decision);
       const author = "clientName" in prior.decidedBy ? prior.decidedBy.clientName : prior.decidedBy.kind;

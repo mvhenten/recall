@@ -6,6 +6,7 @@ import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem } from "../components/parts";
 import {
+  answerAction,
   firstLine,
   isOpen,
   isParticipant,
@@ -174,9 +175,6 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
   );
 };
 
-const canAnswer = (message: Message) =>
-  isOpen(message) && message.readerRole === "Target" && message.target?.kind === "You";
-
 const ThreadRow = ({
   thread,
   selected,
@@ -243,7 +241,7 @@ const ThreadRow = ({
         </span>
       </Link>
     </div>
-    {canAnswer(thread) && <ThreadOptions message={thread} active={focused && selected} onPick={focus} />}
+    {answerAction(thread) && <ThreadOptions message={thread} active={focused && selected} onPick={focus} />}
   </article>
 );
 

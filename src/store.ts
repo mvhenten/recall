@@ -3889,11 +3889,12 @@ export const postInbox = async (
     if (question) {
       if (question.withdrawnAt) return inboxRefusal(409, "this question was withdrawn");
       if (as === "answer" && question.answerId) return inboxRefusal(409, "this question already has an answer");
-      // A question to You about an item is answered by Decide alone, so its answer and note commit together.
-      const decides = question.targetKind === "you" && question.aboutItemId !== "";
-      if (as === "answer" && decides) return refusal(403, "answer it with Decide");
-      const mayAnswer = !decides && targetsParty(question, party);
+      const mayAnswer = targetsParty(question, party);
       answers = as === "answer" || (as === undefined && post.kind !== "question" && !question.answerId && mayAnswer);
+      // A question to You about an item is answered by Decide alone, so its answer and note commit together.
+      if (answers && question.targetKind === "you" && question.aboutItemId !== "") {
+        return refusal(403, "answer it with Decide");
+      }
       if (answers) {
         if (!mayAnswer) return inboxRefusal(403, "only the question's target may answer it");
       } else {
@@ -3997,6 +3998,13 @@ const writeInboxPost = (
 };
 
 type DecisionRow = typeof workDecisions.$inferSelect;
+
+export const nameDecisionAnswer = (db: TenantDb, userId: string, answerId: number, sender: string): void => {
+  db.update(inboxMessages)
+    .set({ sender })
+    .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, answerId)))
+    .run();
+};
 type DecisionWrite = WorkWrite<{ decision: DecisionRow; posted?: InboxPostWrite }>;
 
 export const decideInboxQuestion = (
@@ -4004,7 +4012,6 @@ export const decideInboxQuestion = (
   caller: Caller,
   questionId: number,
   { text, sessionId }: components["schemas"]["DecideInput"],
-  sender: string,
   now: number,
 ): DecisionWrite =>
   db.transaction((tx): DecisionWrite => {
@@ -4038,7 +4045,8 @@ export const decideInboxQuestion = (
         id: answerId,
         partyKind: authorKind,
         partyId: authorId,
-        sender,
+        // Named after the write from the author it records (nameDecisionAnswer).
+        sender: "",
         subject: question.subject,
         body: text,
         replyTo: questionId,
