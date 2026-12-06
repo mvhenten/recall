@@ -362,13 +362,24 @@ const appendTimeline = (tx: TenantTx, key: ItemKey, actor: Actor, at: number, en
   return seq + entries.length;
 };
 
-const writtenItem = (tx: TenantTx, key: ItemKey, now: number): WorkWrite<Item> => {
+const writtenItem = (
+  tx: TenantTx,
+  key: ItemKey,
+  type: components["schemas"]["WorkEventBellType"],
+  actor: ResolvedParty,
+  now: number,
+): WorkWrite<Item> => {
   const row = readItem(tx, key);
   if (row === undefined) throw new Error(`item ${key.itemId} vanished inside its write`);
   return {
     ok: true,
     value: itemView(row, now),
-    change: { seq: bumpWorkChangeSeq(tx, key.userId), items: [key.itemId], threads: [] },
+    change: recordWorkEvent(
+      tx,
+      key.userId,
+      { type, actor, change: { items: [key.itemId], threads: [] }, sessions: [] },
+      now,
+    ),
   };
 };
 
@@ -529,7 +540,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
       { entry: "Edit", detail: { field: "title", oldValue: null, newValue: item.title } },
     ]);
     if (assignment !== undefined) assign(tx, key, roles, actor, assignment, now);
-    return writtenItem(tx, key, now);
+    return writtenItem(tx, key, "item.created", actor.party, now);
   });
 
 export const assignItem = (
@@ -550,7 +561,7 @@ export const assignItem = (
       .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))
       .run();
-    return writtenItem(tx, key, now);
+    return writtenItem(tx, key, "item.assigned", actor.party, now);
   });
 
 export const patchItem = (
@@ -608,7 +619,7 @@ export const patchItem = (
       .where(forItem(workItems, key))
       .run();
     appendTimeline(tx, key, actor, now, edits);
-    return writtenItem(tx, key, now);
+    return writtenItem(tx, key, "item.edited", actor.party, now);
   });
 
 const transitions: Partial<Record<ItemState["state"], readonly ItemTransition["to"][]>> = {
@@ -654,7 +665,7 @@ export const transitionItem = (
     if (transition.to === "DoneMet" || transition.to === "DoneDropped") {
       tx.delete(workItemColumns).where(forItem(workItemColumns, key)).run();
     }
-    return writtenItem(tx, key, now);
+    return writtenItem(tx, key, "item.transitioned", editable.actor.party, now);
   });
 
 type BoardColumn = components["schemas"]["BoardColumn"];
@@ -755,7 +766,17 @@ export const editBoardColumns = (
     return {
       ok: true,
       value: column ?? { columns },
-      change: { seq: bumpWorkChangeSeq(tx, userId), items: [], threads: [] },
+      change: recordWorkEvent(
+        tx,
+        userId,
+        {
+          type: "column.changed",
+          actor: resolveParty(tx, caller),
+          change: { items: [], threads: [] },
+          sessions: [],
+        },
+        now,
+      ),
     };
   });
 
@@ -808,7 +829,7 @@ export const placeItem = (
       .values({ ...key, columnId })
       .onConflictDoUpdate({ target: [workItemColumns.userId, workItemColumns.itemId], set: { columnId } })
       .run();
-    return writtenItem(tx, key, now);
+    return writtenItem(tx, key, "item.placed", actor.party, now);
   });
 
 type StoredNote = Omit<Note, "author"> & { author: ResolvedParty };
@@ -835,10 +856,21 @@ export const appendNote = (
     const { userId } = caller;
     const key = { userId, itemId };
     if (readItem(tx, key) === undefined) return refusal(404, `no item ${itemId}`);
+    const party = resolveParty(tx, caller, sessionId);
     return {
       ok: true,
-      value: writeNote(tx, key, { party: resolveParty(tx, caller, sessionId), sessionId }, { kind, text }, now),
-      change: { seq: bumpWorkChangeSeq(tx, userId), items: [itemId], threads: [] },
+      value: writeNote(tx, key, { party, sessionId }, { kind, text }, now),
+      change: recordWorkEvent(
+        tx,
+        userId,
+        {
+          type: "item.noted",
+          actor: party,
+          change: { items: [itemId], threads: [] },
+          sessions: [],
+        },
+        now,
+      ),
     };
   });
 
@@ -1100,20 +1132,31 @@ const referenceChanged = (
   key: ItemKey,
   actor: Actor,
   at: number,
-  change: "Added" | "Removed",
+  type: "item.referenced" | "item.unreferenced",
   reference: Reference,
 ): WorkChange => {
   tx.update(workItems)
     .set({ lastMovementAt: sql`max(${workItems.lastMovementAt}, ${at})` })
     .where(forItem(workItems, key))
     .run();
+  const change = type === "item.referenced" ? "Added" : "Removed";
   appendTimeline(tx, key, actor, at, [{ entry: "Reference", detail: { change, reference } }]);
   const items = [key.itemId];
   const { target } = reference;
   if (reference.type === "Blocks" && target.target === "Item" && target.itemId !== key.itemId) {
     items.push(target.itemId);
   }
-  return { seq: bumpWorkChangeSeq(tx, key.userId), items, threads: [] };
+  return recordWorkEvent(
+    tx,
+    key.userId,
+    {
+      type,
+      actor: actor.party,
+      change: { items, threads: [] },
+      sessions: [],
+    },
+    at,
+  );
 };
 
 const targetOf = (stored: string): ReferenceTarget => JSON.parse(stored);
@@ -1310,7 +1353,7 @@ export const addReference = async (
     };
     tx.insert(workReferences).values(row).run();
     const value = referenceView(row, target);
-    return { ok: true, value, change: referenceChanged(tx, key, actor, now, "Added", value) };
+    return { ok: true, value, change: referenceChanged(tx, key, actor, now, "item.referenced", value) };
   });
 };
 
@@ -1334,6 +1377,6 @@ export const removeReference = (
     return {
       ok: true,
       value: null,
-      change: referenceChanged(tx, key, allowed.actor, now, "Removed", reference),
+      change: referenceChanged(tx, key, allowed.actor, now, "item.unreferenced", reference),
     };
   });

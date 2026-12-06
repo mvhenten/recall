@@ -3699,18 +3699,34 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return answerWork(
         env,
         caller,
-        editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, deps.now()),
+        editProjectItems(
+          db,
+          caller,
+          projectId.data,
+          { add: input.data.itemIds, sessionId: input.data.sessionId },
+          deps.now(),
+        ),
       );
     }
     const body = await request.text();
     const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
     if (!context.success) return error(400, firstIssue(context.error.issues));
     if (rawItemId === undefined) {
-      return answerWork(env, caller, archiveProject(db, caller, projectId.data));
+      return answerWork(env, caller, archiveProject(db, caller, projectId.data, context.data.sessionId, deps.now()));
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
     if (!itemId.success) return error(400, "itemId must be an item id");
-    return answerWork(env, caller, editProjectItems(db, caller, projectId.data, { remove: itemId.data }, deps.now()));
+    return answerWork(
+      env,
+      caller,
+      editProjectItems(
+        db,
+        caller,
+        projectId.data,
+        { remove: itemId.data, sessionId: context.data.sessionId },
+        deps.now(),
+      ),
+    );
   };
 
   // The tenant half of the API, which is every collection below the device token. The Worker

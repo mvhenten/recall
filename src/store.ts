@@ -174,7 +174,15 @@ import {
   type WebhookDelivery,
   type WebhookTarget,
 } from "./webhooks";
-import { bumpWorkChangeSeq, resolveParty, settleBinding, tieSession, type WorkWrite, writeNote } from "./work";
+import {
+  bumpWorkChangeSeq,
+  recordWorkEvent,
+  resolveParty,
+  settleBinding,
+  tieSession,
+  type WorkWrite,
+  writeNote,
+} from "./work";
 
 // The most deliveries one listing returns, which is the contract's bound on it.
 const DELIVERY_PAGE = 100;
@@ -636,15 +644,26 @@ export const putSession = (
         ${sessions.focusLatest}, ${sessions.mode}, ${sessions.agentName}
       FROM ${sessions}
       WHERE ${sessions.userId} = ${caller.userId} AND ${sessions.sessionId} = ${sessionId}`);
-    const itemId =
-      spineItem !== undefined && resolveParty(tx, caller, sessionId).partyKind === "session"
-        ? settleBinding(tx, caller, sessionId, spineItem, now)
-        : undefined;
-    const seq = itemId === undefined ? undefined : bumpWorkChangeSeq(tx, userId);
+    if (spineItem === undefined) return { ok: true, value: null, change: null };
+    const actor = resolveParty(tx, caller, sessionId);
+    const itemId = actor.partyKind === "session" ? settleBinding(tx, caller, sessionId, spineItem, now) : undefined;
     return {
       ok: true,
       value: null,
-      change: seq === undefined ? null : { seq, items: itemId === undefined ? [] : [itemId], threads: [] },
+      change:
+        itemId === undefined
+          ? null
+          : recordWorkEvent(
+              tx,
+              userId,
+              {
+                type: "session.bound",
+                actor,
+                change: { items: [itemId], threads: [] },
+                sessions: [],
+              },
+              now,
+            ),
     };
   });
 
