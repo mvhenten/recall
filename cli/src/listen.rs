@@ -189,7 +189,7 @@ fn installed() -> Result<PathBuf> {
 fn spawn_daemon() -> Result<()> {
     let exe = installed()?;
     let mut command = Command::new(&exe);
-    command.arg("listen");
+    command.arg("listen").env_remove(config::CONNECTOR_TOKEN_KEY);
     detached(&mut command);
     command
         .spawn()
@@ -380,9 +380,14 @@ fn peek(exe: &Path, asked: &ws::Peek, sessions_dir: &Path) -> Peeked {
     }
 }
 
+/// An upgrade refused with 401 means the token is unknown, expired or revoked, which ends the
+/// listener the way a revoked socket does.
 async fn session(url: &str, token: &str, sessions_dir: &Path, seen: &mut Seen) -> Result<Ended> {
     let exe = std::env::current_exe().context("finding the recall binary")?;
-    let mut socket = ws::connect(url, token).await?;
+    let mut socket = match ws::connect(url, token).await {
+        Err(error) if ws::unauthorized(&error) => return Ok(Ended::Revoked),
+        connected => connected?,
+    };
     log("listen:connected", Duration::ZERO);
     ws::pump(
         &mut socket,
@@ -392,11 +397,19 @@ async fn session(url: &str, token: &str, sessions_dir: &Path, seen: &mut Seen) -
     .await
 }
 
-async fn reconnect_loop(url: &str, token: &str, sessions_dir: &Path, seen: &mut Seen) -> Result<()> {
+async fn reconnect_loop(endpoint: &str, url: &str, sessions_dir: &Path, seen: &mut Seen) -> Result<()> {
     let mut attempt = 0u32;
     loop {
         let started = Instant::now();
-        match session(url, token, sessions_dir, seen).await {
+        // Each connection signs with the token signed in now, so a reconnect after the connector
+        // token rotated uses the new one, and only for the endpoint the listener started with.
+        let config = config::load()?;
+        if config.endpoint != endpoint {
+            bail!(
+                "RECALL_ENDPOINT changed since the listener started; the next recall listen --ensure starts one for it"
+            );
+        }
+        match session(url, &config.token, sessions_dir, seen).await {
             Ok(Ended::Revoked) => {
                 log("listen:revoked", started.elapsed());
                 bail!("this host is no longer signed in to recall; run recall login");
@@ -722,8 +735,9 @@ fn adopt_running(client: &Arc<Client>, scope: &Arc<adopt::Scope>, running: &Arc<
 async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
     let config = config::load()?;
     let url = messaging.then(|| ws::listen_url(&config.endpoint)).transpose()?;
+    let endpoint = config.endpoint.clone();
     let sessions_dir = sessions_dir();
-    let client = Arc::new(Client::new(config.clone()));
+    let client = Arc::new(Client::current(config));
     let scope = adopt::Scope::here().map(Arc::new);
     if let Err(error) = scope.as_ref() {
         log(&format!("sessions:adopt-failed:{error:#}"), Duration::ZERO);
@@ -743,7 +757,7 @@ async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).context("listening for SIGTERM")?;
     let work = async {
         match url.as_deref() {
-            Some(url) => reconnect_loop(url, &config.token, &sessions_dir, &mut seen).await,
+            Some(url) => reconnect_loop(&endpoint, url, &sessions_dir, &mut seen).await,
             None => std::future::pending().await,
         }
     };
@@ -867,6 +881,8 @@ pub fn status(settings: &Settings) -> Result<Report> {
 pub fn run(settings: &Settings, ensure_only: bool) -> Result<()> {
     let path = lock_path();
     if ensure_only {
+        // A running listener needs no restart for a rotated token: it reads this one from here.
+        config::save_connector_token()?;
         if ensure(&path, spawn_daemon)? {
             eprintln!("recall: started the listener");
         }

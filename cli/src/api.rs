@@ -714,14 +714,16 @@ pub enum Wrote {
 /// twenty seconds every other call gets.
 const PUBLISH_TIMEOUT: Duration = Duration::from_secs(300);
 
-fn agent() -> Agent {
+fn agent_config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(5)))
         .timeout_global(Some(Duration::from_secs(20)))
         .http_status_as_error(false)
         .max_redirects(0)
-        .build()
-        .into()
+}
+
+fn agent() -> Agent {
+    agent_config().build().into()
 }
 
 #[derive(Debug, Deserialize)]
@@ -1557,6 +1559,32 @@ impl Client {
 
     pub fn new(config: Config) -> Client {
         Client { agent: agent(), config }
+    }
+
+    /// For the listener, which outlives the token it started with: each request is signed with the
+    /// token `config::load` finds as it is sent, so a rotated connector token is used from the next
+    /// request on. It is only ever sent to the endpoint the listener started with.
+    pub fn current(config: Config) -> Client {
+        let endpoint = config.endpoint.clone();
+        let agent = agent_config()
+            .middleware(
+                move |mut request: ureq::http::Request<ureq::SendBody>, next: ureq::middleware::MiddlewareNext| {
+                    let now = crate::config::load().map_err(|error| ureq::Error::Other(error.into()))?;
+                    if now.endpoint != endpoint {
+                        return Err(ureq::Error::Other(
+                            "RECALL_ENDPOINT changed since the listener started; it no longer signs requests".into(),
+                        ));
+                    }
+                    let token = now.token;
+                    let value = ureq::http::HeaderValue::try_from(format!("Bearer {token}"))
+                        .map_err(ureq::http::Error::from)?;
+                    request.headers_mut().insert(ureq::http::header::AUTHORIZATION, value);
+                    next.handle(request)
+                },
+            )
+            .build()
+            .into();
+        Client { agent, config }
     }
 
     fn authed<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
