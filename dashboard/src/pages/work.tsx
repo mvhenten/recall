@@ -263,7 +263,6 @@ export const WorkPage = () => {
       columns={visible}
       driver={driver}
       projectId={lane.project?.project.projectId}
-      projects={projects}
       titleOf={titleOf}
       moving={move.isPending}
       error={move.variables?.item.itemId === card.item.itemId ? move.error?.message : undefined}

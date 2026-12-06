@@ -187,13 +187,11 @@ const AddToProjectSheet = ({
   card,
   projects,
   titleOf,
-  onOpen,
   close,
 }: {
   card: Schemas["ItemCard"];
   projects: ProjectsRead;
   titleOf: TitleOf;
-  onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
   close: () => void;
 }) => {
   const [search, setSearch] = useState("");
@@ -233,15 +231,7 @@ const AddToProjectSheet = ({
                   <span className="text-xs text-muted-foreground">
                     {membership?.kind === "Inherited" ? (
                       <>
-                        Holds it through{" "}
-                        <AncestorLink
-                          membership={membership}
-                          titleOf={titleOf}
-                          onOpen={(event) => {
-                            close();
-                            onOpen?.(event);
-                          }}
-                        />
+                        Holds it through <AncestorLink membership={membership} titleOf={titleOf} onOpen={close} />
                       </>
                     ) : (
                       projectDateRange(project)
@@ -275,12 +265,10 @@ export const AddToProjectButton = ({
   card,
   projects,
   titleOf,
-  onOpen,
 }: {
   card: Schemas["ItemCard"];
   projects: ProjectsRead;
   titleOf: TitleOf;
-  onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => {
   const [adding, setAdding] = useState(false);
   return (
@@ -288,15 +276,7 @@ export const AddToProjectButton = ({
       <Button size="sm" variant="outline" className="justify-self-start max-sm:h-11" onClick={() => setAdding(true)}>
         <PlusIcon /> Add to project
       </Button>
-      {adding && (
-        <AddToProjectSheet
-          card={card}
-          projects={projects}
-          titleOf={titleOf}
-          onOpen={onOpen}
-          close={() => setAdding(false)}
-        />
-      )}
+      {adding && <AddToProjectSheet card={card} projects={projects} titleOf={titleOf} close={() => setAdding(false)} />}
     </>
   );
 };

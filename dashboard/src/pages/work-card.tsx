@@ -13,7 +13,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { age, plural } from "../format";
 import { cn } from "../lib";
-import { AddToProjectButton, MembershipChip, type ProjectsRead, removeProjectItem } from "./work-membership";
+import { MembershipChip, removeProjectItem } from "./work-membership";
 
 export type WorkCardData = Schemas["ItemCard"];
 export type WorkColumn = Schemas["BoardColumn"];
@@ -138,7 +138,6 @@ export const canMoveTo = (card: WorkCardData, column: WorkColumn) =>
 export const WorkCard = ({
   card,
   projectId,
-  projects,
   titleOf,
   onOpen,
   columns,
@@ -149,7 +148,6 @@ export const WorkCard = ({
 }: {
   card: WorkCardData;
   projectId?: string;
-  projects: ProjectsRead;
   titleOf: (itemId: string) => string | undefined;
   onOpen: (opener: HTMLAnchorElement) => void;
   columns: WorkColumn[];
@@ -257,9 +255,6 @@ export const WorkCard = ({
       </DropdownMenu>
       <div id={detailId} className={cn("work-card-detail", detail && "work-card-detail-open")}>
         <CardDetail card={card} projectId={projectId} titleOf={titleOf} onOpen={open} />
-        <div className="mt-2">
-          <AddToProjectButton card={card} projects={projects} titleOf={titleOf} onOpen={open} />
-        </div>
       </div>
       {remove.error && (
         <div role="alert" className="px-3 pb-3 wrap-anywhere">
