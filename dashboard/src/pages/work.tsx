@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useSearch } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PlusIcon } from "lucide-react";
-import { type CSSProperties, type DragEvent, useEffect, useState } from "react";
+import { type CSSProperties, type DragEvent, type ReactNode, useEffect, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem, Toggles } from "../components/parts";
@@ -16,6 +16,7 @@ import { Sheet, SheetContent } from "../components/ui/sheet";
 import { plural } from "../format";
 import { cn } from "../lib";
 import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
+import { ColumnsSheet } from "./work-columns";
 import { ProjectSheet } from "./work-project";
 import "./work.css";
 
@@ -30,7 +31,7 @@ type Lane = {
   rollup: Schemas["Rollup"];
   project?: Schemas["ProjectLane"];
 };
-type SheetAction = "new" | "columns" | { archive: Schemas["Project"] } | { hidden: string };
+type SheetAction = "new" | { archive: Schemas["Project"] } | { hidden: string };
 
 const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =>
   queryOptions({
@@ -52,18 +53,34 @@ const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =
     },
   });
 
-const defaultColumnColors = new Map([
-  ["todo", "todo"],
-  ["planned", "planned"],
-  ["in-progress", "progress"],
-  ["review", "review"],
-  ["done", "done"],
-]);
+const openColumnColors = ["todo", "planned", "progress", "review"];
 
-const columnStyle = (column: WorkColumn, index: number) =>
-  ({
-    "--work-color": `var(--pm-col-${defaultColumnColors.get(column.columnId) ?? `extra-${(index % 5) + 1}`})`,
-  }) as CSSProperties;
+const columnStyles = (columns: WorkColumn[]) => {
+  let openIndex = 0;
+  return new Map(
+    columns.map(({ columnId, holds }) => {
+      const color =
+        holds === "Done"
+          ? "done"
+          : (openColumnColors[openIndex] ?? `extra-${((openIndex - openColumnColors.length) % 5) + 1}`);
+      if (holds === "Open") openIndex += 1;
+      return [columnId, { "--work-color": `var(--pm-col-${color})` } as CSSProperties];
+    }),
+  );
+};
+
+const HiddenCardsSheet = ({ title, close, children }: { title: string; close: () => void; children: ReactNode }) => (
+  <Sheet
+    open
+    onOpenChange={(open) => {
+      if (!open) close();
+    }}
+  >
+    <SheetContent title={`Hidden cards · ${title}`} description="Cards placed in hidden columns.">
+      <div className="grid gap-3">{children}</div>
+    </SheetContent>
+  </Sheet>
+);
 
 const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const dateRange = (project: Schemas["Project"]) =>
@@ -166,6 +183,9 @@ export const WorkPage = () => {
   const visible = columns.data?.columns.filter((column) => !column.hidden) ?? [];
   const hidden = columns.data?.columns.filter((column) => column.hidden) ?? [];
   const hiddenIds = new Set(hidden.map(({ columnId }) => columnId));
+  const hiddenByLane = rows.map((row) => (row.data ?? []).filter(({ column }) => hiddenIds.has(column)));
+  const styles = columnStyles(columns.data?.columns ?? []);
+  const driver = seat.data?.holder.kind === "You";
   const laneSource = byEpic ? epics : projects;
   const toggleDone = (columnId: string) => {
     const next = new Set(expanded);
@@ -186,7 +206,7 @@ export const WorkPage = () => {
       card={card}
       onOpen={onOpen}
       columns={visible}
-      driver={seat.data?.holder.kind === "You"}
+      driver={driver}
       projectId={lane.project?.project.projectId}
       titleOf={(itemId) => cardsById.get(itemId)?.item.title}
       moving={move.isPending}
@@ -197,7 +217,7 @@ export const WorkPage = () => {
   const hiddenLaneIndex =
     typeof sheet === "object" && "hidden" in sheet ? lanes.findIndex(({ id }) => id === sheet.hidden) : -1;
   const hiddenLane = lanes[hiddenLaneIndex];
-  const hiddenCards = (rows[hiddenLaneIndex]?.data ?? []).filter(({ column }) => hiddenIds.has(column));
+  const hiddenCards = hiddenByLane[hiddenLaneIndex] ?? [];
   const boardError = columns.error ?? laneSource.error ?? seat.error;
 
   return (
@@ -206,15 +226,7 @@ export const WorkPage = () => {
         title="Work"
         actions={
           <>
-            <Button
-              size="sm"
-              variant="outline"
-              className="max-sm:h-11"
-              onClick={() => setSheet("columns")}
-              disabled={!columns.data}
-            >
-              Columns{hidden.length > 0 && ` · ${hidden.length} hidden`}
-            </Button>
+            <ColumnsSheet columns={columns.data?.columns} driver={driver} />
             <Button size="sm" className="max-sm:h-11" onClick={() => setSheet("new")}>
               <PlusIcon /> New project
             </Button>
@@ -274,7 +286,7 @@ export const WorkPage = () => {
               }
             >
               <div className="work-column-headings">
-                {visible.map((column, index) => {
+                {visible.map((column) => {
                   const count = rows.reduce(
                     (total, row) =>
                       total +
@@ -283,7 +295,7 @@ export const WorkPage = () => {
                     0,
                   );
                   return (
-                    <div key={column.columnId} style={columnStyle(column, index)}>
+                    <div key={column.columnId} style={styles.get(column.columnId)}>
                       {column.holds === "Done" ? (
                         <button
                           type="button"
@@ -306,8 +318,6 @@ export const WorkPage = () => {
               {lanes.map((lane, index) => {
                 const row = rows[index];
                 const cards = row?.data ?? [];
-                const hiddenCount =
-                  lane.project?.hiddenCards ?? cards.filter(({ column }) => hiddenIds.has(column)).length;
                 return (
                   <section key={lane.id} className="work-lane" aria-labelledby={`lane-${lane.id}`}>
                     <div
@@ -380,7 +390,7 @@ export const WorkPage = () => {
                           className="max-sm:h-11"
                           onClick={() => setSheet({ hidden: lane.id })}
                         >
-                          {hiddenCount} hidden
+                          {hiddenByLane[index]?.length ?? 0} hidden
                         </Button>
                       </div>
                     </div>
@@ -394,7 +404,7 @@ export const WorkPage = () => {
                         Loading cards…
                       </p>
                     )}
-                    {visible.map((column, columnIndex) => {
+                    {visible.map((column) => {
                       const folded = collapsed(column);
                       const here = cards.filter(
                         (card) => card.column === column.columnId && matchesFilter(card, filter),
@@ -403,7 +413,7 @@ export const WorkPage = () => {
                         <fieldset
                           key={column.columnId}
                           className={cn("work-tray", (folded || here.length === 0) && "work-tray-quiet")}
-                          style={columnStyle(column, columnIndex)}
+                          style={styles.get(column.columnId)}
                           aria-label={column.name}
                           onDragOver={(event) => {
                             if (event.dataTransfer.types.includes("application/x-recall-work")) event.preventDefault();
@@ -428,57 +438,25 @@ export const WorkPage = () => {
       {(sheet === "new" || (typeof sheet === "object" && "archive" in sheet)) && (
         <ProjectSheet project={sheet === "new" ? undefined : sheet.archive} close={closeSheet} />
       )}
-      {(sheet === "columns" || hiddenLane) && (
-        <Sheet
-          open
-          onOpenChange={(open) => {
-            if (!open) closeSheet();
-          }}
-        >
-          <SheetContent
-            title={sheet === "columns" ? "Columns" : `Hidden cards · ${hiddenLane?.title}`}
-            description={sheet === "columns" ? "The columns shared by every row." : "Cards placed in hidden columns."}
-          >
-            {sheet === "columns" ? (
-              <ul className="grid gap-3">
-                {columns.data?.columns.map((column) => (
-                  <li key={column.columnId} className="flex justify-between gap-3 border-b pb-2">
-                    {column.name}
-                    <span className="text-sm text-muted-foreground">
-                      {column.holds}
-                      {column.hidden && " · Hidden"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              hiddenLane && (
-                <div className="grid gap-3">
-                  {hiddenCards.length === 0 ? (
-                    <p className="text-muted-foreground">No hidden cards at this level.</p>
-                  ) : (
-                    hidden.map((column) => {
-                      const cards = hiddenCards.filter((card) => card.column === column.columnId);
-                      if (cards.length === 0) return null;
-                      return (
-                        <div
-                          key={column.columnId}
-                          className="work-tray"
-                          style={columnStyle(column, columns.data?.columns.indexOf(column) ?? 0)}
-                        >
-                          <p className="mb-2">
-                            <span className="work-pill">{column.name}</span>
-                          </p>
-                          {cards.map((card) => renderCard(card, hiddenLane, closeSheet))}
-                        </div>
-                      );
-                    })
-                  )}
+      {hiddenLane && (
+        <HiddenCardsSheet title={hiddenLane.title} close={closeSheet}>
+          {hiddenCards.length === 0 ? (
+            <p className="text-muted-foreground">No hidden cards at this level.</p>
+          ) : (
+            hidden.map((column) => {
+              const cards = hiddenCards.filter((card) => card.column === column.columnId);
+              if (cards.length === 0) return null;
+              return (
+                <div key={column.columnId} className="work-tray" style={styles.get(column.columnId)}>
+                  <p className="mb-2">
+                    <span className="work-pill">{column.name}</span>
+                  </p>
+                  {cards.map((card) => renderCard(card, hiddenLane, closeSheet))}
                 </div>
-              )
-            )}
-          </SheetContent>
-        </Sheet>
+              );
+            })
+          )}
+        </HiddenCardsSheet>
       )}
       <Outlet />
     </>
