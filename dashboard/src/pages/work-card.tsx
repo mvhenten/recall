@@ -30,22 +30,18 @@ export const states = {
   DoneDropped: { label: "Dropped", color: "--pm-state-dropped" },
 };
 
-export const referenceState = (state: Schemas["TargetState"]): string => {
+export const referenceState = (state: Schemas["TargetState"]): string | undefined => {
   switch (state.kind) {
     case "Unknown":
-      return state.lastKnown ? `Unknown · last known ${referenceState(state.lastKnown)}` : "Unknown";
+      return "Unknown";
     case "Item":
       return states[state.state.state].label;
     case "Artifact":
       return `Version ${state.version} · ${plural(state.openComments, "open comment", "open comments")}`;
     case "File":
       return "File";
-    case "Issue":
-      return state.state === "NotPlanned" ? "Not planned" : state.state;
-    case "PullRequest":
-      return state.review === "None"
-        ? state.state
-        : `${state.state} · ${state.review === "ChangesRequested" ? "Changes requested" : "Approved"}`;
+    default:
+      return undefined;
   }
 };
 

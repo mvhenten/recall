@@ -52,12 +52,13 @@ const References = ({
             {group.map(({ reference, state }) => {
               const { target } = reference;
               const href = new URL(target.uri);
-              const label =
-                target.target === "Issue" || target.target === "PullRequest"
-                  ? `${target.repository} #${target.number}`
-                  : target.target === "Artifact"
-                    ? target.name
-                    : href.hostname + href.pathname;
+              const github = target.target === "Issue" || target.target === "PullRequest";
+              const label = github
+                ? `${target.target === "Issue" ? "Issue" : "Pull request"} · ${target.repository} #${target.number}`
+                : target.target === "Artifact"
+                  ? target.name
+                  : href.hostname + href.pathname;
+              const status = github ? undefined : referenceState(state);
               return (
                 <li key={reference.referenceId} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   {target.target === "Item" ? (
@@ -67,12 +68,7 @@ const References = ({
                       {label}
                     </a>
                   )}
-                  <Badge>{referenceState(state)}</Badge>
-                  {"readAt" in state && state.readAt > 0 && (
-                    <time className="text-xs text-muted-foreground" dateTime={new Date(state.readAt).toISOString()}>
-                      Read {moment(state.readAt)} UTC
-                    </time>
-                  )}
+                  {status && <Badge>{status}</Badge>}
                 </li>
               );
             })}
