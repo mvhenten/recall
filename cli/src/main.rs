@@ -76,8 +76,15 @@ enum InboxCommand {
         )]
         session_id: Option<String>,
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..=api::MAX_INBOX_ID),
-            help = "The message this one replies to; a reply to a question answers it")]
+            help = "The message this one replies to")]
         reply_to: Option<u64>,
+        #[arg(
+            long = "as",
+            value_enum,
+            requires = "reply_to",
+            help = "answer or reply to a question; when omitted, the question's target answers and anyone else replies"
+        )]
+        as_: Option<api::InboxReplyAs>,
         #[arg(value_name = "BODY", num_args = 1.., help = "Message body; stdin when omitted or -")]
         body: Vec<String>,
     },
@@ -1401,6 +1408,7 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                 kind,
                 session_id,
                 reply_to,
+                as_,
                 body,
             } => {
                 let body = message_body(&body)?;
@@ -1413,6 +1421,7 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                     session_id,
                     reply_to,
                     options: None,
+                    as_,
                 })?;
                 if cli.json {
                     print_json(&posted)?;

@@ -5,8 +5,6 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Sheet, SheetContent } from "../components/ui/sheet";
 
-const projectDate = (value: FormDataEntryValue | null) => `${value}T00:00:00.000Z`;
-
 export const NewProjectSheet = ({ close }: { close: () => void }) => {
   const save = useMutation({
     mutationFn: (form: FormData) =>
@@ -14,8 +12,6 @@ export const NewProjectSheet = ({ close }: { close: () => void }) => {
         api.POST("/dashboard/api/v2/work/projects", {
           body: {
             name: String(form.get("name")).trim(),
-            startsAt: projectDate(form.get("start")),
-            endsAt: projectDate(form.get("end")),
           },
         }),
       ),
@@ -27,7 +23,7 @@ export const NewProjectSheet = ({ close }: { close: () => void }) => {
 
   return (
     <Sheet open onOpenChange={close}>
-      <SheetContent title="New project" description="A time-scoped working set that groups items.">
+      <SheetContent title="New project" description="A working set that groups items.">
         <form
           className="grid gap-4"
           onSubmit={(event) => {
@@ -44,16 +40,6 @@ export const NewProjectSheet = ({ close }: { close: () => void }) => {
             Name
             <Input id="work-project-name" name="name" required />
           </label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="grid min-w-0 gap-1 text-sm" htmlFor="work-project-start">
-              From
-              <Input id="work-project-start" name="start" type="date" required />
-            </label>
-            <label className="grid min-w-0 gap-1 text-sm" htmlFor="work-project-end">
-              To
-              <Input id="work-project-end" name="end" type="date" required />
-            </label>
-          </div>
           <Button className="justify-self-start" disabled={save.isPending}>
             Create project
           </Button>

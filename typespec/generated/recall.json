@@ -1755,7 +1755,7 @@
               "const": "reply"
             }
           ],
-          "description": "When omitted, a reply to an open, unanswered question is its answer if the caller may answer it."
+          "description": "When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise."
         }
       },
       "required": ["sender", "subject", "body", "reply_to"],
@@ -4842,13 +4842,9 @@
         },
         "endCondition": {
           "$ref": "ItemStatement.json"
-        },
-        "reviewAt": {
-          "type": "string",
-          "format": "date-time"
         }
       },
-      "required": ["kind", "title", "endCondition", "reviewAt"],
+      "required": ["kind", "title", "endCondition"],
       "additionalProperties": false
     },
     "TaskItem": {
@@ -4995,10 +4991,6 @@
         "endCondition": {
           "$ref": "ItemStatement.json"
         },
-        "reviewAt": {
-          "type": "string",
-          "format": "date-time"
-        },
         "itemId": {
           "$ref": "ItemId.json"
         },
@@ -5015,7 +5007,7 @@
           "type": "integer"
         }
       },
-      "required": ["kind", "title", "endCondition", "reviewAt", "itemId", "owner", "state", "itemVersion", "createdAt"],
+      "required": ["kind", "title", "endCondition", "itemId", "owner", "state", "itemVersion", "createdAt"],
       "additionalProperties": false
     },
     "ItemRef": {
@@ -5094,23 +5086,6 @@
       "required": ["reason", "since", "questionId"],
       "additionalProperties": false
     },
-    "PastReviewStall": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "PastReviewStall.json",
-      "type": "object",
-      "properties": {
-        "reason": {
-          "type": "string",
-          "const": "PastReviewDate"
-        },
-        "since": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["reason", "since"],
-      "additionalProperties": false
-    },
     "NoMovementStall": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "NoMovementStall.json",
@@ -5159,10 +5134,6 @@
             {
               "type": "string",
               "const": "WaitingOnQuestion"
-            },
-            {
-              "type": "string",
-              "const": "PastReviewDate"
             },
             {
               "type": "string",
@@ -5344,9 +5315,6 @@
         },
         {
           "$ref": "WaitingStall.json"
-        },
-        {
-          "$ref": "PastReviewStall.json"
         },
         {
           "$ref": "NoMovementStall.json"
@@ -6188,10 +6156,6 @@
         "endCondition": {
           "$ref": "ItemStatement.json"
         },
-        "reviewAt": {
-          "type": "string",
-          "format": "date-time"
-        },
         "sessionId": {
           "type": "string"
         }
@@ -6206,17 +6170,9 @@
       "properties": {
         "name": {
           "$ref": "SessionText.json"
-        },
-        "startsAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "endsAt": {
-          "type": "string",
-          "format": "date-time"
         }
       },
-      "required": ["name", "startsAt", "endsAt"],
+      "required": ["name"],
       "additionalProperties": false
     },
     "Project": {
@@ -6226,14 +6182,6 @@
       "properties": {
         "name": {
           "$ref": "SessionText.json"
-        },
-        "startsAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "endsAt": {
-          "type": "string",
-          "format": "date-time"
         },
         "projectId": {
           "$ref": "ProjectId.json"
@@ -6245,7 +6193,7 @@
           "type": "integer"
         }
       },
-      "required": ["name", "startsAt", "endsAt", "projectId", "state", "createdAt"],
+      "required": ["name", "projectId", "state", "createdAt"],
       "additionalProperties": false
     },
     "ProjectLane": {
@@ -6302,19 +6250,11 @@
         "name": {
           "$ref": "SessionText.json"
         },
-        "startsAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "endsAt": {
-          "type": "string",
-          "format": "date-time"
-        },
         "sessionId": {
           "type": "string"
         }
       },
-      "required": ["name", "startsAt", "endsAt"],
+      "required": ["name"],
       "additionalProperties": false
     },
     "AddProjectItemsRequest": {

@@ -493,7 +493,7 @@ pub struct InboxPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 64))]
     pub session_id: Option<String>,
-    /// The retained message this one replies to. A reply to a question is its answer.
+    /// The retained message this one replies to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
     pub reply_to: Option<u64>,
@@ -501,6 +501,9 @@ pub struct InboxPost {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 6), inner(length(min = 1, max = 200)))]
     pub options: Option<Vec<String>>,
+    /// Whether a reply to a question is its answer or a reply. When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise.
+    #[serde(default, rename = "as", skip_serializing_if = "Option::is_none")]
+    pub as_: Option<InboxReplyAs>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
@@ -509,6 +512,13 @@ pub enum InboxKind {
     #[default]
     Message,
     Question,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum InboxReplyAs {
+    Answer,
+    Reply,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -655,8 +665,6 @@ enum ItemCreate {
         title: String,
         #[arg(long)]
         end_condition: String,
-        #[arg(long, help = "Review date and time with a UTC offset")]
-        review_at: String,
     },
     Story {
         title: String,
@@ -896,10 +904,6 @@ pub struct ReferenceTargetQuery {
 pub struct CreateProjectRequest {
     #[arg(value_name = "NAME")]
     name: String,
-    #[arg(long)]
-    starts_at: String,
-    #[arg(long)]
-    ends_at: String,
     /// Your session ID.
     #[arg(long)]
     #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
@@ -975,9 +979,6 @@ pub struct ItemPatch {
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
     end_condition: Option<String>,
-    #[arg(long)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    review_at: Option<String>,
     /// Your session ID.
     #[arg(long)]
     #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
@@ -3674,6 +3675,7 @@ mod tests {
             session_id: Some("session-1".into()),
             reply_to: None,
             options: None,
+            as_: None,
         };
         let posted = client.inbox_post(&post).unwrap();
         assert_eq!(serde_json::to_value(&posted.message).unwrap(), expected_message);

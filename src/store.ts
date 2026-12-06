@@ -9,6 +9,7 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -3936,19 +3937,12 @@ export const inboxMessageOf = async (account: AccountDb, row: InboxRow, archived
   };
 };
 
-type InboxSender = Pick<InboxRow, "partyKind" | "partyId">;
 type InboxTarget = Pick<InboxRow, "targetKind" | "targetId">;
-
-const sentBy = (row: InboxSender, party: ReturnType<typeof resolveParty>): boolean =>
-  row.partyKind === party.partyKind && row.partyId === party.partyId;
 
 // A chat agent speaks for You, so it takes part in a question to You.
 const targetsParty = (question: InboxTarget, party: ReturnType<typeof resolveParty>): boolean =>
   (question.targetKind === party.partyKind && question.targetId === party.partyId) ||
   (question.targetKind === "you" && party.partyKind === "chat_agent");
-
-const takesPart = (question: InboxSender & InboxTarget, party: ReturnType<typeof resolveParty>): boolean =>
-  sentBy(question, party) || targetsParty(question, party);
 
 const archiveKey = (userId: string, id: number | SQL, party: ReturnType<typeof resolveParty>) => {
   const archive = inboxThreadArchives;
@@ -4005,11 +3999,6 @@ export const postInbox = async (
       // A question to You about an item is answered by Decide alone, so its answer and note commit together.
       if (answers && question.targetKind === "you" && question.aboutItemId !== "") {
         return refusal(403, "answer it with Decide");
-      }
-      if (answers) {
-        if (!mayAnswer) return inboxRefusal(403, "only the question's target may answer it");
-      } else {
-        if (!takesPart(question, party)) return inboxRefusal(403, "only the question's sender and target may reply");
       }
     } else if (as === "answer") {
       return inboxRefusal(400, "an answer must reply to a question");
@@ -4181,9 +4170,6 @@ export const withdrawInboxQuestion = (
     const question = retainedInboxMessage(tx, userId, id);
     if (question?.kind !== "question") return inboxRefusal(404, "no such inbox question");
     const party = resolveParty(tx, caller, sessionId);
-    if (!sentBy(question, party)) {
-      return inboxRefusal(403, "only the question's sender may withdraw it");
-    }
     if (question.answerId) return inboxRefusal(409, "this question already has an answer");
     const archived = isThreadArchived(tx, userId, id, party);
     if (question.withdrawnAt) return { ok: true, value: { message: question, archived } };
@@ -4363,7 +4349,7 @@ export const listInboxThreads = async (
           eq(question.userId, userId),
           eq(question.kind, "question"),
           isNull(question.replyTo),
-          or(sender, target),
+          or(sender, target, isNotNull(archive.questionId)),
           sql`case
             when ${archive.questionId} is not null then 'archived'
             when (${open} and ${target}) or ${unreadReply} then 'to-me'
@@ -4432,7 +4418,6 @@ export const markThreadRead = (
     const question = retainedInboxMessage(tx, userId, id);
     if (question?.kind !== "question" || question.replyTo !== null) return inboxRefusal(404, "no such inbox thread");
     const party = resolveParty(tx, caller, sessionId);
-    if (!takesPart(question, party)) return inboxRefusal(403, "only the question's sender and target may mark it read");
     const { latest } = tx.get<{ latest: number }>(sql`
       ${inboxThreads(userId)} SELECT max(id) AS latest FROM thread_members WHERE root_id = ${id}
     `);
@@ -4440,50 +4425,44 @@ export const markThreadRead = (
     return { ok: true, value: { change: changed ? inboxChange(tx, userId, [question]) : undefined } };
   });
 
-type InboxBatchThread = InboxThreadChange &
-  InboxSender &
-  InboxTarget & {
-    latest: number;
-    openCount: number;
-    openTargets: string;
-  };
+type InboxBatchThread = InboxThreadChange & {
+  latest: number;
+  openCount: number;
+};
 
 const readInboxBatch = (
   tx: TenantTx,
   userId: string,
   ids: number[],
-  check: (thread: InboxBatchThread, reject: (status: 403 | 409, reason: string) => void) => void,
-): InboxResult<InboxBatchThread[]> => {
+  requireClosed: boolean,
+): InboxResult<InboxBatchThread[], 404 | 409> => {
   const rows = tx.all<InboxBatchThread>(sql`
     ${inboxThreads(userId)},
     grouped AS (
       SELECT root_id, max(message.id) AS latest,
-        count(*) FILTER (WHERE ${openInboxQuestion}) AS openCount,
-        json_group_array(json_object('targetKind', message.target_kind, 'targetId', message.target_id))
-          FILTER (WHERE ${openInboxQuestion}) AS openTargets
+        count(*) FILTER (WHERE ${openInboxQuestion}) AS openCount
       FROM thread_members
       JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = thread_members.id
       WHERE root_id IN ${jsonEach(ids)}
       GROUP BY root_id
     )
-    SELECT root.id, root.about_item_id AS aboutItemId, root.party_kind AS partyKind, root.party_id AS partyId,
-      root.target_kind AS targetKind, root.target_id AS targetId, grouped.latest, grouped.openCount, grouped.openTargets
+    SELECT root.id, root.about_item_id AS aboutItemId, grouped.latest, grouped.openCount
     FROM grouped
     JOIN inbox_messages AS root ON root.user_id = ${userId} AND root.id = grouped.root_id AND root.kind = 'question'
   `);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const refused: string[] = [];
-  let status: 404 | 403 | 409 | undefined;
-  const reject = (id: number, code: 404 | 403 | 409, reason: string) => {
+  let status: 404 | 409 | undefined;
+  const reject = (id: number, code: 404 | 409, reason: string) => {
     status ??= code;
     refused.push(`${id}: ${reason}`);
   };
   for (const id of ids) {
     const thread = byId.get(id);
     if (!thread) reject(id, 404, "no such inbox thread");
-    else check(thread, (code, reason) => reject(id, code, reason));
+    else if (requireClosed && thread.openCount) reject(id, 409, "the thread contains an open question");
   }
-  return status === undefined ? { ok: true, value: rows } : inboxRefusal(status, refused.join("; "));
+  return status === undefined ? { ok: true, value: rows } : { ok: false, status, error: refused.join("; ") };
 };
 
 export const archiveThreads = (
@@ -4495,16 +4474,7 @@ export const archiveThreads = (
   db.transaction((tx) => {
     const { userId } = caller;
     const party = resolveParty(tx, caller, session_id);
-    const threads = readInboxBatch(tx, userId, ids, (question, reject) => {
-      if (!takesPart(question, party)) {
-        reject(403, "only the thread's sender and target may archive it");
-      } else if (archived) {
-        const targets: InboxTarget[] = JSON.parse(question.openTargets);
-        if (targets.some((target) => targetsParty(target, party))) {
-          reject(409, "an open question targets this reader");
-        }
-      }
-    });
+    const threads = readInboxBatch(tx, userId, ids, false);
     if (!threads.ok) return threads;
     const archive = inboxThreadArchives;
     for (const { id, latest } of threads.value) {
@@ -4526,18 +4496,11 @@ export const archiveThreads = (
 export const deleteThreads = (
   db: TenantDb,
   caller: Caller,
-  { ids, session_id }: ThreadDelete,
+  { ids }: ThreadDelete,
 ): InboxResult<{ change?: InboxChange }> =>
   db.transaction((tx) => {
     const { userId } = caller;
-    const party = resolveParty(tx, caller, session_id);
-    const threads = readInboxBatch(tx, userId, ids, (question, reject) => {
-      if (party.partyKind !== "you" && !sentBy(question, party)) {
-        reject(403, "only You or the thread's sender may delete it");
-      } else if (question.openCount) {
-        reject(409, "the thread contains an open question");
-      }
-    });
+    const threads = readInboxBatch(tx, userId, ids, true);
     if (!threads.ok) return threads;
     const removed = removeInboxRoots(tx, userId, sql`SELECT value FROM json_each(${JSON.stringify(ids)})`);
     return { ok: true, value: { change: inboxChange(tx, userId, removed) } };

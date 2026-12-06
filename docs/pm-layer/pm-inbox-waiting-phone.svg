@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="850" height="1878" viewBox="0 0 850 1878">
-<title>Question inbox: the sender, and a reader outside the thread, phone</title>
-<rect x="0" y="0" width="850" height="1878" fill="#ffffff"/>
-<text x="20" y="28" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#222222">Question inbox: the sender, and a reader outside the thread, phone</text>
-<text x="20" y="50" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222">Sender composing a reply, keyboard open, 390 x 844</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="984" viewBox="0 0 850 984">
+<title>Question inbox: an open question, phone</title>
+<rect x="0" y="0" width="850" height="984" fill="#ffffff"/>
+<text x="20" y="28" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#222222">Question inbox: an open question, phone</text>
+<text x="20" y="50" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222">Composing a reply, keyboard open, 390 x 844</text>
 <g transform="translate(20 60)">
 <clipPath id="clip43"><rect x="0" y="0" width="390" height="396"/></clipPath>
 <rect x="0" y="0" width="390" height="844" rx="28" fill="#ffffff" stroke="#555555" stroke-width="2"/>
@@ -32,7 +32,7 @@
 <rect x="155" y="8" width="80" height="8" rx="4" fill="#dddddd" stroke="#dddddd" stroke-width="1"/>
 <rect x="0" y="0" width="390" height="844" rx="28" fill="none" stroke="#555555" stroke-width="2"/>
 </g>
-<text x="450" y="50" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222">Sender composing a reply, keyboard open, 360 x 800</text>
+<text x="450" y="50" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222">Composing a reply, keyboard open, 360 x 800</text>
 <g transform="translate(450 60)">
 <clipPath id="clip44"><rect x="0" y="0" width="360" height="388"/></clipPath>
 <rect x="0" y="0" width="360" height="800" rx="28" fill="#ffffff" stroke="#555555" stroke-width="2"/>
@@ -62,61 +62,5 @@
 <rect x="140" y="8" width="80" height="8" rx="4" fill="#dddddd" stroke="#dddddd" stroke-width="1"/>
 <rect x="0" y="0" width="360" height="800" rx="28" fill="none" stroke="#555555" stroke-width="2"/>
 </g>
-<text x="20" y="944" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222">Reader outside the thread, 390 x 844</text>
-<g transform="translate(20 954)">
-<clipPath id="clip45"><rect x="0" y="0" width="390" height="788"/></clipPath>
-<rect x="0" y="0" width="390" height="844" rx="28" fill="#ffffff" stroke="#555555" stroke-width="2"/>
-<g clip-path="url(#clip45)">
-<rect x="16" y="30" width="358" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
-<text x="195" y="56.68" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="middle"></text>
-<text x="28" y="57" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">&lt;  Member sees usage by host</text>
-<text x="16" y="97" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#222222" text-anchor="start">Group usage by host or by label?</text>
-<text x="16" y="117" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">foreman-1 asks ana</text>
-<rect x="16" y="129" width="358" height="56" rx="6" fill="#f7f7f7" stroke="#dddddd" stroke-width="1"/>
-<text x="28" y="149" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#555555" text-anchor="start">Question  foreman-1, 2 h ago</text>
-<text x="28" y="171" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Which one ships first?</text>
-<text x="16" y="205" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">Read only: a thread between others</text>
-<rect x="16" y="218" width="358" height="48" rx="0" fill="#ffffff" stroke="#999999" stroke-width="1"/>
-<text x="362" y="247" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#222222" text-anchor="end">&gt;</text>
-<text x="28" y="247" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Open item</text>
-</g>
-<rect x="0" y="788" width="390" height="56" rx="0" fill="#ffffff" stroke="#bbbbbb" stroke-width="1"/>
-<rect x="4" y="794" width="122" height="44" rx="4" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
-<text x="65" y="820" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="middle">Board</text>
-<rect x="134" y="794" width="122" height="44" rx="4" fill="#f4f4f4" stroke="#dddddd" stroke-width="1"/>
-<text x="195" y="820" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="middle">Inbox  4</text>
-<rect x="264" y="794" width="122" height="44" rx="4" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
-<text x="325" y="820" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="middle">Decisions  3</text>
-<rect x="155" y="8" width="80" height="8" rx="4" fill="#dddddd" stroke="#dddddd" stroke-width="1"/>
-<rect x="0" y="0" width="390" height="844" rx="28" fill="none" stroke="#555555" stroke-width="2"/>
-</g>
-<text x="450" y="944" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222">Reader outside the thread, 360 x 800</text>
-<g transform="translate(450 954)">
-<clipPath id="clip46"><rect x="0" y="0" width="360" height="744"/></clipPath>
-<rect x="0" y="0" width="360" height="800" rx="28" fill="#ffffff" stroke="#555555" stroke-width="2"/>
-<g clip-path="url(#clip46)">
-<rect x="16" y="30" width="328" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
-<text x="180" y="56.68" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="middle"></text>
-<text x="28" y="57" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">&lt;  Member sees usage by host</text>
-<text x="16" y="97" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#222222" text-anchor="start">Group usage by host or by label?</text>
-<text x="16" y="117" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">foreman-1 asks ana</text>
-<rect x="16" y="129" width="328" height="56" rx="6" fill="#f7f7f7" stroke="#dddddd" stroke-width="1"/>
-<text x="28" y="149" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#555555" text-anchor="start">Question  foreman-1, 2 h ago</text>
-<text x="28" y="171" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Which one ships first?</text>
-<text x="16" y="205" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">Read only: a thread between others</text>
-<rect x="16" y="218" width="328" height="48" rx="0" fill="#ffffff" stroke="#999999" stroke-width="1"/>
-<text x="332" y="247" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#222222" text-anchor="end">&gt;</text>
-<text x="28" y="247" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#222222" text-anchor="start">Open item</text>
-</g>
-<rect x="0" y="744" width="360" height="56" rx="0" fill="#ffffff" stroke="#bbbbbb" stroke-width="1"/>
-<rect x="4" y="750" width="112" height="44" rx="4" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
-<text x="60" y="776" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="middle">Board</text>
-<rect x="124" y="750" width="112" height="44" rx="4" fill="#f4f4f4" stroke="#dddddd" stroke-width="1"/>
-<text x="180" y="776" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="middle">Inbox  4</text>
-<rect x="244" y="750" width="112" height="44" rx="4" fill="#ffffff" stroke="#dddddd" stroke-width="1"/>
-<text x="300" y="776" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="middle">Decisions  3</text>
-<rect x="140" y="8" width="80" height="8" rx="4" fill="#dddddd" stroke="#dddddd" stroke-width="1"/>
-<rect x="0" y="0" width="360" height="800" rx="28" fill="none" stroke="#555555" stroke-width="2"/>
-</g>
-<text x="20" y="1848" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#222222">Withdraw stays beside Reply above the keyboard while the sender writes.</text>
+<text x="20" y="954" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#222222">Withdraw stays beside Reply above the keyboard while a question is open.</text>
 </svg>

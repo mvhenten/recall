@@ -182,10 +182,6 @@ export const AddWorkSheet = ({
   );
 };
 
-const projectDates = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
-export const projectDateRange = (project: Schemas["Project"]) =>
-  projectDates.formatRange(new Date(project.startsAt), new Date(project.endsAt));
-
 const AddToProjectSheet = ({
   card,
   projects,
@@ -237,15 +233,11 @@ const AddToProjectSheet = ({
               <li key={projectId} className="flex items-center justify-between gap-3 border-b pb-2">
                 <div className="grid min-w-0 flex-1 text-sm wrap-anywhere">
                   {name}
-                  <span className="text-xs text-muted-foreground">
-                    {membership?.kind === "Inherited" ? (
-                      <>
-                        Holds it through <AncestorLink membership={membership} titleOf={titleOf} onOpen={close} />
-                      </>
-                    ) : (
-                      projectDateRange(project)
-                    )}
-                  </span>
+                  {membership?.kind === "Inherited" && (
+                    <span className="text-xs text-muted-foreground">
+                      Holds it through <AncestorLink membership={membership} titleOf={titleOf} onOpen={close} />
+                    </span>
+                  )}
                 </div>
                 {membership ? (
                   <span className="text-sm text-muted-foreground">In</span>

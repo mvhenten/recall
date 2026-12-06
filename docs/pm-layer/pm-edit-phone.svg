@@ -13,12 +13,6 @@
 <text x="16" y="99" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="start">Name</text>
 <rect x="16" y="106" width="358" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="2.5"/>
 <text x="28" y="133" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Release 2.5 push</text>
-<text x="16" y="171" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="start">Starts</text>
-<rect x="16" y="178" width="358" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
-<text x="28" y="205" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Dec 8</text>
-<text x="16" y="243" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="start">Ends</text>
-<rect x="16" y="250" width="358" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
-<text x="28" y="277" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Dec 19</text>
 </g>
 <rect x="0" y="508" width="390" height="336" rx="0" fill="#e6e6e6" stroke="#bbbbbb" stroke-width="1"/>
 <text x="195" y="676" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#777777" text-anchor="middle">On-screen keyboard, 336 px</text>
@@ -39,12 +33,6 @@
 <text x="16" y="99" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="start">Name</text>
 <rect x="16" y="106" width="328" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="2.5"/>
 <text x="28" y="133" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Release 2.5 push</text>
-<text x="16" y="171" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="start">Starts</text>
-<rect x="16" y="178" width="328" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
-<text x="28" y="205" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Dec 8</text>
-<text x="16" y="243" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#222222" text-anchor="start">Ends</text>
-<rect x="16" y="250" width="328" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
-<text x="28" y="277" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Dec 19</text>
 </g>
 <rect x="0" y="500" width="360" height="300" rx="0" fill="#e6e6e6" stroke="#bbbbbb" stroke-width="1"/>
 <text x="180" y="650" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#777777" text-anchor="middle">On-screen keyboard, 300 px</text>

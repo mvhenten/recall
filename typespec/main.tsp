@@ -692,7 +692,7 @@ model InboxReplyPost {
   reply_to: InboxId;
   @doc("The caller's session for party resolution.")
   session_id?: InboxSessionId;
-  @doc("When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.")
+  @doc("When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise.")
   as?: "answer" | "reply";
 }
 
@@ -2347,7 +2347,6 @@ model EpicCreate {
   kind: "Epic";
   title: ItemTitle;
   endCondition: ItemStatement;
-  reviewAt: offsetDateTime;
 }
 
 @extension("additionalProperties", false)
@@ -2426,13 +2425,6 @@ model WaitingStall {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model PastReviewStall {
-  reason: "PastReviewDate";
-  since: offsetDateTime;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
 model NoMovementStall {
   reason: "NoMovement";
   since: offsetDateTime;
@@ -2442,7 +2434,6 @@ model NoMovementStall {
 union Stall {
   None: NotStalled,
   WaitingOnQuestion: WaitingStall,
-  PastReviewDate: PastReviewStall,
   NoMovement: NoMovementStall,
 }
 
@@ -2457,7 +2448,7 @@ model NoNextStall {
 model StallAt {
   kind: "At";
   at: offsetDateTime;
-  reason: "WaitingOnQuestion" | "PastReviewDate" | "NoMovement";
+  reason: "WaitingOnQuestion" | "NoMovement";
 }
 
 union NextStall {
@@ -2721,7 +2712,6 @@ model EpicPatch {
   itemVersion: safeint;
   title?: ItemTitle;
   endCondition?: ItemStatement;
-  reviewAt?: offsetDateTime;
   ...WorkWriteContext;
 }
 
@@ -2735,8 +2725,6 @@ union ItemPatch {
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ProjectCreate {
   name: SessionText;
-  startsAt: offsetDateTime;
-  endsAt: offsetDateTime;
 }
 
 @extension("additionalProperties", false)
@@ -3208,7 +3196,7 @@ interface WorkOperations<Mount = void> {
     @query level?: ItemLevel,
   ): ProjectList | Refusal;
 
-  @doc("Create a project with a date range. An end before the start is refused.")
+  @doc("Create a project.")
   @post
   @route("/work/projects")
   op createProject(@body input: CreateProjectRequest): {
@@ -3253,7 +3241,7 @@ interface WorkOperations<Mount = void> {
   @route("/work/items/{itemId}")
   op getItem(@path itemId: ItemId): ItemDetail | Refusal;
 
-  @doc("Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused.")
+  @doc("Create an Open item. An empty statement or an invalid parent is refused.")
   @post
   @route("/work/items")
   op createItem(@body input: CreateItemRequest): {
@@ -3290,7 +3278,7 @@ interface WorkOperations<Mount = void> {
     @query cursor?: TimelineCursor,
   ): TimelinePage | Refusal;
 
-  @doc("Append a note of a kind the author is allowed to write (N3).")
+  @doc("Append a note.")
   @post
   @route("/work/items/{itemId}/notes")
   op appendNote(@path itemId: ItemId, @body input: NoteCreate): Note | Refusal;
@@ -3371,12 +3359,12 @@ interface WorkOperations<Mount = void> {
   @route("/inbox/delete")
   op deleteThreads(@body input: ThreadDelete): NoContentResponse | Refusal;
 
-  @doc("Withdraw an unanswered question as its sender. A repeat succeeds.")
+  @doc("Withdraw an unanswered question. A repeat succeeds.")
   @post
   @route("/inbox/{id}/withdraw")
   op withdrawQuestion(@path id: InboxId, @body context?: WorkWriteContext): InboxMessage | Refusal;
 
-  @doc("Record the sender's or target's read receipt for this thread.")
+  @doc("Record the caller's read receipt for this thread.")
   @post
   @route("/inbox/{id}/read")
   op markThreadRead(@path id: InboxId, @body context?: ThreadReadContext): NoContentResponse | Refusal;

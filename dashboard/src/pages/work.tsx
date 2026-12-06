@@ -18,7 +18,7 @@ import { cn } from "../lib";
 import { canMoveTo, rollupText, shownStall, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
 import { ColumnsSheet } from "./work-columns";
 import { WorkItemPanel } from "./work-item";
-import { AddWorkSheet, projectDateRange } from "./work-membership";
+import { AddWorkSheet } from "./work-membership";
 import { ArchiveProjectSheet, NewProjectSheet } from "./work-project";
 import "./work.css";
 
@@ -323,11 +323,7 @@ export const WorkPage = () => {
         (lanes.length === 0 ? (
           <EmptyState
             headline={byEpic ? "No epics" : "No open projects"}
-            hint={
-              byEpic
-                ? "Epic lanes appear here when epics are created."
-                : "Create a project to group work over a date range."
-            }
+            hint={byEpic ? "Epic lanes appear here when epics are created." : "Create a project to group work."}
           />
         ) : (
           <div className={cn("work-scroll", itemId && "work-scroll-with-item")} ref={boardScroll}>
@@ -427,9 +423,6 @@ export const WorkPage = () => {
                           </DropdownMenu>
                         )}
                       </div>
-                      {lane.project && (
-                        <p className="text-xs text-muted-foreground">{projectDateRange(lane.project.project)}</p>
-                      )}
                       <div className="work-progress">
                         <progress
                           aria-label={`${lane.title} progress`}

@@ -84,7 +84,7 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
         i.item_seq AS itemSeq, i.user_id AS userId, i.item_id AS itemId,
         i.kind, i.title, i.statement, i.state, i.reason, i.item_version AS itemVersion, i.created_at AS createdAt,
         i.last_movement_at AS lastMovementAt, p.parent_item_id AS parentItemId, e.epic_item_id AS epicItemId,
-        r.review_at AS reviewAt, o.party_kind AS ownerKind, o.party_id AS ownerId,
+        o.party_kind AS ownerKind, o.party_id AS ownerId,
         f.session_id AS foremanId, s.last_activity_at AS foremanActivityAt,
         waiting.id AS waitingId, waiting.created_at AS waitingSince,
         MAX(i.last_movement_at, COALESCE(a.at, 0)) AS movement,
@@ -92,7 +92,6 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
       FROM work_items i
       LEFT JOIN work_task_parents p USING (user_id, item_id)
       LEFT JOIN work_story_epics e USING (user_id, item_id)
-      LEFT JOIN work_epic_reviews r USING (user_id, item_id)
       LEFT JOIN work_owners o USING (user_id, item_id)
       LEFT JOIN work_foremen f USING (user_id, item_id)
       LEFT JOIN sessions s ON s.user_id = i.user_id AND s.session_id = f.session_id
@@ -119,15 +118,13 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
     stalls AS (
       SELECT itemId, stall, CASE stall
         WHEN 'WaitingOnQuestion' THEN waitingSince
-        WHEN 'PastReviewDate' THEN reviewAt
         WHEN 'NoMovement' THEN lastMovementAt
       END AS stallSince
       FROM (
-        SELECT f.itemId, f.waitingSince, f.reviewAt, m.lastMovementAt,
+        SELECT f.itemId, f.waitingSince, m.lastMovementAt,
           CASE WHEN f.state = 'Open' THEN
             CASE
               WHEN f.waitingSince <= ${now - STALL_MS} THEN 'WaitingOnQuestion'
-              WHEN f.reviewAt <= ${now} THEN 'PastReviewDate'
               WHEN m.lastMovementAt <= ${now - STALL_MS} THEN 'NoMovement'
             END
           END AS stall
@@ -269,7 +266,7 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
   const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
   const item = itemView({ ...row, owner }, now);
   const done = row.state === "DoneMet" || row.state === "DoneDropped";
-  const { aggregateMovementAt, waitingSince, reviewAt } = row;
+  const { aggregateMovementAt, waitingSince } = row;
 
   let stall: ItemCard["stall"] = { reason: "None" };
   if (row.stall !== null) {
@@ -282,7 +279,6 @@ const cardOf = (row: ReadCard, now: number, links: ItemDetail["links"]): ItemCar
 
   const upcoming: [StallReason, number | null][] = [
     ["WaitingOnQuestion", waitingSince === null ? null : waitingSince + STALL_MS],
-    ["PastReviewDate", reviewAt],
     ["NoMovement", aggregateMovementAt + STALL_MS],
   ];
   let nextStall: ItemCard["nextStall"] = { kind: "None" };

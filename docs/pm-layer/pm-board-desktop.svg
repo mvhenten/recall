@@ -27,7 +27,6 @@
 <text x="690" y="164" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#555555" text-anchor="start">Done</text>
 <rect x="32" y="176" width="876" height="290" rx="6" fill="#f7f7f7" stroke="#bbbbbb" stroke-width="1"/>
 <text x="44" y="202" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#222222" text-anchor="start">My week</text>
-<text x="44" y="220" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Dec 1 to Dec 7</text>
 <rect x="44" y="234" width="150" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
 <rect x="44" y="234" width="96.0" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
 <text x="44" y="256" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="start">9 of 14 tasks met</text>
@@ -81,7 +80,6 @@
 <text x="700" y="242" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Expand to list them</text>
 <rect x="32" y="476" width="876" height="290" rx="6" fill="#f7f7f7" stroke="#bbbbbb" stroke-width="1"/>
 <text x="44" y="502" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#222222" text-anchor="start">Release 2.4 push</text>
-<text x="44" y="520" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777777" text-anchor="start">Nov 24 to Dec 12</text>
 <rect x="44" y="534" width="150" height="6" rx="3" fill="#eeeeee" stroke="#bbbbbb" stroke-width="1"/>
 <rect x="44" y="534" width="60.0" height="6" rx="3" fill="#555555" stroke="#555555" stroke-width="1"/>
 <text x="44" y="556" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#555555" text-anchor="start">8 of 20 tasks met</text>
@@ -167,7 +165,7 @@
 <text x="970" y="176" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">filter.</text>
 <circle cx="950" cy="212" r="10" fill="#222222"/>
 <text x="950" y="216" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
-<text x="970" y="216" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">One lane per project: dates, the lane</text>
+<text x="970" y="216" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">One lane per project: name, the lane</text>
 <text x="970" y="234" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">rollup and its counters.</text>
 <circle cx="950" cy="270" r="10" fill="#222222"/>
 <text x="950" y="274" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
@@ -181,7 +179,7 @@
 <text x="970" y="386" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">lanes and names the other project.</text>
 <circle cx="950" cy="422" r="10" fill="#222222"/>
 <text x="950" y="426" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">6</text>
-<text x="970" y="426" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">New project: a name and a date range.</text>
+<text x="970" y="426" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">New project: a name.</text>
 <circle cx="950" cy="462" r="10" fill="#222222"/>
 <text x="950" y="466" font-family="Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">7</text>
 <text x="970" y="466" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="start">Lane menu: Add work, Archive. A card</text>

@@ -29,7 +29,7 @@ Not Jira. The tracker must not look or feel like Jira, and a reviewer checks the
 
 - V7. Don't open an item as a full page. On a wide screen an item opens in the side panel over the board, and on a phone in a sheet over it (Item panel). A deep link to an item opens the board with that panel open.
 - V8. Don't use field-heavy forms. Every field of an item is edited inline in the panel, one field at a time, in place. There is no Edit item page and no modal form listing an item's fields.
-- V9. Don't show a field where it isn't relevant. A field shows only when it holds a value or applies to the item's kind and state: a review date only on an epic, a reason only on a Blocked or Dropped item, and no empty section headers. An absent value is offered as one quiet action, such as Add reference.
+- V9. Don't show a field where it isn't relevant. A field shows only when it holds a value or applies to the item's kind and state: a reason only on a Blocked or Dropped item, and no empty section headers. An absent value is offered as one quiet action, such as Add reference.
 - V10. Don't lead with the ticket key. The title is the largest text in the panel and on a card; only the kind tag, the state and the flags sit above it, as in the mock. The item id never shows on a card or near the title; it appears only behind Copy link in the panel's menu.
 - V11. Don't add admin chrome: no settings sidebar, no screens to configure workflows, schemes, fields or permissions, and no admin navigation. The only configuration in the tracker is the column editor in the board header (F4).
 
@@ -56,7 +56,7 @@ The views are laid out for a wide screen and fill its width (V1). There, the das
 
 ![Work board, wide screen](pm-layer/pm-board-desktop.svg)
 
-The board is a left-to-right Kanban overview of where things stand. Its columns carry the flow: To do, Planned, In progress, Review and Done by default, or the set configured for the account (F2). Its rows group the cards, by project or by epic, chosen by a Group by control (F1). A level control picks the card kind: epics, stories or tasks. Stalled only and Open questions filter every row. A project row shows the project's name, dates, a progress bar of its rollup and its counters, and an epic row shows its title and rollup; each counter sets the same filter, and a hidden count opens the cards in hidden columns (F6). The columns fill the width, and the board scrolls horizontally when they do not fit (V2). A card moves by drag, or by Move to in its menu, which the keyboard reaches (F5). Each card shows the face of V3, and the rest appears on hover, on focus or when it is opened (V4). Done starts collapsed (V2). On a phone the rows stack, each row's header sticks while its cards scroll, and each column shows as a labelled group of cards. New project and Columns, which names how many columns are hidden, sit in the header at both widths.
+The board is a left-to-right Kanban overview of where things stand. Its columns carry the flow: To do, Planned, In progress, Review and Done by default, or the set configured for the account (F2). Its rows group the cards, by project or by epic, chosen by a Group by control (F1). A level control picks the card kind: epics, stories or tasks. Stalled only and Open questions filter every row. A project row shows the project's name, a progress bar of its rollup and its counters, and an epic row shows its title and rollup; each counter sets the same filter, and a hidden count opens the cards in hidden columns (F6). The columns fill the width, and the board scrolls horizontally when they do not fit (V2). A card moves by drag, or by Move to in its menu, which the keyboard reaches (F5). Each card shows the face of V3, and the rest appears on hover, on focus or when it is opened (V4). Done starts collapsed (V2). On a phone the rows stack, each row's header sticks while its cards scroll, and each column shows as a labelled group of cards. New project and Columns, which names how many columns are hidden, sit in the header at both widths.
 
 Changed on the phone: the Tumpel mockup opened the card menu with a long press. Here each card has a menu cell at its top right, which opens the same menu; on a wide screen it appears on hover or focus, and on a phone it is always shown. The phone mockup is redrawn with that cell in the first dashboard pull request.
 
@@ -130,7 +130,7 @@ The base size stays the shared 15 px. No text on these pages is heavier than 500
 
 ![Add to project and the inherited membership refusal, phone](pm-layer/pm-membership-phone.svg)
 
-The lane menu holds Add work and Archive. Add work searches items for that lane. Add to project on the drill-down fixes the item and asks for the destination among the open projects. A project that already holds the item reads In and names the ancestor. A chip names the ancestor that brings the item in. Its x, and Remove from this project on a card menu, can hit the W3 refusal. That refusal names the ancestor and links to it, and the chip stays.
+The lane menu holds Add work and Archive. Add work searches items for that lane. Add to project on the drill-down fixes the item and asks for the destination among the open projects. A project that already holds the item reads In and names the ancestor. A chip names the ancestor that brings the item in. Its x, and Remove from this project on a card menu, can hit the refusal for an item held through an ancestor. That refusal names the ancestor and links to it, and the chip stays.
 
 ## Item panel (drill-down)
 
@@ -142,7 +142,7 @@ The drill-down is a side panel, never a full page (V7). Opening an item, from a 
 - **Moving between items.** With the panel open, clicking another card, a child row or a breadcrumb shows that item in the same panel. With focus in the panel, `j` and `k` show the next and previous card of the board in its order. Each item shown pushes one history entry, so Back steps to the item before and then closes the panel. An inline edit in progress saves on blur, as any inline edit does, before the panel moves on.
 - **Phone.** Under 640 px the panel is a sheet over the board, rising to 90% of the screen height and leaving the top of the board in view. It is never a full-page form: every field still edits inline in the sheet. Swiping it down, Close or Back closes it, and the same link opens the board with the sheet up.
 
-Every level uses one layout, the mock's item layout in a panel. The header has the kind tag, state and flags in one line over the title, the largest text (V10). Under it come the kind's statement with its label, and the Blocked, Dropped or Waiting on line when one applies. A side block of the mock becomes the panel's lower section: Status (the column, a Move; F5), owner or foreman with Transfer and the bound sessions, the review date on an epic, Projects, References and Questions. Each shows only when it has something to show (V9). Transition buttons sit under the header. Every field edits inline where it shows: select the title, statement, owner or review date to edit it, `Enter` or blur saves it, and `Esc` cancels (V8). A story lists its tasks and an epic its stories, and a row shows that child in the panel. In the phone sheet, story and epic open on that list, and a task opens on its timeline.
+Every level uses one layout, the mock's item layout in a panel. The header has the kind tag, state and flags in one line over the title, the largest text (V10). Under it come the kind's statement with its label, and the Blocked, Dropped or Waiting on line when one applies. A side block of the mock becomes the panel's lower section: Status (the column, a Move; F5), owner or foreman with Transfer and the bound sessions, Projects, References and Questions. Each shows only when it has something to show (V9). Transition buttons sit under the header. Every field edits inline where it shows: select the title, statement or owner to edit it, `Enter` or blur saves it, and `Esc` cancels (V8). A story lists its tasks and an epic its stories, and a row shows that child in the panel. In the phone sheet, story and epic open on that list, and a task opens on its timeline.
 
 The drill mockups below were drawn as full pages. They still hold for the panel's content and its order, apart from the title-first header, and the first item panel pull request redraws them as a panel and a sheet over the board.
 
@@ -172,19 +172,18 @@ The forms with the keyboard open hold as the Tumpel mockup drew them, with two c
 
 ![Inbox list, phone](pm-layer/pm-inbox-list-phone.svg)
 
-![Answering, phone](pm-layer/pm-inbox-phone.svg)
+![Open question: Answer, Reply and Withdraw, or Decide on a question to you about an item, phone](pm-layer/pm-inbox-phone.svg)
 
-![Sender and outside reader, phone](pm-layer/pm-inbox-waiting-phone.svg)
+![Open question, phone](pm-layer/pm-inbox-waiting-phone.svg)
 
-The inbox is a triage tool, not an email client: see Triage below. As in the mock, the list (320 to 420 px) sits beside the thread's preview on a wide screen, and the decision queue has the same split. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. For the sender or the target, opening a thread row marks the thread read and then shows the thread; for anyone else it only shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the four lists. The composer follows Q6 and G2:
+The inbox is a triage tool, not an email client: see Triage below. As in the mock, the list (320 to 420 px) sits beside the thread's preview on a wide screen, and the decision queue has the same split. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. Opening a thread row marks the thread read for the reader and then shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the four lists. The composer follows the thread's state:
 
-| Reader                                  | Composer                       |
-| --------------------------------------- | ------------------------------ |
-| Target of an open question              | Answer, Reply                  |
-| You, open question to you about an item | Decide, Reply, as in the queue |
-| Sender of an open question              | Waiting line, Reply, Withdraw  |
-| Sender or target, after the answer      | Reply                          |
-| Anyone else                             | Read-only line, no composer    |
+| Thread                             | Composer                                 |
+| ---------------------------------- | ---------------------------------------- |
+| Open question to you about an item | Decide, Reply, Withdraw, as in the queue |
+| Any other open question            | Answer, Reply, Withdraw                  |
+| Answered                           | Reply                                    |
+| Withdrawn                          | Withdrawn line, no composer              |
 
 ## Decision queue
 
@@ -198,8 +197,8 @@ A chat agent and a session reach the queue through the MCP tools only, so the da
 
 The inbox and the decision queue are triage tools built for speed. They are the one dense exception to the airy, calm style of the board (V1 to V4): rows are tight, type is small, and the decision's context sits inline or in a side preview instead of behind a click. Both directions hold, each on its own pages, with the same Color and Typography tokens.
 
-- **Answer in place.** Each open question to the reader shows its options on the row: the question's options (Q9), or Yes and No when it offers none. One press answers, or decides for a question to you about an item (D9). Reply opens an inline composer on the row.
-- **Dismiss, archive and delete.** Dismiss is archive for the reader (Q10). Archive and delete work on the focused row or on a selection of up to 100 (Q12). Delete asks once for confirmation and is offered only on closed threads (Q11). An open question to the reader offers no dismiss: it is answered, decided or withdrawn.
+- **Answer in place.** Each open question shows its options on the row: the question's options (Q9), or Yes and No when it offers none. One press answers, or decides for a question to you about an item (D9). Reply opens an inline composer on the row.
+- **Dismiss, archive and delete.** Dismiss is archive for the reader (Q10). Archive and delete work on the focused row or on a selection of up to 100 (Q12). Delete asks once for confirmation and is offered only on closed threads (Q11).
 - **Filters and search always visible.** The box tabs (To me, From me, Answered, Archived), the filters (unread, to you, about an item: `listThreads`' `unread`, `target` and `about`) and the search field stay above the list at every scroll position.
 - **Context.** A row shows sender, subject item, age and the question's first line. The focused row's thread, item state and linked references show in a side preview on a wide screen and expand in place on a phone. The queue shows the same for its entries.
 - **Dense type.** Triage rows use `--text-pm-dense` (13 px), `--leading-pm-dense` (1.4) and `--tracking-pm-dense` (0), with the weights of Typography and rows 36 px tall. The phone keeps 44 px rows (V5).
