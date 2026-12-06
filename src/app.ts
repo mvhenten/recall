@@ -738,9 +738,9 @@ const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: s
 export const publishInboxChange = async <T>(
   env: TenantEnv,
   caller: Pick<Caller, "userId">,
-  result: InboxWriteResult<T>,
+  { change, ...result }: InboxWriteResult<T>,
 ): Promise<InboxResult<T>> => {
-  if (result.change) await mailboxFor(env, caller.userId).publishWorkChanged(result.change);
+  if (change) await mailboxFor(env, caller.userId).publishWorkChanged(change);
   return result;
 };
 
@@ -2436,7 +2436,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
               : call.name === "recall_inbox_thread"
                 ? await inboxThread(db, userId, args.value, deps.now())
                 : await markInboxRead(db, userId, args.value, deps.now());
-        if ("change" in result) await publishInboxChange(env, caller, result);
+        if ("change" in result) await publishInboxChange<unknown>(env, caller, result);
         return result.ok ? document(result.value) : refused(result.error);
       }
       if (call.name === "recall_search") {
