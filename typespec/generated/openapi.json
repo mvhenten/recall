@@ -1925,7 +1925,7 @@
     "/dashboard/api/v2/inbox/{id}/read": {
       "post": {
         "operationId": "dashboardMarkThreadRead",
-        "description": "Record the sender's or target's read receipt for this thread.",
+        "description": "Record the caller's read receipt for this thread.",
         "parameters": [
           {
             "name": "id",
@@ -2022,7 +2022,7 @@
     "/dashboard/api/v2/inbox/{id}/withdraw": {
       "post": {
         "operationId": "dashboardWithdrawQuestion",
-        "description": "Withdraw an unanswered question as its sender. A repeat succeeds.",
+        "description": "Withdraw an unanswered question. A repeat succeeds.",
         "parameters": [
           {
             "name": "id",
@@ -4487,7 +4487,7 @@
       },
       "post": {
         "operationId": "dashboardCreateItem",
-        "description": "Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused.",
+        "description": "Create an Open item. An empty statement or an invalid parent is refused.",
         "parameters": [],
         "responses": {
           "201": {
@@ -5088,7 +5088,7 @@
     "/dashboard/api/v2/work/items/{itemId}/notes": {
       "post": {
         "operationId": "dashboardAppendNote",
-        "description": "Append a note of a kind the author is allowed to write (N3).",
+        "description": "Append a note.",
         "parameters": [
           {
             "name": "itemId",
@@ -5727,7 +5727,7 @@
       },
       "post": {
         "operationId": "dashboardCreateProject",
-        "description": "Create a project with a date range. An end before the start is refused.",
+        "description": "Create a project.",
         "parameters": [],
         "responses": {
           "201": {
@@ -8808,7 +8808,7 @@
     "/v2/inbox/{id}/read": {
       "post": {
         "operationId": "markThreadRead",
-        "description": "Record the sender's or target's read receipt for this thread.",
+        "description": "Record the caller's read receipt for this thread.",
         "parameters": [
           {
             "name": "id",
@@ -8904,7 +8904,7 @@
     "/v2/inbox/{id}/withdraw": {
       "post": {
         "operationId": "withdrawQuestion",
-        "description": "Withdraw an unanswered question as its sender. A repeat succeeds.",
+        "description": "Withdraw an unanswered question. A repeat succeeds.",
         "parameters": [
           {
             "name": "id",
@@ -11558,7 +11558,7 @@
       },
       "post": {
         "operationId": "createItem",
-        "description": "Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused.",
+        "description": "Create an Open item. An empty statement or an invalid parent is refused.",
         "parameters": [],
         "responses": {
           "201": {
@@ -12153,7 +12153,7 @@
     "/v2/work/items/{itemId}/notes": {
       "post": {
         "operationId": "appendNote",
-        "description": "Append a note of a kind the author is allowed to write (N3).",
+        "description": "Append a note.",
         "parameters": [
           {
             "name": "itemId",
@@ -12786,7 +12786,7 @@
       },
       "post": {
         "operationId": "createProject",
-        "description": "Create a project with a date range. An end before the start is refused.",
+        "description": "Create a project.",
         "parameters": [],
         "responses": {
           "201": {
@@ -14593,18 +14593,10 @@
       },
       "CreateProjectRequest": {
         "type": "object",
-        "required": ["name", "startsAt", "endsAt"],
+        "required": ["name"],
         "properties": {
           "name": {
             "$ref": "#/components/schemas/SessionText"
-          },
-          "startsAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "endsAt": {
-            "type": "string",
-            "format": "date-time"
           },
           "sessionId": {
             "type": "string"
@@ -14969,7 +14961,7 @@
       },
       "EpicCreate": {
         "type": "object",
-        "required": ["kind", "title", "endCondition", "reviewAt"],
+        "required": ["kind", "title", "endCondition"],
         "properties": {
           "kind": {
             "type": "string",
@@ -14980,27 +14972,13 @@
           },
           "endCondition": {
             "$ref": "#/components/schemas/ItemStatement"
-          },
-          "reviewAt": {
-            "type": "string",
-            "format": "date-time"
           }
         },
         "additionalProperties": false
       },
       "EpicItem": {
         "type": "object",
-        "required": [
-          "kind",
-          "title",
-          "endCondition",
-          "reviewAt",
-          "itemId",
-          "owner",
-          "state",
-          "itemVersion",
-          "createdAt"
-        ],
+        "required": ["kind", "title", "endCondition", "itemId", "owner", "state", "itemVersion", "createdAt"],
         "properties": {
           "kind": {
             "type": "string",
@@ -15011,10 +14989,6 @@
           },
           "endCondition": {
             "$ref": "#/components/schemas/ItemStatement"
-          },
-          "reviewAt": {
-            "type": "string",
-            "format": "date-time"
           },
           "itemId": {
             "$ref": "#/components/schemas/ItemId"
@@ -15053,10 +15027,6 @@
           },
           "endCondition": {
             "$ref": "#/components/schemas/ItemStatement"
-          },
-          "reviewAt": {
-            "type": "string",
-            "format": "date-time"
           },
           "sessionId": {
             "type": "string"
@@ -16956,21 +16926,6 @@
           }
         }
       },
-      "PastReviewStall": {
-        "type": "object",
-        "required": ["reason", "since"],
-        "properties": {
-          "reason": {
-            "type": "string",
-            "enum": ["PastReviewDate"]
-          },
-          "since": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "additionalProperties": false
-      },
       "PastSession": {
         "type": "object",
         "required": [
@@ -17249,18 +17204,10 @@
       },
       "Project": {
         "type": "object",
-        "required": ["name", "startsAt", "endsAt", "projectId", "state", "createdAt"],
+        "required": ["name", "projectId", "state", "createdAt"],
         "properties": {
           "name": {
             "$ref": "#/components/schemas/SessionText"
-          },
-          "startsAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "endsAt": {
-            "type": "string",
-            "format": "date-time"
           },
           "projectId": {
             "$ref": "#/components/schemas/ProjectId"
@@ -17277,18 +17224,10 @@
       },
       "ProjectCreate": {
         "type": "object",
-        "required": ["name", "startsAt", "endsAt"],
+        "required": ["name"],
         "properties": {
           "name": {
             "$ref": "#/components/schemas/SessionText"
-          },
-          "startsAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "endsAt": {
-            "type": "string",
-            "format": "date-time"
           }
         },
         "additionalProperties": false
@@ -18362,9 +18301,6 @@
             "$ref": "#/components/schemas/WaitingStall"
           },
           {
-            "$ref": "#/components/schemas/PastReviewStall"
-          },
-          {
             "$ref": "#/components/schemas/NoMovementStall"
           }
         ],
@@ -18373,7 +18309,6 @@
           "mapping": {
             "None": "#/components/schemas/NotStalled",
             "WaitingOnQuestion": "#/components/schemas/WaitingStall",
-            "PastReviewDate": "#/components/schemas/PastReviewStall",
             "NoMovement": "#/components/schemas/NoMovementStall"
           }
         }
@@ -18392,7 +18327,7 @@
           },
           "reason": {
             "type": "string",
-            "enum": ["WaitingOnQuestion", "PastReviewDate", "NoMovement"]
+            "enum": ["WaitingOnQuestion", "NoMovement"]
           }
         },
         "additionalProperties": false

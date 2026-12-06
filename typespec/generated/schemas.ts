@@ -1258,7 +1258,6 @@ export const EpicCreateSchema = z.strictObject({
   kind: z.literal("Epic"),
   title: z.string().min(1).max(200),
   endCondition: z.string().min(1).max(4000),
-  reviewAt: z.string().datetime({ offset: true }),
 });
 
 export const TaskItemSchema = z.strictObject({
@@ -1299,7 +1298,6 @@ export const EpicItemSchema = z.strictObject({
   kind: z.literal("Epic"),
   title: z.string().min(1).max(200),
   endCondition: z.string().min(1).max(4000),
-  reviewAt: z.string().datetime({ offset: true }),
   itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
   owner: z.union([OwnedSchema, UnownedSchema]),
   state: z.discriminatedUnion("state", [
@@ -1333,11 +1331,6 @@ export const WaitingStallSchema = z.strictObject({
   questionId: z.int().min(1).max(9007199254740991),
 });
 
-export const PastReviewStallSchema = z.strictObject({
-  reason: z.literal("PastReviewDate"),
-  since: z.string().datetime({ offset: true }),
-});
-
 export const NoMovementStallSchema = z.strictObject({
   reason: z.literal("NoMovement"),
   since: z.string().datetime({ offset: true }),
@@ -1350,7 +1343,7 @@ export const NoNextStallSchema = z.strictObject({
 export const StallAtSchema = z.strictObject({
   kind: z.literal("At"),
   at: z.string().datetime({ offset: true }),
-  reason: z.union([z.literal("WaitingOnQuestion"), z.literal("PastReviewDate"), z.literal("NoMovement")]),
+  reason: z.union([z.literal("WaitingOnQuestion"), z.literal("NoMovement")]),
 });
 
 export const DirectMembershipSchema = z.strictObject({
@@ -1391,12 +1384,7 @@ export const ReferenceRollupSchema = z.strictObject({
 export const ItemCardSchema = z.strictObject({
   item: z.union([TaskItemSchema, StoryItemSchema, EpicItemSchema]),
   rollup: RollupSchema,
-  stall: z.discriminatedUnion("reason", [
-    NotStalledSchema,
-    WaitingStallSchema,
-    PastReviewStallSchema,
-    NoMovementStallSchema,
-  ]),
+  stall: z.discriminatedUnion("reason", [NotStalledSchema, WaitingStallSchema, NoMovementStallSchema]),
   nextStall: z.union([NoNextStallSchema, StallAtSchema]),
   needsAssignment: z.boolean(),
   openQuestions: z.int(),
@@ -1505,12 +1493,7 @@ export const ReferenceViewSchema = z.strictObject({
 export const ItemDetailSchema = z.strictObject({
   item: z.union([TaskItemSchema, StoryItemSchema, EpicItemSchema]),
   rollup: RollupSchema,
-  stall: z.discriminatedUnion("reason", [
-    NotStalledSchema,
-    WaitingStallSchema,
-    PastReviewStallSchema,
-    NoMovementStallSchema,
-  ]),
+  stall: z.discriminatedUnion("reason", [NotStalledSchema, WaitingStallSchema, NoMovementStallSchema]),
   nextStall: z.union([NoNextStallSchema, StallAtSchema]),
   needsAssignment: z.boolean(),
   openQuestions: z.int(),
@@ -1641,20 +1624,15 @@ export const EpicPatchSchema = z.strictObject({
   itemVersion: z.int(),
   title: z.string().min(1).max(200).optional(),
   endCondition: z.string().min(1).max(4000).optional(),
-  reviewAt: z.string().datetime({ offset: true }).optional(),
   sessionId: z.string().optional(),
 });
 
 export const ProjectCreateSchema = z.strictObject({
   name: z.string().max(500),
-  startsAt: z.string().datetime({ offset: true }),
-  endsAt: z.string().datetime({ offset: true }),
 });
 
 export const ProjectSchema = z.strictObject({
   name: z.string().max(500),
-  startsAt: z.string().datetime({ offset: true }),
-  endsAt: z.string().datetime({ offset: true }),
   projectId: z.string().regex(/^prj_[0-9a-f]{32}$/),
   state: ProjectStateSchema,
   createdAt: z.int(),
@@ -1674,8 +1652,6 @@ export const ProjectListSchema = z.strictObject({
 
 export const CreateProjectRequestSchema = z.strictObject({
   name: z.string().max(500),
-  startsAt: z.string().datetime({ offset: true }),
-  endsAt: z.string().datetime({ offset: true }),
   sessionId: z.string().optional(),
 });
 

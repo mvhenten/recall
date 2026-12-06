@@ -250,7 +250,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Record the sender's or target's read receipt for this thread. */
+    /** @description Record the caller's read receipt for this thread. */
     post: operations["dashboardMarkThreadRead"];
     delete?: never;
     options?: never;
@@ -267,7 +267,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Withdraw an unanswered question as its sender. A repeat succeeds. */
+    /** @description Withdraw an unanswered question. A repeat succeeds. */
     post: operations["dashboardWithdrawQuestion"];
     delete?: never;
     options?: never;
@@ -640,7 +640,7 @@ export interface paths {
     /** @description List item cards. With kind set, parent matches every descendant of that kind. */
     get: operations["dashboardListItems"];
     put?: never;
-    /** @description Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused. */
+    /** @description Create an Open item. An empty statement or an invalid parent is refused. */
     post: operations["dashboardCreateItem"];
     delete?: never;
     options?: never;
@@ -724,7 +724,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Append a note of a kind the author is allowed to write (N3). */
+    /** @description Append a note. */
     post: operations["dashboardAppendNote"];
     delete?: never;
     options?: never;
@@ -808,7 +808,7 @@ export interface paths {
     };
     get: operations["dashboardListProjects"];
     put?: never;
-    /** @description Create a project with a date range. An end before the start is refused. */
+    /** @description Create a project. */
     post: operations["dashboardCreateProject"];
     delete?: never;
     options?: never;
@@ -1215,7 +1215,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Record the sender's or target's read receipt for this thread. */
+    /** @description Record the caller's read receipt for this thread. */
     post: operations["markThreadRead"];
     delete?: never;
     options?: never;
@@ -1232,7 +1232,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Withdraw an unanswered question as its sender. A repeat succeeds. */
+    /** @description Withdraw an unanswered question. A repeat succeeds. */
     post: operations["withdrawQuestion"];
     delete?: never;
     options?: never;
@@ -1689,7 +1689,7 @@ export interface paths {
     /** @description List item cards. With kind set, parent matches every descendant of that kind. */
     get: operations["listItems"];
     put?: never;
-    /** @description Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused. */
+    /** @description Create an Open item. An empty statement or an invalid parent is refused. */
     post: operations["createItem"];
     delete?: never;
     options?: never;
@@ -1773,7 +1773,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Append a note of a kind the author is allowed to write (N3). */
+    /** @description Append a note. */
     post: operations["appendNote"];
     delete?: never;
     options?: never;
@@ -1857,7 +1857,7 @@ export interface paths {
     };
     get: operations["listProjects"];
     put?: never;
-    /** @description Create a project with a date range. An end before the start is refused. */
+    /** @description Create a project. */
     post: operations["createProject"];
     delete?: never;
     options?: never;
@@ -2380,10 +2380,6 @@ export interface components {
     };
     CreateProjectRequest: {
       name: components["schemas"]["SessionText"];
-      /** Format: date-time */
-      startsAt: string;
-      /** Format: date-time */
-      endsAt: string;
       sessionId?: string;
     };
     DaySessions: {
@@ -2522,16 +2518,12 @@ export interface components {
       kind: "Epic";
       title: components["schemas"]["ItemTitle"];
       endCondition: components["schemas"]["ItemStatement"];
-      /** Format: date-time */
-      reviewAt: string;
     };
     EpicItem: {
       /** @enum {string} */
       kind: "Epic";
       title: components["schemas"]["ItemTitle"];
       endCondition: components["schemas"]["ItemStatement"];
-      /** Format: date-time */
-      reviewAt: string;
       itemId: components["schemas"]["ItemId"];
       owner: components["schemas"]["Ownership"];
       state: components["schemas"]["ItemState"];
@@ -2547,8 +2539,6 @@ export interface components {
       itemVersion: number;
       title?: components["schemas"]["ItemTitle"];
       endCondition?: components["schemas"]["ItemStatement"];
-      /** Format: date-time */
-      reviewAt?: string;
       sessionId?: string;
     };
     FanoutOutcome: {
@@ -3178,15 +3168,6 @@ export interface components {
       | components["schemas"]["YouParty"]
       | components["schemas"]["SessionParty"]
       | components["schemas"]["ChatAgentParty"];
-    PastReviewStall: {
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      reason: "PastReviewDate";
-      /** Format: date-time */
-      since: string;
-    };
     PastSession: {
       sessionId: string;
       name: components["schemas"]["SessionText"];
@@ -3282,10 +3263,6 @@ export interface components {
     };
     Project: {
       name: components["schemas"]["SessionText"];
-      /** Format: date-time */
-      startsAt: string;
-      /** Format: date-time */
-      endsAt: string;
       projectId: components["schemas"]["ProjectId"];
       state: components["schemas"]["ProjectState"];
       /** Format: int64 */
@@ -3293,10 +3270,6 @@ export interface components {
     };
     ProjectCreate: {
       name: components["schemas"]["SessionText"];
-      /** Format: date-time */
-      startsAt: string;
-      /** Format: date-time */
-      endsAt: string;
     };
     ProjectId: string;
     ProjectLane: {
@@ -3663,7 +3636,6 @@ export interface components {
     Stall:
       | components["schemas"]["NotStalled"]
       | components["schemas"]["WaitingStall"]
-      | components["schemas"]["PastReviewStall"]
       | components["schemas"]["NoMovementStall"];
     StallAt: {
       /** @enum {string} */
@@ -3671,7 +3643,7 @@ export interface components {
       /** Format: date-time */
       at: string;
       /** @enum {string} */
-      reason: "WaitingOnQuestion" | "PastReviewDate" | "NoMovement";
+      reason: "WaitingOnQuestion" | "NoMovement";
     };
     /**
      * @description What the Stats tab draws: the month's usage per day and model, its split by account, host and

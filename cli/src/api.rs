@@ -655,8 +655,6 @@ enum ItemCreate {
         title: String,
         #[arg(long)]
         end_condition: String,
-        #[arg(long, help = "Review date and time with a UTC offset")]
-        review_at: String,
     },
     Story {
         title: String,
@@ -896,10 +894,6 @@ pub struct ReferenceTargetQuery {
 pub struct CreateProjectRequest {
     #[arg(value_name = "NAME")]
     name: String,
-    #[arg(long)]
-    starts_at: String,
-    #[arg(long)]
-    ends_at: String,
     /// Your session ID.
     #[arg(long)]
     #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
@@ -975,9 +969,6 @@ pub struct ItemPatch {
     #[arg(long)]
     #[serde(skip_serializing_if = "Option::is_none")]
     end_condition: Option<String>,
-    #[arg(long)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    review_at: Option<String>,
     /// Your session ID.
     #[arg(long)]
     #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]

@@ -22,7 +22,6 @@ export type MoveCard = (card: WorkCardData, column: WorkColumn) => void;
 const kindColors = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
 export const stallReasons = {
   WaitingOnQuestion: "Waiting on a question",
-  PastReviewDate: "Past review date",
   NoMovement: "No movement",
 };
 

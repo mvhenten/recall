@@ -5,13 +5,11 @@ import type { Caller } from "./device";
 import { refusal } from "./refusal";
 import { workItems, workProjectItems, workProjects } from "./schema/work";
 import { jsonEach } from "./store";
-import { epochOf, isoOf } from "./v2";
 import {
   bumpWorkChangeSeq,
   itemColumn,
   listBoardColumns,
   newId,
-  resolveParty,
   type WorkWrite,
   workAncestry,
   workContent,
@@ -22,11 +20,9 @@ type Project = components["schemas"]["Project"];
 type ProjectLane = components["schemas"]["ProjectLane"];
 type ProjectRow = typeof workProjects.$inferSelect;
 
-const projectView = ({ projectId, name, startsAt, endsAt, state, createdAt }: ProjectRow): Project => ({
+const projectView = ({ projectId, name, state, createdAt }: ProjectRow): Project => ({
   projectId,
   name,
-  startsAt: isoOf(startsAt),
-  endsAt: isoOf(endsAt),
   state,
   createdAt,
 });
@@ -67,7 +63,7 @@ export const listProjects = (
       ), ${workContent(userId, roots)},
       ${cardMetrics(userId, now, sql`SELECT root_id, item_id FROM content`)}
       SELECT projects.user_id AS userId, projects.project_id AS projectId, projects.name,
-        projects.starts_at AS startsAt, projects.ends_at AS endsAt, projects.state, projects.created_at AS createdAt,
+        projects.state, projects.created_at AS createdAt,
         COALESCE(lane.metTasks, 0) AS metTasks, COALESCE(lane.allTasks, 0) AS allTasks,
         COALESCE(lane.openQuestions, 0) AS openQuestions,
         COUNT(*) FILTER (WHERE ${atLevel} AND stalls.stall IS NOT NULL) AS stalledCards,
@@ -102,8 +98,6 @@ const projectKey = (userId: string, projectId: string) =>
 const memberKey = (userId: string, projectId: string) =>
   and(eq(workProjectItems.userId, userId), eq(workProjectItems.projectId, projectId));
 
-const sessionRefusal = (action: string) => refusal(403, `only You or a chat agent may ${action} (W1–W4)`);
-
 export const createProject = (
   db: TenantDb,
   caller: Caller,
@@ -111,14 +105,6 @@ export const createProject = (
   now: number,
 ): WorkWrite<Project> =>
   db.transaction((tx) => {
-    if (resolveParty(tx, caller, input.sessionId).partyKind === "session") return sessionRefusal("create a project");
-    const startsAt = epochOf(input.startsAt);
-    const endsAt = epochOf(input.endsAt);
-    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) {
-      return refusal(400, "invalid project dates");
-    }
-    if (endsAt < startsAt) return refusal(400, "project endsAt must be on or after startsAt");
-
     const { userId } = caller;
     const project = tx
       .insert(workProjects)
@@ -126,8 +112,6 @@ export const createProject = (
         userId,
         projectId: newId("prj_"),
         name: input.name,
-        startsAt,
-        endsAt,
         createdAt: now,
         state: "Open",
       })
@@ -140,14 +124,8 @@ export const createProject = (
     };
   });
 
-export const archiveProject = (
-  db: TenantDb,
-  caller: Caller,
-  projectId: string,
-  sessionId?: string,
-): WorkWrite<Project> =>
+export const archiveProject = (db: TenantDb, caller: Caller, projectId: string): WorkWrite<Project> =>
   db.transaction((tx) => {
-    if (resolveParty(tx, caller, sessionId).partyKind === "session") return sessionRefusal("archive a project");
     const { userId } = caller;
     const key = projectKey(userId, projectId);
     const project = tx.select().from(workProjects).where(key).get();
@@ -192,10 +170,8 @@ export const editProjectItems = (
   projectId: string,
   edit: MembershipEdit,
   now: number,
-  sessionId?: string,
 ): WorkWrite<ProjectLane> =>
   db.transaction((tx) => {
-    if (resolveParty(tx, caller, sessionId).partyKind === "session") return sessionRefusal("edit project membership");
     const { userId } = caller;
     const project = tx.select().from(workProjects).where(projectKey(userId, projectId)).get();
     if (project === undefined) return refusal(404, `no project ${projectId}`);

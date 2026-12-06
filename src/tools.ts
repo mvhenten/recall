@@ -209,7 +209,7 @@ const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_archive",
     description:
-      "Dismiss inbox threads by archiving them for yourself and marking them read. The sender and target each manage their own archive. An open question waiting on you cannot be archived. Set archived to false to restore threads to your inbox.",
+      "Dismiss inbox threads by archiving them for yourself and marking them read. Each reader manages its own archive. An open question waiting on you cannot be archived. Set archived to false to restore threads to your inbox.",
     inputSchema: schema({ ...inboxBatch, archived: flag("Archive the threads when true, restore them when false.") }, [
       "ids",
       "archived",
@@ -242,12 +242,12 @@ const INBOX_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_inbox_withdraw",
-    description: "Withdraw an unanswered question as its sender. A repeat succeeds.",
+    description: "Withdraw an unanswered question. A repeat succeeds.",
     inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
   },
   {
     name: "recall_inbox_thread_read",
-    description: "Mark a thread read for yourself. Only its sender or target can record a read receipt.",
+    description: "Mark a thread read for yourself.",
     inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
   },
   {
@@ -478,17 +478,17 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_project_create",
-    description: "Create a project with a date range. Only You or a chat agent may create a project.",
+    description: "Create a project.",
     inputSchema: contractWrite(CreateProjectRequestSchema),
   },
   {
     name: "recall_work_project_archive",
-    description: "Archive a project. Only You or a chat agent may archive a project.",
+    description: "Archive a project.",
     inputSchema: trackerWrite({ projectId }, ["projectId"]),
   },
   {
     name: "recall_work_project_add",
-    description: "Add items to an open project. Only You or a chat agent may edit project membership.",
+    description: "Add items to an open project.",
     inputSchema: trackerWrite({ projectId, itemIds: strings("The IDs of the items to add.") }, [
       "projectId",
       "itemIds",
@@ -496,13 +496,12 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_project_remove",
-    description: "Remove a direct member from an open project. Only You or a chat agent may edit project membership.",
+    description: "Remove a direct member from an open project.",
     inputSchema: trackerWrite({ projectId, itemId }, ["projectId", "itemId"]),
   },
   {
     name: "recall_work_item_create",
-    description:
-      "Create an open item. You or a chat agent may create any kind. A session may create a story under an epic it owns or a task under an item it owns or directs. An initial assignment follows the assignment rules.",
+    description: "Create an open item, with an optional initial assignment.",
     inputSchema: trackerWrite(
       {
         item: z.toJSONSchema(CreateItemRequestSchema.shape.item),
@@ -534,13 +533,12 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_note",
-    description:
-      "Append a note to an item. Choice is for the owner or foreman, or anyone on an item You own. A session writes Supervisor only as an ancestor's owner or foreman or on a session-led item; anyone else may.",
+    description: "Append a note to an item.",
     inputSchema: trackerWrite({ itemId, kind: noteKind, text: text("The note's text.") }, ["itemId", "kind", "text"]),
   },
   {
     name: "recall_work_reference_add",
-    description: "Add a reference as You, a chat agent, or the item's owner or foreman.",
+    description: "Add a reference to an item.",
     inputSchema: trackerWrite(
       { itemId, type: referenceType, target: z.toJSONSchema(ReferenceAddSchema.shape.target) },
       ["itemId", "type", "target"],
@@ -548,7 +546,7 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_reference_remove",
-    description: "Remove a reference as You, a chat agent, or the item's owner or foreman.",
+    description: "Remove a reference from an item.",
     inputSchema: trackerWrite({ itemId, referenceId: text("The reference's ID.") }, ["itemId", "referenceId"]),
   },
 ];

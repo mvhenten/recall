@@ -45,16 +45,6 @@ export const workStoryEpics = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.itemId] })],
 );
 
-export const workEpicReviews = sqliteTable(
-  "work_epic_reviews",
-  {
-    userId: text("user_id").notNull(),
-    itemId: text("item_id").notNull(),
-    reviewAt: integer("review_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.itemId] })],
-);
-
 export const workOwners = sqliteTable(
   "work_owners",
   {
@@ -100,15 +90,10 @@ export const workProjects = sqliteTable(
     userId: text("user_id").notNull(),
     projectId: text("project_id").notNull(),
     name: text("name").notNull(),
-    startsAt: integer("starts_at").notNull(),
-    endsAt: integer("ends_at").notNull(),
     state: text("state", { enum: ["Open", "Archived"] }).notNull(),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [
-    primaryKey({ columns: [table.userId, table.projectId] }),
-    check("work_projects_dates", sql`${table.endsAt} >= ${table.startsAt}`),
-  ],
+  (table) => [primaryKey({ columns: [table.userId, table.projectId] })],
 );
 
 export const workProjectItems = sqliteTable(

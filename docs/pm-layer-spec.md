@@ -83,9 +83,9 @@ K5: A tracker write takes an optional `sessionId` in its body, and the MCP tools
 
 K6: Every rule runs in `src/work.ts` inside the Durable Object call that commits the write. The Worker passes the `Caller` with its `via` and decides nothing. MCP tools reach the same handlers through the connector's existing `route(method, path, body)`, and the dashboard calls the same `/v2` routes through the generated client with the dashboard caller (K34), so story 24 holds by construction.
 
-K7: Recall has no Driver seat. The chat agent you talk to acts for you because you say so, and recall needs no mechanism for that. Each write applies its own actor rule (owner, foreman, parent owner or foreman, N3 author row, Q6 party), and a write that rule leaves to no one in particular is a plain write any caller on the account may make: You on the dashboard, a chat agent through the connector, a device through the CLI or `recall mcp`, or a session. That covers `decide`, the column edits of K35, and every assign, patch, transition and placement outside the caller's own items. A failed actor rule answers 403 with the rule in words in `Problem.error`. Recall's `Problem` stays `{ error }`.
+K7: Recall has no Driver seat. The chat agent you talk to acts for you because you say so, and recall needs no mechanism for that. Every write is a plain write any caller on the account may make: You on the dashboard, a chat agent through the connector, a device through the CLI or `recall mcp`, or a session. No write is refused for the kind of caller; the resolved party is recorded as the author and grants nothing. Recall's `Problem` stays `{ error }`.
 
-K9: Each tool description says who may call it. The connector's MCP instructions gain one line: an agent passes its own `session_id` on every tracker write. Every tracker tool, `recall_work_decide` and the column tools included, is registered on both the remote connector and `recall mcp`.
+K9: The connector's MCP instructions gain one line: an agent passes its own `session_id` on every tracker write. Every tracker tool, `recall_work_decide` and the column tools included, is registered on both the remote connector and `recall mcp`.
 
 ## Spine models
 
@@ -113,7 +113,7 @@ union StoryParent { Epic: UnderEpic /* { kind: "Epic"; epicItemId: ItemId } */, 
 
 model TaskItem  { kind: "Task";  itemId: ItemId; title: ItemTitle; definitionOfDone: ItemStatement; parentItemId: ItemId; owner: Ownership; state: ItemState; itemVersion: safeint; createdAt: safeint; }
 model StoryItem { kind: "Story"; itemId: ItemId; title: ItemTitle; outcome: ItemStatement; parent: StoryParent; direction: Direction; state: ItemState; itemVersion: safeint; createdAt: safeint; }
-model EpicItem  { kind: "Epic";  itemId: ItemId; title: ItemTitle; endCondition: ItemStatement; reviewAt: offsetDateTime; owner: Ownership; state: ItemState; itemVersion: safeint; createdAt: safeint; }
+model EpicItem  { kind: "Epic";  itemId: ItemId; title: ItemTitle; endCondition: ItemStatement; owner: Ownership; state: ItemState; itemVersion: safeint; createdAt: safeint; }
 union Item { Task: TaskItem, Story: StoryItem, Epic: EpicItem }
 
 model Rollup { metTasks: int32; allTasks: int32; } // S11, W5
@@ -122,7 +122,6 @@ model Rollup { metTasks: int32; allTasks: int32; } // S11, W5
 union Stall {
   None: NotStalled,                // { reason: "None" }
   WaitingOnQuestion: WaitingStall, // { reason: "WaitingOnQuestion"; since: offsetDateTime; questionId: InboxId }
-  PastReviewDate: PastReviewStall, // { reason: "PastReviewDate"; since: offsetDateTime }
   NoMovement: NoMovementStall,     // { reason: "NoMovement"; since: offsetDateTime }
 }
 union NextStall { None: NoNextStall, At: StallAt /* { kind: "At"; at: offsetDateTime; reason } */ }
@@ -170,13 +169,13 @@ union ItemAssignment {
 union ItemPatch {
   Task: TaskPatch,   // { kind: "Task"; itemVersion; title?; definitionOfDone?; parentItemId? }
   Story: StoryPatch, // { kind: "Story"; itemVersion; title?; outcome?; parent? }
-  Epic: EpicPatch,   // { kind: "Epic"; itemVersion; title?; endCondition?; reviewAt? }
+  Epic: EpicPatch,   // { kind: "Epic"; itemVersion; title?; endCondition? }
 }
 ```
 
 Every model in `main.tsp` carries `@extension("additionalProperties", false)` and its OpenAPI twin, as the existing models do; the sketches leave them out. Instants a person sets are `offsetDateTime`, as the session document's are, and row times are epoch milliseconds as `safeint`, as the inbox's are.
 
-K10: `createItem` takes `{ item: TaskCreate | StoryCreate | EpicCreate; assignment?: ItemAssignment; sessionId? }`. An empty statement, a parent that breaks S1 or a `reviewAt` not in the future answers 400. `patchItem` follows the inbox's absent-field rule: an absent field keeps its value. A stale `itemVersion` answers 409. A patch whose `kind` is not the item's answers 400.
+K10: `createItem` takes `{ item: TaskCreate | StoryCreate | EpicCreate; assignment?: ItemAssignment; sessionId? }`. An empty statement or a parent that breaks S1 answers 400. `patchItem` follows the inbox's absent-field rule: an absent field keeps its value. A stale `itemVersion` answers 409. A patch whose `kind` is not the item's answers 400.
 
 K11: `transitionItem` takes one `ItemTransition`. A transition the state table does not list answers 409 naming the current state. Any write but a note or a reference on a Done item answers 409 `item is done (S7)`.
 
@@ -185,8 +184,8 @@ K11: `transitionItem` takes one `ItemTransition`. A transition the state table d
 ```typespec
 @pattern("^prj_[0-9a-f]{32}$") scalar ProjectId extends string;
 enum ProjectState { Open, Archived }
-model Project { projectId: ProjectId; name: SessionText; startsAt: offsetDateTime; endsAt: offsetDateTime; state: ProjectState; createdAt: safeint; }
-model ProjectCreate { name: SessionText; startsAt: offsetDateTime; endsAt: offsetDateTime; }
+model Project { projectId: ProjectId; name: SessionText; state: ProjectState; createdAt: safeint; }
+model ProjectCreate { name: SessionText; }
 model ProjectLane { project: Project; rollup: Rollup; stalledCards: int32; openQuestions: int32; hiddenCards: int32; }
 enum ItemLevel { Epic, Story, Task }
 ```
@@ -277,19 +276,19 @@ The same migration backfills what the old rows already say. Each question's `ans
 
 K22: The thread operations reuse the inbox's routes:
 
-| Operation          | Route                                                  | Rule                                                                                                                                                                                                                             |
-| ------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `askQuestion`      | `POST /v2/inbox`, `kind: "question"`                   | Every party (Q5). `ItemOwner` resolves to the owner or foreman in the same transaction. A question to You about an item enters the decision queue (D8)                                                                           |
-| `answerQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "answer"`           | The target party; a question targeting You is answered by you or by a chat agent, as today, and one about an item only by Decide (403 `answer it with Decide`). A second answer, or one to a withdrawn question, is 409 (I3, I4) |
-| `replyToQuestion`  | `POST /v2/inbox`, `reply_to`, `as: "reply"`            | The sender and the target, and a chat agent on a question to You (Q6). Before or after the answer (D12). Withdrawn is 409                                                                                                        |
-| `withdrawQuestion` | `POST /v2/inbox/{id}/withdraw`                         | The sender only. Answered is 409, a repeat succeeds (Q7)                                                                                                                                                                         |
-| `markThreadRead`   | `POST /v2/inbox/{id}/read`                             | The sender and the target; writes that reader's receipt (I7)                                                                                                                                                                     |
-| `listThreads`      | `GET /v2/inbox/threads?box=&about=&target=&q=&unread=` | Every party; `box` is `to-me`, `from-me`, `answered` or `archived`, as Q8 and Q10 assign them for the calling party; `q` matches the question, its replies and the subject item's title                                          |
-| `archiveThreads`   | `POST /v2/inbox/archive`                               | Each party for itself (Q10, K36)                                                                                                                                                                                                 |
-| `deleteThreads`    | `POST /v2/inbox/delete`                                | You, or the sender of each thread (Q11, K36)                                                                                                                                                                                     |
-| `getThread`        | `GET /v2/inbox/{id}` (existing)                        | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                                                                                                                 |
+| Operation          | Route                                                  | Rule                                                                                                                                                                                    |
+| ------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `askQuestion`      | `POST /v2/inbox`, `kind: "question"`                   | Every party (Q5). `ItemOwner` resolves to the owner or foreman in the same transaction. A question to You about an item enters the decision queue (D8)                                  |
+| `answerQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "answer"`           | Any caller; one about an item only by Decide (403 `answer it with Decide`). A second answer, or one to a withdrawn question, is 409 (I3, I4)                                            |
+| `replyToQuestion`  | `POST /v2/inbox`, `reply_to`, `as: "reply"`            | Any caller (Q6). Before or after the answer (D12). Withdrawn is 409                                                                                                                     |
+| `withdrawQuestion` | `POST /v2/inbox/{id}/withdraw`                         | Any caller. Answered is 409, a repeat succeeds (Q7)                                                                                                                                     |
+| `markThreadRead`   | `POST /v2/inbox/{id}/read`                             | Any caller; writes that reader's receipt (I7)                                                                                                                                           |
+| `listThreads`      | `GET /v2/inbox/threads?box=&about=&target=&q=&unread=` | Every party; `box` is `to-me`, `from-me`, `answered` or `archived`, as Q8 and Q10 assign them for the calling party; `q` matches the question, its replies and the subject item's title |
+| `archiveThreads`   | `POST /v2/inbox/archive`                               | Each party for itself (Q10, K36)                                                                                                                                                        |
+| `deleteThreads`    | `POST /v2/inbox/delete`                                | Any caller (Q11, K36)                                                                                                                                                                   |
+| `getThread`        | `GET /v2/inbox/{id}` (existing)                        | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                                                                        |
 
-A post with `reply_to` and no `as` keeps today's meaning: to an open question with no answer, from a party that may answer it, it is the answer; otherwise it is a reply. So `recall inbox post --reply-to` from a released CLI, and a chat agent answering a question to you, work as they do now.
+A post with `reply_to` and no `as` keeps today's meaning: to an open question with no answer, from the question's target, or a chat agent on a question to You, it is the answer; otherwise it is a reply. So `recall inbox post --reply-to` from a released CLI, and a chat agent answering a question to you, work as they do now.
 
 K23: Capacity and retention, in the inbox's existing post transaction (I4, I6). A thread is its root question and the messages whose `reply_to` names it.
 
@@ -307,7 +306,7 @@ model ThreadArchive { ids: InboxId[]; archived: boolean; } // 1 to 100 distinct 
 model ThreadDelete { ids: InboxId[]; }                     // 1 to 100 distinct question ids
 ```
 
-- **One transaction, all or nothing.** Each call runs in one Durable Object transaction. An id that names no question answers 404. A thread the caller may not touch answers 403, and an open question answers 409. The `Problem` names every refused id with its rule, and nothing is written. Per item is a call with one id.
+- **One transaction, all or nothing.** Each call runs in one Durable Object transaction. An id that names no question answers 404. An open question answers 409. The `Problem` names every refused id with its rule, and nothing is written. Per item is a call with one id.
 - **Archive.** It writes or deletes the caller's row in `inbox_thread_archives`, keyed by question and reader party, and archiving also writes that reader's receipt (K25). An open question targeting the caller, or You when the caller is a chat agent, answers 409, so a decision queue entry never leaves the queue by archive (D6). The answer, reply and Decide posts of K22 and K20 delete the thread's archive rows in their own transaction. Archive leaves K23 as it is: the thread keeps its deadline and its place in the count, and it evicts as any read thread does.
 - **Delete.** It removes the root, its answer, its replies, their receipts and their archive rows in one transaction, for everyone. Only a closed thread (answered or withdrawn) can be deleted, so no open question's reserved answer slot (K23) is ever released by a delete, and the count drops by the thread's messages at once. Delete delivers no webhook (K24). A Decide on a deleted question fails K20's step 3 with 404, and a repeat of a Decide already made still answers its stored decision by step 2. The `work_decisions` row and the Decision note stay (N1, D13), and the queue history shows that decision with its thread gone. Decide is one transaction (K20), so there is never a bound or unfinished Decide for a delete to cut.
 - **Events.** Both bump `work_change_seq` (K30).
@@ -333,7 +332,7 @@ union TimelineEntry {
 model Brief { itemId: ItemId; text: string; omittedChoiceNotes: int32; }
 ```
 
-K26: One append-only primitive with a kind. `appendNote` has no update or delete route, and no operation names a note for writing (N1). The N3 table runs as K7. Every timeline entry is one row of `work_timeline`, numbered by the item's next `seq` in the transaction that writes it; a note's text sits in its row, as an inbox body or an artifact comment does. The timeline has no lifetime cap, so an append-only trail can never lock an item: each entry's text is bounded (a note at 20,000 characters, a reason at 1,000), and `listTimeline` reads by `seq` descending, 50 a page, filtered by `entry` and note `kind`.
+K26: One append-only primitive with a kind. `appendNote` has no update or delete route, and no operation names a note for writing (N1). Every timeline entry is one row of `work_timeline`, numbered by the item's next `seq` in the transaction that writes it; a note's text sits in its row, as an inbox body or an artifact comment does. The timeline has no lifetime cap, so an append-only trail can never lock an item: each entry's text is bounded (a note at 20,000 characters, a reason at 1,000), and `listTimeline` reads by `seq` descending, 50 a page, filtered by `entry` and note `kind`.
 
 A brief is Markdown built on read in N4 order by one function, `buildBrief`, which `getBrief`, the MCP tool and `recall work brief` all call, so every caller gets the same text for the same item at the same moment (N6). Its limit is 32,768 bytes, the budget the session start context already gives the board pickup, because the hook injects it. Over it, the brief drops the item's Choice notes oldest first and says how many; still over, it answers 413 naming its size and the limit (N5). It reads at most three items (S1) and never a memory (M3).
 
@@ -435,11 +434,10 @@ K28: `0009_work.sql` adds these tables to the account's Durable Object. Each car
 | `work_items`             | `item_id`, `kind`, `title`, `statement`, `state`, `reason`, `item_version`, `last_movement_at`, `created_at`    | PK item. `CHECK` on `kind` and `state`; `reason` is `''` unless Blocked or Dropped                   |
 | `work_task_parents`      | `item_id`, `parent_item_id`                                                                                     | PK item. A trigger refuses a parent that is a task (S1)                                              |
 | `work_story_epics`       | `item_id`, `epic_item_id`                                                                                       | PK story. No row: a top-level story                                                                  |
-| `work_epic_reviews`      | `item_id`, `review_at`                                                                                          | PK epic                                                                                              |
 | `work_owners`            | `item_id`, `party_kind`, `party_id`                                                                             | PK item. `CHECK (party_kind IN ('you','session'))`                                                   |
 | `work_foremen`           | `item_id`, `session_id`                                                                                         | PK story                                                                                             |
 | `work_session_bindings`  | `session_id`, `item_id`, `outcome`, `bound_at`                                                                  | PK session (K13). `outcome` is `Owner`, `Foreman`, `Bound`, `Unknown` or `Done`. Index on item       |
-| `work_projects`          | `project_id`, `name`, `starts_at`, `ends_at`, `state`, `created_at`                                             | PK project. `CHECK (ends_at >= starts_at)`                                                           |
+| `work_projects`          | `project_id`, `name`, `state`, `created_at`                                                                     | PK project                                                                                           |
 | `work_project_items`     | `project_id`, `item_id`                                                                                         | PK both. Direct members only, at most 200 a project                                                  |
 | `work_timeline`          | `item_id`, `seq`, `entry`, `kind`, `text`, `actor_kind`, `actor_id`, `detail`, `at`                             | PK item and seq. `detail` is the entry's small JSON (from, to, field, reference id)                  |
 | `work_references`        | `reference_id`, `item_id`, `type`, `target_id`, `created_by_kind`, `created_by_id`, `client_name`, `created_at` | PK reference. `UNIQUE (item_id, type, target_id)`                                                    |
@@ -461,7 +459,7 @@ K29: Derived on read (S13). The tracker stores no rollup, stall, badge or count.
 | Needs an owner or a director | `work_owners`, `work_foremen`, and K15's live-session predicate for the foreman, the same one the drill-down and the queue use                                                                                 |
 | Open questions, waiting      | `inbox_messages` with `about_item_id` in the set, a question, unanswered and not withdrawn                                                                                                                     |
 | Reference rollup, waiting on | `work_references` joined to `work_reference_targets` and `work_items`                                                                                                                                          |
-| `nextStall`                  | The oldest open owner question plus 60 minutes, the review date, last movement plus 60 minutes, and the moment an Active foreman's session leaves the live sessions (K15)                                      |
+| `nextStall`                  | The oldest open owner question plus 60 minutes, last movement plus 60 minutes, and the moment an Active foreman's session leaves the live sessions (K15)                                      |
 | Lane counters (W7)           | Aggregated over all of the project's content before the page is cut: stalled cards at the board's level, and distinct open questions over every item of the content, so paging and filtering never change them |
 
 Every write that is movement sets `last_movement_at` on the item it touches in its own transaction. An account's tracker is one person's work, so a recursive walk over a few thousand rows inside the object is the shape the session search already has; nothing is cached, so nothing goes stale.
@@ -487,15 +485,15 @@ K32: Wide first. The views fill the page width, and the board's configured colum
 
 K33: Each view reads only these operations:
 
-| View           | Reads                                                                                                                                                                                                                                  | Writes                                                                                                                                       |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Work board     | `listBoardColumns`, `listProjects?level`, `listItems?project&level` per project row or `listItems?kind=Epic` and `listItems?parent&kind` per epic row (with `kind` set, `parent` matches every descendant of that kind, by K29's walk) | `createProject`, `archiveProject`, `addProjectItems`, `removeProjectItem`, `placeItem`                                                       |
-| Column editor  | `listBoardColumns`                                                                                                                                                                                                                     | `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn`                                                           |
-| Drill-down     | `getItem`, `listItems?parent`, `listTimeline`                                                                                                                                                                                          | `transitionItem`, `assignItem`, `patchItem`, `appendNote`, `addReference`, `removeReference`, `addProjectItems`, ask                         |
-| Pickers        | `listItems?q`, `searchReferenceTargets`, `listProjects`, `listSessions` (K33a), `getItem`                                                                                                                                              | As the form they serve                                                                                                                       |
-| Inbox          | `listThreads?box&q&unread&about&target`, `getThread`                                                                                                                                                                                   | `markThreadRead` for the sender or target, answer, reply, `withdrawQuestion`, `archiveThreads`, `deleteThreads`, and `decide` for the holder |
-| Decision queue | `getDecisionQueue`, `getThread`                                                                                                                                                                                                        | `decide`, reply, `assignItem`, and `archiveThreads` and `deleteThreads` on history entries                                                   |
-| Every view     | `GET /v2/work/events` (K30)                                                                                                                                                                                                            | None                                                                                                                                         |
+| View           | Reads                                                                                                                                                                                                                                  | Writes                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Work board     | `listBoardColumns`, `listProjects?level`, `listItems?project&level` per project row or `listItems?kind=Epic` and `listItems?parent&kind` per epic row (with `kind` set, `parent` matches every descendant of that kind, by K29's walk) | `createProject`, `archiveProject`, `addProjectItems`, `removeProjectItem`, `placeItem`                               |
+| Column editor  | `listBoardColumns`                                                                                                                                                                                                                     | `createBoardColumn`, `renameBoardColumn`, `reorderBoardColumns`, `hideBoardColumn`                                   |
+| Drill-down     | `getItem`, `listItems?parent`, `listTimeline`                                                                                                                                                                                          | `transitionItem`, `assignItem`, `patchItem`, `appendNote`, `addReference`, `removeReference`, `addProjectItems`, ask |
+| Pickers        | `listItems?q`, `searchReferenceTargets`, `listProjects`, `listSessions` (K33a), `getItem`                                                                                                                                              | As the form they serve                                                                                               |
+| Inbox          | `listThreads?box&q&unread&about&target`, `getThread`                                                                                                                                                                                   | `markThreadRead`, answer, reply, `withdrawQuestion`, `archiveThreads`, `deleteThreads`, and `decide` for the holder  |
+| Decision queue | `getDecisionQueue`, `getThread`                                                                                                                                                                                                        | `decide`, reply, `assignItem`, and `archiveThreads` and `deleteThreads` on history entries                           |
+| Every view     | `GET /v2/work/events` (K30)                                                                                                                                                                                                            | None                                                                                                                 |
 
 K33a: The Assign and Ask forms read the account's live sessions through `listSessions`, the read `GET /v2/sessions` and the Sessions tab already make, and the item through `getItem`. They offer only the choices the rule allows:
 
@@ -544,7 +542,7 @@ Both are calls into the account's one Durable Object, which runs one at a time. 
 
 ### Why does an answer stay a post on `/v2/inbox`?
 
-The inbox already posts every message on one route with `kind`. An answer differs only in who may post it and that there is one (K22).
+The inbox already posts every message on one route with `kind`. An answer differs only in that there is one (K22).
 
 ### Where does a note live?
 

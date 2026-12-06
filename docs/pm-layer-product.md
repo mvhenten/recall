@@ -8,7 +8,7 @@
 
 ## Summary
 
-Recall tracks work in four kinds of item. A task is one owner's work with one definition of done. A story is an outcome that a foreman directs, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a time-scoped working set, such as "my week's work", that groups items and owns none of them. The Work board is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards by project or by epic.
+Recall tracks work in four kinds of item. A task is one owner's work with one definition of done. A story is an outcome that a foreman directs, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a working set, such as "my week's work", that groups items and owns none of them. The Work board is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards by project or by epic.
 
 The decision queue gathers what waits on you: questions to you about an item and items that need an owner or a director. You answer it, or the chat agent you talk to answers it for you. Agents ask questions through recall's own question and answer threads, and a waiting question shows as a stall. Every item carries append-only notes with a kind, and typed references to issues, pull requests, docs, artifacts, files and other items. The dashboard and the MCP tools call the same operations of one TypeSpec API.
 
@@ -58,9 +58,9 @@ Recall has no tenants, members or roles. An account is one person, with the host
 | Session    | A call that names a session id recall can tie to the calling credential (A1)          |
 | Chat agent | A connector OAuth token on a call that names no session it can tie to that credential |
 
-A1: A call acts as a session only when the session id it names is tied to the calling credential: the credential that first synced the session record, which recall keeps from that first sync on. Any other session id is context only: it is recorded with the write and gives no session's rights, and the call acts as you (device token) or as the chat agent (connector token).
+A1: A call acts as a session only when the session id it names is tied to the calling credential: the credential that first synced the session record, which recall keeps from that first sync on. Any other session id is context only: it is recorded with the write, and the call acts as you (device token) or as the chat agent (connector token). The party only names the author; it never decides what the call may do.
 
-A2: Recall has no Driver seat. The chat agent you talk to acts for you because you say so, and recall needs no mechanism for that. What no actor rule gives to a particular party, any caller on the account may do.
+A2: Recall has no Driver seat. The chat agent you talk to acts for you because you say so, and recall needs no mechanism for that. Every write is a plain write any caller on the account may make: you on the dashboard, a chat agent, a session or a device. No rule depends on the kind of caller.
 
 ## Spine items
 
@@ -74,25 +74,17 @@ Every item shows: kind, title, state, owner or foreman, parent, last movement ti
 | Story | Outcome            | A reader downloads their invoices.                         |
 | Epic  | End condition      | Every host shows its version on the board.                 |
 
-An epic also has a review date.
-
 S1: A task's parent is a story or an epic. A story's parent is an epic or nothing. An epic has no parent.
 
 S2: A task and an epic each have at most one owner: you or a session. A story has at most one foreman, a session. Foremen direct stories, and nobody else directs one.
 
-S3: Every item starts Open. Creating an item requires its statement, and an epic also requires a review date in the future. An item created without an owner, or a story created without a foreman, is Open and shows needs an owner or needs a director. It enters the decision queue (D6).
+S3: Every item starts Open. Creating an item requires its statement. An item created without an owner, or a story created without a foreman, is Open and shows needs an owner or needs a director. It enters the decision queue (D6).
 
 S4: A story whose foreman session has left recall's live sessions (it ended, or saw no activity for 24 hours) shows needs a director and enters the decision queue. It keeps naming that foreman, marked inactive. The badge clears when that session is live again or another foreman is assigned.
 
-### Who creates and transfers
+Any caller creates an item of any kind and assigns or transfers its owner or foreman (A2).
 
-| Kind  | Creates                                                       | Assigns or transfers the owner or foreman |
-| ----- | ------------------------------------------------------------- | ----------------------------------------- |
-| Task  | You, a chat agent; a session under an item it owns or directs | Any caller (A2)                           |
-| Story | You, a chat agent; a session under an epic it owns            | Any caller (A2)                           |
-| Epic  | You, a chat agent                                             | Any caller (A2)                           |
-
-S5: Any caller edits an item's title, statement, parent or review date (A2). The timeline keeps the old value as an edit entry.
+S5: Any caller edits an item's title, statement or parent (A2). The timeline keeps the old value as an edit entry.
 
 ### States and transitions
 
@@ -143,8 +135,7 @@ T1: Only an Open item stalls. The stall window is 60 minutes. An item is stalled
 | Order | Reason                | Holds when                                                                                | Age counts from           | Clears when                           |
 | ----- | --------------------- | ----------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------- |
 | 1     | Waiting on a question | Its owner or foreman asked a question about the item more than 60 minutes ago, still open | That oldest open question | The question is answered or withdrawn |
-| 2     | Past review date      | It is an epic and its review date has passed                                              | The review date           | It is Done or the date moves forward  |
-| 3     | No movement           | Nothing moved on it or its descendants for 60 minutes                                     | The last movement         | Anything moves                        |
+| 2     | No movement           | Nothing moved on it or its descendants for 60 minutes                                     | The last movement         | Anything moves                        |
 
 T2: A recent movement never clears reason 1 or 2. An item that stops matching every row loses the badge.
 
@@ -152,13 +143,13 @@ T3: The board shows a badge within one minute of the moment its rule starts to h
 
 ## Projects
 
-W1: You or a chat agent create a project with a name and a date range. The dates label the lane and never change membership or state. Name and dates are fixed at creation.
+W1: Any caller creates a project with a name. The name is fixed at creation.
 
-W2: You or a chat agent add items to an open project and remove them. An added item brings all its descendants, now and later. That set is the project's content.
+W2: Any caller adds items to an open project and removes them. An added item brings all its descendants, now and later. That set is the project's content.
 
 W3: Adding an item already in the content succeeds and changes nothing. Removing an item that is in the content only through an added ancestor fails, and the refusal names that ancestor.
 
-W4: You or a chat agent archive a project. Archiving removes its lane from the board and leaves every item as it was. An archived project refuses additions and removals. Its content and rollup stay derived on read, so they show later changes to its items and new descendants.
+W4: Any caller archives a project. Archiving removes its lane from the board and leaves every item as it was. An archived project refuses additions and removals. Its content and rollup stay derived on read, so they show later changes to its items and new descendants.
 
 W5: A project's rollup is "Met tasks of all tasks" over its content, with each task counted once.
 
@@ -223,9 +214,9 @@ Q4: Delivery rule: a question that carries a session id, its wake address, is de
 
 Q5: You, a session or a chat agent asks. Ask the owner on an item targets its owner or foreman at the moment of asking.
 
-Q6: The target answers, and a question takes one answer. A chat agent, acting for you, also answers a question to you. One about an item is answered only by Decide, so its answer and Decision note commit together. The sender and the target reply, and a chat agent replies to a question to you. Every other party in the account reads.
+Q6: Any caller answers, and a question takes one answer. One about an item is answered only by Decide, so its answer and Decision note commit together. Any caller replies.
 
-Q7: A question stays open until answered or withdrawn. Its sender withdraws it. A withdrawn thread is final and never enters the decision queue. Withdraw and Decide commit in the same store, so whichever commits first wins: a decided question can no longer be withdrawn, and Decide on a withdrawn one is refused.
+Q7: A question stays open until answered or withdrawn. Any caller withdraws it. A withdrawn thread is final and never enters the decision queue. Withdraw and Decide commit in the same store, so whichever commits first wins: a decided question can no longer be withdrawn, and Decide on a withdrawn one is refused.
 
 Q8: Every thread a reader takes part in sits in one inbox list, checked in this order:
 
@@ -237,9 +228,9 @@ Opening a thread marks it read for that reader. An answered thread with an unrea
 
 Q9: A question can offer up to 6 options. Its target answers in text as before, or by picking one, or by Yes or No when it offers none, and the pick is the answer's text, under the one-answer rule of Q6. For a question to you about an item, the pick is a Decide (D9).
 
-Q10: Dismiss is archive: there is no third primitive. A reader archives a thread it takes part in, for itself alone. The thread leaves that reader's three lists for Archived and is marked read for that reader. The reader unarchives it again, and a new answer or reply brings it back to every reader who archived it. Archive changes nothing for anyone else and nothing about the thread. Recall refuses to archive an open question that targets the reader, or you when the reader is a chat agent, so a question waiting on its reader never drops out of sight; it is answered, decided or withdrawn instead.
+Q10: Dismiss is archive: there is no third primitive. A reader archives a thread for itself alone. The thread leaves that reader's three lists for Archived and is marked read for that reader. The reader unarchives it again, and a new answer or reply brings it back to every reader who archived it. Archive changes nothing for anyone else and nothing about the thread. Recall refuses to archive an open question that targets the reader, or you when the reader is a chat agent, so a question waiting on its reader never drops out of sight; it is answered, decided or withdrawn instead.
 
-Q11: Delete removes a closed thread for everyone: the question, its answer, its replies and every reader's read and archive state. You delete any closed thread, and any other party deletes a closed thread it sent. A thread is closed once answered or withdrawn. Recall refuses to delete an open question, so a deletion never strands a decision queue entry or a session waiting on an answer. A delete delivers nothing, and since nothing can be posted to a deleted thread, it never wakes a session later. A decision made on a deleted thread stays: its Decision note on the item and its row in the decision history.
+Q11: Delete removes a closed thread for everyone: the question, its answer, its replies and every reader's read and archive state. Any caller deletes a closed thread. A thread is closed once answered or withdrawn. Recall refuses to delete an open question, so a deletion never strands a decision queue entry or a session waiting on an answer. A delete delivers nothing, and since nothing can be posted to a deleted thread, it never wakes a session later. A decision made on a deleted thread stays: its Decision note on the item and its row in the decision history.
 
 Q12: Archive and delete take 1 to 100 threads in one call, each named once. Either every one of them succeeds, or nothing changes and recall names each refused thread with its rule.
 
@@ -270,17 +261,7 @@ N2: The initial kinds:
 | Choice     | A choice the owner or foreman made and why     |
 | Decision   | A decision that binds the item and its subtree |
 
-N3: Each author may write these kinds on an item, and the composer opens on the default:
-
-| Author                          | May write                                       | Default    |
-| ------------------------------- | ----------------------------------------------- | ---------- |
-| The item's owner or foreman     | Choice, Decision, and Supervisor when it is you | Choice     |
-| An ancestor's owner or foreman  | Supervisor, Decision                            | Supervisor |
-| Anyone, on an item you own      | Choice                                          | Choice     |
-| Anyone, on a session-led item   | Supervisor                                      | Supervisor |
-| You, or a chat agent, otherwise | Supervisor, Decision                            | Supervisor |
-
-The author sees the kind and changes it to any kind it may write before adding. Decide writes its Decision note itself.
+N3: Any caller writes any kind on an item. The composer opens on Choice on an item you own and on Supervisor otherwise, and the author changes the kind before adding. Decide writes its Decision note itself.
 
 N4: An item's brief has two parts. First the item: kind, title, statement, state, owner or foreman, references with live state, then its notes oldest first. Then each ancestor, nearest first: kind, title, statement, then its Supervisor and Decision notes oldest first. The brief references ancestor notes, and recall copies no note to a child. A project never enters a brief, and neither does a memory (M3).
 
@@ -309,52 +290,52 @@ R4: References never change a state. "Ready to close" and "waiting on" are hints
 
 R5: The rollup shows on the card and in the item's header. The item lists each link under its type with its live state.
 
-R6: You, a chat agent and the item's owner or foreman add and remove references. Each change is movement and shows in the timeline.
+R6: Any caller adds and removes references. Each change is movement and shows in the timeline.
 
 ## Grants
 
 G1: Recall checks every rule in the Worker, inside the transaction that commits the write, and the dashboard and the MCP tools call the same operations of one TypeSpec API, so both clients get the same answer. Every refusal names the rule the caller fails.
 
-G3: A session follows the same actor rule as any caller for each operation: the create, assign and transition rules, N3 for notes, R6 for references and Q5 and Q6 for threads.
+G3: A session may do anything any other caller on the account may do. No rule refuses a write because of the kind of caller.
 
 ## Operations by intent
 
 Each intent is one operation in `typespec/main.tsp`, with one MCP tool and, where the CLI has a use for it, one CLI command. [Project-management views](pm-layer-ux.md) maps each control to these intents. The spec names each operation.
 
-| Intent                                                      | Kind  | Who may call                  |
-| ----------------------------------------------------------- | ----- | ----------------------------- |
-| List projects with rollups and counters                     | Read  | Every party                   |
-| List the projects that hold an item                         | Read  | Every party                   |
-| List items, by kind, text, parent, state, badge, project    | Read  | Every party                   |
-| Get an item with rollup, live references and bound sessions | Read  | Every party                   |
-| List an item's timeline, by kind                            | Read  | Every party                   |
-| Read a brief                                                | Read  | Every party                   |
-| Search reference targets                                    | Read  | Every party                   |
-| List threads, by inbox list, subject or target              | Read  | Every party                   |
-| Get a thread                                                | Read  | Every party                   |
-| Get the decision queue                                      | Read  | Every party                   |
-| Create a project                                            | Write | You, a chat agent             |
-| Archive a project                                           | Write | You, a chat agent             |
-| Add items to a project                                      | Write | You, a chat agent             |
-| Remove an item from a project                               | Write | You, a chat agent             |
-| List the board's columns                                    | Read  | Every party                   |
-| Add, rename, reorder, hide or show a column                 | Write | Any caller (F4)               |
-| Move a card to a column                                     | Write | F5                            |
-| Create an item                                              | Write | The create table              |
-| Edit an item                                                | Write | S5                            |
-| Transition an item                                          | Write | S6                            |
-| Assign or transfer an owner or foreman                      | Write | The assign table              |
-| Append a note                                               | Write | N3                            |
-| Add a reference                                             | Write | R6                            |
-| Remove a reference                                          | Write | R6                            |
-| Ask a question                                              | Write | Every party                   |
-| Answer a question                                           | Write | Q6                            |
-| Reply in a thread                                           | Write | Q6                            |
-| Withdraw a question                                         | Write | Q7                            |
-| Mark a thread read                                          | Write | The sender and the target     |
-| Archive or unarchive threads (dismiss)                      | Write | Each party, for itself (Q10)  |
-| Delete threads                                              | Write | You; the sender of each (Q11) |
-| Decide                                                      | Write | Any caller (A2)               |
+| Intent                                                      | Kind  | Who may call                 |
+| ----------------------------------------------------------- | ----- | ---------------------------- |
+| List projects with rollups and counters                     | Read  | Every party                  |
+| List the projects that hold an item                         | Read  | Every party                  |
+| List items, by kind, text, parent, state, badge, project    | Read  | Every party                  |
+| Get an item with rollup, live references and bound sessions | Read  | Every party                  |
+| List an item's timeline, by kind                            | Read  | Every party                  |
+| Read a brief                                                | Read  | Every party                  |
+| Search reference targets                                    | Read  | Every party                  |
+| List threads, by inbox list, subject or target              | Read  | Every party                  |
+| Get a thread                                                | Read  | Every party                  |
+| Get the decision queue                                      | Read  | Every party                  |
+| Create a project                                            | Write | Any caller (W1)              |
+| Archive a project                                           | Write | Any caller (W4)              |
+| Add items to a project                                      | Write | Any caller (W2)              |
+| Remove an item from a project                               | Write | Any caller (W2)              |
+| List the board's columns                                    | Read  | Every party                  |
+| Add, rename, reorder, hide or show a column                 | Write | Any caller (F4)              |
+| Move a card to a column                                     | Write | F5                           |
+| Create an item                                              | Write | Any caller (A2)              |
+| Edit an item                                                | Write | S5                           |
+| Transition an item                                          | Write | S6                           |
+| Assign or transfer an owner or foreman                      | Write | Any caller (A2)              |
+| Append a note                                               | Write | N3                           |
+| Add a reference                                             | Write | R6                           |
+| Remove a reference                                          | Write | R6                           |
+| Ask a question                                              | Write | Every party                  |
+| Answer a question                                           | Write | Q6                           |
+| Reply in a thread                                           | Write | Q6                           |
+| Withdraw a question                                         | Write | Q7                           |
+| Mark a thread read                                          | Write | Each party, for itself       |
+| Archive or unarchive threads (dismiss)                      | Write | Each party, for itself (Q10) |
+| Delete threads                                              | Write | Any caller (Q11)             |
+| Decide                                                      | Write | Any caller (A2)              |
 
 Binding a session (B1) is no operation: it rides on the session record the host already sends.
 
@@ -366,7 +347,7 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 2. As a task owner, I mark my task Done, Met. Accept: it succeeds while its story and siblings stay Open, and the story's rollup rises by one.
 3. As a foreman, I close my story with two tasks Open. Accept: the story reads Done, Met. Both tasks stay Open with their owners, on the board and in the story's rollup.
 4. As you, I let a story's foreman session go quiet for a day. Accept: the story shows needs a director and an Assign a foreman entry joins the queue. A prompt in that session removes both.
-5. As you, I create an epic. Accept: recall refuses it with no end condition or with a past review date.
+5. As you, I create an epic. Accept: recall refuses it with no end condition.
 
 ### Binding
 
@@ -376,7 +357,7 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 ### Stall
 
 8. As a session, I ask a question about my task and keep adding notes. Accept: 60 minutes after asking, the task shows "waiting on a question", aged from the question, and the badge stays after each note. An answer clears it within one minute.
-9. As a reader, I watch an epic pass its review date while it has a 2-hour-old open question from its owner. Accept: the badge shows "waiting on a question".
+9. As a reader, I watch an item that has not moved for 2 hours while it has a 2-hour-old open question from its owner. Accept: the badge shows "waiting on a question".
 
 ### Projects
 
@@ -434,6 +415,6 @@ This doc re-scopes `docs/pm-layer-product.md` in tumpel/.github, as merged with 
 | Start an agent on an item                                     | The provider starts it with one optional item reference; recall binds it (B1 to B4)                   |
 | Six "Recall dependencies" across a service boundary           | Inbox changes I1 to I7 inside recall                                                                  |
 | Decide as two writes across services, bound first (D9 to D11) | One transaction; no Deciding state (D9 to D11)                                                        |
-| Withdrawal on session archive and on a member leaving         | Only the sender withdraws (Q7)                                                                        |
+| Withdrawal on session archive and on a member leaving         | Any caller withdraws (Q7)                                                                             |
 | Tumpel wakes the asking session with a turn                   | Recall delivers `answer.posted` for the answer and later replies; the provider wakes the session (Q4) |
 | References: issue, pull request, doc, file, item              | Adds the recall artifact; memories are never a target (R1, M3)                                        |

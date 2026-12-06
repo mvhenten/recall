@@ -24,7 +24,6 @@ import { AddToProjectButton, MembershipChip, type ProjectsRead, removeProjectIte
 import { ReferencePicker, referenceTypes } from "./work-reference-picker";
 
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const linkClass = "text-link wrap-anywhere hover:underline underline-offset-2 max-sm:py-2";
 
 const ItemLink = ({ id, children }: { id: string; children: ReactNode }) => (
@@ -413,23 +412,6 @@ const ItemContent = ({
             <AssignItemButton item={item} />
           </dd>
         </div>
-        {item.kind === "Epic" && (
-          <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-2">
-            <dt className="text-muted-foreground">Review date</dt>
-            <dd>
-              <InlineEdit
-                editing={editing}
-                field="review"
-                label="Review date"
-                value={new Date(item.reviewAt).toISOString().slice(0, 10)}
-                display={<time dateTime={item.reviewAt}>{date.format(new Date(item.reviewAt))}</time>}
-                editable={editable}
-                type="date"
-                save={(value) => patchItem(itemId, { kind: "Epic", itemVersion, reviewAt: `${value}T00:00:00.000Z` })}
-              />
-            </dd>
-          </div>
-        )}
       </dl>
       {sessions.length > 0 && (
         <Section title="Bound sessions">

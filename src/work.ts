@@ -10,7 +10,6 @@ import { artifacts, sessionHistory, sessions } from "./schema/tenant";
 import {
   workBoardColumns,
   workChangeSeq,
-  workEpicReviews,
   workForemen,
   workItemColumns,
   workItems,
@@ -25,7 +24,6 @@ import {
 } from "./schema/work";
 import { artifactBase } from "./shares";
 import { type Cursor, encodeCursor, jsonEach } from "./store";
-import { epochOf, isoOf } from "./v2";
 
 type ResolvedParty =
   | { partyKind: "session"; partyId: string }
@@ -137,7 +135,6 @@ const readItem = (tx: TenantTx, key: ItemKey) =>
       ...getTableColumns(workItems),
       parentItemId: workTaskParents.parentItemId,
       epicItemId: workStoryEpics.epicItemId,
-      reviewAt: workEpicReviews.reviewAt,
       owner: { kind: workOwners.partyKind, id: workOwners.partyId },
       foremanId: workForemen.sessionId,
       foremanActivityAt: sessions.lastActivityAt,
@@ -145,7 +142,6 @@ const readItem = (tx: TenantTx, key: ItemKey) =>
     .from(workItems)
     .leftJoin(workTaskParents, forItem(workTaskParents, key))
     .leftJoin(workStoryEpics, forItem(workStoryEpics, key))
-    .leftJoin(workEpicReviews, forItem(workEpicReviews, key))
     .leftJoin(workOwners, forItem(workOwners, key))
     .leftJoin(workForemen, forItem(workForemen, key))
     .leftJoin(sessions, and(eq(sessions.userId, key.userId), eq(sessions.sessionId, workForemen.sessionId)))
@@ -188,15 +184,8 @@ export const itemView = (row: ItemRow, now: number): Item => {
     if (row.parentItemId === null) throw new Error(`task ${itemId} has no parent`);
     return { ...common, kind, definitionOfDone: statement, parentItemId: row.parentItemId, owner };
   }
-  if (row.reviewAt === null) throw new Error(`epic ${itemId} has no review date`);
-  return { ...common, kind, endCondition: statement, reviewAt: isoOf(row.reviewAt), owner };
+  return { ...common, kind, endCondition: statement, owner };
 };
-
-const ownsOrDirects = (item: ItemRoles | undefined, party: ResolvedParty): boolean =>
-  item !== undefined &&
-  (item.kind === "Story"
-    ? party.partyKind === "session" && item.foremanId === party.partyId
-    : item.owner?.kind === party.partyKind && item.owner.id === party.partyId);
 
 export const workAncestry = (userId: string, itemIds: string[] | SQL) => sql`
   ancestors(item_id, ancestor_id, depth) AS (
@@ -434,23 +423,6 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
       return refusal(400, "a story's parent must be an epic or absent (S1)");
     }
 
-    const reviewAt = kind === "Epic" ? epochOf(item.reviewAt) : null;
-    if (reviewAt !== null && !(reviewAt > now)) {
-      return refusal(400, "reviewAt must be in the future (K10)");
-    }
-
-    const party = resolveParty(tx, caller, sessionId);
-    const parentAuthority = ownsOrDirects(parent, party);
-    if (party.partyKind === "session" && (kind === "Epic" || !parentAuthority)) {
-      const rule =
-        kind === "Epic"
-          ? "only You or a chat agent creates an epic"
-          : kind === "Story"
-            ? "a session creates a story only under an epic it owns"
-            : "a session creates a task only under an item it owns or directs";
-      return refusal(403, rule);
-    }
-
     const roles = { kind, owner: null, foremanId: null };
     const wrongKind = assignment && assignmentKind(assignment, kind);
     if (wrongKind) return wrongKind;
@@ -471,12 +443,8 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
       .run();
     if (kind === "Task") setTaskParent(tx, key, item.parentItemId);
     if (kind === "Story" && parentId !== null) setStoryParent(tx, key, parentId);
-    if (reviewAt !== null)
-      tx.insert(workEpicReviews)
-        .values({ ...key, reviewAt })
-        .run();
 
-    const actor = { party, sessionId };
+    const actor = { party: resolveParty(tx, caller, sessionId), sessionId };
     appendTimeline(tx, key, actor, now, [
       { entry: "Edit", detail: { field: "title", oldValue: null, newValue: item.title } },
     ]);
@@ -552,13 +520,6 @@ export const patchItem = (
       }
       edit("parent", item.epicItemId, epicId);
       if (item.epicItemId !== epicId) setStoryParent(tx, key, epicId);
-    }
-    if (kind === "Epic" && patch.reviewAt !== undefined) {
-      const reviewAt = epochOf(patch.reviewAt);
-      if (!(reviewAt > now)) return refusal(400, "reviewAt must be in the future (K10)");
-      edit("reviewAt", item.reviewAt === null ? null : isoOf(item.reviewAt), isoOf(reviewAt));
-      if (item.reviewAt !== reviewAt)
-        tx.update(workEpicReviews).set({ reviewAt }).where(forItem(workEpicReviews, key)).run();
     }
 
     if (edits.length === 0) return { ok: true, value: itemView(item, now), change: null };
@@ -793,25 +754,10 @@ export const appendNote = (
   db.transaction((tx): WorkWrite<StoredNote> => {
     const { userId } = caller;
     const key = { userId, itemId };
-    const item = readItem(tx, key);
-    if (item === undefined) return refusal(404, `no item ${itemId}`);
-
-    const party = resolveParty(tx, caller, sessionId);
-    if (kind === "Choice" && item.owner?.kind !== "you" && !ownsOrDirects(item, party)) {
-      return refusal(403, "only the item's owner or foreman writes Choice notes (N3)");
-    }
-    const sessionLed = item.kind === "Story" ? item.foremanId !== null : item.owner?.kind === "session";
-    if (
-      kind === "Supervisor" &&
-      !sessionLed &&
-      party.partyKind === "session" &&
-      !ancestorsOf(tx, key).some((ancestor) => ownsOrDirects(ancestor, party))
-    ) {
-      return refusal(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)");
-    }
+    if (readItem(tx, key) === undefined) return refusal(404, `no item ${itemId}`);
     return {
       ok: true,
-      value: writeNote(tx, key, { party, sessionId }, { kind, text }, now),
+      value: writeNote(tx, key, { party: resolveParty(tx, caller, sessionId), sessionId }, { kind, text }, now),
       change: { seq: bumpWorkChangeSeq(tx, userId), items: [itemId], threads: [] },
     };
   });
@@ -1063,13 +1009,8 @@ const referenceTarget = (
 };
 
 const referenceActor = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId: string | undefined) => {
-  const item = readItem(tx, key);
-  if (item === undefined) return refusal(404, `no item ${key.itemId}`);
-  const party = resolveParty(tx, caller, sessionId);
-  if (party.partyKind === "session" && !ownsOrDirects(item, party)) {
-    return refusal(403, "only You, a chat agent, or the item's owner or foreman may add or remove a reference (R6)");
-  }
-  return { ok: true, actor: { party, sessionId } } as const;
+  if (readItem(tx, key) === undefined) return refusal(404, `no item ${key.itemId}`);
+  return { ok: true, actor: { party: resolveParty(tx, caller, sessionId), sessionId } } as const;
 };
 
 const referenceKey = (key: ItemKey, referenceId: string) =>

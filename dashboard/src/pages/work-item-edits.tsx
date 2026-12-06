@@ -9,7 +9,7 @@ import { fieldClass, Input, NativeSelect } from "../components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
 import { cn } from "../lib";
 
-type Field = "title" | "statement" | "review" | "status";
+type Field = "title" | "statement" | "status";
 export type ItemEditing = {
   field: Field | null;
   setField: (field: Field | null) => void;
@@ -28,7 +28,7 @@ type DraftInput = {
   save: (value: string) => Promise<unknown>;
   close: (restoreFocus: boolean) => void;
   options?: Option[];
-  type?: "date" | "textarea";
+  type?: "textarea";
   maxLength?: number;
 };
 
@@ -323,7 +323,7 @@ export const ItemTransitions = ({ item, editing }: { item: Schemas["Item"]; edit
 
 export const ItemNote = ({ item, ownsItem }: { item: Schemas["Item"]; ownsItem: boolean }) => {
   const [kind, setKind] = useState<Schemas["NoteKind"]>();
-  const selected = kind === "Choice" && !ownsItem ? "Supervisor" : (kind ?? (ownsItem ? "Choice" : "Supervisor"));
+  const selected = kind ?? (ownsItem ? "Choice" : "Supervisor");
   const write = useMutation({
     mutationFn: (text: string) =>
       settled(
@@ -354,7 +354,7 @@ export const ItemNote = ({ item, ownsItem }: { item: Schemas["Item"]; ownsItem: 
             disabled={write.isPending}
           >
             <option>Supervisor</option>
-            {ownsItem && <option>Choice</option>}
+            <option>Choice</option>
             <option>Decision</option>
           </NativeSelect>
         }

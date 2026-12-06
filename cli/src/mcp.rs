@@ -876,10 +876,7 @@ impl Recall {
         blocking(move || to_json(&client()?.work_reference_targets(&params)?)).await
     }
 
-    #[tool(
-        name = "recall_work_project_create",
-        description = "Create a project with a date range. Only You or a chat agent may create a project."
-    )]
+    #[tool(name = "recall_work_project_create", description = "Create a project.")]
     async fn work_project_create(
         &self,
         Parameters(params): Parameters<api::CreateProjectRequest>,
@@ -887,10 +884,7 @@ impl Recall {
         blocking(move || to_json(&client()?.create_project(&params)?)).await
     }
 
-    #[tool(
-        name = "recall_work_project_archive",
-        description = "Archive a project. Only You or a chat agent may archive a project."
-    )]
+    #[tool(name = "recall_work_project_archive", description = "Archive a project.")]
     async fn work_project_archive(
         &self,
         Parameters(params): Parameters<api::ArchiveProjectRequest>,
@@ -898,10 +892,7 @@ impl Recall {
         blocking(move || to_json(&client()?.archive_project(&params)?)).await
     }
 
-    #[tool(
-        name = "recall_work_project_add",
-        description = "Add items to an open project. Only You or a chat agent may edit project membership."
-    )]
+    #[tool(name = "recall_work_project_add", description = "Add items to an open project.")]
     async fn work_project_add(
         &self,
         Parameters(params): Parameters<api::AddProjectItemsRequest>,
@@ -911,7 +902,7 @@ impl Recall {
 
     #[tool(
         name = "recall_work_project_remove",
-        description = "Remove a direct member from an open project. Only You or a chat agent may edit project membership."
+        description = "Remove a direct member from an open project."
     )]
     async fn work_project_remove(
         &self,
@@ -922,7 +913,7 @@ impl Recall {
 
     #[tool(
         name = "recall_work_item_create",
-        description = "Create an open item. You or a chat agent may create any kind. A session may create a story under an epic it owns or a task under an item it owns or directs. An initial assignment follows the assignment rules."
+        description = "Create an open item, with an optional initial assignment."
     )]
     async fn work_item_create(&self, Parameters(params): Parameters<api::CreateItemRequest>) -> Result<String, String> {
         blocking(move || to_json(&client()?.create_item(&params)?)).await
@@ -949,25 +940,19 @@ impl Recall {
         blocking(move || to_json(&client()?.assign_item(&params)?)).await
     }
 
-    #[tool(
-        name = "recall_work_note",
-        description = "Append a note to an item. Choice is for the owner or foreman, or anyone on an item You own. A session writes Supervisor only as an ancestor's owner or foreman or on a session-led item; anyone else may."
-    )]
+    #[tool(name = "recall_work_note", description = "Append a note to an item.")]
     async fn work_note(&self, Parameters(params): Parameters<api::NoteCreate>) -> Result<String, String> {
         blocking(move || to_json(&client()?.append_note(&params)?)).await
     }
 
-    #[tool(
-        name = "recall_work_reference_add",
-        description = "Add a reference as You, a chat agent, or the item's owner or foreman."
-    )]
+    #[tool(name = "recall_work_reference_add", description = "Add a reference to an item.")]
     async fn work_reference_add(&self, Parameters(params): Parameters<api::ReferenceAdd>) -> Result<String, String> {
         blocking(move || to_json(&client()?.add_reference(&params)?)).await
     }
 
     #[tool(
         name = "recall_work_reference_remove",
-        description = "Remove a reference as You, a chat agent, or the item's owner or foreman."
+        description = "Remove a reference from an item."
     )]
     async fn work_reference_remove(
         &self,
@@ -1018,16 +1003,13 @@ impl Recall {
 
     #[tool(
         name = "recall_inbox_withdraw",
-        description = "Withdraw an unanswered question as its sender. A repeat succeeds."
+        description = "Withdraw an unanswered question. A repeat succeeds."
     )]
     async fn inbox_withdraw(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
         blocking(move || to_json(&client()?.inbox_withdraw(&params)?)).await
     }
 
-    #[tool(
-        name = "recall_inbox_thread_read",
-        description = "Mark a thread read for yourself. Only its sender or target can record a read receipt."
-    )]
+    #[tool(name = "recall_inbox_thread_read", description = "Mark a thread read for yourself.")]
     async fn inbox_thread_read(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
         blocking(move || {
             client()?.inbox_thread_read(&params)?;

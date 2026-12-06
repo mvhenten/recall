@@ -3828,16 +3828,10 @@ export const inboxMessageOf = async (account: AccountDb, row: InboxRow, archived
 type InboxSender = Pick<InboxRow, "partyKind" | "partyId">;
 type InboxTarget = Pick<InboxRow, "targetKind" | "targetId">;
 
-const sentBy = (row: InboxSender, party: ReturnType<typeof resolveParty>): boolean =>
-  row.partyKind === party.partyKind && row.partyId === party.partyId;
-
 // A chat agent speaks for You, so it takes part in a question to You.
 const targetsParty = (question: InboxTarget, party: ReturnType<typeof resolveParty>): boolean =>
   (question.targetKind === party.partyKind && question.targetId === party.partyId) ||
   (question.targetKind === "you" && party.partyKind === "chat_agent");
-
-const takesPart = (question: InboxSender & InboxTarget, party: ReturnType<typeof resolveParty>): boolean =>
-  sentBy(question, party) || targetsParty(question, party);
 
 const archiveKey = (userId: string, id: number | SQL, party: ReturnType<typeof resolveParty>) => {
   const archive = inboxThreadArchives;
@@ -3894,11 +3888,6 @@ export const postInbox = async (
       // A question to You about an item is answered by Decide alone, so its answer and note commit together.
       if (answers && question.targetKind === "you" && question.aboutItemId !== "") {
         return refusal(403, "answer it with Decide");
-      }
-      if (answers) {
-        if (!mayAnswer) return inboxRefusal(403, "only the question's target may answer it");
-      } else {
-        if (!takesPart(question, party)) return inboxRefusal(403, "only the question's sender and target may reply");
       }
     } else if (as === "answer") {
       return inboxRefusal(400, "an answer must reply to a question");
@@ -4070,9 +4059,6 @@ export const withdrawInboxQuestion = (
     const question = retainedInboxMessage(tx, userId, id);
     if (question?.kind !== "question") return inboxRefusal(404, "no such inbox question");
     const party = resolveParty(tx, caller, sessionId);
-    if (!sentBy(question, party)) {
-      return inboxRefusal(403, "only the question's sender may withdraw it");
-    }
     if (question.answerId) return inboxRefusal(409, "this question already has an answer");
     const archived = isThreadArchived(tx, userId, id, party);
     if (question.withdrawnAt) return { ok: true, value: { message: question, archived } };
@@ -4321,7 +4307,6 @@ export const markThreadRead = (
     const question = retainedInboxMessage(tx, userId, id);
     if (question?.kind !== "question" || question.replyTo !== null) return inboxRefusal(404, "no such inbox thread");
     const party = resolveParty(tx, caller, sessionId);
-    if (!takesPart(question, party)) return inboxRefusal(403, "only the question's sender and target may mark it read");
     const { latest } = tx.get<{ latest: number }>(sql`
       ${inboxThreads(userId)} SELECT max(id) AS latest FROM thread_members WHERE root_id = ${id}
     `);
@@ -4385,9 +4370,7 @@ export const archiveThreads = (
     const { userId } = caller;
     const party = resolveParty(tx, caller, session_id);
     const threads = readInboxBatch(tx, userId, ids, (question, reject) => {
-      if (!takesPart(question, party)) {
-        reject(403, "only the thread's sender and target may archive it");
-      } else if (archived) {
+      if (archived) {
         const targets: InboxTarget[] = JSON.parse(question.openTargets);
         if (targets.some((target) => targetsParty(target, party))) {
           reject(409, "an open question targets this reader");
@@ -4415,15 +4398,12 @@ export const archiveThreads = (
 export const deleteThreads = (
   db: TenantDb,
   caller: Caller,
-  { ids, session_id }: ThreadDelete,
+  { ids }: ThreadDelete,
 ): InboxResult<{ change?: InboxChange }> =>
   db.transaction((tx) => {
     const { userId } = caller;
-    const party = resolveParty(tx, caller, session_id);
     const threads = readInboxBatch(tx, userId, ids, (question, reject) => {
-      if (party.partyKind !== "you" && !sentBy(question, party)) {
-        reject(403, "only You or the thread's sender may delete it");
-      } else if (question.openCount) {
+      if (question.openCount) {
         reject(409, "the thread contains an open question");
       }
     });
