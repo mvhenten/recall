@@ -546,25 +546,34 @@ pub struct ThreadDelete {
     pub session_id: Option<String>,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Deserialize, schemars::JsonSchema, clap::Args)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ThreadListQuery {
+    #[arg(long = "box", value_enum)]
     pub r#box: ThreadBox,
+    #[arg(long)]
     pub about: Option<String>,
+    #[arg(long, value_parser = ["You", "Session", "ChatAgent", "DriverSeat"])]
     pub target_kind: Option<String>,
+    #[arg(long)]
     pub target_id: Option<String>,
+    #[arg(long)]
     pub q: Option<String>,
+    #[arg(long, num_args = 0..=1, default_missing_value = "true")]
     pub unread: Option<bool>,
+    #[arg(long)]
     #[serde(rename = "session_id")]
     #[schemars(length(min = 1, max = 64))]
     pub session_id: Option<String>,
+    #[arg(long)]
     #[schemars(length(max = 2048))]
     pub cursor: Option<String>,
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=100))]
     #[schemars(range(min = 1, max = 100))]
     pub limit: Option<u32>,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThreadBox {
     ToMe,
@@ -627,6 +636,14 @@ pub struct InboxMessage {
     pub expires_at: i64,
     pub read_at: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub withdrawn_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
@@ -651,6 +668,14 @@ pub struct InboxPosted {
 pub struct InboxThread {
     pub message: InboxMessage,
     pub replies: Vec<InboxMessage>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkBrief {
+    pub item_id: String,
+    pub text: String,
+    pub omitted_choice_notes: u32,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1593,6 +1618,64 @@ impl DeviceLogin {
 }
 
 impl Client {
+    pub fn work_items(&self, filters: &[(&str, Option<&str>)]) -> Result<serde_json::Value> {
+        let pairs = filters
+            .iter()
+            .filter_map(|&(key, value)| value.map(|value| (key, value)));
+        let response = self
+            .authed(self.agent.get(self.url("/v2/work/items")).query_pairs(pairs))
+            .call()?;
+        Ok(check(response, "listing work items")?.body_mut().read_json()?)
+    }
+
+    fn work_item_path(item: &str) -> String {
+        let id = item
+            .strip_prefix("https://")
+            .and_then(|uri| uri.split_once("/dashboard/work/items/"))
+            .map_or(item, |(_, id)| id);
+        format!("/v2/work/items/{}", encode(id))
+    }
+
+    pub fn work_item(&self, item: &str) -> Result<serde_json::Value> {
+        let response = self
+            .authed(self.agent.get(self.url(&Self::work_item_path(item))))
+            .call()?;
+        Ok(check(response, "reading a work item")?.body_mut().read_json()?)
+    }
+
+    pub fn work_brief(&self, item: &str) -> Result<WorkBrief> {
+        let path = format!("{}/brief", Self::work_item_path(item));
+        let response = self.authed(self.agent.get(self.url(&path))).call()?;
+        Ok(check(response, "reading a work brief")?.body_mut().read_json()?)
+    }
+
+    pub fn work_write(
+        &self,
+        target: Option<(&str, &str)>,
+        session_id: Option<String>,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        let path = match target {
+            Some((item, resource)) => format!("{}/{resource}", Self::work_item_path(item)),
+            None => "/v2/work/items".into(),
+        };
+        self.post_work(&path, session_id, body, "writing a work item")
+    }
+
+    fn post_work(
+        &self,
+        path: &str,
+        session_id: Option<String>,
+        mut body: serde_json::Value,
+        what: &str,
+    ) -> Result<serde_json::Value> {
+        if let Some(session_id) = session_id {
+            body["sessionId"] = session_id.into();
+        }
+        let response = self.authed(self.agent.post(self.url(path))).send_json(&body)?;
+        Ok(check(response, what)?.body_mut().read_json()?)
+    }
+
     pub fn inbox_post(&self, post: &InboxPost) -> Result<InboxPosted> {
         let response = self.authed(self.agent.post(self.url("/v2/inbox"))).send_json(post)?;
         Ok(check(response, "posting to the inbox")?.body_mut().read_json()?)
@@ -1619,6 +1702,15 @@ impl Client {
             )
             .call()?;
         Ok(check(response, "reading an inbox thread")?.body_mut().read_json()?)
+    }
+
+    pub fn inbox_withdraw(&self, id: u64, session_id: Option<String>) -> Result<serde_json::Value> {
+        self.post_work(
+            &format!("/v2/inbox/{id}/withdraw"),
+            session_id,
+            serde_json::json!({}),
+            "withdrawing an inbox question",
+        )
     }
 
     pub fn inbox_archive(&self, input: &ThreadArchive) -> Result<()> {

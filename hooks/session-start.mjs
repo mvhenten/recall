@@ -119,7 +119,9 @@ async function run(input) {
   const board = picked?.ok ? picked.stdout.trim() : "";
   const spine = brief?.ok ? brief.stdout.trim() : "";
   const pickup = spine
-    ? new StringDecoder("utf8").write(Buffer.from(board).subarray(0, Math.max(0, PICKUP_BYTES - Buffer.byteLength(spine) - 2)))
+    ? new StringDecoder("utf8").write(
+        Buffer.from(board).subarray(0, Math.max(0, PICKUP_BYTES - Buffer.byteLength(spine) - 2)),
+      )
     : board;
   sessionContext([spine, pickup, context(mode, repoTag)].filter(Boolean).join("\n\n"));
   const took = board === "" ? "" : ":board";
