@@ -69,7 +69,7 @@ export interface ArtifactView {
 
 // Where the dashboard manages one artifact's shares, which an owner's bar on the artifact page
 // links to.
-export const sharesPath = (name: string): string => `/dashboard/artifacts/${encodeURIComponent(name)}/shares`;
+export const sharesPath = (name: string): string => `/artifacts/${encodeURIComponent(name)}/shares`;
 
 export const MAX_CONNECTOR_HTML_BYTES = 16_777_216;
 

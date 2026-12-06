@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-  "/dashboard/api/v2/artifacts": {
+  "/api/v2/artifacts": {
     parameters: {
       query?: never;
       header?: never;
@@ -21,7 +21,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/artifacts/{name}": {
+  "/api/v2/artifacts/{name}": {
     parameters: {
       query?: never;
       header?: never;
@@ -37,7 +37,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/artifacts/{name}/shares": {
+  "/api/v2/artifacts/{name}/shares": {
     parameters: {
       query?: never;
       header?: never;
@@ -56,7 +56,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/artifacts/{name}/shares/{shareId}": {
+  "/api/v2/artifacts/{name}/shares/{shareId}": {
     parameters: {
       query?: never;
       header?: never;
@@ -73,7 +73,7 @@ export interface paths {
     patch: operations["dashboardExtendArtifactShare"];
     trace?: never;
   };
-  "/dashboard/api/v2/board": {
+  "/api/v2/board": {
     parameters: {
       query?: never;
       header?: never;
@@ -91,7 +91,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/devices": {
+  "/api/v2/devices": {
     parameters: {
       query?: never;
       header?: never;
@@ -107,7 +107,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/history/filters": {
+  "/api/v2/history/filters": {
     parameters: {
       query?: never;
       header?: never;
@@ -124,7 +124,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/history/sessions": {
+  "/api/v2/history/sessions": {
     parameters: {
       query?: never;
       header?: never;
@@ -144,7 +144,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/inbox": {
+  "/api/v2/inbox": {
     parameters: {
       query?: never;
       header?: never;
@@ -160,7 +160,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/inbox/archive": {
+  "/api/v2/inbox/archive": {
     parameters: {
       query?: never;
       header?: never;
@@ -176,7 +176,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/inbox/delete": {
+  "/api/v2/inbox/delete": {
     parameters: {
       query?: never;
       header?: never;
@@ -192,7 +192,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/inbox/threads": {
+  "/api/v2/inbox/threads": {
     parameters: {
       query?: never;
       header?: never;
@@ -208,7 +208,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/inbox/{id}": {
+  "/api/v2/inbox/{id}": {
     parameters: {
       query?: never;
       header?: never;
@@ -224,7 +224,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/inbox/{id}/decision": {
+  "/api/v2/inbox/{id}/decision": {
     parameters: {
       query?: never;
       header?: never;
@@ -241,7 +241,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/inbox/{id}/read": {
+  "/api/v2/inbox/{id}/read": {
     parameters: {
       query?: never;
       header?: never;
@@ -258,7 +258,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/inbox/{id}/withdraw": {
+  "/api/v2/inbox/{id}/withdraw": {
     parameters: {
       query?: never;
       header?: never;
@@ -275,7 +275,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/insights": {
+  "/api/v2/insights": {
     parameters: {
       query?: never;
       header?: never;
@@ -291,7 +291,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/labels": {
+  "/api/v2/labels": {
     parameters: {
       query?: never;
       header?: never;
@@ -309,7 +309,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/me": {
+  "/api/v2/me": {
     parameters: {
       query?: never;
       header?: never;
@@ -325,7 +325,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/memories": {
+  "/api/v2/memories": {
     parameters: {
       query?: never;
       header?: never;
@@ -342,7 +342,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/memories/search": {
+  "/api/v2/memories/search": {
     parameters: {
       query?: never;
       header?: never;
@@ -359,7 +359,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/memories/{memoryName}": {
+  "/api/v2/memories/{memoryName}": {
     parameters: {
       query?: never;
       header?: never;
@@ -376,7 +376,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/messages": {
+  "/api/v2/messages": {
     parameters: {
       query?: never;
       header?: never;
@@ -393,7 +393,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/sessions": {
+  "/api/v2/sessions": {
     parameters: {
       query?: never;
       header?: never;
@@ -410,7 +410,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/sessions/{sessionId}/manifest": {
+  "/api/v2/sessions/{sessionId}/manifest": {
     parameters: {
       query?: never;
       header?: never;
@@ -427,7 +427,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/sessions/{sessionId}/reach": {
+  "/api/v2/sessions/{sessionId}/reach": {
     parameters: {
       query?: never;
       header?: never;
@@ -444,7 +444,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/sessions/{sessionId}/transcript": {
+  "/api/v2/sessions/{sessionId}/transcript": {
     parameters: {
       query?: never;
       header?: never;
@@ -465,7 +465,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/sessions/{sessionId}/usage": {
+  "/api/v2/sessions/{sessionId}/usage": {
     parameters: {
       query?: never;
       header?: never;
@@ -482,7 +482,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/sessions/{session}": {
+  "/api/v2/sessions/{session}": {
     parameters: {
       query?: never;
       header?: never;
@@ -499,7 +499,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/stats": {
+  "/api/v2/stats": {
     parameters: {
       query?: never;
       header?: never;
@@ -515,7 +515,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/stats/memories": {
+  "/api/v2/stats/memories": {
     parameters: {
       query?: never;
       header?: never;
@@ -532,7 +532,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/columns": {
+  "/api/v2/work/columns": {
     parameters: {
       query?: never;
       header?: never;
@@ -549,7 +549,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/columns/order": {
+  "/api/v2/work/columns/order": {
     parameters: {
       query?: never;
       header?: never;
@@ -565,7 +565,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/columns/{columnId}/hidden": {
+  "/api/v2/work/columns/{columnId}/hidden": {
     parameters: {
       query?: never;
       header?: never;
@@ -581,7 +581,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/columns/{columnId}/name": {
+  "/api/v2/work/columns/{columnId}/name": {
     parameters: {
       query?: never;
       header?: never;
@@ -597,7 +597,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/decisions": {
+  "/api/v2/work/decisions": {
     parameters: {
       query?: never;
       header?: never;
@@ -613,7 +613,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/events": {
+  "/api/v2/work/events": {
     parameters: {
       query?: never;
       header?: never;
@@ -630,7 +630,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/items": {
+  "/api/v2/work/items": {
     parameters: {
       query?: never;
       header?: never;
@@ -648,7 +648,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/items/{itemId}": {
+  "/api/v2/work/items/{itemId}": {
     parameters: {
       query?: never;
       header?: never;
@@ -665,7 +665,7 @@ export interface paths {
     patch: operations["dashboardPatchItem"];
     trace?: never;
   };
-  "/dashboard/api/v2/work/items/{itemId}/assignment": {
+  "/api/v2/work/items/{itemId}/assignment": {
     parameters: {
       query?: never;
       header?: never;
@@ -682,7 +682,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/items/{itemId}/brief": {
+  "/api/v2/work/items/{itemId}/brief": {
     parameters: {
       query?: never;
       header?: never;
@@ -699,7 +699,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/items/{itemId}/column": {
+  "/api/v2/work/items/{itemId}/column": {
     parameters: {
       query?: never;
       header?: never;
@@ -715,7 +715,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/items/{itemId}/notes": {
+  "/api/v2/work/items/{itemId}/notes": {
     parameters: {
       query?: never;
       header?: never;
@@ -732,7 +732,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/items/{itemId}/references": {
+  "/api/v2/work/items/{itemId}/references": {
     parameters: {
       query?: never;
       header?: never;
@@ -749,7 +749,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/items/{itemId}/references/{referenceId}": {
+  "/api/v2/work/items/{itemId}/references/{referenceId}": {
     parameters: {
       query?: never;
       header?: never;
@@ -765,7 +765,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/items/{itemId}/timeline": {
+  "/api/v2/work/items/{itemId}/timeline": {
     parameters: {
       query?: never;
       header?: never;
@@ -782,7 +782,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/items/{itemId}/transitions": {
+  "/api/v2/work/items/{itemId}/transitions": {
     parameters: {
       query?: never;
       header?: never;
@@ -799,7 +799,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/projects": {
+  "/api/v2/work/projects": {
     parameters: {
       query?: never;
       header?: never;
@@ -816,7 +816,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/projects/{projectId}/archive": {
+  "/api/v2/work/projects/{projectId}/archive": {
     parameters: {
       query?: never;
       header?: never;
@@ -833,7 +833,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/projects/{projectId}/items": {
+  "/api/v2/work/projects/{projectId}/items": {
     parameters: {
       query?: never;
       header?: never;
@@ -850,7 +850,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/projects/{projectId}/items/{itemId}": {
+  "/api/v2/work/projects/{projectId}/items/{itemId}": {
     parameters: {
       query?: never;
       header?: never;
@@ -867,7 +867,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/dashboard/api/v2/work/reference-targets": {
+  "/api/v2/work/reference-targets": {
     parameters: {
       query?: never;
       header?: never;

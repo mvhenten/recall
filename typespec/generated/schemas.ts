@@ -64,7 +64,7 @@ export const SessionSyncSchema = z.object({
   spineItem: z
     .string()
     .url()
-    .regex(/^https:\/\/[^/\s?#]+\/dashboard\/work\/items\/itm_[0-9a-f]{32}$/)
+    .regex(/^https:\/\/[^/\s?#]+(\/[^\s?#]*)?\/items\/itm_[0-9a-f]{32}$/)
     .max(2048)
     .optional(),
   agentName: z.string().max(500).optional(),

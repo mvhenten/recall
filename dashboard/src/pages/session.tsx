@@ -105,7 +105,7 @@ const Send = ({ session }: { session: Schemas["PastSession"] }) => {
   const send = useMutation({
     mutationFn: (body: string) =>
       settled(
-        api.POST("/dashboard/api/v2/messages", {
+        api.POST("/api/v2/messages", {
           body: { kind: "news", address: { scope: "session", target: session.sessionId }, fromSessionId: "", body },
         }),
       ),
@@ -139,17 +139,15 @@ export const SessionPage = () => {
   const file = one(useSearch({ strict: false }).file) || MAIN;
   const read = useQuery({
     queryKey: ["session", sessionId],
-    queryFn: () =>
-      settled(api.GET("/dashboard/api/v2/sessions/{session}", { params: { path: { session: sessionId } } })),
+    queryFn: () => settled(api.GET("/api/v2/sessions/{session}", { params: { path: { session: sessionId } } })),
   });
   const id = read.data?.session.sessionId ?? "";
   const spend = useQuery({
     queryKey: ["session-spend", id],
     enabled: id !== "",
-    queryFn: () =>
-      settled(api.GET("/dashboard/api/v2/sessions/{sessionId}/usage", { params: { path: { sessionId: id } } })),
+    queryFn: () => settled(api.GET("/api/v2/sessions/{sessionId}/usage", { params: { path: { sessionId: id } } })),
   });
-  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/dashboard/api/v2/labels")) });
+  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/api/v2/labels")) });
   const error = read.error ?? spend.error;
   if (error) return <Problem error={error} />;
   if (read.data === undefined) return <Loading />;
@@ -172,7 +170,7 @@ export const SessionPage = () => {
   ];
   return (
     <>
-      <Link to="/" className="mb-4 inline-flex items-center gap-1.5 text-sm text-faint hover:text-foreground">
+      <Link to="/sessions" className="mb-4 inline-flex items-center gap-1.5 text-sm text-faint hover:text-foreground">
         <ArrowLeftIcon className="size-4" />
         Sessions
       </Link>

@@ -35,7 +35,7 @@ const Thread = ({ id, active }: { id: number; active: boolean }) => {
   const thread = useQuery(inboxThread(id));
   const loaded = thread.data !== undefined;
   const { mutate: markRead, error: receiptError } = useMutation({
-    mutationFn: () => settled(api.POST("/dashboard/api/v2/inbox/{id}/read", { params: { path: { id } } })),
+    mutationFn: () => settled(api.POST("/api/v2/inbox/{id}/read", { params: { path: { id } } })),
     onSuccess: (_data, _variables, _result, { client }) =>
       Promise.all([
         client.invalidateQueries({ queryKey: ["pm", "inbox"] }),
@@ -65,11 +65,7 @@ const Thread = ({ id, active }: { id: number; active: boolean }) => {
       </header>
       <ThreadConversation {...thread.data} />
       {message.about && (
-        <Link
-          to="/work/items/$id"
-          params={{ id: message.about }}
-          className="w-fit text-link wrap-anywhere hover:underline"
-        >
+        <Link to="/items/$id" params={{ id: message.about }} className="w-fit text-link wrap-anywhere hover:underline">
           Work item · {message.about}
         </Link>
       )}

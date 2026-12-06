@@ -27,7 +27,7 @@ const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End co
 const linkClass = "text-link wrap-anywhere hover:underline underline-offset-2 max-sm:py-2";
 
 const ItemLink = ({ id, children }: { id: string; children: ReactNode }) => (
-  <Link to="/work/items/$id" params={{ id }} search resetScroll={false} className={linkClass}>
+  <Link to="/items/$id" params={{ id }} search resetScroll={false} className={linkClass}>
     {children}
   </Link>
 );
@@ -57,7 +57,7 @@ const References = ({
   const remove = useMutation({
     mutationFn: (referenceId: string) =>
       settled(
-        api.DELETE("/dashboard/api/v2/work/items/{itemId}/references/{referenceId}", {
+        api.DELETE("/api/v2/work/items/{itemId}/references/{referenceId}", {
           params: { path: { itemId, referenceId } },
         }),
       ),
@@ -155,7 +155,7 @@ const Timeline = ({
     getNextPageParam: (page: Schemas["TimelinePage"]) => page.nextCursor || undefined,
     queryFn: ({ pageParam, signal }): Promise<Schemas["TimelinePage"]> =>
       settled(
-        api.GET("/dashboard/api/v2/work/items/{itemId}/timeline", {
+        api.GET("/api/v2/work/items/{itemId}/timeline", {
           params: { path: { itemId }, query: { cursor: pageParam || undefined } },
           signal,
         }),
@@ -243,7 +243,7 @@ const Children = ({
           {cards.map(({ item: child, column, rollup, stall }) => (
             <li key={child.itemId}>
               <Link
-                to="/work/items/$id"
+                to="/items/$id"
                 params={{ id: child.itemId }}
                 search
                 resetScroll={false}
@@ -388,7 +388,7 @@ const ItemContent = ({
                 options={[column, ...targets].map(({ columnId, name }) => ({ value: columnId, label: name }))}
                 save={(columnId) =>
                   settled(
-                    api.PUT("/dashboard/api/v2/work/items/{itemId}/column", {
+                    api.PUT("/api/v2/work/items/{itemId}/column", {
                       params: { path: { itemId } },
                       body: { columnId, itemVersion },
                     }),
@@ -488,8 +488,7 @@ export const WorkItemPanel = ({
 }) => {
   const item = useQuery({
     queryKey: ["pm", "item", itemId],
-    queryFn: ({ signal }) =>
-      settled(api.GET("/dashboard/api/v2/work/items/{itemId}", { params: { path: { itemId } }, signal })),
+    queryFn: ({ signal }) => settled(api.GET("/api/v2/work/items/{itemId}", { params: { path: { itemId } }, signal })),
   });
   const detail = item.data;
   const [field, setField] = useState<ItemEditing["field"]>(null);
@@ -500,7 +499,11 @@ export const WorkItemPanel = ({
   const title = detail?.item.title ?? titleOf(itemId) ?? (item.error ? "Item unavailable" : "Loading item…");
 
   return (
-    <section id="work-item-panel" aria-labelledby="work-item-title" className="work-item-panel">
+    <section
+      id="work-item-panel"
+      aria-labelledby="work-item-title"
+      className="work-item-panel max-sm:bottom-[calc(3.5rem+env(safe-area-inset-bottom))]! max-sm:max-h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom))]"
+    >
       <header className="shrink-0 border-b px-5 pt-3 sm:px-7">
         <div className="mb-1 flex items-start justify-between gap-2">
           <div className="flex flex-wrap gap-1.5 pt-2">

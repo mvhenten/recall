@@ -210,7 +210,7 @@ export const InlineEdit = ({
 
 export const patchItem = (itemId: string, patch: Schemas["ItemPatch"]) =>
   settled(
-    api.PATCH("/dashboard/api/v2/work/items/{itemId}", {
+    api.PATCH("/api/v2/work/items/{itemId}", {
       params: { path: { itemId } },
       body: patch,
     }),
@@ -279,7 +279,7 @@ export const ItemTransitions = ({ item, editing }: { item: Schemas["Item"]; edit
   const signedOut = useSignedOut();
   const send = (transition: Schemas["ItemTransition"]) =>
     settled(
-      api.POST("/dashboard/api/v2/work/items/{itemId}/transitions", {
+      api.POST("/api/v2/work/items/{itemId}/transitions", {
         params: { path: { itemId: item.itemId } },
         body: transition,
       }),
@@ -326,7 +326,7 @@ export const ItemNote = ({ item, ownsItem }: { item: Schemas["Item"]; ownsItem: 
   const write = useMutation({
     mutationFn: (text: string) =>
       settled(
-        api.POST("/dashboard/api/v2/work/items/{itemId}/notes", {
+        api.POST("/api/v2/work/items/{itemId}/notes", {
           params: { path: { itemId: item.itemId } },
           body: { kind: selected, text },
         }),

@@ -44,7 +44,7 @@ const LabelsForm = ({ saved }: { saved: Book }) => {
   const [book, setBook] = useState<Book>(saved);
   const lapsed = useSignedOut();
   const save = useMutation({
-    mutationFn: () => settled(api.PUT("/dashboard/api/v2/labels", { body: book })),
+    mutationFn: () => settled(api.PUT("/api/v2/labels", { body: book })),
     onSuccess: () => {
       toast("The names are saved.");
       return client.invalidateQueries({ predicate: ({ queryKey: [key] }) => labelled.has(key) });
@@ -87,7 +87,7 @@ const LabelsForm = ({ saved }: { saved: Book }) => {
 // a link built on a host keeps working whatever it is called; an emptied field puts the raw value
 // back.
 export const LabelsPage = () => {
-  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/dashboard/api/v2/labels")) });
+  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/api/v2/labels")) });
   if (labels.error) return <Problem error={labels.error} />;
   if (labels.data === undefined) return <Loading />;
   return (

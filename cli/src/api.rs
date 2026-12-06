@@ -2209,7 +2209,17 @@ impl Client {
     fn work_item_path(item: &str) -> String {
         let id = item
             .strip_prefix("https://")
-            .and_then(|uri| uri.split_once("/dashboard/work/items/"))
+            .filter(|uri| !uri.starts_with('/') && !uri.contains(['?', '#']) && !uri.contains(char::is_whitespace))
+            .and_then(|uri| uri.rsplit_once("/items/"))
+            .filter(|(site, id)| {
+                !site.is_empty()
+                    && id.strip_prefix("itm_").is_some_and(|hex| {
+                        hex.len() == 32
+                            && hex
+                                .bytes()
+                                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                    })
+            })
             .map_or(item, |(_, id)| id);
         format!("/v2/work/items/{}", encode(id))
     }

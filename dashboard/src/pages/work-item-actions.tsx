@@ -23,7 +23,7 @@ const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) 
   const write = useMutation({
     mutationFn: ({ body, target }: Pick<Schemas["InboxQuestionPost"], "body" | "target">) =>
       settled(
-        api.POST("/dashboard/api/v2/inbox", {
+        api.POST("/api/v2/inbox", {
           body: { kind: "question", sender: "You", subject: questionSubject(title), about: itemId, target, body },
         }),
       ),

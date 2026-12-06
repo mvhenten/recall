@@ -70,10 +70,15 @@ resource "cloudflare_zero_trust_access_application" "recall" {
   account_id                = var.account_id
   name                      = "recall"
   type                      = "self_hosted"
-  domain                    = var.hostname
   session_duration          = "24h"
   app_launcher_visible      = false
   service_auth_401_redirect = true
+  destinations = [
+    for path in ["/v2", "/mcp", "/openapi.json", "/.well-known", "/oauth"] : {
+      type = "public"
+      uri  = "${var.hostname}${path}"
+    }
+  ]
   policies = [
     {
       id         = cloudflare_zero_trust_access_policy.bypass.id
@@ -108,8 +113,8 @@ resource "cloudflare_zero_trust_access_application" "artifacts" {
 # it to the one-time PIN, and the assertion it comes back with is what names the account the token
 # is minted for. It redirects rather than answering 401 because a person is reading it.
 #
-# Access matches the longest path first, so this covers /oauth/consent and the bypass over the
-# hostname leaves /mcp, the discovery documents, /oauth/register, /oauth/authorize and /oauth/token
+# Access matches the longest path first, so this covers /oauth/consent and the bypass prefixes
+# leave /mcp, the discovery documents, /oauth/register, /oauth/authorize and /oauth/token
 # to the Worker. Only a person gets through it: the policy admits the approver emails and nothing
 # else, because the consent is a person's to give.
 resource "cloudflare_zero_trust_access_application" "mcp" {
@@ -145,11 +150,7 @@ resource "cloudflare_zero_trust_access_application" "device" {
   destinations = [
     {
       type = "public"
-      uri  = "${var.hostname}/device"
-    },
-    {
-      type = "public"
-      uri  = "${var.hostname}/dashboard"
+      uri  = var.hostname
     }
   ]
   policies = [
@@ -158,6 +159,8 @@ resource "cloudflare_zero_trust_access_application" "device" {
       precedence = 1
     }
   ]
+
+  depends_on = [cloudflare_zero_trust_access_application.recall]
 }
 
 # The link prefix takes no sign-in at all: the token in the address is the only credential, and the

@@ -63,7 +63,7 @@ const QuestionPreview = ({ entry, active }: { entry: Schemas["QuestionEntry"]; a
                   <span className="text-muted-foreground">{reference.type}</span>
                   {reference.target.target === "Item" ? (
                     <Link
-                      to="/work/items/$id"
+                      to="/items/$id"
                       params={{ id: reference.target.itemId }}
                       className="text-link hover:underline"
                     >
@@ -103,7 +103,7 @@ const EntryPreview = ({ entry, waiting, active }: { entry: Entry; waiting: boole
           <span className="text-muted-foreground">{waiting ? entryLabel[entry.kind] : "Left the queue"}</span>
         </div>
         <h2 className="text-xl font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">
-          <Link to="/work/items/$id" params={{ id: item.itemId }} className="hover:underline">
+          <Link to="/items/$id" params={{ id: item.itemId }} className="hover:underline">
             {item.title}
           </Link>
         </h2>

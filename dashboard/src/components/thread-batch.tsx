@@ -22,8 +22,8 @@ export const ThreadBatch = ({
   const write = useMutation({
     mutationFn: ({ ids, action }: { ids: number[]; action: "delete" | "archive" | "unarchive" }) =>
       action === "delete"
-        ? settled(api.POST("/dashboard/api/v2/inbox/delete", { body: { ids } }))
-        : settled(api.POST("/dashboard/api/v2/inbox/archive", { body: { ids, archived: action === "archive" } })),
+        ? settled(api.POST("/api/v2/inbox/delete", { body: { ids } }))
+        : settled(api.POST("/api/v2/inbox/archive", { body: { ids, archived: action === "archive" } })),
     onSuccess: (_data, { ids }, _result, { client }) => {
       onDone(ids);
       return Promise.all([

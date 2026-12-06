@@ -23,12 +23,12 @@ const ReferenceForm = ({ itemId, close }: { itemId: string; close: () => void })
     queryKey: ["pm", "reference-targets", type, q],
     enabled: q !== "",
     queryFn: ({ signal }) =>
-      settled(api.GET("/dashboard/api/v2/work/reference-targets", { params: { query: { q, type } }, signal })),
+      settled(api.GET("/api/v2/work/reference-targets", { params: { query: { q, type } }, signal })),
   });
   const add = useMutation({
     mutationFn: (target: Schemas["ReferencePick"]) =>
       settled(
-        api.POST("/dashboard/api/v2/work/items/{itemId}/references", {
+        api.POST("/api/v2/work/items/{itemId}/references", {
           params: { path: { itemId } },
           body: { type, target },
         }),

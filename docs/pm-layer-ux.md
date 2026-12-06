@@ -46,7 +46,7 @@ This doc owns layout, navigation, breadcrumbs, URLs and the mapping of each cont
 7. [Notes](pm-layer-product.md#notes) and [references](pm-layer-product.md#references).
 8. [Operations by intent](pm-layer-product.md#operations-by-intent).
 
-Sign-in, the page frame and the error page follow the dashboard refactor's single-page app, which uses tumpel/dashboard's shadcn/ui component set. Every control calls a `/v2` operation through the generated client, the same operation the CLI and the MCP tools call. A gesture such as a long press still has a visible control instead. The views stay current from the spec's events (K30), with no polling.
+Sign-in, the page frame and the error page follow the dashboard refactor's single-page app, which uses the Tumpel dashboard's shadcn/ui component set. Every control calls a `/v2` operation through the generated client’s `/api/v2` lane, the same operation the CLI and the MCP tools call. A gesture such as a long press still has a visible control instead. The views stay current from the spec's events (K30), with no polling.
 
 ## Layout
 
@@ -103,8 +103,8 @@ These pages drop recall's current dashboard fonts (system-ui and the icon font) 
 
 | Token                      | Value                                                 | Use                                                |
 | -------------------------- | ----------------------------------------------------- | -------------------------------------------------- |
-| `--font-sans`              | `"Inter Variable"`, as tumpel/dashboard uses          | All text                                           |
-| `--font-mono`              | `"JetBrains Mono Variable"`, as tumpel/dashboard uses | Ids and URLs                                       |
+| `--font-sans`              | `"Inter Variable"`, as in Tumpel's dashboard          | All text                                           |
+| `--font-mono`              | `"JetBrains Mono Variable"`, as in Tumpel's dashboard | Ids and URLs                                       |
 | `--font-weight-pm-body`    | 400                                                   | Body text and cards                                |
 | `--font-weight-pm-label`   | 500                                                   | Small uppercase labels                             |
 | `--font-weight-pm-title`   | 300                                                   | Page and item titles                               |
@@ -136,8 +136,8 @@ The lane menu holds Add work and Archive. Add work searches items for that lane.
 
 The drill-down is a side panel, never a full page (V7). Opening an item, from a card, a child row, a breadcrumb, a reference, Open item in the inbox or a link, shows it in a right-hand panel over the board. The panel is 40% of the window wide, between 480 and 720 px. The board stays usable behind it: it scrolls, filters, moves cards and opens other items, and nothing dims it.
 
-- **Link.** The panel's URL is the item's address, `/dashboard/work/items/<itemId>`, with the board's `?level=`, `?filter=` and `?project=` kept. A deep link opens the board with that panel open.
-- **Closing.** Close (x) at the panel's top right, `Esc` or the browser's Back closes it and returns to `/dashboard/work` with the same query. `Esc` first cancels an open inline edit; the next `Esc` closes the panel. A click on the board does not close it.
+- **Link.** The panel's URL is the item's address, `/items/<itemId>`, with the board's `?level=`, `?filter=` and `?project=` kept. A deep link opens the board with that panel open.
+- **Closing.** Close (x) at the panel's top right, `Esc` or the browser's Back closes it and returns to `/` with the same query. `Esc` first cancels an open inline edit; the next `Esc` closes the panel. A click on the board does not close it.
 - **Focus.** Opening moves focus to the panel's title. The panel is a labelled region, not a modal, so focus is never trapped: `F6` moves focus between the board and the panel. Closing returns focus to the card that opened the panel, or to the board's heading when that card is no longer shown.
 - **Moving between items.** With the panel open, clicking another card, a child row or a breadcrumb shows that item in the same panel. With focus in the panel, `j` and `k` show the next and previous card of the board in its order. Each item shown pushes one history entry, so Back steps to the item before and then closes the panel. An inline edit in progress saves on blur, as any inline edit does, before the panel moves on.
 - **Phone.** Under 640 px the panel is a sheet over the board, rising to 90% of the screen height and leaving the top of the board in view. It is never a full-page form: every field still edits inline in the sheet. Swiping it down, Close or Back closes it, and the same link opens the board with the sheet up.
@@ -158,7 +158,7 @@ The drill mockups below were drawn as full pages. They still hold for the panel'
 
 ![Epic, content of the phone sheet](pm-layer/pm-drill-epic-phone.svg)
 
-Added since the Tumpel mockups: under the owner or foreman row, one row per bound session (B3) names the session as recall lists it (its label, its agent name or its handle), its host and its state, and opens `/dashboard/sessions/<sessionId>`. An owner or foreman that is a session links there too. The mockups do not draw this row.
+Added since the Tumpel mockups: under the owner or foreman row, one row per bound session (B3) names the session as recall lists it (its label, its agent name or its handle), its host and its state, and opens `/sessions/<sessionId>`. An owner or foreman that is a session links there too. The mockups do not draw this row.
 
 From a lane, the first breadcrumb is that project, kept in `?project=`, and it lists the others. Opened from Inbox or a link, the trail starts at the top ancestor. A breadcrumb shows that ancestor in the same panel, and Back steps through the items shown, then closes the panel.
 
@@ -238,7 +238,7 @@ Stalled only keeps the level and the lanes, oldest stall first. Every card names
 
 ## URL
 
-Every view is a route of the single-page app under `/dashboard`, and the account is the one signed in, so no URL names it. The board sits at `/dashboard/work`, with `?level=` and `?filter=`. An item sits at `/dashboard/work/items/<itemId>`, which renders the board with that item's panel open (Item panel), with `?project=` when opened from a lane; that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/dashboard/inbox?box=to-me`, `from-me`, `answered` or `archived`, and a thread at `/dashboard/inbox/<questionId>`. The queue sits at `/dashboard/decisions`.
+Every view is a route of the single-page app, and the account is the one signed in, so no URL names it. The board sits at `/`, with `?level=` and `?filter=`. An item sits at `/items/<itemId>`, which renders the board with that item's panel open (Item panel), with `?project=` when opened from a lane; that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/inbox?box=to-me`, `from-me`, `answered` or `archived`, and a thread at `/inbox/<questionId>`. The queue sits at `/decisions`.
 
 ## Mockups
 

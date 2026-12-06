@@ -219,7 +219,7 @@ K35: Columns are stored configuration, mapped onto item states (F1 to F7), and s
 
 K13: The binding rides on the session document the host already sends:
 
-1. A provider that starts a session for an item sets `RECALL_SPINE_ITEM` in the harness's environment to the item's URI, `https://<hostname>/dashboard/work/items/<itemId>`.
+1. A provider that starts a session for an item sets `RECALL_SPINE_ITEM` in the harness's environment to the item's URI, `https://<hostname>/items/<itemId>`.
 2. `hooks/session-start.mjs` writes `spineItem` into the session's registry record beside `cwd` and `repo`. `SessionStart` fires again on resume and on compact and rewrites that record; the rewrite keeps the `spineItem` the record already holds and takes the variable only when the record has none, so the start reference survives every rewrite. When the record carries one, the hook also runs `recall work brief <item>` and leads the injected context with the brief, ahead of the board pickup, inside the pickup's 32 kB budget.
 3. The listener carries the field on every `PUT /v2/sessions/:sessionId`. `SessionSync` gains `spineItem?: ItemUri`. A host that sends none is unchanged, and an older listener never sends it.
 4. `putSession` writes the session's credential association (K5) and settles the binding inside its own existing transaction, by calling `settleBinding(tx, caller, sessionId, spineItem)` from `src/work.ts` after its upsert. `settleBinding` runs only when the syncing credential equals the session's `work_session_credentials` row in that transaction; when it does not, or there is no row, the sync ignores `spineItem` and records no outcome, so only the tied credential settles the binding or writes a timeline entry as the session. The first such sync that carries a reference settles it and records exactly one outcome in `work_session_bindings`, keyed by the session: `Owner`, `Foreman`, `Bound`, `Unknown` (no such item) or `Done`. A later sync finds the row and changes nothing, whatever reference it carries, so a session that settled `Unknown` or `Done` stays unbound (B2). The upsert and the outcome commit together or not at all.
@@ -475,7 +475,7 @@ K30: Events. Recall has no event log, and the tracker adds none. What leaves rec
 
 [Project-management views](pm-layer-ux.md) is the source for every view, and its layout rules V1 to V11 bind every dashboard PR.
 
-K31: The views are pages of the React single-page app the dashboard refactor builds. They use its setup and add nothing to it: the shadcn/ui component set, Tailwind config, build and TypeSpec-generated client that it takes from tumpel/dashboard, with TanStack Query for reads and TanStack Router for the routes under `/dashboard`. Every read and write is a call to a `/v2` operation of this spec through the generated client, the same API that the CLI and the MCP tools call. There is no browser-only route, no form post and no dashboard handler of its own (MCP and UI parity, story 24). A refusal shows the `Problem` text above the form, with the field contents kept. The views follow the refactor's loading and error states.
+K31: The views are pages of the React single-page app the dashboard refactor builds. They use its setup and add nothing to it: the shadcn/ui component set, Tailwind config, build and TypeSpec-generated client that it takes from the Tumpel dashboard, with TanStack Query for reads and TanStack Router for the page routes. Every read and write uses the generated client to call a `/v2` operation of this spec through the `/api/v2` lane, the same API that the CLI and the MCP tools call. There is no browser-only route, no form post and no dashboard handler of its own (MCP and UI parity, story 24). A refusal shows the `Problem` text above the form, with the field contents kept. The views follow the refactor's loading and error states.
 
 For its sender and its target, opening a thread calls `markThreadRead` and then `getThread`. For any other reader it calls only `getThread`.
 
@@ -505,13 +505,13 @@ K33a: The Assign and Ask forms read the account's live sessions through `listSes
 
 A chat agent is not offered as an Ask target: recall keeps no listing of connector sign-ins, so a question to a chat agent is asked through the API, where `target` names it.
 
-K34: The dashboard on `/v2`. The PM layer depends on the dashboard refactor's two PRs in recall and adds no auth of its own: #209 (crew c69313fe), which makes `/v2` accept the dashboard's Access sign-in and hosts the app, and #210 (crew 3d276ef6), the React single-page app with shadcn/ui on tumpel/dashboard's setup and its generated client. The PM layer relies on what they build:
+K34: The dashboard on `/api/v2`. The PM layer depends on the dashboard refactor's two PRs in recall and adds no auth of its own: #209 (crew c69313fe), which makes `/v2` accept the dashboard's Access sign-in and hosts the app, and #210 (crew 3d276ef6), the React single-page app with shadcn/ui on the Tumpel dashboard's setup and its generated client. The PM layer relies on what they build:
 
 1. A request that carries `Authorization: Bearer` takes the device or connector path exactly as today and never reads a cookie, so no token path gets weaker.
-2. A request with no bearer is the dashboard when its `CF_Authorization` cookie verifies against the dashboard's Access application (`ACCESS_AUD`) and names an invited email, as #209 and #210 do.
+2. A request to `/api/v2` is the dashboard when its `CF_Authorization` cookie verifies against the dashboard's Access application (`ACCESS_AUD`) and names an invited email, as #209 and #210 do.
 3. CSRF: every cookie-authenticated request, reads included, carries `x-recall-csrf` matching the refactor's `__Host-` CSRF cookie (double submit), and any `Origin` it sends equals this origin. Another site can set neither without a preflight, which recall never grants. The cookie name is whichever of #209 and #210 merges.
 4. The PM layer adds one thing on top. #210 names the cookie caller the `dashboard` device, but for the tracker that caller must be `via: dashboard` (K4), never `device`, so its writes are You's (K5). W1 sets it where the cookie lane resolves the caller.
-5. A browser sets no header on a WebSocket upgrade, so `GET /v2/work/events` (K30) carries the CSRF token as the subprotocol `recall-csrf.<token>`, and the Worker checks it against the cookie, and the `Origin`, before it hands the socket to the `Mailbox`.
+5. A browser sets no header on a WebSocket upgrade, so `GET /api/v2/work/events` (K30) carries the CSRF token as the subprotocol `recall-csrf.<token>`, and the Worker checks it against the cookie, and the `Origin`, before it hands the socket to the `Mailbox`.
 
 ### Acceptance criteria
 

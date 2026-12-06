@@ -81,7 +81,7 @@ export class Tenant extends DurableObject<Env> {
     // A tenant comes into being empty, so the first touch lays the schema down and every touch
     // after reads one row to find there is nothing to do.
     void ctx.blockConcurrencyWhile(async () => {
-      migrateDurableObject(ctx.storage.sql, TENANT_MIGRATIONS);
+      migrateDurableObject(ctx.storage, TENANT_MIGRATIONS);
     });
   }
 

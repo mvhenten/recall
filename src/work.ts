@@ -961,8 +961,7 @@ type ReferenceSite = {
   artifactHostname: string | undefined;
 };
 
-export const itemUri = (hostname: string, itemId: string): string =>
-  `https://${hostname}/dashboard/work/items/${itemId}`;
+export const itemUri = (hostname: string, itemId: string): string => `https://${hostname}/items/${itemId}`;
 
 const referenceTarget = (
   type: ReferenceType,
@@ -1165,7 +1164,7 @@ const prepareReference = async (
   const id = target.target === "Item" ? target.itemId : target.target === "Artifact" ? target.name : target.uri;
   const [referenceId, targetId] = await Promise.all([
     sha256Hex(JSON.stringify([itemId, type, target.target, id])),
-    sha256Hex(target.uri),
+    target.target === "Item" ? target.itemId : sha256Hex(target.uri),
   ]);
   return { ok: true, value: { referenceId, targetId, target } };
 };

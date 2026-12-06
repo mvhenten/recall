@@ -96,7 +96,6 @@ import {
   randomToken,
   revokeDevice,
   sameSecret,
-  sha256Hex,
   startDeviceCode,
   TOKEN_PATTERN,
   userForEmail,
@@ -449,7 +448,6 @@ import {
   buildBrief,
   createItem,
   editBoardColumns,
-  itemUri,
   listBoardColumns,
   listTimeline,
   patchItem,
@@ -641,15 +639,9 @@ const GRANT_ERRORS = {
 // the account can be mistaken for the sender of something it did not send.
 export const DASHBOARD_DEVICE = "dashboard";
 
-// Where the dashboard app answers, and where its built files are served from. Both sit under
-// /dashboard, behind the Access application, and the app's API calls under /dashboard/api are
-// routed before the app takes every other path below it.
-export const SPA_PATH = "/dashboard";
-const DASHBOARD_ASSETS_PATH = "/dashboard/assets";
-
 // Where the app calls the API: `/v2` under the dashboard's own Access application, so the edge
 // checks the sign-in on every call and a session revoked there is refused here too.
-const DASHBOARD_API_PATH = "/dashboard/api";
+const DASHBOARD_API_PATH = "/api";
 
 // The meta tag the app reads its request token from.
 const CSRF_META = "recall-csrf";
@@ -3594,8 +3586,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!itemId.success) return error(400, "itemId must be an item id");
     if (subresource === "references") return workReferences(request, env, caller, itemId.data, rawReferenceId);
     if (subresource === undefined && method === "GET") {
-      const targetId = await sha256Hex(itemUri(url.hostname, itemId.data));
-      const item = getItem(db, caller.userId, itemId.data, targetId, deps.now());
+      const item = getItem(db, caller.userId, itemId.data, itemId.data, deps.now());
       return item === null ? error(404, `no item ${itemId.data}`) : json(item);
     }
     if (subresource === undefined && method === "PATCH") {
@@ -4692,7 +4683,7 @@ export const createApp = (deps: Deps): App => {
     return dispatchV2(new Request(routed, request), routed, env, caller, collection, rawName, rest);
   };
 
-  // The dashboard app's page. Its scripts and styles are files it names under /dashboard/assets;
+  // The dashboard app's page. Its scripts and styles are files it names under /assets;
   // the page itself is answered here so it carries the token every API call sends back, and the
   // cookie that token is checked against.
   const dashboardApp = async (request: Request, url: URL, env: WorkerEnv, assets: Fetcher): Promise<Response> => {
@@ -4764,26 +4755,17 @@ export const createApp = (deps: Deps): App => {
     if (connecting !== null) return connecting;
     if (url.pathname === "/device") return devicePage(request, url, env.DB);
     if (url.pathname.startsWith(`${DASHBOARD_API_PATH}/v2/`)) return dashboardApi(request, url, env);
+    if (url.pathname === "/v2" || url.pathname.startsWith("/v2/")) {
+      const [, collection, rawName, ...rest] = url.pathname.split("/").filter((part) => part !== "");
+      return routeV2(request, url, env, collection, rawName, rest);
+    }
     const assets = deps.dashboardAssets;
-    if (assets !== null && url.pathname.startsWith(`${DASHBOARD_ASSETS_PATH}/`)) {
+    if (assets === null) return error(404, "not found");
+    if (url.pathname.startsWith("/assets/")) {
       if (request.method !== "GET" && request.method !== "HEAD") return error(405, "method not allowed");
-      return assets.fetch(new Request(`${url.origin}${url.pathname.slice("/dashboard".length)}`, request));
+      return assets.fetch(request);
     }
-    if (assets !== null && (url.pathname === SPA_PATH || url.pathname.startsWith(`${SPA_PATH}/`))) {
-      return dashboardApp(request, url, env, assets);
-    }
-    if (url.pathname === "/") {
-      if ((request.headers.get("accept") ?? "").includes("text/html")) {
-        return new Response(null, { status: 303, headers: { location: "/dashboard", vary: "accept" } });
-      }
-      return Response.json(
-        { error: "not found" },
-        { status: 404, headers: { vary: "accept", "cache-control": "no-store" } },
-      );
-    }
-    const [version, collection, rawName, ...rest] = url.pathname.split("/").filter((part) => part !== "");
-    if (version !== "v2") return error(404, "not found");
-    return routeV2(request, url, env, collection, rawName, rest);
+    return dashboardApp(request, url, env, assets);
   };
 
   return {

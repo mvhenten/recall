@@ -139,13 +139,13 @@ describe("the board", () => {
     const assertion = await h.assertionFor(address);
     const laptop = h.clientWithToken(await h.login(address, "laptop"));
 
-    const page = await h.send("/dashboard/board", { headers: { "cf-access-jwt-assertion": assertion } });
+    const page = await h.send("/board", { headers: { "cf-access-jwt-assertion": assertion } });
     expect(page.status).toBe(200);
     const held = /<meta name="recall-csrf" content="([^"]+)">/.exec(await page.text())?.[1] ?? "";
     expect(held).not.toBe("");
     const cookie = (page.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     const post = (token: string) =>
-      h.send("/dashboard/api/v2/board", {
+      h.send("/api/v2/board", {
         method: "POST",
         headers: {
           origin: ORIGIN,

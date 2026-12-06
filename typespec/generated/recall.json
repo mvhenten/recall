@@ -183,7 +183,7 @@
       "$id": "ItemUri.json",
       "type": "string",
       "maxLength": 2048,
-      "pattern": "^https://[^/\\s?#]+/dashboard/work/items/itm_[0-9a-f]{32}$",
+      "pattern": "^https://[^/\\s?#]+(/[^\\s?#]*)?/items/itm_[0-9a-f]{32}$",
       "format": "uri"
     },
     "UsageDelta": {
@@ -2939,7 +2939,7 @@
         }
       },
       "required": ["type", "in", "name"],
-      "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. The dashboard app calls its operations under `/dashboard/api/v2`, inside the dashboard's\nAccess application, so the edge checks the sign-in on every call; `/v2` itself takes a bearer\ntoken alone. It goes with `DashboardRequestToken`."
+      "description": "The dashboard's Cloudflare Access sign-in, which the browser carries as the `CF_Authorization`\ncookie. The dashboard app calls its operations under `/api/v2`, inside the dashboard's\nAccess application, so the edge checks the sign-in on every call; `/v2` itself takes a bearer\ntoken alone. It goes with `DashboardRequestToken`."
     },
     "DashboardRequestToken": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { type ArtifactView, RAW_INLINE_BYTES } from "../src/artifacts";
 import { tenantStoreOf } from "../src/db";
 import { claimRevision } from "../src/store";
-import { ARTIFACT_AUDIENCE, ARTIFACT_HOSTNAME, type Client, harness, tenantRows } from "./harness";
+import { ARTIFACT_AUDIENCE, ARTIFACT_HOSTNAME, type Client, harness, ORIGIN, tenantRows } from "./harness";
 
 const PAGE = `<!doctype html><html lang="en"><head><title>burn-up</title><style>body{color:#0f0}</style></head>
 <body><h1>Burn-up</h1><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><script>document.title="drawn"</script></body></html>`;
@@ -211,7 +211,7 @@ describe("the artifact hostname", () => {
     const { h, alice, assertion } = await publisher();
     await alice.publish("burn-up", PAGE);
 
-    for (const path of ["/v2/memories", "/v2/artifacts", "/dashboard", "/dashboard/stats", "/device", "/"]) {
+    for (const path of ["/v2/memories", "/v2/artifacts", "/sessions", "/stats", "/device", "/"]) {
       const response = await h.sendToArtifactHost(path, assertion);
       expect([path, response.status]).toEqual([path, 404]);
     }
@@ -414,13 +414,13 @@ describe("the artifact hostname", () => {
     const missing = await h.sendToArtifactHost("/a/no-such-thing", await h.assertionFor(owner, ARTIFACT_AUDIENCE));
     expect(missing.status).toBe(404);
     const page = await missing.text();
-    expect(page).toContain("/dashboard");
+    expect(page).toContain(`href="${ORIGIN}/"`);
     expect(page).toContain('target="_blank"');
 
     const signedOut = await h.sendToArtifactHost("/a/no-such-thing", null);
     expect(signedOut.status).toBe(401);
     const refused = await signedOut.text();
-    expect(refused).not.toContain("/dashboard");
+    expect(refused).not.toContain(`href="${ORIGIN}/"`);
     expect(refused).toContain("Reload this page");
   });
 
