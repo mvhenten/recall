@@ -3258,8 +3258,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (request.method === "PUT") {
       const sync = parseSessionSync(await readJson(request));
       if (!sync.ok) return error(400, sync.error);
-      const { input, spineItem } = sync.value;
-      return answerWork(env, caller, putSession(db, caller, sessionId.value, input, deps.now(), spineItem), 204);
+      const { input, spineItem, providerSessionId } = sync.value;
+      return answerWork(
+        env,
+        caller,
+        putSession(db, caller, sessionId.value, input, deps.now(), spineItem, providerSessionId),
+        204,
+      );
     }
     if (request.method !== "DELETE") return error(405, "method not allowed");
     await closeSession(bucket, db, caller.userId, sessionId.value);

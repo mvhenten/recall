@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, inArray, max, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNull, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { components } from "../typespec/generated/paths";
 import { artifactReviewFields, getArtifact } from "./artifact-store";
@@ -42,7 +42,20 @@ const sessionCredential = ({ via, deviceId }: Caller) => {
   }
 };
 
-export const tieSession = (tx: TenantTx, caller: Caller, sessionId: string): void => {
+const sessionTie = (userId: string, sessionId: string, credential: NonNullable<ReturnType<typeof sessionCredential>>) =>
+  and(
+    eq(workSessionCredentials.userId, userId),
+    eq(workSessionCredentials.sessionId, sessionId),
+    eq(workSessionCredentials.viaKind, credential.viaKind),
+    eq(workSessionCredentials.credentialId, credential.credentialId),
+  );
+
+export const tieSession = (
+  tx: TenantTx,
+  caller: Caller,
+  sessionId: string,
+  providerSessionId: string | undefined,
+): void => {
   const credential = sessionCredential(caller);
   if (credential === undefined) return;
   const { userId } = caller;
@@ -51,10 +64,16 @@ export const tieSession = (tx: TenantTx, caller: Caller, sessionId: string): voi
     .from(sessionHistory)
     .where(and(eq(sessionHistory.userId, userId), eq(sessionHistory.sessionId, sessionId)))
     .get();
-  if (prior === undefined)
+  if (prior === undefined) {
     tx.insert(workSessionCredentials)
-      .values({ userId, sessionId, ...credential })
+      .values({ userId, sessionId, ...credential, providerSessionId })
       .run();
+  } else if (providerSessionId !== undefined) {
+    tx.update(workSessionCredentials)
+      .set({ providerSessionId })
+      .where(and(sessionTie(userId, sessionId, credential), isNull(workSessionCredentials.providerSessionId)))
+      .run();
+  }
 };
 
 export const resolveParty = (tx: TenantTx, caller: Caller, sessionId?: string): ResolvedParty => {
@@ -64,14 +83,7 @@ export const resolveParty = (tx: TenantTx, caller: Caller, sessionId?: string): 
     const tied = tx
       .select({ sessionId: workSessionCredentials.sessionId })
       .from(workSessionCredentials)
-      .where(
-        and(
-          eq(workSessionCredentials.userId, userId),
-          eq(workSessionCredentials.sessionId, sessionId),
-          eq(workSessionCredentials.viaKind, credential.viaKind),
-          eq(workSessionCredentials.credentialId, credential.credentialId),
-        ),
-      )
+      .where(sessionTie(userId, sessionId, credential))
       .get();
     if (tied) return { partyKind: "session", partyId: tied.sessionId };
   }

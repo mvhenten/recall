@@ -573,10 +573,11 @@ export const putSession = (
   input: SessionInput,
   now: number,
   spineItem?: string,
+  providerSessionId?: string,
 ): WorkWrite<null> =>
   db.transaction((tx) => {
     const { userId } = caller;
-    tieSession(tx, caller, sessionId);
+    tieSession(tx, caller, sessionId, providerSessionId);
     expireSessions(tx, userId, now);
     tx.insert(sessions)
       .values({
