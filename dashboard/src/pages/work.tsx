@@ -1,16 +1,7 @@
 import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PlusIcon } from "lucide-react";
-import {
-  type CSSProperties,
-  type DragEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type DragEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem, Toggles } from "../components/parts";
@@ -27,13 +18,14 @@ import { cn } from "../lib";
 import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
 import { ColumnsSheet } from "./work-columns";
 import { WorkItemPanel } from "./work-item";
-import { ProjectSheet } from "./work-project";
+import { AddWorkSheet, projectDateRange } from "./work-membership";
+import { ArchiveProjectSheet, NewProjectSheet } from "./work-project";
 import "./work.css";
 
 const boardKey = ["pm", "work-board"] as const;
 const doneKey = "recall-work-done-open";
-const levels = { Epic: "Epics", Story: "Stories", Task: "Tasks" };
-type Level = keyof typeof levels;
+const itemLevels = { Epic: "Epics", Story: "Stories", Task: "Tasks" };
+type Level = keyof typeof itemLevels;
 type Filter = "stalled" | "questions";
 type Lane = {
   id: string;
@@ -41,7 +33,7 @@ type Lane = {
   rollup: Schemas["Rollup"];
   project?: Schemas["ProjectLane"];
 };
-type SheetAction = "new" | { archive: Schemas["Project"] } | { hidden: string };
+type SheetAction = "new" | { archive: Schemas["Project"] } | { add: Schemas["Project"] } | { hidden: string };
 
 export const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =>
   queryOptions({
@@ -63,6 +55,13 @@ export const cardsQuery = (kind: Level, scope: { project?: string; parent?: stri
     },
   });
 
+const projectsQuery = (level: Level) =>
+  queryOptions({
+    queryKey: [...boardKey, "projects", level],
+    queryFn: ({ signal }) =>
+      settled(api.GET("/dashboard/api/v2/work/projects", { params: { query: { level } }, signal })),
+  });
+
 const openColumnColors = ["todo", "planned", "progress", "review"];
 
 const columnStyles = (columns: WorkColumn[]) => {
@@ -79,28 +78,13 @@ const columnStyles = (columns: WorkColumn[]) => {
   );
 };
 
-const HiddenCardsSheet = ({ title, close, children }: { title: string; close: () => void; children: ReactNode }) => (
-  <Sheet
-    open
-    onOpenChange={(open) => {
-      if (!open) close();
-    }}
-  >
-    <SheetContent title={`Hidden cards · ${title}`} description="Cards placed in hidden columns.">
-      <div className="grid gap-3">{children}</div>
-    </SheetContent>
-  </Sheet>
-);
-
-const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
-const dateRange = (project: Schemas["Project"]) =>
-  date.formatRange(new Date(project.startsAt), new Date(project.endsAt));
-
 const matchesFilter = (card: WorkCardData, filter: string) => {
   if (filter === "stalled") return card.stall.reason !== "None";
   if (filter === "questions") return card.openQuestions > 0;
   return true;
 };
+
+const stallTime = ({ stall }: WorkCardData) => (stall.reason === "None" ? Infinity : Date.parse(stall.since));
 
 const FilterLink = ({ filter, search, children }: { filter: Filter; search: Search; children: string }) => {
   const active = one(search.filter) === filter;
@@ -146,12 +130,7 @@ export const WorkPage = () => {
     queryKey: [...boardKey, "seat"],
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/seat", { signal })),
   });
-  const projects = useQuery({
-    queryKey: [...boardKey, "projects", level],
-    queryFn: ({ signal }) =>
-      settled(api.GET("/dashboard/api/v2/work/projects", { params: { query: { level } }, signal })),
-    enabled: !byEpic,
-  });
+  const projects = useQuery(projectsQuery(level));
   const epics = useQuery({ ...cardsQuery("Epic", {}), enabled: byEpic });
   const lanes: Lane[] = byEpic
     ? (epics.data ?? []).map(({ item, rollup }) => ({ id: item.itemId, title: item.title, rollup }))
@@ -276,6 +255,7 @@ export const WorkPage = () => {
     if (card && canMoveTo(card, column) && !move.isPending) move.mutate({ item: card.item, column });
   };
 
+  const titleOf = (itemId: string) => cardsById.get(itemId)?.item.title;
   const renderCard = (card: WorkCardData, lane: Lane, onOpen?: () => void) => (
     <WorkCard
       key={card.item.itemId}
@@ -287,7 +267,7 @@ export const WorkPage = () => {
       columns={visible}
       driver={driver}
       projectId={lane.project?.project.projectId}
-      titleOf={(itemId) => cardsById.get(itemId)?.item.title}
+      titleOf={titleOf}
       moving={move.isPending}
       error={move.variables?.item.itemId === card.item.itemId ? move.error?.message : undefined}
       move={({ item }, column) => move.mutate({ item, column })}
@@ -318,7 +298,7 @@ export const WorkPage = () => {
         <Toggles
           label="Card level"
           active={level}
-          choices={Object.entries(levels)
+          choices={Object.entries(itemLevels)
             .filter(([value]) => !byEpic || value !== "Epic")
             .map(([value, label]) => ({ value, label }))}
           to={(level) => ({ ...search, group: byEpic ? "epics" : "", filter, level })}
@@ -399,6 +379,8 @@ export const WorkPage = () => {
               {lanes.map((lane, index) => {
                 const row = rows[index];
                 const cards = row?.data ?? [];
+                const orderedCards =
+                  filter === "stalled" ? cards.toSorted((a, b) => stallTime(a) - stallTime(b)) : cards;
                 return (
                   <section key={lane.id} className="work-lane" aria-labelledby={`lane-${lane.id}`}>
                     <div
@@ -433,6 +415,13 @@ export const WorkPage = () => {
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
                                 onSelect={() => {
+                                  if (lane.project) setSheet({ add: lane.project.project });
+                                }}
+                              >
+                                Add work
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onSelect={() => {
                                   if (lane.project) setSheet({ archive: lane.project.project });
                                 }}
                               >
@@ -443,7 +432,7 @@ export const WorkPage = () => {
                         )}
                       </div>
                       {lane.project && (
-                        <p className="text-xs text-muted-foreground">{dateRange(lane.project.project)}</p>
+                        <p className="text-xs text-muted-foreground">{projectDateRange(lane.project.project)}</p>
                       )}
                       <div className="work-progress">
                         <progress
@@ -487,7 +476,7 @@ export const WorkPage = () => {
                     )}
                     {visible.map((column) => {
                       const folded = collapsed(column);
-                      const here = cards.filter(
+                      const here = orderedCards.filter(
                         (card) => card.column === column.columnId && matchesFilter(card, filter),
                       );
                       return (
@@ -516,28 +505,36 @@ export const WorkPage = () => {
             </div>
           </div>
         ))}
-      {(sheet === "new" || (typeof sheet === "object" && "archive" in sheet)) && (
-        <ProjectSheet project={sheet === "new" ? undefined : sheet.archive} close={closeSheet} />
+      {sheet === "new" && <NewProjectSheet close={closeSheet} />}
+      {typeof sheet === "object" && "add" in sheet && (
+        <AddWorkSheet project={sheet.add} titleOf={titleOf} close={closeSheet} />
+      )}
+      {typeof sheet === "object" && "archive" in sheet && (
+        <ArchiveProjectSheet project={sheet.archive} close={closeSheet} />
       )}
       {hiddenLane && (
-        <HiddenCardsSheet title={hiddenLane.title} close={closeSheet}>
-          {hiddenCards.length === 0 ? (
-            <p className="text-muted-foreground">No hidden cards at this level.</p>
-          ) : (
-            hidden.map((column) => {
-              const cards = hiddenCards.filter((card) => card.column === column.columnId);
-              if (cards.length === 0) return null;
-              return (
-                <div key={column.columnId} className="work-tray" style={styles.get(column.columnId)}>
-                  <p className="mb-2">
-                    <span className="work-pill">{column.name}</span>
-                  </p>
-                  {cards.map((card) => renderCard(card, hiddenLane, closeSheet))}
-                </div>
-              );
-            })
-          )}
-        </HiddenCardsSheet>
+        <Sheet open onOpenChange={closeSheet}>
+          <SheetContent title={`Hidden cards · ${hiddenLane.title}`} description="Cards placed in hidden columns.">
+            <div className="grid gap-3">
+              {hiddenCards.length === 0 ? (
+                <p className="text-muted-foreground">No hidden cards at this level.</p>
+              ) : (
+                hidden.map((column) => {
+                  const cards = hiddenCards.filter((card) => card.column === column.columnId);
+                  if (cards.length === 0) return null;
+                  return (
+                    <div key={column.columnId} className="work-tray" style={styles.get(column.columnId)}>
+                      <p className="mb-2">
+                        <span className="work-pill">{column.name}</span>
+                      </p>
+                      {cards.map((card) => renderCard(card, hiddenLane, closeSheet))}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
       )}
       {itemId && (
         <WorkItemPanel
@@ -545,7 +542,8 @@ export const WorkPage = () => {
           itemId={itemId}
           projectId={projectId}
           columns={columns.data?.columns}
-          titleOf={(id) => cardsById.get(id)?.item.title}
+          projects={projects}
+          titleOf={titleOf}
           headingRef={panelHeading}
           close={closeItem}
         />
