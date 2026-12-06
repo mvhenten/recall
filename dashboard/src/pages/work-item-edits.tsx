@@ -51,7 +51,9 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
       close(restoreFocus);
     } else if (draft.trim() && (restoreFocus || draft !== submitted.current)) {
       submitted.current = draft;
-      write.mutate(draft, { onSuccess: () => close(restoreFocus) });
+      write.mutate(draft, {
+        onSuccess: () => close(restoreFocus && !!form.current?.contains(document.activeElement)),
+      });
     }
   };
 
@@ -72,7 +74,11 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
         if (event.key === "Escape") {
           event.preventDefault();
           if (!write.isPending) close(true);
-        } else if (event.key === "Enter" && !event.shiftKey && event.target instanceof HTMLTextAreaElement) {
+        } else if (
+          event.key === "Enter" &&
+          !event.shiftKey &&
+          (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement)
+        ) {
           event.preventDefault();
           submit(true);
         }
@@ -81,7 +87,7 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
       {options ? (
         <NativeSelect
           {...field}
-          className="w-full min-w-0 max-sm:h-11"
+          className="w-full min-w-0 max-sm:h-11 max-sm:text-base"
           onChange={(event) => {
             if (!write.isPending) setDraft(event.target.value);
           }}
@@ -100,7 +106,7 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
       ) : type === "textarea" ? (
         <textarea
           {...field}
-          className={cn(fieldClass, "min-h-24 resize-y py-2")}
+          className={cn(fieldClass, "min-h-24 resize-y py-2 max-sm:text-base")}
           readOnly={write.isPending}
           maxLength={maxLength}
           onChange={(event) => setDraft(event.target.value)}
@@ -109,6 +115,7 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
         <Input
           {...field}
           type={type}
+          className="max-sm:h-11 max-sm:text-base"
           readOnly={write.isPending}
           maxLength={maxLength}
           onChange={(event) => setDraft(event.target.value)}
@@ -116,7 +123,7 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
       )}
       {write.error && <WriteProblem error={write.error} />}
       <div className="flex items-center gap-2">
-        <Button type="submit" size="sm" className="max-sm:h-11" disabled={write.isPending || signedOut}>
+        <Button type="submit" size="sm" className="max-sm:h-11" aria-disabled={write.isPending || signedOut}>
           {write.isPending ? "Saving…" : "Save"}
         </Button>
         <Button
@@ -151,11 +158,18 @@ export const InlineEdit = ({
   headingRef?: Ref<HTMLHeadingElement>;
 }) => {
   const trigger = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
   const signedOut = useSignedOut();
   const active = editing.field === field;
+  useLayoutEffect(() => {
+    if (!active && returnFocus.current) {
+      returnFocus.current = false;
+      trigger.current?.focus({ preventScroll: true });
+    }
+  }, [active]);
   const close = (restoreFocus: boolean) => {
+    returnFocus.current = restoreFocus;
     editing.setField(null);
-    if (restoreFocus) requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   };
   const displayValue = active ? (
     <span className="sr-only">{display}</span>
