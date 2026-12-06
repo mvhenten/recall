@@ -444,13 +444,16 @@ describe("the user inbox", () => {
 
   it("routes a reply to an answer to the nearest question's asker and session target", async () => {
     const userId = "work-event-reply";
+    const author = caller(userId);
     await inStore(userId, async (db) => {
       const send = async (input: Record<string, unknown>) =>
-        value(await postInbox(db, caller(userId), { ...post, ...input }, NOW));
-      const outer = await send({ kind: "question", target: { kind: "Session", sessionId: "outer-target" } });
+        value(await postInbox(db, author, { ...post, ...input }, NOW));
+      const item = value(createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW));
+      const outer = await send({});
       const question = await send({
         kind: "question",
         reply_to: outer.message.id,
+        about: item.itemId,
         session_id: "asker",
         target: { kind: "Session", sessionId: "target" },
       });
@@ -458,11 +461,12 @@ describe("the user inbox", () => {
       await send({ reply_to: answer.message.id });
 
       const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
-      expect(events.map(({ type, sessions }) => ({ type, sessions }))).toEqual([
-        { type: "question.asked", sessions: [{ sessionId: "outer-target" }] },
-        { type: "question.asked", sessions: [{ sessionId: "target" }] },
-        { type: "answer.posted", sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
-        { type: "reply.posted", sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
+      const change = { items: [item.itemId], threads: [question.message.id] };
+      expect(events.map(({ type, items, threads, sessions }) => ({ type, items, threads, sessions }))).toEqual([
+        { type: "item.created", items: change.items, threads: [], sessions: [] },
+        { type: "question.asked", ...change, sessions: [{ sessionId: "target" }] },
+        { type: "answer.posted", ...change, sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
+        { type: "reply.posted", ...change, sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
       ]);
     });
   });

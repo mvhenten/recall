@@ -3984,9 +3984,9 @@ const isThreadArchived = (tx: TenantTx, userId: string, id: number, party: Retur
     .where(archiveKey(userId, inboxRootId(id), party))
     .get() !== undefined;
 
-const inboxChangeFields = (threads: InboxThreadChange[]) => ({
+const inboxChangeFields = (threads: InboxThreadChange[], evicted: InboxThreadChange[] = []) => ({
   items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
-  threads: [...new Set(threads.map((thread) => thread.id))],
+  threads: [...new Set([...evicted, ...threads].map((thread) => thread.id))],
 });
 
 const inboxChange = (tx: TenantTx, userId: string, threads: InboxThreadChange[]): InboxChange | undefined =>
@@ -4002,18 +4002,23 @@ const questionSessions = (question: QuestionRoute): string[] => [
   ...targetSessions(question),
 ];
 
-const nearestInboxQuestion = (tx: TenantTx, userId: string, parentId: number): QuestionRoute | undefined =>
-  tx.get<QuestionRoute | undefined>(sql`
-    WITH RECURSIVE ancestors(kind, reply_to, session_id, target_kind, target_id) AS (
-      SELECT kind, reply_to, session_id, target_kind, target_id
+const nearestInboxQuestion = (
+  tx: TenantTx,
+  userId: string,
+  parentId: number,
+): (InboxThreadChange & QuestionRoute) | undefined =>
+  tx.get<(InboxThreadChange & QuestionRoute) | undefined>(sql`
+    WITH RECURSIVE ancestors(id, about_item_id, kind, reply_to, session_id, target_kind, target_id) AS (
+      SELECT id, about_item_id, kind, reply_to, session_id, target_kind, target_id
       FROM inbox_messages WHERE user_id = ${userId} AND id = ${parentId}
       UNION ALL
-      SELECT parent.kind, parent.reply_to, parent.session_id, parent.target_kind, parent.target_id
+      SELECT parent.id, parent.about_item_id, parent.kind, parent.reply_to,
+        parent.session_id, parent.target_kind, parent.target_id
       FROM ancestors
       JOIN inbox_messages AS parent ON parent.user_id = ${userId} AND parent.id = ancestors.reply_to
       WHERE ancestors.kind <> 'question'
     )
-    SELECT session_id AS sessionId, target_kind AS targetKind, target_id AS targetId
+    SELECT id, about_item_id AS aboutItemId, session_id AS sessionId, target_kind AS targetKind, target_id AS targetId
     FROM ancestors WHERE kind = 'question'
   `);
 
@@ -4131,9 +4136,6 @@ const writeInboxPost = (
       .where(and(eq(inboxThreadArchives.userId, userId), eq(inboxThreadArchives.questionId, root.id)))
       .run();
   }
-  const threads = [root, question, message.kind === "question" ? message : undefined].filter(
-    (row): row is InboxThreadChange => row !== undefined,
-  );
   const selfReply = !answers && actor.partyKind === "session" && actor.partyId === question?.sessionId;
   const wake =
     question && question.sessionId !== null && !selfReply
@@ -4147,16 +4149,18 @@ const writeInboxPost = (
     ? { type: "answer.posted" as const, data: { ...wake, answerId: id } }
     : { type: message.kind === "question" ? ("question.asked" as const) : otherwise };
   const ancestor =
-    event.type === "question.asked" || replyTo === undefined
-      ? undefined
-      : (question ?? nearestInboxQuestion(tx, userId, replyTo));
+    question ??
+    (event.type !== "question.asked" && replyTo !== undefined ? nearestInboxQuestion(tx, userId, replyTo) : undefined);
+  const threads = [root, ancestor, message.kind === "question" ? message : undefined].filter(
+    (row): row is InboxThreadChange => row !== undefined,
+  );
   const change = recordWorkEvent(
     tx,
     userId,
     {
       ...event,
       actor,
-      change: inboxChangeFields([...evicted, ...threads]),
+      change: inboxChangeFields(threads, evicted),
       sessions: event.type === "question.asked" ? targetSessions(message) : ancestor ? questionSessions(ancestor) : [],
     },
     createdAt,
@@ -4568,17 +4572,19 @@ export const archiveThreads = (
           .run();
       }
     }
-    const change = recordWorkEvent(
-      tx,
-      userId,
-      {
-        type: "thread.archived",
-        actor: party,
-        change: inboxChangeFields(threads.value),
-        sessions: [],
-      },
-      now,
-    );
+    const change = archived
+      ? recordWorkEvent(
+          tx,
+          userId,
+          {
+            type: "thread.archived",
+            actor: party,
+            change: inboxChangeFields(threads.value),
+            sessions: [],
+          },
+          now,
+        )
+      : inboxChange(tx, userId, threads.value);
     return { ok: true, value: { change } };
   });
 
