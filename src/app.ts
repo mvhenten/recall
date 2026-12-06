@@ -227,7 +227,6 @@ import {
   recordsFault,
   recordsReach,
 } from "./records";
-import { refusal } from "./refusal";
 import {
   ARTIFACT_PREFIX,
   EDITOR_SEGMENT,
@@ -947,19 +946,19 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
   if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
-// Every reply to a question with a wake address sends one signed delivery per registered webhook.
-// The reply commits first, so a failed delivery stays in the delivery log without failing the post.
+// The post commits before any signed wake delivery. Failed deliveries are logged.
 const deliverInboxAnswer = async (
   db: TenantDb,
   userId: string,
-  { message, question }: InboxWake,
+  message: Pick<InboxMessage, "id" | "createdAt">,
+  wake: InboxWake | undefined,
   now: number,
 ): Promise<void> => {
-  if (question && question.sessionId !== null) {
+  if (wake) {
     const payload: AnswerPosted = {
       type: "answer.posted",
       timestamp: new Date(message.createdAt).toISOString(),
-      data: { sessionId: question.sessionId, questionId: question.id, answerId: message.id },
+      data: { ...wake, answerId: message.id },
     };
     const body = JSON.stringify(payload);
     await Promise.all(
@@ -978,9 +977,9 @@ const postToInbox = async (
 ): Promise<InboxResult<{ message: InboxMessage }>> => {
   const posted = await postInbox(env.DB, caller, input, now);
   if (!posted.ok) return posted;
-  const { message, change } = posted.value;
+  const { message, wake, change } = posted.value;
   await publishInboxChange(env, caller.userId, change);
-  await deliverInboxAnswer(env.DB, caller.userId, posted.value, now);
+  await deliverInboxAnswer(env.DB, caller.userId, message, wake, now);
   return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
 };
 
@@ -3358,14 +3357,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return error(400, "text must be nonblank and at most 4096 UTF-8 bytes");
     }
     const now = deps.now();
-    const result = decideInboxQuestion(env.DB, caller, id.value, input.data, now);
-    if ("conflict" in result) {
-      const prior = await viewDecision(env.ACCOUNT, result.conflict);
-      const author = prior.decidedBy.kind === "ChatAgent" ? prior.decidedBy.clientName : "You";
-      return answerWork(env, caller, refusal(409, `already decided by ${author}: ${prior.text}`));
-    }
-    return answerWork(env, caller, result, 200, async ({ decision, wake }) => {
-      if (wake) await deliverInboxAnswer(env.DB, caller.userId, wake, now);
+    const result = await decideInboxQuestion(env.DB, env.ACCOUNT, caller, id.value, input.data, now);
+    return answerWork(env, caller, result, 200, async ({ decision, posted }) => {
+      if (posted) await deliverInboxAnswer(env.DB, caller.userId, posted.message, posted.wake, now);
       return viewDecision(env.ACCOUNT, decision);
     });
   };

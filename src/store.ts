@@ -3931,7 +3931,7 @@ export const postInbox = async (
   caller: Caller,
   input: unknown,
   now: number,
-): Promise<InboxResult<{ message: InboxRow; question?: InboxRow; change?: InboxChange }>> => {
+): Promise<InboxResult<InboxPostWrite>> => {
   const parsed = parseInboxPost(input);
   if (!parsed.ok) return parsed;
   const post = parsed.value;
@@ -3988,7 +3988,6 @@ export const postInbox = async (
           replyTo,
           sessionId: post.kind === "question" ? sessionId : undefined,
           createdAt: now,
-          expiresAt: now + INBOX_RETENTION_MS,
         },
         question,
         answers,
@@ -3998,21 +3997,26 @@ export const postInbox = async (
   });
 };
 
-export type InboxWake = { message: InboxRow; question?: InboxRow };
+export type InboxWake = { sessionId: string; questionId: number };
+type InboxPostWrite = { message: InboxRow; wake?: InboxWake; change?: InboxChange };
 
 const writeInboxPost = (
   tx: TenantTx,
-  row: typeof inboxMessages.$inferInsert,
+  row: Omit<typeof inboxMessages.$inferInsert, "expiresAt">,
   question: InboxRow | undefined,
   answers: boolean,
   evicted: InboxThreadChange[],
-): InboxWake & { change?: InboxChange } => {
+): InboxPostWrite => {
   const { userId, id, createdAt } = row;
   tx.insert(inboxCounters)
     .values({ userId, highWater: id })
     .onConflictDoUpdate({ target: inboxCounters.userId, set: { highWater: id } })
     .run();
-  const message = tx.insert(inboxMessages).values(row).returning().get();
+  const message = tx
+    .insert(inboxMessages)
+    .values({ ...row, expiresAt: createdAt + INBOX_RETENTION_MS })
+    .returning()
+    .get();
   if (answers && question) {
     extendInboxThread(tx, userId, question.id, createdAt);
     tx.update(inboxMessages)
@@ -4022,19 +4026,26 @@ const writeInboxPost = (
   }
   const threads = [question, message].filter((row): row is InboxRow => row?.kind === "question");
   const change = inboxChange(tx, userId, [...evicted, ...threads]);
-  return { message, question, change };
+  const selfReply = !answers && row.partyKind === "session" && row.partyId === question?.sessionId;
+  const wake =
+    question && question.sessionId !== null && !selfReply
+      ? { sessionId: question.sessionId, questionId: question.id }
+      : undefined;
+  return { message, wake, change };
 };
 
 type DecisionRow = typeof workDecisions.$inferSelect;
+type DecisionWrite = WorkWrite<{ decision: DecisionRow; posted?: InboxPostWrite }>;
 
-export const decideInboxQuestion = (
+export const decideInboxQuestion = async (
   db: TenantDb,
+  account: AccountDb,
   caller: Caller,
   questionId: number,
   { text, sessionId }: components["schemas"]["DecideInput"],
   now: number,
-): WorkWrite<{ decision: DecisionRow; wake?: InboxWake }> | { conflict: DecisionRow } =>
-  db.transaction((tx) => {
+): Promise<DecisionWrite> => {
+  const result = db.transaction((tx): DecisionWrite | { conflict: DecisionRow } => {
     const { userId } = caller;
     const denied = checkDriver(tx, caller, sessionId);
     if (denied) {
@@ -4066,7 +4077,7 @@ export const decideInboxQuestion = (
     const party = resolveParty(tx, caller);
     const { partyKind: authorKind, partyId: authorId } = party;
     const answerId = highWater + 1;
-    const { change, ...wake } = writeInboxPost(
+    const posted = writeInboxPost(
       tx,
       {
         userId,
@@ -4079,7 +4090,6 @@ export const decideInboxQuestion = (
         body: text,
         replyTo: questionId,
         createdAt: now,
-        expiresAt: now + INBOX_RETENTION_MS,
       },
       question,
       true,
@@ -4091,8 +4101,14 @@ export const decideInboxQuestion = (
       .values({ userId, questionId, answerId, itemId, noteSeq: note.seq, text, authorKind, authorId, decidedAt: now })
       .returning()
       .get();
-    return { ok: true, value: { decision: saved, wake }, change: change ?? null };
+    return { ok: true, value: { decision: saved, posted }, change: posted.change ?? null };
   });
+  if (!("conflict" in result)) return result;
+  const { authorKind: partyKind, authorId: partyId, text: decidedText } = result.conflict;
+  const [author] = await partiesOf(account, [{ partyKind, partyId }]);
+  const name = author.kind === "ChatAgent" ? author.clientName : "You";
+  return refusal(409, `already decided by ${name}: ${decidedText}`);
+};
 
 export const withdrawInboxQuestion = (
   db: TenantDb,
