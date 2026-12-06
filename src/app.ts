@@ -313,7 +313,6 @@ import {
   markThreadRead,
   memoryCounts,
   memoryCursorDirection,
-  nameDecisionAnswer,
   nameSession,
   openChunks,
   type PendingDeletion,
@@ -3422,19 +3421,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const issue = boundedText("text", text, INBOX_BODY_BYTES);
     if (issue !== null) return error(400, issue);
 
-    const result = decideInboxQuestion(env.DB, caller, questionId, input.data, now);
-    if (result.ok && result.value.posted) {
-      // The answer names the author the write recorded, through the lookup history uses.
-      const { decidedBy } = await viewDecision(env.ACCOUNT, result.value.decision);
-      const sender =
-        decidedBy.kind === "ChatAgent"
-          ? decidedBy.clientName
-          : decidedBy.kind === "Session"
-            ? decidedBy.sessionId
-            : "You";
-      nameDecisionAnswer(env.DB, caller.userId, result.value.decision.answerId, sender);
-      result.value.posted.message.sender = sender;
-    }
+    const { via } = caller;
+    const clientName =
+      via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
+    const result = decideInboxQuestion(env.DB, caller, questionId, input.data, clientName, now);
     if (result.ok && result.value.decision.text !== text) {
       const prior = await viewDecision(env.ACCOUNT, result.value.decision);
       const author = "clientName" in prior.decidedBy ? prior.decidedBy.clientName : prior.decidedBy.kind;

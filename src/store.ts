@@ -3998,13 +3998,6 @@ const writeInboxPost = (
 };
 
 type DecisionRow = typeof workDecisions.$inferSelect;
-
-export const nameDecisionAnswer = (db: TenantDb, userId: string, answerId: number, sender: string): void => {
-  db.update(inboxMessages)
-    .set({ sender })
-    .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, answerId)))
-    .run();
-};
 type DecisionWrite = WorkWrite<{ decision: DecisionRow; posted?: InboxPostWrite }>;
 
 export const decideInboxQuestion = (
@@ -4012,6 +4005,7 @@ export const decideInboxQuestion = (
   caller: Caller,
   questionId: number,
   { text, sessionId }: components["schemas"]["DecideInput"],
+  clientName: string,
   now: number,
 ): DecisionWrite =>
   db.transaction((tx): DecisionWrite => {
@@ -4045,8 +4039,7 @@ export const decideInboxQuestion = (
         id: answerId,
         partyKind: authorKind,
         partyId: authorId,
-        // Named after the write from the author it records (nameDecisionAnswer).
-        sender: "",
+        sender: authorKind === "session" ? authorId : authorKind === "chat_agent" ? clientName : "You",
         subject: question.subject,
         body: text,
         replyTo: questionId,

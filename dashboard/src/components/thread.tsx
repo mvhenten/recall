@@ -132,17 +132,18 @@ const OptionButtons = ({
 
 export const ThreadOptions = ({
   message,
+  action,
   active,
   onPick,
 }: {
   message: Message;
+  action: "answer" | "decide";
   active: boolean;
   onPick: () => void;
 }) => {
   const write = useThreadWrite(message);
   const signedOut = useSignedOut();
   const disabled = write.isPending || signedOut;
-  const action = answerAction(message) ?? "answer";
   const send = (body: string) => {
     onPick();
     write.mutate({ action, body });

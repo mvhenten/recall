@@ -195,55 +195,58 @@ const ThreadRow = ({
   checked: boolean;
   toggle: () => void;
   search: Search;
-}) => (
-  <article
-    aria-labelledby={`question-${thread.id}-line`}
-    onFocus={onFocus}
-    className={cn(
-      "min-w-0 border-b border-border px-2 lg:col-start-1",
-      (selected || focused) && "tint [--c:var(--pm-state-open)]",
-    )}
-  >
-    <div className="flex items-center gap-1">
-      <label className="grid h-11 w-8 shrink-0 cursor-pointer place-items-center sm:h-9">
-        <input
-          type="checkbox"
-          className="size-4 accent-primary"
-          aria-label={`Select: ${firstLine(thread)}`}
-          checked={checked}
-          onChange={toggle}
-        />
-      </label>
-      <Link
-        {...row}
-        onClick={focus}
-        to="/inbox/$id"
-        params={{ id: String(thread.id) }}
-        search={search}
-        aria-current={selected ? "true" : undefined}
-        aria-controls={selected ? "inbox-thread-preview" : undefined}
-        className="grid h-11 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-pm-sm px-1 text-left hover:bg-muted sm:h-9"
-      >
-        <span className="w-2">{thread.unread && <Dot tone="accent" />}</span>
-        <span className="min-w-0">
-          <span id={`question-${thread.id}-line`} className="block truncate font-pm-label">
-            {firstLine(thread)}
+}) => {
+  const action = answerAction(thread);
+  return (
+    <article
+      aria-labelledby={`question-${thread.id}-line`}
+      onFocus={onFocus}
+      className={cn(
+        "min-w-0 border-b border-border px-2 lg:col-start-1",
+        (selected || focused) && "tint [--c:var(--pm-state-open)]",
+      )}
+    >
+      <div className="flex items-center gap-1">
+        <label className="grid h-11 w-8 shrink-0 cursor-pointer place-items-center sm:h-9">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            aria-label={`Select: ${firstLine(thread)}`}
+            checked={checked}
+            onChange={toggle}
+          />
+        </label>
+        <Link
+          {...row}
+          onClick={focus}
+          to="/inbox/$id"
+          params={{ id: String(thread.id) }}
+          search={search}
+          aria-current={selected ? "true" : undefined}
+          aria-controls={selected ? "inbox-thread-preview" : undefined}
+          className="grid h-11 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-pm-sm px-1 text-left hover:bg-muted sm:h-9"
+        >
+          <span className="w-2">{thread.unread && <Dot tone="accent" />}</span>
+          <span className="min-w-0">
+            <span id={`question-${thread.id}-line`} className="block truncate font-pm-label">
+              {firstLine(thread)}
+            </span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {thread.sender} · {thread.subject}
+            </span>
           </span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {thread.sender} · {thread.subject}
+          <span className="text-right text-xs text-muted-foreground">
+            <time className="block" dateTime={new Date(thread.createdAt).toISOString()}>
+              {age(thread.createdAt, Date.now())}
+            </time>
+            {thread.unread && <span>{thread.answerId ? "New reply" : "Unread"}</span>}
           </span>
-        </span>
-        <span className="text-right text-xs text-muted-foreground">
-          <time className="block" dateTime={new Date(thread.createdAt).toISOString()}>
-            {age(thread.createdAt, Date.now())}
-          </time>
-          {thread.unread && <span>{thread.answerId ? "New reply" : "Unread"}</span>}
-        </span>
-      </Link>
-    </div>
-    {answerAction(thread) && <ThreadOptions message={thread} active={focused && selected} onPick={focus} />}
-  </article>
-);
+        </Link>
+      </div>
+      {action && <ThreadOptions message={thread} action={action} active={focused && selected} onPick={focus} />}
+    </article>
+  );
+};
 
 const noThreads: Message[] = [];
 
