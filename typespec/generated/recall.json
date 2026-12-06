@@ -139,6 +139,9 @@
         },
         "spineItem": {
           "$ref": "ItemUri.json"
+        },
+        "agentName": {
+          "$ref": "SessionText.json"
         }
       },
       "required": [
@@ -361,6 +364,10 @@
           "type": "integer",
           "minimum": 0
         },
+        "seenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "current": {
           "type": "boolean"
         }
@@ -384,6 +391,7 @@
         "mode",
         "permissionMode",
         "pid",
+        "seenAt",
         "current"
       ]
     },

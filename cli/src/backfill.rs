@@ -103,6 +103,7 @@ impl Past {
             cwd: &self.cwd,
             repo: &self.repo,
             spine_item: None,
+            agent_name: None,
             branch: &self.branch,
             commit: "",
             started_at: self.started_at,

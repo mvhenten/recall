@@ -3518,6 +3518,8 @@ export interface components {
       permissionMode: components["schemas"]["SessionText"];
       /** Format: int64 */
       pid: number;
+      /** Format: date-time */
+      seenAt: string;
       current: boolean;
     };
     SessionExcerpt: {
@@ -3577,6 +3579,7 @@ export interface components {
       /** Format: int64 */
       pid: number;
       spineItem?: components["schemas"]["ItemUri"];
+      agentName?: components["schemas"]["SessionText"];
     };
     SessionText: string;
     SessionUsage: {
