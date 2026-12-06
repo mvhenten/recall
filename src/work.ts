@@ -1,7 +1,7 @@
-import { and, desc, eq, getTableColumns, inArray, max, ne, notExists, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, lte, max, ne, notExists, or, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { components } from "../typespec/generated/paths";
-import { getArtifact } from "./artifact-store";
+import { artifactReferenceState, getArtifact } from "./artifact-store";
 import type { TenantDb, TenantTx } from "./db";
 import { type Caller, sha256Hex } from "./device";
 import { parseName, SESSION_TTL_MS } from "./model";
@@ -198,6 +198,10 @@ type ReferenceAdd = components["schemas"]["ReferenceAdd"];
 type ReferencePick = ReferenceAdd["target"];
 type ReferenceTarget = Reference["target"];
 type ReferenceType = Reference["type"];
+type ReferenceView = components["schemas"]["ReferenceView"];
+type TargetState = ReferenceView["state"];
+type KnownTargetState = Exclude<TargetState, { kind: "Unknown" }>;
+type GitHubTarget = Extract<ReferenceTarget, { target: "Issue" | "PullRequest" }>;
 
 type WorkChange = Omit<components["schemas"]["WorkChanged"], "event">;
 export type WorkWrite<T> =
@@ -213,7 +217,7 @@ type ItemKey = { userId: string; itemId: string };
 const forItem = (table: { userId: SQLiteColumn; itemId: SQLiteColumn }, key: ItemKey) =>
   and(eq(table.userId, key.userId), eq(table.itemId, key.itemId));
 
-const readItem = (tx: TenantTx, key: ItemKey) =>
+const readItem = (tx: TenantDb | TenantTx, key: ItemKey) =>
   tx
     .select({
       ...getTableColumns(workItems),
@@ -980,12 +984,84 @@ const bytes = (text: string): number => utf8.encode(text).byteLength;
 const noteMarkdown = (kind: string, text: string): string => `**${kind}**\n\n${text}\n\n`;
 const omittedNotice = (count: number): string => (count === 0 ? "" : `Choice notes omitted: ${count}.\n\n`);
 
-export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: number) =>
-  db.transaction((tx): { ok: true; value: Brief } | { ok: false; status: 404 | 413; error: string } => {
-    const key = { userId, itemId };
-    const row = readItem(tx, key);
-    if (row === undefined) return { ok: false, status: 404, error: `no item ${itemId}` };
+const reviewLabel = ({ state, review }: components["schemas"]["PullRequestState"]): string =>
+  state === "Open" && review !== "None" ? review : state;
 
+const targetLabel = (state: TargetState): string => {
+  switch (state.kind) {
+    case "Unknown":
+      return state.lastKnown === undefined ? "Unknown" : `Unknown (last known: ${targetLabel(state.lastKnown)})`;
+    case "PullRequest":
+      return reviewLabel(state);
+    case "Issue":
+      return state.state;
+    case "Item":
+      return "reason" in state.state ? `${state.state.state} (${state.state.reason})` : state.state.state;
+    case "Artifact":
+      return `version ${state.version}, ${state.openComments} open comments`;
+    case "File":
+      return "File";
+  }
+};
+
+const briefReferences = (links: readonly ReferenceView[]): string =>
+  links.length === 0
+    ? ""
+    : `References\n\n${links
+        .map(({ reference, state }) => {
+          const uri = reference.target.uri.replace(/[<>\s]/g, (char) => encodeURIComponent(char));
+          const read = "readAt" in state && state.readAt !== 0 ? ` (read ${isoOf(state.readAt)})` : "";
+          return `- ${reference.type}: <${uri}> — ${targetLabel(state)}${read}\n`;
+        })
+        .join("")}\n`;
+
+export const referenceRollup = (links: readonly ReferenceView[], itemState: ItemState["state"]) => {
+  const done = itemState === "DoneMet" || itemState === "DoneDropped";
+  let total = 0;
+  let implemented = 0;
+  let blocks = 0;
+  const reviews: string[] = [];
+  for (const { reference, state } of links) {
+    switch (reference.type) {
+      case "Implements":
+        total++;
+        if (
+          (state.kind === "Issue" && state.state === "Completed") ||
+          (state.kind === "PullRequest" && state.state === "Merged") ||
+          (state.kind === "Item" && state.state.state === "DoneMet")
+        )
+          implemented++;
+        break;
+      case "Blocks":
+        if (
+          !done &&
+          (state.kind === "Unknown" ||
+            (state.kind === "Issue" && state.state === "Open") ||
+            (state.kind === "PullRequest" && (state.state === "Open" || state.state === "Draft")) ||
+            (state.kind === "Item" && (state.state.state === "Open" || state.state.state === "Blocked")))
+        )
+          blocks++;
+        break;
+      case "Reviews":
+        reviews.push(targetLabel(state));
+        break;
+    }
+  }
+  return {
+    implements:
+      total === 0 ? undefined : { total, implemented, readyToClose: itemState === "Open" && total === implemented },
+    blocks,
+    review: reviews.length === 0 ? undefined : reviews.join(", "),
+  };
+};
+
+export const buildBrief = async (db: TenantDb, userId: string, itemId: string, now: number) => {
+  const key = { userId, itemId };
+  const row = readItem(db, key);
+  if (row === undefined) return { ok: false, status: 404, error: `no item ${itemId}` } as const;
+  const links = (await resolveTargets(db, userId, [itemId], now)).get(itemId) ?? [];
+
+  return db.transaction((tx): { ok: true; value: Brief } | { ok: false; status: 413; error: string } => {
     const item = itemView(row, now);
     const state = "reason" in item.state ? `${item.state.state} (${item.state.reason})` : item.state.state;
     const assignment =
@@ -995,7 +1071,7 @@ export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: nu
     const sections = [
       {
         id: itemId,
-        heading: `# ${row.kind}: ${row.title}\n\n${row.statement}\n\nState: ${state}\n\n${assignment}\n\n`,
+        heading: `# ${row.kind}: ${row.title}\n\n${row.statement}\n\nState: ${state}\n\n${assignment}\n\n${briefReferences(links)}`,
       },
       ...ancestorsOf(tx, key).map((ancestor) => ({
         id: ancestor.itemId,
@@ -1064,6 +1140,7 @@ export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: nu
       .join("");
     return { ok: true, value: { itemId, text, omittedChoiceNotes } };
   });
+};
 
 type TargetRead<T> = { ok: true; value: T } | Refusal;
 
@@ -1078,7 +1155,8 @@ type ReferenceSite = {
   artifactHostname: string | undefined;
 };
 
-export const itemUri = (hostname: string, itemId: string): string => `https://${hostname}/dashboard/work/items/${itemId}`;
+export const itemUri = (hostname: string, itemId: string): string =>
+  `https://${hostname}/dashboard/work/items/${itemId}`;
 
 const referenceTarget = (
   type: ReferenceType,
@@ -1198,6 +1276,147 @@ const readReference = (tx: TenantTx, key: ItemKey, referenceId: string): Referen
   return row === undefined ? undefined : referenceView(row.reference, targetOf(row.target));
 };
 
+const GITHUB_FRESH_MS = 5 * 60 * 1000;
+const GITHUB_READ_LIMIT = 20;
+
+const readGitHub = async (target: GitHubTarget, readAt: number): Promise<KnownTargetState | undefined> => {
+  const resource = target.target === "Issue" ? "issues" : "pulls";
+  const response = await fetch(`https://api.github.com/repos/${target.repository}/${resource}/${target.number}`, {
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "recall" },
+    redirect: "manual",
+  }).catch(() => undefined);
+  if (response === undefined) return undefined;
+  if (!response.ok) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  const data = await response.json<{
+    state: "open" | "closed";
+    state_reason?: string | null;
+    draft?: boolean;
+    merged?: boolean;
+  }>();
+  if (target.target === "Issue") {
+    const state = data.state === "open" ? "Open" : data.state_reason === "completed" ? "Completed" : "NotPlanned";
+    return { kind: "Issue", state, readAt };
+  }
+  const state = data.merged ? "Merged" : data.state === "closed" ? "Closed" : data.draft ? "Draft" : "Open";
+  return { kind: "PullRequest", state, review: "None", readAt };
+};
+
+const cachedTargetState = (row: Pick<typeof workReferenceTargets.$inferSelect, "state" | "readAt" | "readable">) => {
+  const state: TargetState = JSON.parse(row.state);
+  if (row.readable) return state;
+  return {
+    kind: "Unknown",
+    readAt: row.readAt,
+    lastKnown: state.kind === "Unknown" ? state.lastKnown : state,
+  } satisfies TargetState;
+};
+
+export const resolveTargets = async (
+  db: TenantDb,
+  userId: string,
+  itemIds: readonly string[],
+  now: number,
+): Promise<Map<string, ReferenceView[]>> => {
+  const views = new Map<string, ReferenceView[]>();
+  if (itemIds.length === 0) return views;
+  const references = db
+    .select()
+    .from(workReferences)
+    .where(and(eq(workReferences.userId, userId), sql`${workReferences.itemId} IN ${jsonEach(itemIds)}`))
+    .orderBy(workReferences.createdAt, workReferences.referenceId)
+    .all();
+  if (references.length === 0) return views;
+
+  const { targetId, target, readAt, readable, state } = workReferenceTargets;
+  const targetKind = sql`json_extract(${target}, '$.target')`;
+  const targetIds = [...new Set(references.map((reference) => reference.targetId))];
+  const rows = db
+    .select({
+      id: targetId,
+      target,
+      readAt,
+      readable,
+      state,
+      item: { state: workItems.state, reason: workItems.reason },
+      artifact: sql<string | null>`CASE WHEN ${targetKind} = 'Artifact' THEN
+        ${artifactReferenceState(userId, sql`json_extract(${target}, '$.name')`)} END`,
+    })
+    .from(workReferenceTargets)
+    .leftJoin(
+      workItems,
+      and(
+        eq(workItems.userId, workReferenceTargets.userId),
+        sql`${targetKind} = 'Item' AND ${workItems.itemId} = json_extract(${target}, '$.itemId')`,
+      ),
+    )
+    .where(and(eq(workReferenceTargets.userId, userId), sql`${targetId} IN ${jsonEach(targetIds)}`))
+    .orderBy(targetId)
+    .all();
+
+  const targets = new Map<string, { target: ReferenceTarget; state: TargetState }>();
+  const stale: { id: string; target: GitHubTarget; readAt: number }[] = [];
+  for (const row of rows) {
+    const { id } = row;
+    const target = targetOf(row.target);
+    let state: TargetState = { kind: "Unknown", readAt: now };
+    switch (target.target) {
+      case "Item":
+        if (row.item !== null) state = { kind: "Item", state: stateOf(row.item) };
+        break;
+      case "Artifact":
+        if (row.artifact !== null) state = JSON.parse(row.artifact);
+        break;
+      case "Doc":
+      case "File":
+        state = { kind: "File" };
+        break;
+      case "Issue":
+      case "PullRequest":
+        state = cachedTargetState(row);
+        if (row.readAt === 0 || now - row.readAt >= GITHUB_FRESH_MS) stale.push({ id, target, readAt: row.readAt });
+        break;
+    }
+    targets.set(id, { target, state });
+  }
+
+  const fetched = await Promise.all(
+    stale
+      .sort((a, b) => a.readAt - b.readAt)
+      .slice(0, GITHUB_READ_LIMIT)
+      .map(async ({ id, target }) => ({ id, target, state: await readGitHub(target, now) })),
+  );
+  for (const result of fetched) {
+    const key = and(eq(workReferenceTargets.userId, userId), eq(targetId, result.id));
+    // Keep the last successful state when GitHub does not answer, and preserve a newer concurrent read.
+    const cached =
+      db
+        .update(workReferenceTargets)
+        .set({
+          state: result.state === undefined ? undefined : JSON.stringify(result.state),
+          readAt: now,
+          readable: result.state !== undefined,
+        })
+        .where(and(key, lte(readAt, now)))
+        .returning({ state, readAt, readable })
+        .get() ?? db.select({ state, readAt, readable }).from(workReferenceTargets).where(key).get();
+    if (cached === undefined) throw new Error(`missing reference target ${result.id}`);
+    targets.set(result.id, { target: result.target, state: cachedTargetState(cached) });
+  }
+
+  for (const reference of references) {
+    const resolved = targets.get(reference.targetId);
+    if (resolved === undefined) throw new Error(`missing reference target ${reference.targetId}`);
+    const link = { reference: referenceView(reference, resolved.target), state: resolved.state };
+    const links = views.get(reference.itemId);
+    if (links === undefined) views.set(reference.itemId, [link]);
+    else links.push(link);
+  }
+  return views;
+};
+
 const prepareReference = async (
   itemId: string,
   { type, target: pick }: ReferenceAdd,
@@ -1240,7 +1459,11 @@ export const addReference = async (
     }
     const existing = readReference(tx, key, referenceId);
     if (existing !== undefined) {
-      return { ok: true, value: existing, change: evidence === undefined ? null : { seq: evidence, items: [], threads: [] } };
+      return {
+        ok: true,
+        value: existing,
+        change: evidence === undefined ? null : { seq: evidence, items: [], threads: [] },
+      };
     }
     const targetKey = and(eq(workReferenceTargets.userId, key.userId), eq(workReferenceTargets.targetId, targetId));
     const stored = tx.select({ target: workReferenceTargets.target }).from(workReferenceTargets).where(targetKey).get();

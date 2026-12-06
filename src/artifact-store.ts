@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { ArtifactFile, ArtifactRecord, ArtifactType, ReadPermission, WritePermission } from "./artifacts";
 import type { TenantDb, TenantTx } from "./db";
-import { artifacts } from "./schema/tenant";
+import { artifactComments, artifacts } from "./schema/tenant";
 
 export interface ArtifactRow {
   name: string;
@@ -71,3 +71,12 @@ export const getArtifact = (db: TenantDb | TenantTx, userId: string, name: strin
     .get();
   return row === undefined ? null : toArtifact(row);
 };
+
+export const artifactReferenceState = (userId: string, name: SQL) => sql<string | null>`(
+  SELECT json_object('kind', 'Artifact', 'version', ${artifacts.rev}, 'openComments', (
+    SELECT count(*) FROM ${artifactComments}
+    WHERE ${artifactComments.artifactId} = ${artifacts.artifactId}
+      AND ${artifactComments.rev} = ${artifacts.rev} AND ${artifactComments.status} = 'Open'
+  ))
+  FROM ${artifacts} WHERE ${artifacts.userId} = ${userId} AND ${artifacts.name} = ${name}
+)`;
