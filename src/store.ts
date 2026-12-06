@@ -146,7 +146,7 @@ import {
   webhookDeliveries,
   webhooks as webhooksTable,
 } from "./schema/tenant";
-import { workForemen, workItems, workOwners, workSessionCredentials } from "./schema/work";
+import { workForemen, workItems, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import { WEBHOOK_LIMIT, type Webhook, type WebhookCreate, type WebhookDelivery, type WebhookTarget } from "./webhooks";
@@ -156,6 +156,7 @@ import {
   recordHarnessEvidence,
   resolveParty,
   settleBinding,
+  tieSession,
   type WorkWrite,
 } from "./work";
 
@@ -548,26 +549,11 @@ export const putSession = (
   sessionId: string,
   input: SessionInput,
   now: number,
+  spineItem?: string,
 ): WorkWrite<null> =>
   db.transaction((tx) => {
-    const { userId, via } = caller;
-    if (
-      via.kind !== "dashboard" &&
-      tx
-        .select({ sessionId: sessionHistory.sessionId })
-        .from(sessionHistory)
-        .where(and(eq(sessionHistory.userId, userId), eq(sessionHistory.sessionId, sessionId)))
-        .get() === undefined
-    ) {
-      tx.insert(workSessionCredentials)
-        .values({
-          userId,
-          sessionId,
-          viaKind: via.kind,
-          credentialId: via.kind === "connector" ? via.signInId : caller.deviceId,
-        })
-        .run();
-    }
+    const { userId } = caller;
+    tieSession(tx, caller, sessionId);
     expireSessions(tx, userId, now);
     tx.insert(sessions)
       .values({
@@ -622,14 +608,18 @@ export const putSession = (
         ${sessions.focusLatest}, ${sessions.mode}, ${sessions.agentName}
       FROM ${sessions}
       WHERE ${sessions.userId} = ${caller.userId} AND ${sessions.sessionId} = ${sessionId}`);
-    const { spineItem } = input;
-    const items =
+    const itemId =
       spineItem !== undefined && resolveParty(tx, caller, sessionId).partyKind === "session"
         ? settleBinding(tx, caller, sessionId, spineItem, now)
-        : null;
+        : undefined;
     const seq =
-      recordHarnessEvidence(tx, caller, sessionId) ?? (items === null ? undefined : bumpWorkChangeSeq(tx, userId));
-    return { ok: true, value: null, change: seq === undefined ? null : { seq, items: items ?? [], threads: [] } };
+      recordHarnessEvidence(tx, caller, sessionId) ??
+      (itemId === undefined ? undefined : bumpWorkChangeSeq(tx, userId));
+    return {
+      ok: true,
+      value: null,
+      change: seq === undefined ? null : { seq, items: itemId === undefined ? [] : [itemId], threads: [] },
+    };
   });
 
 // RETURNING is what counts the rows a delete reached, which a Durable Object's SQLite does not

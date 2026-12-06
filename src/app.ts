@@ -3078,9 +3078,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (subresource !== undefined) return error(404, "not found");
     if (request.method === "PUT") {
-      const input = parseSessionSync(await readJson(request));
-      if (!input.ok) return error(400, input.error);
-      return answerWork(env, caller, putSession(db, caller, sessionId.value, input.value, deps.now()), 204);
+      const sync = parseSessionSync(await readJson(request));
+      if (!sync.ok) return error(400, sync.error);
+      const { input, spineItem } = sync.value;
+      return answerWork(env, caller, putSession(db, caller, sessionId.value, input, deps.now(), spineItem), 204);
     }
     if (request.method !== "DELETE") return error(405, "method not allowed");
     await closeSession(bucket, db, caller.userId, sessionId.value);

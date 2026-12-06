@@ -4,7 +4,7 @@ import type { components } from "../typespec/generated/paths";
 import type { TenantDb, TenantTx } from "./db";
 import type { Caller } from "./device";
 import { SESSION_TTL_MS } from "./model";
-import { sessions } from "./schema/tenant";
+import { sessionHistory, sessions } from "./schema/tenant";
 import {
   workBoardColumns,
   workChangeSeq,
@@ -29,10 +29,36 @@ type ResolvedParty =
   | { partyKind: "you"; partyId: "" }
   | { partyKind: "chat_agent"; partyId: string };
 
+const sessionCredential = ({ via, deviceId }: Caller) => {
+  switch (via.kind) {
+    case "dashboard":
+      return undefined;
+    case "device":
+      return { viaKind: via.kind, credentialId: deviceId };
+    case "connector":
+      return { viaKind: via.kind, credentialId: via.signInId };
+  }
+};
+
+export const tieSession = (tx: TenantTx, caller: Caller, sessionId: string): void => {
+  const credential = sessionCredential(caller);
+  if (credential === undefined) return;
+  const { userId } = caller;
+  const prior = tx
+    .select({ sessionId: sessionHistory.sessionId })
+    .from(sessionHistory)
+    .where(and(eq(sessionHistory.userId, userId), eq(sessionHistory.sessionId, sessionId)))
+    .get();
+  if (prior === undefined)
+    tx.insert(workSessionCredentials)
+      .values({ userId, sessionId, ...credential })
+      .run();
+};
+
 export const resolveParty = (tx: TenantTx, caller: Caller, sessionId?: string): ResolvedParty => {
   const { userId, via } = caller;
-  if (sessionId !== undefined && via.kind !== "dashboard") {
-    const credentialId = via.kind === "connector" ? via.signInId : caller.deviceId;
+  const credential = sessionCredential(caller);
+  if (sessionId !== undefined && credential !== undefined) {
     const tied = tx
       .select({ sessionId: workSessionCredentials.sessionId })
       .from(workSessionCredentials)
@@ -40,8 +66,8 @@ export const resolveParty = (tx: TenantTx, caller: Caller, sessionId?: string): 
         and(
           eq(workSessionCredentials.userId, userId),
           eq(workSessionCredentials.sessionId, sessionId),
-          eq(workSessionCredentials.viaKind, via.kind),
-          eq(workSessionCredentials.credentialId, credentialId),
+          eq(workSessionCredentials.viaKind, credential.viaKind),
+          eq(workSessionCredentials.credentialId, credential.credentialId),
         ),
       )
       .get();
@@ -314,13 +340,13 @@ export const settleBinding = (
   sessionId: string,
   spineItem: string,
   now: number,
-): string[] | null => {
+): string | undefined => {
   const settled = tx
     .select({ sessionId: workSessionBindings.sessionId })
     .from(workSessionBindings)
     .where(and(eq(workSessionBindings.userId, userId), eq(workSessionBindings.sessionId, sessionId)))
     .get();
-  if (settled !== undefined) return null;
+  if (settled !== undefined) return;
 
   const itemId = spineItem.slice(spineItem.lastIndexOf("/") + 1);
   const key = { userId, itemId };
@@ -347,7 +373,7 @@ export const settleBinding = (
   tx.insert(workSessionBindings)
     .values({ ...key, sessionId, outcome, boundAt: now })
     .run();
-  if (outcome === "Unknown" || outcome === "Done") return [];
+  if (outcome === "Unknown" || outcome === "Done") return;
 
   tx.update(workItems)
     .set({ itemVersion: sql`${workItems.itemVersion} + 1`, lastMovementAt: now })
@@ -356,7 +382,7 @@ export const settleBinding = (
   appendTimeline(tx, key, { party: { partyKind: "session", partyId: sessionId }, asDriver: false }, now, [
     { entry: "Bind", detail: { sessionId, became: outcome } },
   ]);
-  return [itemId];
+  return itemId;
 };
 
 const editableItem = (tx: TenantTx, caller: Caller, key: ItemKey, sessionId?: string, allowDone = false) => {
