@@ -166,6 +166,7 @@ import {
   settleBinding,
   tieSession,
   type WorkWrite,
+  withEvidence,
   writeNote,
 } from "./work";
 
@@ -3969,31 +3970,24 @@ const writeInboxPost = (
 type DecisionRow = typeof workDecisions.$inferSelect;
 type DecisionWrite = WorkWrite<{ decision: DecisionRow; posted?: InboxPostWrite }>;
 
-export const decideInboxQuestion = async (
+export const decideInboxQuestion = (
   db: TenantDb,
-  account: AccountDb,
   caller: Caller,
   questionId: number,
   { text, sessionId }: components["schemas"]["DecideInput"],
   now: number,
-): Promise<DecisionWrite> => {
-  const result = db.transaction((tx): DecisionWrite | { conflict: DecisionRow } => {
+): DecisionWrite =>
+  db.transaction((tx): DecisionWrite => {
     const { userId } = caller;
     const denied = checkDriver(tx, caller, sessionId);
-    if (denied) {
-      const evidence = recordHarnessEvidence(tx, caller, sessionId);
-      return evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
-    }
+    if (denied) return withEvidence(denied, recordHarnessEvidence(tx, caller, sessionId));
 
     const decision = tx
       .select()
       .from(workDecisions)
       .where(and(eq(workDecisions.userId, userId), eq(workDecisions.questionId, questionId)))
       .get();
-    if (decision) {
-      if (decision.text !== text) return { conflict: decision };
-      return { ok: true, value: { decision }, change: null };
-    }
+    if (decision) return { ok: true, value: { decision }, change: null };
 
     const question = retainedInboxMessage(tx, userId, questionId);
     if (!question) return refusal(404, "no such inbox question");
@@ -4035,12 +4029,6 @@ export const decideInboxQuestion = async (
       .get();
     return { ok: true, value: { decision: saved, posted }, change: posted.change ?? null };
   });
-  if (!("conflict" in result)) return result;
-  const { authorKind: partyKind, authorId: partyId, text: decidedText } = result.conflict;
-  const [author] = await partiesOf(account, [{ partyKind, partyId }]);
-  const name = author.kind === "ChatAgent" ? author.clientName : "You";
-  return refusal(409, `already decided by ${name}: ${decidedText}`);
-};
 
 export const withdrawInboxQuestion = (
   db: TenantDb,

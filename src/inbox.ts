@@ -15,6 +15,7 @@ import { DAY_MS } from "./model";
 
 export const INBOX_RETENTION_MS = 30 * DAY_MS;
 export const INBOX_CAPACITY = 1000;
+export const INBOX_BODY_BYTES = 4096;
 export const INBOX_PAGE_BYTES = 96 * 1024;
 
 // The emitter writes no schema for a union of these models.
@@ -81,6 +82,11 @@ export const inboxRefusal = (status: InboxStatus, error: string): InboxResult<ne
   error,
 });
 
+export const boundedText = (key: string, value: string, max: number): string | null =>
+  value.trim() === "" || new TextEncoder().encode(value).length > max
+    ? `${key} must be nonblank and at most ${max} UTF-8 bytes`
+    : null;
+
 export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
   const parsed = InboxPostSchema.safeParse(input);
   if (!parsed.success) return inboxRefusal(400, parsed.error.message);
@@ -88,13 +94,12 @@ export const parseInboxPost = (input: unknown): InboxResult<InboxPost> => {
   const labels: [string, string, number][] = [
     ["sender", post.sender, 64],
     ["subject", post.subject, 160],
-    ["body", post.body, 4096],
+    ["body", post.body, INBOX_BODY_BYTES],
   ];
   if ("session_id" in post && post.session_id !== undefined) labels.push(["session_id", post.session_id, 64]);
   for (const [key, value, max] of labels) {
-    if (value.trim() === "" || new TextEncoder().encode(value).length > max) {
-      return inboxRefusal(400, `${key} must be nonblank and at most ${max} UTF-8 bytes`);
-    }
+    const issue = boundedText(key, value, max);
+    if (issue !== null) return inboxRefusal(400, issue);
   }
   if (post.link !== undefined) {
     if (typeof post.link !== "string" || new TextEncoder().encode(post.link).length > 2048) {

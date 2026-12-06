@@ -129,6 +129,8 @@ export const readDriverSeat = (tx: TenantDb | TenantTx, userId: string) =>
     .where(eq(workDriverSeat.userId, userId))
     .get();
 
+export type DriverSeatRow = ReturnType<typeof readDriverSeat>;
+
 export const eligibleDriverGrant = (tx: TenantTx, userId: string, signInId: string) =>
   tx
     .select({ clientId: workDriverGrants.clientId })
@@ -204,6 +206,9 @@ export type WorkWrite<T> =
   | { ok: true; value: T; change: WorkChange | null }
   | Refusal
   | (Refusal & { change: WorkChange });
+
+export const withEvidence = (denied: Refusal, evidence: number | undefined) =>
+  evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
 
 type ItemKey = { userId: string; itemId: string };
 
@@ -930,15 +935,13 @@ export const appendNote = (
     const { userId } = caller;
     const key = { userId, itemId };
     const evidence = recordHarnessEvidence(tx, caller, sessionId);
-    const withEvidence = (denied: Refusal) =>
-      evidence === undefined ? denied : { ...denied, change: { seq: evidence, items: [], threads: [] } };
     const item = readItem(tx, key);
-    if (item === undefined) return withEvidence(refusal(404, `no item ${itemId}`));
+    if (item === undefined) return withEvidence(refusal(404, `no item ${itemId}`), evidence);
 
     const party = resolveParty(tx, caller, sessionId);
     const driverChoice = kind === "Choice" && item.owner?.kind === "you";
     if (kind === "Choice" && !driverChoice && !ownsOrDirects(item, party)) {
-      return withEvidence(refusal(403, "only the item's owner or foreman writes Choice notes (N3)"));
+      return withEvidence(refusal(403, "only the item's owner or foreman writes Choice notes (N3)"), evidence);
     }
     const sessionLed = item.kind === "Story" ? item.foremanId !== null : item.owner?.kind === "session";
     const ancestorAuthority =
@@ -948,12 +951,13 @@ export const appendNote = (
     if (kind === "Supervisor" && !ancestorAuthority && !sessionLed && party.partyKind === "session") {
       return withEvidence(
         refusal(403, "only You, a chat agent, or an ancestor's owner or foreman writes Supervisor notes (N3)"),
+        evidence,
       );
     }
     const asDriver = kind === "Decision" || driverChoice || (kind === "Supervisor" && sessionLed && !ancestorAuthority);
     if (asDriver) {
       const denied = checkDriver(tx, caller, sessionId);
-      if (denied !== null) return withEvidence(denied);
+      if (denied !== null) return withEvidence(denied, evidence);
     }
     return {
       ok: true,
