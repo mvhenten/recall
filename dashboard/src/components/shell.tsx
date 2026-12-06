@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useLocation } from "@tanstack/react-router";
+import { Link, Outlet, useLocation, useMatches } from "@tanstack/react-router";
 import {
   CheckIcon,
   KeyboardIcon,
@@ -15,11 +15,12 @@ import { createContext, type ReactNode, useContext, useEffect, useRef, useState 
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
 import { cn } from "../lib";
-import { PAGES } from "../pages-list";
+import { PAGES, PM_TABS } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
 import { CommandMenu } from "./command-menu";
 import { Logo } from "./logo";
 import { Problem } from "./parts";
+import { PmHeader } from "./pm-header";
 import { Shortcuts } from "./shortcuts";
 import { Dot } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -191,6 +192,9 @@ export const Shell = () => {
   // The line on now is read again on every page opened, as every page used to draw it, and never on
   // a timer: one query, read again when the address changes.
   const { pathname } = useLocation();
+  const isPm = useMatches({
+    select: (matches) => matches.some(({ routeId }) => PM_TABS.some(({ to }) => to !== "/" && to === routeId)),
+  });
   const { refetch } = me;
   const shown = useRef(pathname);
   useEffect(() => {
@@ -231,54 +235,60 @@ export const Shell = () => {
     <MeContext value={me.data}>
       <TooltipProvider delayDuration={300}>
         <div className="flex min-h-screen">
-          <aside
-            className={cn(
-              "sticky top-0 hidden h-screen shrink-0 flex-col gap-6 px-3 py-5 transition-[width] duration-200 md:flex",
-              collapsed ? "w-[76px]" : "w-[248px]",
-            )}
-          >
-            <header className={cn("flex items-center", collapsed && "flex-col gap-2")}>
-              <Brand collapsed={collapsed} />
-              <ThemeMenu />
-              <Tooltip label={collapsed ? "Expand · ⌘B" : "Collapse · ⌘B"} side="right">
+          {!isPm && (
+            <aside
+              className={cn(
+                "sticky top-0 hidden h-screen shrink-0 flex-col gap-6 px-3 py-5 transition-[width] duration-200 md:flex",
+                collapsed ? "w-[76px]" : "w-[248px]",
+              )}
+            >
+              <header className={cn("flex items-center", collapsed && "flex-col gap-2")}>
+                <Brand collapsed={collapsed} />
+                <ThemeMenu />
+                <Tooltip label={collapsed ? "Expand · ⌘B" : "Collapse · ⌘B"} side="right">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className={cn(!collapsed && "ml-auto")}
+                    onClick={() => collapse(!collapsed)}
+                    aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+                  >
+                    {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+                  </Button>
+                </Tooltip>
+              </header>
+              <Nav collapsed={collapsed} />
+              <SidebarFoot
+                collapsed={collapsed}
+                onSearch={() => setSwitching(true)}
+                onKeys={() => setKeys(true)}
+                me={me.data}
+              />
+            </aside>
+          )}
+          <div className="min-w-0 flex-1">
+            {isPm ? (
+              <PmHeader brand={<Brand collapsed={false} />} theme={<ThemeMenu />} onMenu={() => setPhoneNav(true)} />
+            ) : (
+              <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md md:hidden">
+                <Button variant="ghost" size="icon" onClick={() => setPhoneNav(true)} aria-label="Open the navigation">
+                  <MenuIcon />
+                </Button>
+                <Brand collapsed={false} />
                 <Button
                   variant="ghost"
-                  size="icon-sm"
-                  className={cn(!collapsed && "ml-auto")}
-                  onClick={() => collapse(!collapsed)}
-                  aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+                  size="icon"
+                  className="ml-auto"
+                  onClick={() => setSwitching(true)}
+                  aria-label="Jump to"
                 >
-                  {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+                  <SearchIcon />
                 </Button>
-              </Tooltip>
-            </header>
-            <Nav collapsed={collapsed} />
-            <SidebarFoot
-              collapsed={collapsed}
-              onSearch={() => setSwitching(true)}
-              onKeys={() => setKeys(true)}
-              me={me.data}
-            />
-          </aside>
-          <div className="min-w-0 flex-1">
-            <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md md:hidden">
-              <Button variant="ghost" size="icon" onClick={() => setPhoneNav(true)} aria-label="Open the navigation">
-                <MenuIcon />
-              </Button>
-              <Brand collapsed={false} />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="ml-auto"
-                onClick={() => setSwitching(true)}
-                aria-label="Jump to"
-              >
-                <SearchIcon />
-              </Button>
-              <ThemeMenu />
-            </header>
+                <ThemeMenu />
+              </header>
+            )}
             {lapsed && <SignedOutBanner />}
-            <main className="mx-auto max-w-[1440px] px-4 pt-5 pb-24 md:px-10 md:pt-9">
+            <main className={cn("px-4 pt-5 pb-24 md:px-10 md:pt-9", !isPm && "mx-auto max-w-[1440px]")}>
               {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
             </main>
           </div>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createRootRoute, createRoute, createRouter, Link, RouterProvider } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, Link, Outlet, RouterProvider } from "@tanstack/react-router";
 import { Shell } from "./components/shell";
 import { ArtifactsPage } from "./pages/artifacts";
 import { BoardPage } from "./pages/board";
@@ -77,6 +77,37 @@ const sessionRoute = createRoute({
   component: SessionPage,
   validateSearch: searchOf,
 });
+const PmTitle = ({ children }: { children: string }) => (
+  <h1 className="text-[1.75rem] font-pm-title leading-pm-title tracking-pm-title">{children}</h1>
+);
+const workRoute = createRoute({
+  getParentRoute: () => root,
+  path: "/work",
+  component: () => (
+    <>
+      <PmTitle>Work</PmTitle>
+      <Outlet />
+    </>
+  ),
+  validateSearch: searchOf,
+});
+const workItemRoute = createRoute({
+  getParentRoute: () => workRoute,
+  path: "items/$id",
+  component: () => null,
+});
+const inboxRoute = createRoute({
+  getParentRoute: () => root,
+  path: "/inbox",
+  component: () => <PmTitle>Inbox</PmTitle>,
+  validateSearch: searchOf,
+});
+const decisionsRoute = createRoute({
+  getParentRoute: () => root,
+  path: "/decisions",
+  component: () => <PmTitle>Decisions</PmTitle>,
+  validateSearch: searchOf,
+});
 const boardRoute = createRoute({
   getParentRoute: () => root,
   path: "/board",
@@ -137,6 +168,9 @@ const router = createRouter({
   routeTree: root.addChildren([
     sessionsRoute,
     sessionRoute,
+    workRoute.addChildren([workItemRoute]),
+    inboxRoute,
+    decisionsRoute,
     boardRoute,
     historyRoute,
     memoryRoute,

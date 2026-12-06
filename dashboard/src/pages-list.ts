@@ -4,21 +4,24 @@ import {
   ClockIcon,
   DiscIcon,
   FileTextIcon,
-  type LucideIcon,
+  InboxIcon,
+  KanbanIcon,
+  ListChecksIcon,
   MessageSquareIcon,
   SparklesIcon,
   TagIcon,
 } from "lucide-react";
 
-export interface PageEntry {
-  to: "/" | "/board" | "/history" | "/memory" | "/artifacts" | "/stats" | "/insights" | "/labels";
-  label: string;
-  icon: LucideIcon;
-}
+export const PM_TABS = [
+  { to: "/", label: "Sessions", icon: DiscIcon },
+  { to: "/work", label: "Work", icon: KanbanIcon },
+  { to: "/inbox", label: "Inbox", icon: InboxIcon },
+  { to: "/decisions", label: "Decisions", icon: ListChecksIcon },
+] as const;
 
 // Every page the sidebar and the quick switcher offer, in the order the sidebar draws them.
-export const PAGES: PageEntry[] = [
-  { to: "/", label: "Sessions", icon: DiscIcon },
+export const PAGES = [
+  ...PM_TABS,
   { to: "/board", label: "Board", icon: MessageSquareIcon },
   { to: "/history", label: "History", icon: ClockIcon },
   { to: "/memory", label: "Memory", icon: BookmarkIcon },
@@ -26,4 +29,4 @@ export const PAGES: PageEntry[] = [
   { to: "/stats", label: "Stats", icon: BarChart3Icon },
   { to: "/insights", label: "Insights", icon: SparklesIcon },
   { to: "/labels", label: "Labels", icon: TagIcon },
-];
+] as const;
