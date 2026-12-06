@@ -197,6 +197,8 @@ describe("the connector handshake", () => {
       "recall_unshare",
       "recall_usage",
       "recall_versions",
+      "recall_work_answer",
+      "recall_work_ask",
       "recall_work_assign",
       "recall_work_brief",
       "recall_work_column_create",
@@ -204,7 +206,6 @@ describe("the connector handshake", () => {
       "recall_work_column_rename",
       "recall_work_columns",
       "recall_work_columns_reorder",
-      "recall_work_decide",
       "recall_work_decisions",
       "recall_work_item",
       "recall_work_item_create",
@@ -222,6 +223,7 @@ describe("the connector handshake", () => {
       "recall_work_targets",
       "recall_work_timeline",
       "recall_work_transition",
+      "recall_work_withdraw",
     ]);
     expect(tools.every((tool) => tool.inputSchema !== undefined)).toBe(true);
   });
@@ -390,6 +392,40 @@ describe("what the connector endpoint refuses", () => {
 });
 
 describe("the connector's tools", () => {
+  it("asks, answers, reads and withdraws questions on a work item", async () => {
+    const { mcp } = await signedIn();
+    const { itemId } = await mcp.json("recall_work_item_create", {
+      item: { kind: "Epic", title: "Release", endCondition: "The release is published" },
+    });
+    const options = ["Publish now", "Wait for review"];
+    const target = { kind: "Session", sessionId: "reviewer" };
+    const asked = await mcp.json("recall_work_ask", {
+      itemId,
+      text: "When should we publish the release?",
+      options,
+      target,
+      session_id: "release-session",
+    });
+    expect(asked).toMatchObject({ options, target, sessionId: "release-session", answer: null });
+    const other = await mcp.json("recall_work_ask", { itemId, text: "Should we announce the release?" });
+
+    const answered = await mcp.json("recall_work_answer", {
+      itemId,
+      questionId: asked.questionId,
+      text: options[0],
+      session_id: "reviewer",
+    });
+    expect(answered).toMatchObject({ questionId: asked.questionId, answer: { text: options[0] } });
+    const exact = await mcp.json("recall_work_item", { itemId, questionId: asked.questionId });
+    expect(exact.questions).toEqual([answered]);
+
+    expect(
+      await mcp.json("recall_work_withdraw", { itemId, questionId: other.questionId, session_id: "release-session" }),
+    ).toEqual({ done: true });
+    const detail = await mcp.json("recall_work_item", { itemId });
+    expect(detail.questions).toEqual([answered]);
+  });
+
   it("saves, reads, edits, lists, searches and deletes a memory", async () => {
     const { h, mcp } = await signedIn();
     const saved = await mcp.json("recall_save", {

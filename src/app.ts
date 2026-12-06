@@ -2595,9 +2595,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         return routed("GET", `/v2/inbox?${query}`);
       }
       if (call.name.startsWith("recall_work_")) {
-        const { session_id: sessionId, itemId, projectId, referenceId, ...input } = args.value;
+        const { session_id: sessionId, itemId, projectId, referenceId, questionId, ...input } = args.value;
         const segment = (id: unknown) => encodeURIComponent(String(id));
         const item = `/v2/work/items/${segment(itemId)}`;
+        const questions = `${item}/questions`;
         const project = `/v2/work/projects/${segment(projectId)}`;
         const body = { ...input, sessionId };
         const get = (path: string) => {
@@ -2622,7 +2623,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
           case "recall_work_item_create":
             return routed("POST", "/v2/work/items", body);
           case "recall_work_item":
-            return routed("GET", item);
+            return routed("GET", questionId === undefined ? item : `${item}?question=${segment(questionId)}`);
           case "recall_work_timeline":
             return get(`${item}/timeline`);
           case "recall_work_brief":
@@ -2641,10 +2642,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
             return routed("DELETE", `${item}/references/${segment(referenceId)}`, body, { done: true });
           case "recall_work_decisions":
             return routed("GET", "/v2/work/decisions");
-          case "recall_work_decide": {
-            const { id, ...decision } = input;
-            return routed("PUT", `/v2/inbox/${segment(id)}/decision`, { ...decision, sessionId });
-          }
+          case "recall_work_ask":
+            return routed("POST", questions, body);
+          case "recall_work_answer":
+            return routed("PUT", `${questions}/${segment(questionId)}/answer`, body);
+          case "recall_work_withdraw":
+            return routed("POST", `${questions}/${segment(questionId)}/withdraw`, body, { done: true });
           case "recall_work_columns":
             return routed("GET", "/v2/work/columns");
           case "recall_work_column_create":

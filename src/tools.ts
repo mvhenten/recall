@@ -1,12 +1,15 @@
 import { z } from "zod";
 import {
+  AskInputSchema,
   AssignItemRequestSchema,
   BlockSchema,
   CreateItemRequestSchema,
   CreateProjectRequestSchema,
+  DecideInputSchema,
   DropSchema,
   EpicPatchSchema,
   ItemLevelSchema,
+  ItemQuestionSchema,
   MeetSchema,
   NoteKindSchema,
   ProjectStateSchema,
@@ -418,6 +421,8 @@ const REVIEW_TOOLS: ToolDefinition[] = [
 
 const workSession = text("Your session ID.");
 const itemId = text("The item's ID.");
+const questionIdSchema = ItemQuestionSchema.shape.questionId.describe("The question's ID.");
+const questionId = z.toJSONSchema(questionIdSchema);
 const projectId = text("The project's ID.");
 const itemKind = z.toJSONSchema(ItemLevelSchema);
 const transitions = [UnblockSchema, BlockSchema, MeetSchema, DropSchema];
@@ -464,8 +469,9 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_item",
-    description: "Read an item with its memberships, references and sessions. Every party can read it.",
-    inputSchema: trackerRead({ itemId }, ["itemId"]),
+    description:
+      "Read an item with its memberships, references, sessions and questions. Pass questionId to read just that question on the item, including its answer. Every party can read it.",
+    inputSchema: trackerRead({ itemId, questionId }, ["itemId"]),
   },
   {
     name: "recall_work_timeline",
@@ -543,6 +549,24 @@ const TRACKER_TOOLS: ToolDefinition[] = [
     name: "recall_work_note",
     description: "Append a note to an item.",
     inputSchema: trackerWrite({ itemId, kind: noteKind, text: text("The note's text.") }, ["itemId", "kind", "text"]),
+  },
+  {
+    name: "recall_work_ask",
+    description:
+      "Ask a question on an item. Include enough context to answer it and put the recommended option first. The target defaults to You. Pass your session_id to receive the answer event for your session.",
+    inputSchema: contractWrite(AskInputSchema.extend({ itemId: z.string().describe("The item's ID.") })),
+  },
+  {
+    name: "recall_work_answer",
+    description: "Answer a question on an item.",
+    inputSchema: contractWrite(
+      DecideInputSchema.extend({ itemId: z.string().describe("The item's ID."), questionId: questionIdSchema }),
+    ),
+  },
+  {
+    name: "recall_work_withdraw",
+    description: "Withdraw an unanswered question on an item.",
+    inputSchema: trackerWrite({ itemId, questionId }, ["itemId", "questionId"]),
   },
   {
     name: "recall_work_reference_add",
@@ -626,18 +650,6 @@ export const TOOLS: ToolDefinition[] = [
     name: "recall_work_decisions",
     description: "Read the decision queue and its past seven days of decisions. Every party can read it.",
     inputSchema: schema({}),
-  },
-  {
-    name: "recall_work_decide",
-    description: "Answer a question to You about an item and record the decision.",
-    inputSchema: schema(
-      {
-        id: inboxCursor("The question id.", 1),
-        text: { ...text("The decision text, at most 4,096 UTF-8 bytes."), minLength: 1, maxLength: 4096 },
-        session_id: workSession,
-      },
-      ["id", "text"],
-    ),
   },
   {
     name: "recall_publish",
