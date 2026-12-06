@@ -152,10 +152,10 @@ import {
   registerClient,
   registrationResponse,
   resourceMetadataUrl,
+  signInForAccessToken,
   startAuthorization,
   TOKEN_PATH,
   tokenResponse,
-  userForAccessToken,
 } from "./oauth";
 import {
   APP_CSP,
@@ -3248,6 +3248,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 };
 
 export const createApp = (deps: Deps): App => {
+  const connectorForToken = async (db: AccountDb, token: string): Promise<Caller | null> => {
+    const signIn = await signInForAccessToken(db, token, deps.now());
+    if (signIn === null) return null;
+    const { userId, clientId, signInId } = signIn;
+    const device = await connectorDevice(db, userId, deps.now());
+    return { ...device, via: { kind: "connector", clientId, signInId } };
+  };
+
   const authenticate = async (request: Request, db: AccountDb): Promise<Caller | Response> => {
     const authorization = request.headers.get("authorization") ?? "";
     const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
@@ -3256,9 +3264,9 @@ export const createApp = (deps: Deps): App => {
     }
     const device = await deviceForToken(db, token, deps.now());
     if (device !== null) return device;
-    const userId = await userForAccessToken(db, token, deps.now());
-    if (userId === null) return error(401, "this token is unknown, expired or revoked; run recall login");
-    return connectorDevice(db, userId, deps.now());
+    return (
+      (await connectorForToken(db, token)) ?? error(401, "this token is unknown, expired or revoked; run recall login")
+    );
   };
 
   const grantError = (code: string, description: string): Response =>
@@ -3721,14 +3729,14 @@ export const createApp = (deps: Deps): App => {
         { "www-authenticate": `Bearer resource_metadata="${metadata}"`, ...corsHeaders(request) },
       );
     }
-    const userId = await userForAccessToken(env.DB, authorization.slice(7), deps.now());
-    if (userId === null) {
+    const caller = await connectorForToken(env.DB, authorization.slice(7));
+    if (caller === null) {
       return mcpRefusal(401, "this access token is unknown, expired or revoked; connect the connector again", {
         "www-authenticate": `Bearer error="invalid_token", resource_metadata="${metadata}"`,
         ...corsHeaders(request),
       });
     }
-    return connectorDevice(env.DB, userId, deps.now());
+    return caller;
   };
 
   const oauthError = (error: string, description: string, status = 400): Response =>
@@ -4049,7 +4057,13 @@ export const createApp = (deps: Deps): App => {
       const text = `the request carries no ${CSRF_HEADER} matching the dashboard's; reload the dashboard`;
       return json({ error: text }, 403, { [CSRF_HEADER]: "stale" });
     }
-    const caller: Caller = { userId, deviceId: DASHBOARD_DEVICE, name: email, host: DASHBOARD_DEVICE };
+    const caller: Caller = {
+      userId,
+      deviceId: DASHBOARD_DEVICE,
+      name: email,
+      host: DASHBOARD_DEVICE,
+      via: { kind: "dashboard" },
+    };
     const routed = new URL(`${path}${url.search}`, url.origin);
     const [, collection, rawName, ...rest] = path.split("/").filter((part) => part !== "");
     return dispatchV2(new Request(routed, request), routed, env, caller, collection, rawName, rest);
@@ -4103,7 +4117,7 @@ export const createApp = (deps: Deps): App => {
     if (request.headers.get("origin") !== url.origin || cookie === null || !sameSecret(cookie, token)) {
       return error(403, "the publish did not come from an edit page of this host; reload the page and try again");
     }
-    const caller: Caller = { userId, deviceId: "", name: "browser", host: url.hostname };
+    const caller: Caller = { userId, deviceId: "", name: "browser", host: url.hostname, via: { kind: "dashboard" } };
     return account.artifacts(request, url, env.DB, artifactStoreFor(env), caller, rawName, rest);
   };
 

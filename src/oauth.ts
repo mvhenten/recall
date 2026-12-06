@@ -113,6 +113,8 @@ export interface AuthorizationRequest {
 
 export type Issued = { accessToken: string; refreshToken: string; expiresIn: number };
 
+type SignIn = { clientId: string; userId: string; signInId: string };
+
 export type TokenOutcome = { ok: true; issued: Issued } | { ok: false; error: string; description: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -400,6 +402,7 @@ export const grantCode = async (
       codeSha256: await sha256Hex(code),
       clientId: request.clientId,
       userId,
+      signInId: randomToken(),
       redirectUri: request.redirectUri,
       codeChallenge: request.codeChallenge,
       createdAt: now,
@@ -415,7 +418,7 @@ const pkceMatches = async (verifier: string, challenge: string): Promise<boolean
   return sameSecret(base64Url(digest), challenge);
 };
 
-const issue = async (db: AccountDb, clientId: string, userId: string, now: number): Promise<Issued> => {
+const issue = async (db: AccountDb, { clientId, userId, signInId }: SignIn, now: number): Promise<Issued> => {
   const accessToken = randomToken();
   const refreshToken = randomToken();
   await db.batch([
@@ -424,6 +427,7 @@ const issue = async (db: AccountDb, clientId: string, userId: string, now: numbe
       tokenSha256: await sha256Hex(accessToken),
       clientId,
       userId,
+      signInId,
       kind: "access",
       createdAt: now,
       expiresAt: now + ACCESS_TTL_MS,
@@ -432,6 +436,7 @@ const issue = async (db: AccountDb, clientId: string, userId: string, now: numbe
       tokenSha256: await sha256Hex(refreshToken),
       clientId,
       userId,
+      signInId,
       kind: "refresh",
       createdAt: now,
       expiresAt: now + REFRESH_TTL_MS,
@@ -472,6 +477,7 @@ export const redeemCode = async (
     .returning({
       clientId: oauthCodes.clientId,
       userId: oauthCodes.userId,
+      signInId: oauthCodes.signInId,
       redirectUri: oauthCodes.redirectUri,
       codeChallenge: oauthCodes.codeChallenge,
       expiresAt: oauthCodes.expiresAt,
@@ -491,7 +497,7 @@ export const redeemCode = async (
   if (!(await pkceMatches(redemption.codeVerifier, spent.codeChallenge))) {
     return refuseGrant("invalid_grant", "code_verifier does not match the code_challenge");
   }
-  return { ok: true, issued: await issue(db, spent.clientId, spent.userId, now) };
+  return { ok: true, issued: await issue(db, spent, now) };
 };
 
 // A refresh is a rotation: the token presented is deleted as it is read and a new pair takes its
@@ -511,12 +517,17 @@ export const refreshGrant = async (
   const spent = await db
     .delete(oauthTokens)
     .where(and(eq(oauthTokens.tokenSha256, await sha256Hex(refreshToken)), eq(oauthTokens.kind, "refresh")))
-    .returning({ clientId: oauthTokens.clientId, userId: oauthTokens.userId, expiresAt: oauthTokens.expiresAt })
+    .returning({
+      clientId: oauthTokens.clientId,
+      userId: oauthTokens.userId,
+      signInId: oauthTokens.signInId,
+      expiresAt: oauthTokens.expiresAt,
+    })
     .get();
   if (spent === undefined) return refuseGrant("invalid_grant", "the refresh token is unknown or already used");
   if (spent.expiresAt <= now) return refuseGrant("invalid_grant", "the refresh token expired");
   if (spent.clientId !== clientId) return refuseGrant("invalid_grant", "the refresh token belongs to another client");
-  return { ok: true, issued: await issue(db, spent.clientId, spent.userId, now) };
+  return { ok: true, issued: await issue(db, spent, now) };
 };
 
 export const tokenResponse = (issued: Issued): unknown => ({
@@ -527,12 +538,17 @@ export const tokenResponse = (issued: Issued): unknown => ({
   scope: SCOPE,
 });
 
-export const userForAccessToken = async (db: AccountDb, token: string, now: number): Promise<string | null> => {
+export const signInForAccessToken = async (db: AccountDb, token: string, now: number): Promise<SignIn | null> => {
   const row = await db
-    .select({ userId: oauthTokens.userId, expiresAt: oauthTokens.expiresAt })
+    .select({
+      userId: oauthTokens.userId,
+      clientId: oauthTokens.clientId,
+      signInId: oauthTokens.signInId,
+      expiresAt: oauthTokens.expiresAt,
+    })
     .from(oauthTokens)
     .where(and(eq(oauthTokens.tokenSha256, await sha256Hex(token)), eq(oauthTokens.kind, "access")))
     .get();
   if (row === undefined || row.expiresAt <= now) return null;
-  return row.userId;
+  return row;
 };

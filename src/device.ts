@@ -42,11 +42,17 @@ export interface Device {
   lastUsedAt: number;
 }
 
+export type Via =
+  | { kind: "dashboard" }
+  | { kind: "device" }
+  | { kind: "connector"; clientId: string; signInId: string };
+
 export interface Caller {
   userId: string;
   deviceId: string;
   name: string;
   host: string;
+  via: Via;
 }
 
 export type PollOutcome =
@@ -284,7 +290,7 @@ export const deviceForToken = async (db: AccountDb, token: string, now: number):
   if (now - row.lastUsedAt >= LAST_USED_RESOLUTION_MS) {
     await db.update(devices).set({ lastUsedAt: now }).where(eq(devices.deviceId, row.deviceId)).run();
   }
-  return { userId: row.userId, deviceId: row.deviceId, name: row.name, host: row.host };
+  return { userId: row.userId, deviceId: row.deviceId, name: row.name, host: row.host, via: { kind: "device" } };
 };
 
 export const listDevices = async (db: AccountDb, userId: string): Promise<Device[]> =>
@@ -324,7 +330,7 @@ export const revokeDevice = async (db: AccountDb, userId: string, deviceId: stri
 // `deviceForToken` reads `/v2` device tokens out of this table, so the row the connector acts as
 // must be unreachable by that lookup. What opens the connector is a bearer token of its own, which
 // lives in `oauth_tokens` and is read there.
-export const connectorDevice = async (db: AccountDb, userId: string, now: number): Promise<Caller> => {
+export const connectorDevice = async (db: AccountDb, userId: string, now: number): Promise<Omit<Caller, "via">> => {
   const row = await db
     .insert(devices)
     .values({
