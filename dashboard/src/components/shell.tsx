@@ -14,6 +14,7 @@ import {
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
+import { inboxList } from "../inbox-queries";
 import { cn } from "../lib";
 import { PAGES, PM_TABS } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
@@ -215,16 +216,7 @@ export const Shell = () => {
   });
   const lapsed = useSignedOut();
   const { disconnected, reconnect } = useWorkEvents(!lapsed);
-  const inbox = useQuery({
-    queryKey: ["pm", "inbox", "to-me"],
-    queryFn: ({ signal }) =>
-      settled(
-        api.GET("/dashboard/api/v2/inbox/threads", {
-          params: { query: { box: "to-me", limit: PM_COUNT_LIMIT } },
-          signal,
-        }),
-      ),
-  });
+  const inbox = useQuery(inboxList("to-me"));
   const decisions = useQuery({
     queryKey: ["pm", "decisions"],
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/decisions", { signal })),

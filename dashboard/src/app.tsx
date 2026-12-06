@@ -5,6 +5,7 @@ import { Shell } from "./components/shell";
 import { ArtifactsPage } from "./pages/artifacts";
 import { BoardPage } from "./pages/board";
 import { HistoryPage } from "./pages/history";
+import { InboxPage } from "./pages/inbox";
 import { InsightsPage } from "./pages/insights";
 import { LabelsPage } from "./pages/labels";
 import { MemoryPage } from "./pages/memory";
@@ -97,7 +98,7 @@ const workItemRoute = createRoute({
 const inboxRoute = createRoute({
   getParentRoute: () => root,
   path: "/inbox",
-  component: () => <PageHeader title="Inbox" />,
+  component: InboxPage,
   validateSearch: searchOf,
 });
 const decisionsRoute = createRoute({
