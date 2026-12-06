@@ -93,7 +93,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import { type InboxMessage, type InboxResult, parseInboxThread } from "./inbox";
+import { type InboxChange, type InboxMessage, type InboxResult, parseInboxThread, parseThreadList } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -272,6 +272,7 @@ import {
   labelTargets,
   listBoard,
   listDeliveries,
+  listInboxThreads,
   listInvites,
   listMemories,
   listPeeks,
@@ -283,6 +284,7 @@ import {
   liveTally,
   MAX_INVITES,
   markInboxRead,
+  markThreadRead,
   memoryCounts,
   memoryCursorDirection,
   nameSession,
@@ -615,8 +617,8 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/work\/events$/,
   /^(GET|POST) \/v2\/work\/columns$/,
   /^PUT \/v2\/work\/(columns\/(order|[^/]+\/(name|hidden))|items\/[^/]+\/column)$/,
-  /^GET \/v2\/inbox\/\d+$/,
-  /^POST \/v2\/inbox(\/\d+\/withdraw)?$/,
+  /^GET \/v2\/inbox\/(\d+|threads)$/,
+  /^POST \/v2\/inbox(\/\d+\/(withdraw|read))?$/,
   /^GET \/v2\/work\/projects$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
@@ -903,6 +905,10 @@ const attemptDelivery = async (
     attemptedAt: now,
   });
 
+const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxChange | undefined): Promise<void> => {
+  if (change) await mailboxFor(env, userId).publishWorkChanged(change);
+};
+
 // Every reply to a question with a wake address sends one signed delivery per registered webhook.
 // The reply commits first, so a failed delivery stays in the delivery log without failing the post.
 const postToInbox = async (
@@ -916,7 +922,7 @@ const postToInbox = async (
   const posted = await postInbox(db, caller, input, now);
   if (!posted.ok) return posted;
   const { message, question, change } = posted.value;
-  if (change) await mailboxFor(env, userId).publishWorkChanged(change);
+  await publishInboxChange(env, userId, change);
   if (question && question.sessionId !== null) {
     const payload: AnswerPosted = {
       type: "answer.posted",
@@ -1056,19 +1062,37 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     rest: readonly string[],
   ): Promise<Response> => {
     const now = deps.now();
-    if (rest.length === 1 && rest[0] === "withdraw" && segment !== undefined && /^\d+$/.test(segment)) {
+    const [action] = rest;
+    if (
+      rest.length === 1 &&
+      (action === "withdraw" || action === "read") &&
+      segment !== undefined &&
+      /^\d+$/.test(segment)
+    ) {
       if (request.method !== "POST") return error(405, "method not allowed");
       const id = parseInboxThread({ id: Number(segment) });
       if (!id.ok) return inboxResponse(id);
+      if (action === "read") {
+        const marked = markThreadRead(env.DB, caller, id.value, now);
+        if (!marked.ok) return inboxResponse(marked);
+        await publishInboxChange(env, caller.userId, marked.value.change);
+        return new Response(null, { status: 204 });
+      }
       const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
       if (!context.success) return error(400, context.error.message);
       const withdrawn = withdrawInboxQuestion(env.DB, caller, id.value, context.data.sessionId, now);
       if (!withdrawn.ok) return inboxResponse(withdrawn);
       const { message, change } = withdrawn.value;
-      if (change) await mailboxFor(env, caller.userId).publishWorkChanged(change);
+      await publishInboxChange(env, caller.userId, change);
       return json(await inboxMessageOf(env.ACCOUNT, message));
     }
     if (rest.length) return error(404, "not found");
+    if (segment === "threads") {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      const query = parseThreadList(url.searchParams);
+      if (!query.ok) return inboxResponse(query);
+      return inboxResponse(await listInboxThreads(env.DB, env.ACCOUNT, caller, query.value, now));
+    }
     if (segment === "read") {
       return request.method === "POST"
         ? inboxResponse(await markInboxRead(env.DB, caller.userId, await readJson(request), now))
