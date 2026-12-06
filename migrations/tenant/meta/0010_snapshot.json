@@ -880,6 +880,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "options": {
+          "name": "options",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         }
       },
       "indexes": {},
@@ -888,6 +896,56 @@
         "inbox_messages_user_id_id_pk": {
           "columns": ["user_id", "id"],
           "name": "inbox_messages_user_id_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "inbox_thread_archives": {
+      "name": "inbox_thread_archives",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reader_kind": {
+          "name": "reader_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reader_id": {
+          "name": "reader_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "inbox_thread_archives_user_id_question_id_reader_kind_reader_id_pk": {
+          "columns": ["user_id", "question_id", "reader_kind", "reader_id"],
+          "name": "inbox_thread_archives_user_id_question_id_reader_kind_reader_id_pk"
         }
       },
       "uniqueConstraints": {},

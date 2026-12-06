@@ -1348,6 +1348,7 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
                     kind,
                     session_id,
                     reply_to,
+                    options: None,
                 })?;
                 if cli.json {
                     print_json(&posted)?;

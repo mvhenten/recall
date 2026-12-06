@@ -530,6 +530,7 @@ export const InboxQuestionPostSchema = z.strictObject({
     .string()
     .regex(/^itm_[0-9a-f]{32}$/)
     .optional(),
+  options: z.array(z.string().min(1).max(200)).max(6).optional(),
 });
 
 export const InboxUnreadSchema = z.strictObject({
@@ -581,6 +582,8 @@ export const InboxMessageSchema = z.strictObject({
     ])
     .optional(),
   about: z.union([z.string().regex(/^itm_[0-9a-f]{32}$/), z.null()]).optional(),
+  options: z.array(z.string().min(1).max(200)).max(6).optional(),
+  archived: z.boolean().optional(),
 });
 
 export const InboxPostedSchema = z.strictObject({
@@ -600,6 +603,17 @@ export const InboxPageSchema = z.strictObject({
 export const InboxThreadPageSchema = z.strictObject({
   threads: z.array(InboxMessageSchema).max(100),
   nextCursor: z.string().max(2048),
+});
+
+export const ThreadDeleteSchema = z.strictObject({
+  ids: z.array(z.number().min(1).max(9007199254740991)).min(1).max(100),
+  session_id: z.string().min(1).max(64).optional(),
+});
+
+export const ThreadArchiveSchema = z.strictObject({
+  ids: z.array(z.number().min(1).max(9007199254740991)).min(1).max(100),
+  session_id: z.string().min(1).max(64).optional(),
+  archived: z.boolean(),
 });
 
 export const InboxReadResultSchema = z.strictObject({

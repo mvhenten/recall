@@ -160,6 +160,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/dashboard/api/v2/inbox/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["dashboardArchiveThreads"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/dashboard/api/v2/inbox/delete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["dashboardDeleteThreads"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/dashboard/api/v2/inbox/threads": {
     parameters: {
       query?: never;
@@ -1154,6 +1186,38 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["postInbox"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/inbox/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["archiveThreads"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/inbox/delete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["deleteThreads"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2723,6 +2787,10 @@ export interface components {
       target?: components["schemas"]["QuestionTarget"];
       /** @description On a question, its subject item, or null. */
       about?: components["schemas"]["ItemId"] | null;
+      /** @description On a question, the offered answer texts. */
+      options?: components["schemas"]["InboxOption"][];
+      /** @description On a question, whether the calling reader archived its thread. */
+      archived?: boolean;
     };
     InboxMessagePost: {
       sender: components["schemas"]["InboxSender"];
@@ -2732,6 +2800,7 @@ export interface components {
       /** @enum {string} */
       kind?: "message";
     };
+    InboxOption: string;
     InboxPage: {
       messages: components["schemas"]["InboxMessage"][];
       nextCursor: components["schemas"]["InboxCursor"];
@@ -2761,6 +2830,7 @@ export interface components {
       session_id?: components["schemas"]["InboxSessionId"];
       target?: components["schemas"]["QuestionTarget"];
       about?: components["schemas"]["ItemId"];
+      options?: components["schemas"]["InboxOption"][];
     };
     InboxReadOne: {
       id: components["schemas"]["InboxId"];
@@ -3894,7 +3964,18 @@ export interface components {
       parentItemId?: components["schemas"]["ItemId"];
       sessionId?: string;
     };
+    ThreadArchive: {
+      /** @description Distinct question ids. */
+      ids: components["schemas"]["InboxId"][];
+      session_id?: components["schemas"]["InboxSessionId"];
+      archived: boolean;
+    };
     ThreadCursor: string;
+    ThreadDelete: {
+      /** @description Distinct question ids. */
+      ids: components["schemas"]["InboxId"][];
+      session_id?: components["schemas"]["InboxSessionId"];
+    };
     TimelineCursor: string;
     TimelineEntry:
       | components["schemas"]["NoteEntry"]
@@ -5281,13 +5362,168 @@ export interface operations {
       };
     };
   };
+  dashboardArchiveThreads: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ThreadArchive"];
+      };
+    };
+    responses: {
+      /** @description There is no content to send for this request, but the headers may be useful. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dashboardDeleteThreads: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ThreadDelete"];
+      };
+    };
+    responses: {
+      /** @description There is no content to send for this request, but the headers may be useful. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   dashboardListThreads: {
     parameters: {
       query: {
-        box: "to-me" | "from-me" | "answered";
+        box: "to-me" | "from-me" | "answered" | "archived";
         about?: components["schemas"]["ItemId"];
         targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat";
         targetId?: string;
+        q?: string;
+        unread?: boolean;
+        session_id?: components["schemas"]["InboxSessionId"];
         cursor?: components["schemas"]["ThreadCursor"];
         limit?: number;
       };
@@ -10671,13 +10907,168 @@ export interface operations {
       };
     };
   };
+  archiveThreads: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ThreadArchive"];
+      };
+    };
+    responses: {
+      /** @description There is no content to send for this request, but the headers may be useful. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  deleteThreads: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ThreadDelete"];
+      };
+    };
+    responses: {
+      /** @description There is no content to send for this request, but the headers may be useful. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   listThreads: {
     parameters: {
       query: {
-        box: "to-me" | "from-me" | "answered";
+        box: "to-me" | "from-me" | "answered" | "archived";
         about?: components["schemas"]["ItemId"];
         targetKind?: "You" | "Session" | "ChatAgent" | "DriverSeat";
         targetId?: string;
+        q?: string;
+        unread?: boolean;
+        session_id?: components["schemas"]["InboxSessionId"];
         cursor?: components["schemas"]["ThreadCursor"];
         limit?: number;
       };

@@ -1,4 +1,5 @@
 import type { Device } from "./device";
+import { inboxTargetNames, threadBoxes } from "./inbox";
 import {
   type DayBounds,
   dayBounds,
@@ -139,6 +140,23 @@ const inboxUnreadProperties = {
   },
   limit: { type: "integer", minimum: 1, maximum: 20, default: 10 },
 };
+const inboxSession = {
+  ...text(
+    "The caller's session for party resolution, at most 64 UTF-8 bytes. On a question it is also the wake address.",
+  ),
+  minLength: 1,
+  maxLength: 64,
+};
+const inboxBatch = {
+  ids: {
+    type: "array",
+    items: inboxCursor("A question id.", 1),
+    minItems: 1,
+    maxItems: 100,
+    uniqueItems: true,
+  },
+  session_id: inboxSession,
+};
 
 const INBOX_TOOLS: ToolDefinition[] = [
   {
@@ -161,16 +179,45 @@ const INBOX_TOOLS: ToolDefinition[] = [
           default: "message",
           description: "A question is one an agent waits on an answer to.",
         },
-        session_id: {
-          ...text(
-            "The asking session's id, which an answer's webhook delivery names. Required on a question and refused on a message; a caller-supplied label like sender, at most 64 UTF-8 bytes.",
-          ),
-          minLength: 1,
-          maxLength: 64,
-        },
+        session_id: inboxSession,
+        options: { type: "array", items: { type: "string", minLength: 1, maxLength: 200 }, maxItems: 6 },
         reply_to: inboxCursor("The retained message this one replies to. A reply to a question is its answer.", 1),
       },
       ["sender", "subject", "body"],
+    ),
+  },
+  {
+    name: "recall_inbox_archive",
+    description:
+      "Dismiss inbox threads by archiving them for yourself and marking them read. Only a thread's sender or target can archive it. An open question waiting on you or the Driver seat you hold cannot be archived. Set archived to false to restore threads.",
+    inputSchema: schema({ ...inboxBatch, archived: flag("Archive the threads when true, restore them when false.") }, [
+      "ids",
+      "archived",
+    ]),
+  },
+  {
+    name: "recall_inbox_delete",
+    description:
+      "Delete closed inbox threads for everyone. You may delete any closed thread, and other parties may delete the closed threads they sent.",
+    inputSchema: schema(inboxBatch, ["ids"]),
+  },
+  {
+    name: "recall_inbox_threads",
+    description:
+      "List inbox threads you take part in. Filter by box, subject item, target, unread status or text in the question, replies and subject item's title.",
+    inputSchema: schema(
+      {
+        box: { type: "string", enum: threadBoxes },
+        about: text("Subject item id."),
+        targetKind: { type: "string", enum: Object.values(inboxTargetNames) },
+        targetId: text("Target session or client id."),
+        q: text("Text to find."),
+        unread: flag("Filter by unread status."),
+        session_id: inboxSession,
+        cursor: { type: "string", maxLength: 2048 },
+        limit: { type: "integer", minimum: 1, maximum: 100 },
+      },
+      ["box"],
     ),
   },
   {
