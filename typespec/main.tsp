@@ -2775,9 +2775,331 @@ model ReferenceRollup {
   review?: string;
 }
 
+enum NoteKind {
+  Supervisor,
+  Choice,
+  Decision,
+}
+
+@minLength(1)
+@maxLength(20000)
+scalar NoteText extends string;
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Note {
+  itemId: ItemId;
+  seq: safeint;
+  kind: NoteKind;
+  text: NoteText;
+  author: Party;
+  asDriver: boolean;
+  createdAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model NoteCreate {
+  kind: NoteKind;
+  text: NoteText;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model NoteEntry {
+  entry: "Note";
+  note: Note;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model TransitionEntry {
+  entry: "Transition";
+  seq: safeint;
+  from: ItemState;
+  to: ItemState;
+  actor: Party;
+  at: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model EditEntry {
+  entry: "Edit";
+  seq: safeint;
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+  actor: Party;
+  at: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AssignmentEntry {
+  entry: "Assignment";
+  seq: safeint;
+  from: ItemAssignment | null;
+  to: ItemAssignment;
+  actor: Party;
+  at: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ReferenceEntry {
+  entry: "Reference";
+  seq: safeint;
+  change: "Added" | "Removed";
+  reference: Reference;
+  actor: Party;
+  at: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model BindEntry {
+  entry: "Bind";
+  seq: safeint;
+  sessionId: string;
+  became: "Owner" | "Foreman" | "Bound";
+  at: safeint;
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "entry" })
+union TimelineEntry {
+  Note: NoteEntry,
+  Transition: TransitionEntry,
+  Edit: EditEntry,
+  Assignment: AssignmentEntry,
+  Reference: ReferenceEntry,
+  Bind: BindEntry,
+}
+
+enum TimelineEntryKind {
+  Note,
+  Transition,
+  Edit,
+  Assignment,
+  Reference,
+  Bind,
+}
+
+@maxLength(2048)
+scalar TimelineCursor extends string;
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model TimelinePage {
+  @maxItems(50)
+  entries: TimelineEntry[];
+
+  @doc("Opaque cursor for the next page. Empty on the last page.")
+  nextCursor: TimelineCursor;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Brief {
+  itemId: ItemId;
+
+  @doc("Compiled Markdown, at most 32768 UTF-8 bytes.")
+  text: string;
+
+  omittedChoiceNotes: int32;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemPick {
+  kind: "Item";
+  itemId: ItemId;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ArtifactPick {
+  kind: "Artifact";
+  name: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model UrlPick {
+  kind: "Issue" | "PullRequest" | "Doc" | "File";
+  url: InboxLink;
+}
+
+union ReferencePick {
+  Item: ItemPick,
+  Artifact: ArtifactPick,
+  Url: UrlPick,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ReferenceAdd {
+  type: ReferenceType;
+  target: ReferencePick;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ItemTargetMatch {
+  ...ItemPick;
+  title: ItemTitle;
+}
+
+union ReferenceTargetMatch {
+  Item: ItemTargetMatch,
+  Artifact: ArtifactPick,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ReferenceTargetList {
+  @maxItems(maxListRows)
+  targets: ReferenceTargetMatch[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model SeatGrantHolder {
+  ...ChatAgentParty;
+  signInId: string;
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union SeatHolder {
+  You: YouParty,
+  ChatAgent: SeatGrantHolder,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DriverSeat {
+  holder: SeatHolder;
+  since: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DriverGrant {
+  signInId: string;
+  clientId: string;
+  clientName: string;
+  createdAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DriverGrantList {
+  seat: DriverSeat;
+  grants: DriverGrant[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model SeatGrantTarget {
+  kind: "ChatAgent";
+  signInId: string;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model SeatTransfer {
+  @doc("A ChatAgent target names its grant by signInId. Recall supplies the client ID and name.")
+  to: YouParty | SeatGrantTarget;
+
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model QuestionEntry {
+  kind: "Question";
+  questionId: InboxId;
+  enteredAt: safeint;
+  asker: Party;
+  about: ItemRef;
+
+  @maxItems(100)
+  links: ReferenceView[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AssignOwnerEntry {
+  kind: "AssignOwner";
+  enteredAt: safeint;
+  item: ItemRef;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model AssignForemanEntry {
+  kind: "AssignForeman";
+  enteredAt: safeint;
+  item: ItemRef;
+}
+
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union QueueEntry {
+  Question: QuestionEntry,
+  AssignOwner: AssignOwnerEntry,
+  AssignForeman: AssignForemanEntry,
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model Decision {
+  questionId: InboxId;
+  answerId: InboxId;
+  noteSeq: safeint;
+  text: NoteText;
+  decidedBy: Party;
+  decidedAt: safeint;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DecisionQueue {
+  seat: DriverSeat;
+
+  @doc("Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued.")
+  @maxItems(maxListRows)
+  entries: QueueEntry[];
+
+  @doc("Decisions from the last seven days, newest first. Only the newest 100 are returned.")
+  @maxItems(maxListRows)
+  history: Decision[];
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model DecideInput {
+  text: InboxBody;
+  ...WorkWriteContext;
+}
+
+@doc("The WebSocket subprotocol recall-csrf.<token>, matching the dashboard's CSRF cookie.")
+model DashboardSocketToken is ApiKeyAuth<ApiKeyLocation.header, "Sec-WebSocket-Protocol">;
+
+@doc("A text frame sent to the dashboard WebSocket after a work change commits.")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model WorkChanged {
+  event: "WorkChanged";
+  seq: safeint;
+  items: ItemId[];
+  threads: InboxId[];
+}
+
 interface WorkOperations<Mount = void> {
   @get
-  @route("/projects")
+  @route("/work/projects")
   op listProjects(
     @query state?: ProjectState = ProjectState.Open,
     @query level?: ItemLevel,
@@ -2785,7 +3107,7 @@ interface WorkOperations<Mount = void> {
 
   @doc("Create a project with a date range. An end before the start is refused.")
   @post
-  @route("/projects")
+  @route("/work/projects")
   op createProject(@body input: CreateProjectRequest): {
     @statusCode statusCode: 201;
     @body project: Project;
@@ -2793,17 +3115,17 @@ interface WorkOperations<Mount = void> {
 
   @doc("Archive a project. An already archived project is returned unchanged.")
   @post
-  @route("/projects/{projectId}/archive")
+  @route("/work/projects/{projectId}/archive")
   op archiveProject(@path projectId: ProjectId, @body context?: WorkWriteContext): Project | Refusal;
 
   @doc("Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.")
   @post
-  @route("/projects/{projectId}/items")
+  @route("/work/projects/{projectId}/items")
   op addProjectItems(@path projectId: ProjectId, @body input: AddProjectItemsRequest): ProjectLane | Refusal;
 
   @doc("Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals.")
   @delete
-  @route("/projects/{projectId}/items/{itemId}")
+  @route("/work/projects/{projectId}/items/{itemId}")
   op removeProjectItem(
     @path projectId: ProjectId,
     @path itemId: ItemId,
@@ -2812,7 +3134,7 @@ interface WorkOperations<Mount = void> {
 
   @doc("List item cards. With kind set, parent matches every descendant of that kind.")
   @get
-  @route("/items")
+  @route("/work/items")
   op listItems(
     @query kind?: ItemLevel,
     @query @maxLength(2000) q?: string,
@@ -2825,12 +3147,12 @@ interface WorkOperations<Mount = void> {
   ): ItemPage | Refusal;
 
   @get
-  @route("/items/{itemId}")
+  @route("/work/items/{itemId}")
   op getItem(@path itemId: ItemId): ItemDetail | Refusal;
 
   @doc("Create an Open item. An empty statement, an invalid parent or a review date outside the future is refused.")
   @post
-  @route("/items")
+  @route("/work/items")
   op createItem(@body input: CreateItemRequest): {
     @statusCode statusCode: 201;
     @body item: Item;
@@ -2838,27 +3160,117 @@ interface WorkOperations<Mount = void> {
 
   @doc("Edit an item. Omitted fields keep their values. A mismatched kind is refused. A stale version or a Done item conflicts.")
   @patch
-  @route("/items/{itemId}")
+  @route("/work/items/{itemId}")
   op patchItem(@path itemId: ItemId, @body patch: ItemPatch): Item | Refusal;
 
   @doc("Change an item's state. An invalid transition conflicts and names the current state. A Done item cannot transition (S7).")
   @post
-  @route("/items/{itemId}/transitions")
+  @route("/work/items/{itemId}/transitions")
   op transitionItem(@path itemId: ItemId, @body transition: ItemTransition): Item | Refusal;
 
   @doc("Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7).")
   @put
-  @route("/items/{itemId}/assignment")
+  @route("/work/items/{itemId}/assignment")
   op assignItem(@path itemId: ItemId, @body input: AssignItemRequest): Item | Refusal;
+
+  @doc("Read up to 50 entries, newest first by sequence. Use kind to filter notes.")
+  @get
+  @route("/work/items/{itemId}/timeline")
+  op listTimeline(
+    @path itemId: ItemId,
+    @query entry?: TimelineEntryKind,
+    @query kind?: NoteKind,
+    @query cursor?: TimelineCursor,
+  ): TimelinePage | Refusal;
+
+  @doc("Append a note of a kind the author is allowed to write (N3).")
+  @post
+  @route("/work/items/{itemId}/notes")
+  op appendNote(@path itemId: ItemId, @body input: NoteCreate): Note | Refusal;
+
+  @doc("Read the compiled brief. A brief that still exceeds 32768 UTF-8 bytes after dropping Choice notes is refused.")
+  @get
+  @route("/work/items/{itemId}/brief")
+  op getBrief(@path itemId: ItemId): Brief | Refusal | {
+    @statusCode statusCode: 413;
+    @body problem: Problem;
+  };
+
+  @doc("Add a typed reference. If it already exists, return the existing reference.")
+  @post
+  @route("/work/items/{itemId}/references")
+  op addReference(@path itemId: ItemId, @body input: ReferenceAdd): Reference | Refusal;
+
+  @delete
+  @route("/work/items/{itemId}/references/{referenceId}")
+  op removeReference(
+    @path itemId: ItemId,
+    @path referenceId: Reference.referenceId,
+    @body context?: WorkWriteContext,
+  ): {
+    @statusCode statusCode: 204;
+  } | Refusal;
+
+  @doc("Search item titles and artifact names for targets accepted by the reference type.")
+  @get
+  @route("/work/reference-targets")
+  op searchReferenceTargets(
+    @query @maxLength(2000) q: string,
+    @query type?: ReferenceType,
+  ): ReferenceTargetList | Refusal;
+
+  @get
+  @route("/work/seat")
+  op getDriverSeat(): DriverSeat | Refusal;
+
+  @doc("Read the seat and the Driver grants. Only the holder and the dashboard may read the grants.")
+  @get
+  @route("/work/seat/grants")
+  op listDriverGrants(): DriverGrantList | Refusal;
+
+  @doc("Transfer the seat to You or to a grant identified by its signInId. An unknown grant is refused.")
+  @post
+  @route("/work/seat/transfer")
+  op transferDriverSeat(@body input: SeatTransfer): DriverSeat | Refusal;
+
+  @get
+  @route("/work/decisions")
+  op getDecisionQueue(): DecisionQueue | Refusal;
+
+  @doc("The Driver answers the question and appends its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.")
+  @put
+  @route("/inbox/{id}/decision")
+  op decide(@path id: InboxId, @body input: DecideInput): Decision | Refusal;
 }
 
 @useAuth(BearerAuth)
-@route("/v2/work")
+@route("/v2")
 interface Work extends WorkOperations {}
 
 @useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/dashboard/api/v2/work")
-interface DashboardWork extends WorkOperations {}
+@route("/dashboard/api/v2")
+interface DashboardWork extends WorkOperations {
+  @doc("Take away a Driver grant. If it holds the seat, the seat returns to You.")
+  @delete
+  @route("/work/seat/grants/{signInId}")
+  op revokeDriverGrant(@path signInId: DriverGrant.signInId): DriverSeat | Refusal;
+
+  @doc("Open the dashboard WebSocket for WorkChanged frames. The Origin must match this origin, and the recall-csrf subprotocol token must match the CSRF cookie.")
+  @useAuth([DashboardSignIn, DashboardSocketToken])
+  @get
+  @route("/work/events")
+  op workEvents(
+    @header("Upgrade") upgrade: "websocket",
+    @header("Origin") origin: string,
+  ): {
+    @statusCode statusCode: 101;
+
+    @header("Sec-WebSocket-Protocol") protocol: string;
+  } | Refusal | {
+    @statusCode statusCode: 426;
+    @body problem: Problem;
+  };
+}
 
 @@TypeSpec.OpenAPI.operationId(Work.listProjects, "listProjects");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.listProjects, "dashboardListProjects");
@@ -2882,3 +3294,27 @@ interface DashboardWork extends WorkOperations {}
 @@TypeSpec.OpenAPI.operationId(DashboardWork.transitionItem, "dashboardTransitionItem");
 @@TypeSpec.OpenAPI.operationId(Work.assignItem, "assignItem");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.assignItem, "dashboardAssignItem");
+@@TypeSpec.OpenAPI.operationId(Work.listTimeline, "listTimeline");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listTimeline, "dashboardListTimeline");
+@@TypeSpec.OpenAPI.operationId(Work.appendNote, "appendNote");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.appendNote, "dashboardAppendNote");
+@@TypeSpec.OpenAPI.operationId(Work.getBrief, "getBrief");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.getBrief, "dashboardGetBrief");
+@@TypeSpec.OpenAPI.operationId(Work.addReference, "addReference");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.addReference, "dashboardAddReference");
+@@TypeSpec.OpenAPI.operationId(Work.removeReference, "removeReference");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.removeReference, "dashboardRemoveReference");
+@@TypeSpec.OpenAPI.operationId(Work.searchReferenceTargets, "searchReferenceTargets");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.searchReferenceTargets, "dashboardSearchReferenceTargets");
+@@TypeSpec.OpenAPI.operationId(Work.getDriverSeat, "getDriverSeat");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.getDriverSeat, "dashboardGetDriverSeat");
+@@TypeSpec.OpenAPI.operationId(Work.listDriverGrants, "listDriverGrants");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.listDriverGrants, "dashboardListDriverGrants");
+@@TypeSpec.OpenAPI.operationId(Work.transferDriverSeat, "transferDriverSeat");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.transferDriverSeat, "dashboardTransferDriverSeat");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.revokeDriverGrant, "dashboardRevokeDriverGrant");
+@@TypeSpec.OpenAPI.operationId(Work.getDecisionQueue, "getDecisionQueue");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.getDecisionQueue, "dashboardGetDecisionQueue");
+@@TypeSpec.OpenAPI.operationId(Work.decide, "decide");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.decide, "dashboardDecide");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.workEvents, "dashboardWorkEvents");
