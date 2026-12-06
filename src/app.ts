@@ -3250,10 +3250,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 export const createApp = (deps: Deps): App => {
   const connectorForToken = async (db: AccountDb, token: string): Promise<Caller | null> => {
     const signIn = await signInForAccessToken(db, token, deps.now());
-    if (signIn === null) return null;
-    const { userId, clientId, signInId } = signIn;
-    const device = await connectorDevice(db, userId, deps.now());
-    return { ...device, via: { kind: "connector", clientId, signInId } };
+    return signIn === null ? null : connectorDevice(db, signIn, deps.now());
   };
 
   const authenticate = async (request: Request, db: AccountDb): Promise<Caller | Response> => {

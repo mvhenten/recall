@@ -113,7 +113,7 @@ export interface AuthorizationRequest {
 
 export type Issued = { accessToken: string; refreshToken: string; expiresIn: number };
 
-type SignIn = { clientId: string; userId: string; signInId: string };
+export type SignIn = { clientId: string; userId: string; signInId: string };
 
 export type TokenOutcome = { ok: true; issued: Issued } | { ok: false; error: string; description: string };
 
