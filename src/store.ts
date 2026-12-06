@@ -4703,8 +4703,10 @@ export const deleteWebhook = async (db: TenantDb, userId: string, id: string): P
 
 const webhookTargetColumns = { id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret };
 
-const webhookSubscribesTo = (event: WebhookDelivery["event"] | typeof workEvents.type) =>
-  sql`EXISTS (SELECT 1 FROM json_each(${webhooksTable.events}) WHERE value = ${event})`;
+const webhookSubscribesTo = (
+  event: WebhookDelivery["event"] | typeof workEvents.type,
+  subscriptions: string | typeof webhooksTable.events = webhooksTable.events,
+) => sql`EXISTS (SELECT 1 FROM json_each(${subscriptions}) WHERE value = ${event})`;
 
 export const webhookTargets = (
   db: TenantDb | TenantTx,
@@ -4716,6 +4718,41 @@ export const webhookTargets = (
     .from(webhooksTable)
     .where(and(eq(webhooksTable.userId, userId), webhookSubscribesTo(event)))
     .all();
+
+export const listWebhookEvents = (
+  db: TenantDb,
+  userId: string,
+  webhookId: string,
+  after: number,
+): components["schemas"]["WorkEvent"][] | null => {
+  const webhook = db
+    .select({ events: webhooksTable.events })
+    .from(webhooksTable)
+    .where(and(eq(webhooksTable.userId, userId), eq(webhooksTable.id, webhookId)))
+    .get();
+  if (webhook === undefined) return null;
+  return db
+    .select({
+      seq: workEvents.seq,
+      type: workEvents.type,
+      actor: { kind: workEvents.actorKind, id: workEvents.actorId },
+      items: workEvents.items,
+      threads: workEvents.threads,
+      projectId: workEvents.projectId,
+      sessions: workEvents.sessions,
+    })
+    .from(workEvents)
+    .where(
+      and(
+        eq(workEvents.userId, userId),
+        gt(workEvents.seq, after),
+        webhookSubscribesTo(workEvents.type, webhook.events),
+      ),
+    )
+    .orderBy(asc(workEvents.seq))
+    .all()
+    .map(({ projectId, ...event }) => ({ ...event, projectId: projectId ?? undefined }));
+};
 
 const deliveryColumns = {
   id: webhookDeliveries.id,

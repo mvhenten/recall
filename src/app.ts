@@ -306,6 +306,7 @@ import {
   listSessionHistory,
   listSessionHistoryIds,
   listSessions,
+  listWebhookEvents,
   listWebhooks,
   liveSessionDevice,
   liveTally,
@@ -1177,10 +1178,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return inboxResponse(await unreadInbox(env.DB, caller.userId, query));
   };
 
-  // Where a client registers to be told of an answer, reads what was sent and sends a failed
-  // delivery again. The secret is handed out at registration and never again.
+  const webhookEventsQuery = z.strictObject({
+    after: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative()),
+  });
+
+  // Registration, event catch-up and delivery history. The secret is handed out at registration.
   const v2Webhooks = async (
     request: Request,
+    url: URL,
     env: TenantEnv,
     caller: Caller,
     id: string | undefined,
@@ -1203,6 +1208,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return (await deleteWebhook(db, userId, id))
         ? new Response(null, { status: 204 })
         : error(404, "no such webhook");
+    }
+    if (word === "events" && deliveryId === undefined) {
+      if (request.method !== "GET") return error(405, "method not allowed");
+      const query = parseQuery(url.searchParams, webhookEventsQuery);
+      if (!query.ok) return inboxResponse(query);
+      const events = listWebhookEvents(db, userId, id, query.value.after);
+      return events === null ? error(404, "no such webhook") : json({ events });
     }
     if (word !== "deliveries" || beyond.length > 0 || (deliveryId !== undefined && verb !== "redeliver")) {
       return error(404, "not found");
@@ -3300,7 +3312,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       liveTally(env.DB, userId, deps.now()),
     ]);
     const host = deps.artifacts;
-    return json({ email, artifacts: host !== null, sharing: host?.sharing ?? false, live: liveView(live) });
+    return json({
+      accountId: userId,
+      email,
+      artifacts: host !== null,
+      sharing: host?.sharing ?? false,
+      live: liveView(live),
+    });
   };
 
   const v2Stats = async (request: Request, db: TenantDb, caller: Caller, rawName: string | undefined) => {
@@ -3747,7 +3765,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return workReferenceTargets(request, url, env, caller);
     if (collection === "work" && rawName === "columns") return workColumns(request, env, caller, rest);
     if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
-    if (collection === "webhooks") return v2Webhooks(request, env, caller, rawName, rest);
+    if (collection === "webhooks") return v2Webhooks(request, url, env, caller, rawName, rest);
     if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
     if (collection === "history") {

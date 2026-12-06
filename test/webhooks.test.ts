@@ -62,6 +62,36 @@ describe("/v2/webhooks", () => {
     expect((await client.request("POST", "/v2/webhooks", { url: HOOK, events: ["answer.posted"] })).status).toBe(201);
   });
 
+  it("reads only the webhook's subscribed events after the cursor, in sequence order", async () => {
+    const h = await harness();
+    const client = await h.user("owner");
+    const first = await posted(client, { ...post, kind: "question" });
+    await posted(client, { ...post, reply_to: first.id });
+    const target = { kind: "Session", sessionId: "session-7" };
+    const second = await posted(client, { ...post, kind: "question", target });
+    const third = await posted(client, { ...post, kind: "question", target });
+    const hook = await register(client, HOOK, ["question.asked"]);
+
+    const path = `/v2/webhooks/${hook.id}/events?after=1`;
+    const response = await client.request("GET", path);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      events: [
+        [3, second.id],
+        [4, third.id],
+      ].map(([seq, id]) => ({
+        seq,
+        type: "question.asked",
+        actor: { kind: "you", id: "" },
+        items: [],
+        threads: [id],
+        sessions: [{ sessionId: "session-7" }],
+      })),
+    });
+    expect((await (await h.user("bob")).request("GET", path)).status).toBe(404);
+    expect(await (await client.request("GET", "/v2/me")).json()).toMatchObject({ accountId: client.userId });
+  });
+
   it("authenticates and rejects malformed registrations", async () => {
     const h = await harness();
     for (const [method, path] of [
