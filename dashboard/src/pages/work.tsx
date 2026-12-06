@@ -213,17 +213,11 @@ export const WorkPage = () => {
       } else if ((event.key === "j" || event.key === "k") && document.activeElement?.closest("#work-item-panel")) {
         // Use the rendered card order, including its filters, collapsed columns and lane links.
         const cards = [...(boardScroll.current?.querySelectorAll<HTMLAnchorElement>("[data-work-item]") ?? [])];
+        if (event.key === "k") cards.reverse();
         const current = cards.findIndex(
           (card) => card.dataset.workItem === itemId && (!projectId || card.dataset.workProject === projectId),
         );
-        const next =
-          current === -1
-            ? event.key === "j"
-              ? cards[0]
-              : cards.at(-1)
-            : (event.key === "j" ? cards.slice(current + 1) : cards.slice(0, current).reverse()).find(
-                (card) => card.dataset.workItem !== itemId,
-              );
+        const next = cards.slice(current + 1).find((card) => card.dataset.workItem !== itemId);
         if (next) {
           event.preventDefault();
           next.click();

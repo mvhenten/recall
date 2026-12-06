@@ -292,7 +292,7 @@ const ItemContent = ({
       : item.owner.kind === "Owned" && item.owner.owner.kind === "Session"
         ? item.owner.owner.sessionId
         : undefined;
-  const sessionName = (id: string) => sessions.find(({ sessionId }) => sessionId === id)?.label ?? "Session";
+  const sessionName = (id: string) => sessions.find(({ sessionId }) => sessionId === id)?.label ?? id;
   const you = item.kind !== "Story" && item.owner.kind === "Owned" && item.owner.owner.kind === "You";
   const ownerLabel = item.kind === "Story" ? "Foreman" : "Owner";
   const column = columns?.find(({ columnId }) => columnId === detail.column);
