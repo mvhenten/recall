@@ -54,7 +54,7 @@ const referenceState = (state: Schemas["TargetState"]): string => {
   }
 };
 
-const QuestionPreview = ({ entry, driver }: { entry: Schemas["QuestionEntry"]; driver: boolean }) => {
+const QuestionPreview = ({ entry }: { entry: Schemas["QuestionEntry"] }) => {
   const thread = useQuery(inboxThread(entry.questionId));
   if (thread.isPending) return <Loading />;
   if (!thread.data) return <Problem error={thread.error} />;
@@ -96,7 +96,7 @@ const QuestionPreview = ({ entry, driver }: { entry: Schemas["QuestionEntry"]; d
           </ul>
         </section>
       )}
-      <ThreadActions message={thread.data.message} participant={driver} driver={driver} />
+      <ThreadActions message={thread.data.message} />
     </>
   );
 };
@@ -212,7 +212,7 @@ const EntryPreview = ({
         )}
       </header>
       {entry.kind === "Question" ? (
-        <QuestionPreview entry={entry} driver={driver && waiting} />
+        <QuestionPreview entry={entry} />
       ) : (
         <Sheet open={assigning} onOpenChange={setAssigning}>
           {driver && waiting && (

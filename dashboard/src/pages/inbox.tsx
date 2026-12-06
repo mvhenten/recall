@@ -34,23 +34,12 @@ type Message = Schemas["InboxMessage"];
 const Thread = ({ id }: { id: number }) => {
   const thread = useQuery(inboxThread(id));
   const participant = thread.data !== undefined && isParticipant(thread.data.message);
-  const {
-    mutate: markRead,
-    isIdle,
-    error: receiptError,
-  } = useMutation({
+  const { mutate: markRead, error: receiptError } = useMutation({
     mutationFn: () => settled(api.POST("/dashboard/api/v2/inbox/{id}/read", { params: { path: { id } } })),
   });
   useEffect(() => {
-    if (!participant || !isIdle) return;
-    let active = true;
-    queueMicrotask(() => {
-      if (active) markRead();
-    });
-    return () => {
-      active = false;
-    };
-  }, [participant, isIdle, markRead]);
+    if (participant) markRead();
+  }, [participant, markRead]);
 
   if (thread.isPending) return <Loading />;
   if (!thread.data) return <Problem error={thread.error} />;
@@ -81,11 +70,7 @@ const Thread = ({ id }: { id: number }) => {
         </Link>
       )}
       {participant ? (
-        <ThreadActions
-          message={message}
-          participant={participant}
-          driver={message.target?.kind === "DriverSeat" && message.readerRole === "Target"}
-        />
+        <ThreadActions message={message} />
       ) : (
         <p className="text-muted-foreground">Only the sender and target can post here.</p>
       )}

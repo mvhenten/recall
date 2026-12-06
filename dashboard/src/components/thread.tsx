@@ -131,23 +131,17 @@ export const ThreadOptions = ({ message }: { message: Message }) => {
   );
 };
 
-export const ThreadActions = ({
-  message,
-  participant,
-  driver = false,
-}: {
-  message: Message;
-  participant: boolean;
-  driver?: boolean;
-}) => {
+export const ThreadActions = ({ message }: { message: Message }) => {
   const signedOut = useSignedOut();
   const open = isOpen(message);
   const sender = message.readerRole === "Sender";
-  const primary =
-    open && message.readerRole === "Target" && (driver ? "decide" : message.target?.kind === "You" ? "answer" : null);
-  const [mode, setMode] = useState<Exclude<Action, "withdraw">>(primary || "reply");
+  const target = message.readerRole === "Target";
+  const driver = target && message.target?.kind === "DriverSeat";
+  const primary = open && target && (driver ? "decide" : message.target?.kind === "You" ? "answer" : null);
+  const [reply, setReply] = useState(false);
+  const mode = primary && !reply ? primary : "reply";
   const write = useThreadWrite(message);
-  const canPost = participant && isParticipant(message) && !message.withdrawnAt;
+  const canPost = isParticipant(message) && !message.withdrawnAt;
   const disabled = write.isPending || signedOut;
   return (
     <div className="grid gap-2">
@@ -157,7 +151,7 @@ export const ThreadActions = ({
       ) : sender && open ? (
         <p className="text-muted-foreground">Waiting on {targetName(message.target)}.</p>
       ) : null}
-      {canPost && (primary || mode !== "reply" || (sender && open)) && (
+      {canPost && (primary || (sender && open)) && (
         <div className="flex flex-wrap items-center gap-1">
           {primary && (
             <>
@@ -173,20 +167,20 @@ export const ThreadActions = ({
                 className="h-11 sm:h-8"
                 aria-pressed={mode === primary}
                 disabled={disabled}
-                onClick={() => setMode(primary)}
+                onClick={() => setReply(false)}
               >
                 {actionLabel[primary]}
               </Button>
             </>
           )}
-          {(primary || mode !== "reply") && (
+          {primary && (
             <Button
               size="sm"
               variant="ghost"
               className="h-11 sm:h-8"
               aria-pressed={mode === "reply"}
               disabled={disabled}
-              onClick={() => setMode("reply")}
+              onClick={() => setReply(true)}
             >
               Reply
             </Button>
@@ -211,7 +205,7 @@ export const ThreadActions = ({
           memory={`recall-thread-${message.id}`}
           limit={MAX_INBOX_MESSAGE_BYTES}
           busy={write.isPending}
-          disabled={!canPost || (mode !== "reply" && mode !== primary)}
+          disabled={!canPost}
           send={(body) => write.mutateAsync({ action: mode, body })}
           submitLabel={mode === "reply" ? "Send reply" : actionLabel[mode]}
         />
