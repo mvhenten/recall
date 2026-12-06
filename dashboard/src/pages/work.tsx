@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useSearch } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PlusIcon } from "lucide-react";
-import { type CSSProperties, type DragEvent, type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, type DragEvent, useEffect, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem, Toggles } from "../components/parts";
@@ -68,19 +68,6 @@ const columnStyles = (columns: WorkColumn[]) => {
     }),
   );
 };
-
-const HiddenCardsSheet = ({ title, close, children }: { title: string; close: () => void; children: ReactNode }) => (
-  <Sheet
-    open
-    onOpenChange={(open) => {
-      if (!open) close();
-    }}
-  >
-    <SheetContent title={`Hidden cards · ${title}`} description="Cards placed in hidden columns.">
-      <div className="grid gap-3">{children}</div>
-    </SheetContent>
-  </Sheet>
-);
 
 const matchesFilter = (card: WorkCardData, filter: string) => {
   if (filter === "stalled") return card.stall.reason !== "None";
@@ -450,24 +437,28 @@ export const WorkPage = () => {
         <ArchiveProjectSheet project={sheet.archive} close={closeSheet} />
       )}
       {hiddenLane && (
-        <HiddenCardsSheet title={hiddenLane.title} close={closeSheet}>
-          {hiddenCards.length === 0 ? (
-            <p className="text-muted-foreground">No hidden cards at this level.</p>
-          ) : (
-            hidden.map((column) => {
-              const cards = hiddenCards.filter((card) => card.column === column.columnId);
-              if (cards.length === 0) return null;
-              return (
-                <div key={column.columnId} className="work-tray" style={styles.get(column.columnId)}>
-                  <p className="mb-2">
-                    <span className="work-pill">{column.name}</span>
-                  </p>
-                  {cards.map((card) => renderCard(card, hiddenLane, closeSheet))}
-                </div>
-              );
-            })
-          )}
-        </HiddenCardsSheet>
+        <Sheet open onOpenChange={closeSheet}>
+          <SheetContent title={`Hidden cards · ${hiddenLane.title}`} description="Cards placed in hidden columns.">
+            <div className="grid gap-3">
+              {hiddenCards.length === 0 ? (
+                <p className="text-muted-foreground">No hidden cards at this level.</p>
+              ) : (
+                hidden.map((column) => {
+                  const cards = hiddenCards.filter((card) => card.column === column.columnId);
+                  if (cards.length === 0) return null;
+                  return (
+                    <div key={column.columnId} className="work-tray" style={styles.get(column.columnId)}>
+                      <p className="mb-2">
+                        <span className="work-pill">{column.name}</span>
+                      </p>
+                      {cards.map((card) => renderCard(card, hiddenLane, closeSheet))}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
       )}
       <Outlet />
     </>
