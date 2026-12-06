@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useLocation } from "@tanstack/react-router";
+import { Link, Outlet, useLocation, useMatches } from "@tanstack/react-router";
 import {
   CheckIcon,
   KeyboardIcon,
@@ -15,8 +15,9 @@ import { createContext, type ReactNode, useContext, useEffect, useRef, useState 
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
 import { cn } from "../lib";
-import { PAGES } from "../pages-list";
+import { PAGES, PM_TABS } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
+import { useWorkEvents } from "../use-work-events";
 import { CommandMenu } from "./command-menu";
 import { Logo } from "./logo";
 import { Problem } from "./parts";
@@ -29,6 +30,7 @@ import { Toaster } from "./ui/sonner";
 import { Tooltip, TooltipProvider } from "./ui/tooltip";
 
 const COLLAPSED_KEY = "recall-sidebar-collapsed";
+const PM_COUNT_LIMIT = 100;
 
 const mod = (event: KeyboardEvent): boolean => event.metaKey || event.ctrlKey;
 
@@ -96,11 +98,31 @@ const Now = ({ live }: { live: Schemas["LiveTally"] }) => (
   </div>
 );
 
-const Nav = ({ collapsed, onGo }: { collapsed: boolean; onGo?: () => void }) => {
+type NavCounts = Partial<Record<(typeof PAGES)[number]["to"], string | number>>;
+
+const Nav = ({
+  collapsed = false,
+  bottom = false,
+  counts,
+  onGo,
+}: {
+  collapsed?: boolean;
+  bottom?: boolean;
+  counts: NavCounts;
+  onGo?: () => void;
+}) => {
   const me = useMe();
+  const pages = bottom ? PM_TABS : PAGES.filter((page) => page.to !== "/artifacts" || me?.artifacts !== false);
   return (
-    <nav aria-label="Dashboard" className="grid gap-1">
-      {PAGES.filter((page) => page.to !== "/artifacts" || me?.artifacts !== false).map((page) => (
+    <nav
+      aria-label={bottom ? "Project management" : "Dashboard"}
+      className={cn(
+        "grid gap-1",
+        bottom &&
+          "fixed inset-x-0 bottom-0 z-30 grid-cols-3 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:hidden",
+      )}
+    >
+      {pages.map((page) => (
         <Tooltip key={page.to} label={page.label} disabled={!collapsed}>
           <Link
             to={page.to}
@@ -109,10 +131,14 @@ const Nav = ({ collapsed, onGo }: { collapsed: boolean; onGo?: () => void }) => 
             className={cn(
               "flex h-10 items-center gap-3 rounded-full px-3 text-sm text-muted-foreground hover:bg-card/70 hover:text-foreground data-[status=active]:bg-card data-[status=active]:text-foreground data-[status=active]:shadow-xs",
               collapsed && "justify-center px-0",
+              bottom && "h-14 justify-center gap-1 rounded-none px-1 data-[status=active]:font-pm-label",
             )}
           >
-            <page.icon className="size-[18px] shrink-0" aria-hidden="true" />
+            {!bottom && <page.icon className="size-[18px] shrink-0" aria-hidden="true" />}
             {!collapsed && page.label}
+            {!collapsed && !!counts[page.to] && (
+              <span className="tint rounded-full px-1.5 text-xs [--c:var(--pm-state-open)]">{counts[page.to]}</span>
+            )}
           </Link>
         </Tooltip>
       ))}
@@ -188,9 +214,42 @@ export const Shell = () => {
     queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/me", { signal })),
   });
   const lapsed = useSignedOut();
+  const { disconnected, reconnect } = useWorkEvents(!lapsed);
+  const inbox = useQuery({
+    queryKey: ["pm", "inbox", "to-me"],
+    queryFn: ({ signal }) =>
+      settled(
+        api.GET("/dashboard/api/v2/inbox/threads", {
+          params: { query: { box: "to-me", limit: PM_COUNT_LIMIT } },
+          signal,
+        }),
+      ),
+  });
+  const decisions = useQuery({
+    queryKey: ["pm", "decisions"],
+    queryFn: ({ signal }) => settled(api.GET("/dashboard/api/v2/work/decisions", { signal })),
+  });
+  const decisionsCount = decisions.data?.entries.length;
+  const counts = {
+    "/inbox": inbox.data?.nextCursor ? `${inbox.data.threads.length}+` : inbox.data?.threads.length,
+    "/decisions": decisionsCount === PM_COUNT_LIMIT ? `${decisionsCount}+` : decisionsCount,
+  };
+  const holder = decisions.data?.seat.holder;
+  const driverLabel = `Driver ${holder?.kind === "ChatAgent" ? holder.clientName : holder ? "You" : decisions.isError ? "unavailable" : "…"}`;
+  const driverChip = (
+    <span
+      className="tint min-w-0 max-w-full truncate rounded-pm-sm px-2.5 py-1 text-sm [--c:var(--pm-state-open)]"
+      title={driverLabel}
+    >
+      {driverLabel}
+    </span>
+  );
   // The line on now is read again on every page opened, as every page used to draw it, and never on
   // a timer: one query, read again when the address changes.
   const { pathname } = useLocation();
+  const pmPage = useMatches({
+    select: (matches) => matches.some(({ routeId }) => PM_TABS.some(({ to }) => to === routeId)),
+  });
   const { refetch } = me;
   const shown = useRef(pathname);
   useEffect(() => {
@@ -233,11 +292,11 @@ export const Shell = () => {
         <div className="flex min-h-screen">
           <aside
             className={cn(
-              "sticky top-0 hidden h-screen shrink-0 flex-col gap-6 px-3 py-5 transition-[width] duration-200 md:flex",
+              "sticky top-0 hidden h-screen shrink-0 flex-col gap-6 overflow-y-auto px-3 py-5 transition-[width] duration-200 sm:flex",
               collapsed ? "w-[76px]" : "w-[248px]",
             )}
           >
-            <header className={cn("flex items-center", collapsed && "flex-col gap-2")}>
+            <header className={cn("flex flex-wrap items-center gap-y-2", collapsed && "flex-col")}>
               <Brand collapsed={collapsed} />
               <ThemeMenu />
               <Tooltip label={collapsed ? "Expand · ⌘B" : "Collapse · ⌘B"} side="right">
@@ -251,8 +310,9 @@ export const Shell = () => {
                   {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
                 </Button>
               </Tooltip>
+              <div className="flex min-w-0 basis-full justify-center">{driverChip}</div>
             </header>
-            <Nav collapsed={collapsed} />
+            <Nav collapsed={collapsed} counts={counts} />
             <SidebarFoot
               collapsed={collapsed}
               onSearch={() => setSwitching(true)}
@@ -261,7 +321,7 @@ export const Shell = () => {
             />
           </aside>
           <div className="min-w-0 flex-1">
-            <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md md:hidden">
+            <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md sm:hidden">
               <Button variant="ghost" size="icon" onClick={() => setPhoneNav(true)} aria-label="Open the navigation">
                 <MenuIcon />
               </Button>
@@ -275,17 +335,27 @@ export const Shell = () => {
               >
                 <SearchIcon />
               </Button>
+              {driverChip}
               <ThemeMenu />
             </header>
             {lapsed && <SignedOutBanner />}
-            <main className="mx-auto max-w-[1440px] px-4 pt-5 pb-24 md:px-10 md:pt-9">
+            {disconnected && !lapsed && (
+              <div className="flex flex-wrap items-center justify-end gap-2 px-4 py-2 text-sm">
+                <span role="status">Live updates disconnected</span>
+                <Button size="sm" variant="outline" onClick={reconnect}>
+                  Reconnect
+                </Button>
+              </div>
+            )}
+            <main className={cn("px-4 pt-5 pb-24 md:px-10 md:pt-9", !pmPage && "mx-auto max-w-[1440px]")}>
               {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
             </main>
           </div>
         </div>
+        {pmPage && <Nav bottom counts={counts} />}
         <Sheet open={phoneNav} onOpenChange={setPhoneNav}>
           <SheetContent title={<Brand collapsed={false} />} side="left" className="gap-6">
-            <Nav collapsed={false} onGo={() => setPhoneNav(false)} />
+            <Nav counts={counts} onGo={() => setPhoneNav(false)} />
             <SidebarFoot
               collapsed={false}
               onSearch={() => setSwitching(true)}

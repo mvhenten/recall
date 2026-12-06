@@ -1,15 +1,18 @@
-import { and, eq, getTableColumns, max, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, max, notExists, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { components } from "../typespec/generated/paths";
 import type { TenantDb, TenantTx } from "./db";
 import type { Caller } from "./device";
 import { SESSION_TTL_MS } from "./model";
+import { type Refusal, refusal } from "./refusal";
 import { sessions } from "./schema/tenant";
 import {
   workChangeSeq,
+  workDriverGrants,
   workDriverSeat,
   workEpicReviews,
   workForemen,
+  workHarnessSignIns,
   workItems,
   workOwners,
   workSessionCredentials,
@@ -17,7 +20,6 @@ import {
   workTaskParents,
   workTimeline,
 } from "./schema/work";
-import { type Refusal, refusal } from "./store";
 import { epochOf, isoOf } from "./v2";
 
 type ResolvedParty =
@@ -54,18 +56,19 @@ export const checkDriver = (
   caller: Caller,
   sessionId?: string,
 ): { ok: false; status: 403; error: string } | null => {
-  const seat = tx
-    .select({ signInId: workDriverSeat.signInId })
-    .from(workDriverSeat)
-    .where(eq(workDriverSeat.userId, caller.userId))
-    .get();
+  const seat = readDriverSeat(tx, caller.userId);
   const { via } = caller;
   if (sessionId === undefined) {
     if (via.kind === "dashboard" && seat === undefined) return null;
-    if (via.kind === "connector" && seat?.signInId === via.signInId) return null;
+    if (
+      via.kind === "connector" &&
+      seat?.signInId === via.signInId &&
+      eligibleDriverGrant(tx, caller.userId, via.signInId)
+    )
+      return null;
   }
 
-  const holder = seat === undefined ? "You" : `chat agent sign-in ${seat.signInId}`;
+  const holder = seat?.clientName ?? "You";
   return { ok: false, status: 403, error: `Driver action: the Driver seat is held by ${holder}` };
 };
 
@@ -76,6 +79,79 @@ export const bumpWorkChangeSeq = (tx: TenantTx, userId: string): number =>
     .onConflictDoUpdate({ target: workChangeSeq.userId, set: { seq: sql`${workChangeSeq.seq} + 1` } })
     .returning({ seq: workChangeSeq.seq })
     .get().seq;
+
+const grantKey = (userId: string, signInId: string) =>
+  and(eq(workDriverGrants.userId, userId), eq(workDriverGrants.signInId, signInId));
+
+export const readDriverSeat = (tx: TenantDb | TenantTx, userId: string) =>
+  tx
+    .select({
+      signInId: workDriverSeat.signInId,
+      clientId: workDriverGrants.clientId,
+      clientName: workDriverGrants.clientName,
+      since: workDriverSeat.since,
+    })
+    .from(workDriverSeat)
+    .innerJoin(
+      workDriverGrants,
+      and(eq(workDriverGrants.userId, workDriverSeat.userId), eq(workDriverGrants.signInId, workDriverSeat.signInId)),
+    )
+    .where(eq(workDriverSeat.userId, userId))
+    .get();
+
+export const eligibleDriverGrant = (tx: TenantTx, userId: string, signInId: string) =>
+  tx
+    .select({ clientId: workDriverGrants.clientId })
+    .from(workDriverGrants)
+    .where(
+      and(
+        grantKey(userId, signInId),
+        notExists(
+          tx
+            .select()
+            .from(workSessionCredentials)
+            .where(
+              and(
+                eq(workSessionCredentials.userId, userId),
+                eq(workSessionCredentials.viaKind, "connector"),
+                eq(workSessionCredentials.credentialId, signInId),
+              ),
+            ),
+        ),
+        notExists(
+          tx
+            .select()
+            .from(workHarnessSignIns)
+            .where(and(eq(workHarnessSignIns.userId, userId), eq(workHarnessSignIns.signInId, signInId))),
+        ),
+      ),
+    )
+    .get();
+
+export const removeDriverGrant = (tx: TenantTx, userId: string, signInId: string): number | undefined => {
+  const removed = tx
+    .delete(workDriverGrants)
+    .where(grantKey(userId, signInId))
+    .returning({
+      signInId: workDriverGrants.signInId,
+    })
+    .get();
+  if (removed === undefined) return undefined;
+  tx.delete(workDriverSeat)
+    .where(and(eq(workDriverSeat.userId, userId), eq(workDriverSeat.signInId, signInId)))
+    .run();
+  return bumpWorkChangeSeq(tx, userId);
+};
+
+export const recordHarnessEvidence = (
+  tx: TenantTx,
+  { userId, via }: Caller,
+  sessionId: string | undefined,
+): number | undefined => {
+  if (sessionId === undefined || via.kind !== "connector") return undefined;
+  tx.insert(workHarnessSignIns).values({ userId, signInId: via.signInId }).onConflictDoNothing().run();
+  return removeDriverGrant(tx, userId, via.signInId);
+};
 
 type Item = components["schemas"]["Item"];
 type ItemState = components["schemas"]["ItemState"];
