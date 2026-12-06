@@ -14571,6 +14571,27 @@
         },
         "additionalProperties": false
       },
+      "BlockedBy": {
+        "type": "object",
+        "required": ["count", "first"],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "BlockedState": {
         "type": "object",
         "required": ["state", "reason"],
@@ -16253,6 +16274,7 @@
           "stalledDescendants",
           "lastMovementAt",
           "references",
+          "blockedBy",
           "column",
           "memberships"
         ],
@@ -16303,6 +16325,9 @@
           "references": {
             "$ref": "#/components/schemas/ReferenceRollup"
           },
+          "blockedBy": {
+            "$ref": "#/components/schemas/BlockedBy"
+          },
           "column": {
             "$ref": "#/components/schemas/ColumnId"
           },
@@ -16333,6 +16358,7 @@
           "stalledDescendants",
           "lastMovementAt",
           "references",
+          "blockedBy",
           "column",
           "memberships",
           "questions",
@@ -16388,6 +16414,9 @@
           "references": {
             "$ref": "#/components/schemas/ReferenceRollup"
           },
+          "blockedBy": {
+            "$ref": "#/components/schemas/BlockedBy"
+          },
           "column": {
             "$ref": "#/components/schemas/ColumnId"
           },
@@ -16423,7 +16452,9 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ItemRef"
-            }
+            },
+            "maxItems": 100,
+            "description": "Blocking items in creation order."
           },
           "sessions": {
             "type": "array",

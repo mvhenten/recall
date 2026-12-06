@@ -1546,6 +1546,11 @@ export const ItemQuestionPreviewSchema = z.strictObject({
   text: z.string().max(200),
 });
 
+export const BlockedBySchema = z.strictObject({
+  count: z.int(),
+  first: z.union([ItemRefSchema, z.null()]),
+});
+
 export const ImplementsRollupSchema = z.strictObject({
   implemented: z.int(),
   total: z.int(),
@@ -1569,6 +1574,7 @@ export const ItemCardSchema = z.strictObject({
   stalledDescendants: z.int(),
   lastMovementAt: z.string().datetime({ offset: true }),
   references: ReferenceRollupSchema,
+  blockedBy: BlockedBySchema,
   column: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
   memberships: z.array(z.union([DirectMembershipSchema, InheritedMembershipSchema])),
 });
@@ -1697,12 +1703,13 @@ export const ItemDetailSchema = z.strictObject({
   stalledDescendants: z.int(),
   lastMovementAt: z.string().datetime({ offset: true }),
   references: ReferenceRollupSchema,
+  blockedBy: BlockedBySchema,
   column: z.string().regex(/^(todo|planned|in-progress|review|done|col_[0-9a-f]{32})$/),
   memberships: z.array(z.union([DirectMembershipSchema, InheritedMembershipSchema])),
   questions: z.array(ItemQuestionSchema).max(100),
   ancestors: z.array(ItemRefSchema),
   links: z.array(ReferenceViewSchema).max(100),
-  waitingOn: z.array(ItemRefSchema),
+  waitingOn: z.array(ItemRefSchema).max(100),
   sessions: z.array(BoundSessionSchema).max(20),
 });
 

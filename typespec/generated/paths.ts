@@ -2618,6 +2618,11 @@ export interface components {
       reason: components["schemas"]["ItemReason"];
       sessionId?: string;
     };
+    BlockedBy: {
+      /** Format: int32 */
+      count: number;
+      first: components["schemas"]["ItemRef"] | null;
+    };
     BlockedState: {
       /**
        * @description discriminator enum property added by openapi-typescript
@@ -3200,6 +3205,7 @@ export interface components {
       /** Format: date-time */
       lastMovementAt: string;
       references: components["schemas"]["ReferenceRollup"];
+      blockedBy: components["schemas"]["BlockedBy"];
       column: components["schemas"]["ColumnId"];
       memberships: components["schemas"]["ProjectMembership"][];
     };
@@ -3220,6 +3226,7 @@ export interface components {
       /** Format: date-time */
       lastMovementAt: string;
       references: components["schemas"]["ReferenceRollup"];
+      blockedBy: components["schemas"]["BlockedBy"];
       column: components["schemas"]["ColumnId"];
       memberships: components["schemas"]["ProjectMembership"][];
       /** @description Open questions oldest first, then answered questions newest first. An exact question lookup can include a withdrawn question. */
@@ -3227,6 +3234,7 @@ export interface components {
       /** @description Nearest ancestor first. */
       ancestors: components["schemas"]["ItemRef"][];
       links: components["schemas"]["ReferenceView"][];
+      /** @description Blocking items in creation order. */
       waitingOn: components["schemas"]["ItemRef"][];
       /** @description Newest bind first. */
       sessions: components["schemas"]["BoundSession"][];

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, sqliteTable, text, unique } from "drizzle-orm/sqlite-core";
 import type { components } from "../../typespec/generated/paths";
 
 // The INTEGER PRIMARY KEY keeps the FTS content rowid stable across VACUUM.
@@ -140,6 +140,7 @@ export const workReferences = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.referenceId] }),
     unique().on(table.userId, table.itemId, table.type, table.targetId),
+    index("work_references_by_target").on(table.userId, table.type, table.targetId),
   ],
 );
 
