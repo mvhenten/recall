@@ -6,10 +6,11 @@ import type { TenantDb, TenantTx } from "./db";
 import { type Caller, sha256Hex } from "./device";
 import { parseName, SESSION_TTL_MS } from "./model";
 import { type Refusal, refusal } from "./refusal";
-import { artifacts, sessionHistory, sessions } from "./schema/tenant";
+import { artifacts, sessionHistory, sessions, webhookDeliveries } from "./schema/tenant";
 import {
   workBoardColumns,
   workChangeSeq,
+  workEvents,
   workForemen,
   workItemColumns,
   workItems,
@@ -23,7 +24,7 @@ import {
   workTimeline,
 } from "./schema/work";
 import { artifactBase } from "./shares";
-import { type Cursor, encodeCursor, jsonEach } from "./store";
+import { type Cursor, encodeCursor, jsonEach, webhookTargets } from "./store";
 
 type ResolvedParty =
   | { partyKind: "session"; partyId: string }
@@ -87,6 +88,85 @@ export const bumpWorkChangeSeq = (tx: TenantTx, userId: string): number =>
     .onConflictDoUpdate({ target: workChangeSeq.userId, set: { seq: sql`${workChangeSeq.seq} + 1` } })
     .returning({ seq: workChangeSeq.seq })
     .get().seq;
+
+export const boundOutcomes = sql`('Owner', 'Foreman', 'Bound')`;
+
+type WorkEventInput = {
+  actor: ResolvedParty;
+  change: Omit<WorkChange, "seq">;
+  projectId?: string;
+  sessions: readonly string[];
+} & (
+  | { type: "answer.posted"; data: components["schemas"]["AnswerPostedData"] }
+  | { type: components["schemas"]["WorkEventBellType"]; data?: never }
+);
+
+export const recordWorkEvent = (tx: TenantTx, userId: string, event: WorkEventInput, now: number): WorkChange => {
+  const {
+    type,
+    actor,
+    projectId,
+    change: { items, threads },
+  } = event;
+  const seq = bumpWorkChangeSeq(tx, userId);
+  const data = event.data ?? { seq };
+  const actorSessionId = actor.partyKind === "session" ? actor.partyId : null;
+  const routed = tx.all<{ sessionId: string; providerSessionId: string | null }>(sql`
+    WITH affected(item_id) AS ${jsonEach(items)},
+    targets(session_id) AS (
+      SELECT session_id FROM ${workSessionBindings}
+      WHERE user_id = ${userId} AND item_id IN affected AND outcome IN ${boundOutcomes}
+      UNION
+      SELECT party_id FROM ${workOwners}
+      WHERE user_id = ${userId} AND item_id IN affected AND party_kind = 'session'
+      UNION
+      SELECT session_id FROM ${workForemen}
+      WHERE user_id = ${userId} AND item_id IN affected
+      UNION
+      SELECT * FROM ${jsonEach(event.sessions)}
+    )
+    SELECT targets.session_id AS sessionId, ties.provider_session_id AS providerSessionId
+    FROM targets
+    LEFT JOIN ${workSessionCredentials} AS ties ON ties.user_id = ${userId} AND ties.session_id = targets.session_id
+    WHERE targets.session_id IS NOT ${actorSessionId}
+    ORDER BY targets.session_id
+  `);
+  tx.insert(workEvents)
+    .values({
+      userId,
+      seq,
+      type,
+      actorKind: actor.partyKind,
+      actorId: actor.partyId,
+      items,
+      threads,
+      projectId,
+      data,
+      sessions: routed.map(({ sessionId, providerSessionId }) => ({
+        sessionId,
+        providerSessionId: providerSessionId ?? undefined,
+      })),
+      createdAt: now,
+    })
+    .run();
+
+  const body = JSON.stringify({ type, timestamp: new Date(now).toISOString(), data });
+  for (const { id: webhookId } of webhookTargets(tx, userId, type)) {
+    tx.insert(webhookDeliveries)
+      .values({
+        userId,
+        id: `msg_${webhookId}_${seq}`,
+        webhookId,
+        event: type,
+        body,
+        status: "pending",
+        createdAt: now,
+        attemptedAt: now,
+      })
+      .run();
+  }
+  return { seq, items, threads };
+};
 
 type Item = components["schemas"]["Item"];
 type ItemState = components["schemas"]["ItemState"];

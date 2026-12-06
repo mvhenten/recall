@@ -6,6 +6,7 @@ import { ftsQuery } from "./rank";
 import { type Cursor, encodeCursor } from "./store";
 import { isoOf } from "./v2";
 import {
+  boundOutcomes,
   type ItemRow,
   itemColumn,
   itemView,
@@ -57,7 +58,6 @@ type DetailKey = { itemId: string; targetId: string };
 
 const ITEM_PAGE = 100;
 const STALL_MS = 60 * 60 * 1000;
-const boundOutcomes = sql`('Owner', 'Foreman', 'Bound')`;
 
 export const cardMetrics = (userId: string, now: number, metricMembers: SQL, scope?: SQL) => sql`
     open_questions AS (

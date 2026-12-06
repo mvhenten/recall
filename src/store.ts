@@ -4605,7 +4605,11 @@ export const deleteWebhook = async (db: TenantDb, userId: string, id: string): P
     );
   });
 
-export const webhookTargets = async (db: TenantDb, userId: string, event: string): Promise<WebhookTarget[]> =>
+export const webhookTargets = (
+  db: TenantDb | TenantTx,
+  userId: string,
+  event: WebhookDelivery["event"],
+): WebhookTarget[] =>
   db
     .select({ id: webhooksTable.id, url: webhooksTable.url, secret: webhooksTable.secret })
     .from(webhooksTable)
@@ -4614,7 +4618,8 @@ export const webhookTargets = async (db: TenantDb, userId: string, event: string
         eq(webhooksTable.userId, userId),
         sql`EXISTS (SELECT 1 FROM json_each(${webhooksTable.events}) WHERE value = ${event})`,
       ),
-    );
+    )
+    .all();
 
 const deliveryColumns = {
   id: webhookDeliveries.id,

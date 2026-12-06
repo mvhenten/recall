@@ -960,7 +960,7 @@ const deliverInboxAnswer = async (
     };
     const body = JSON.stringify(payload);
     await Promise.all(
-      (await webhookTargets(db, userId, payload.type)).map((target) =>
+      webhookTargets(db, userId, payload.type).map((target) =>
         attemptDelivery(db, userId, target, { id: newDeliveryId(), event: payload.type, body, createdAt: now }, now),
       ),
     );

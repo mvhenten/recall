@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { type TenantDb, tenantStoreOf } from "../src/db";
 import { type HistoryInput, PEEK_HISTORY } from "../src/model";
-import { labels } from "../src/schema/tenant";
+import { labels, webhookDeliveries, webhooks } from "../src/schema/tenant";
+import { workEvents, workOwners, workSessionBindings, workSessionCredentials } from "../src/schema/work";
 import {
   chunkMatches,
   createArtifact,
@@ -23,6 +24,7 @@ import {
   writePeek,
 } from "../src/store";
 import { TENANT_MIGRATIONS } from "../src/tenant-migrations";
+import { recordWorkEvent, resolveParty, writeNote } from "../src/work";
 import { tenantRows } from "./harness";
 
 const storeOf = (userId: string) => env.TENANT.get(env.TENANT.idFromName(userId));
@@ -260,6 +262,85 @@ describe("the tenant store", () => {
     );
     expect(second).toEqual(first);
     expect(await tenantRows(userId, "SELECT value FROM labels")).toEqual([{ value: "a" }]);
+  });
+
+  it("records one note event and one pending delivery per subscribing webhook", async () => {
+    const userId = "work-event-note";
+    const writer = caller(userId);
+    const key = { userId, itemId: "itm_0123456789abcdef0123456789abcdef" };
+    await inStore(userId, async (db) => {
+      db.insert(workSessionCredentials)
+        .values(
+          ["writer", "owner"].map((sessionId) => ({
+            userId,
+            sessionId,
+            viaKind: writer.via.kind,
+            credentialId: writer.deviceId,
+            providerSessionId: `provider-${sessionId}`,
+          })),
+        )
+        .run();
+      db.insert(workSessionBindings)
+        .values([
+          { ...key, sessionId: "writer", outcome: "Bound", boundAt: NOW },
+          { ...key, sessionId: "owner", outcome: "Owner", boundAt: NOW },
+          { ...key, sessionId: "bound", outcome: "Bound", boundAt: NOW },
+          { ...key, sessionId: "unbound", outcome: "Done", boundAt: NOW },
+        ])
+        .run();
+      db.insert(workOwners)
+        .values({ ...key, partyKind: "session", partyId: "owner" })
+        .run();
+      db.insert(webhooks)
+        .values(
+          [
+            { id: "whk_first", events: '["item.noted"]' },
+            { id: "whk_second", events: '["item.created","item.noted"]' },
+            { id: "whk_other", events: '["item.created"]' },
+          ].map((hook) => ({ ...hook, userId, url: "https://hooks.example.com", secret: "unused", createdAt: NOW })),
+        )
+        .run();
+
+      const change = db.transaction((tx) => {
+        const actor = resolveParty(tx, writer, "writer");
+        writeNote(tx, key, { party: actor }, { kind: "Supervisor", text: "The note" }, NOW);
+        return recordWorkEvent(
+          tx,
+          userId,
+          { type: "item.noted", actor, change: { items: [key.itemId], threads: [] }, sessions: [] },
+          NOW,
+        );
+      });
+
+      expect(change).toEqual({ seq: 1, items: [key.itemId], threads: [] });
+      expect(db.select().from(workEvents).all()).toEqual([
+        {
+          ...change,
+          userId,
+          type: "item.noted",
+          actorKind: "session",
+          actorId: "writer",
+          projectId: null,
+          data: { seq: 1 },
+          sessions: [{ sessionId: "bound" }, { sessionId: "owner", providerSessionId: "provider-owner" }],
+          createdAt: NOW,
+        },
+      ]);
+      const deliveries = db.select().from(webhookDeliveries).orderBy(webhookDeliveries.id).all();
+      expect(deliveries).toEqual(
+        ["whk_first", "whk_second"].map((webhookId) => ({
+          userId,
+          webhookId,
+          id: `msg_${webhookId}_1`,
+          event: "item.noted",
+          status: "pending",
+          responseCode: null,
+          body: JSON.stringify({ type: "item.noted", timestamp: new Date(NOW).toISOString(), data: { seq: 1 } }),
+          createdAt: NOW,
+          attemptedAt: NOW,
+        })),
+      );
+    });
   });
 
   it("ranks a history search the way bm25 ranks it", async () => {
