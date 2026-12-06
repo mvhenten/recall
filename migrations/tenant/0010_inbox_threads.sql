@@ -24,8 +24,7 @@ SET `answer_id` = COALESCE((
 	FROM `inbox_messages` AS reply
 	WHERE reply.user_id = question.user_id
 		AND reply.reply_to = question.id
-		AND reply.kind = 'message'
 ), 0),
-	`party_kind` = CASE WHEN question.session_id IS NOT NULL THEN 'session' ELSE '' END,
-	`party_id` = COALESCE(question.session_id, '')
+	`party_kind` = 'session',
+	`party_id` = question.session_id
 WHERE question.kind = 'question';
