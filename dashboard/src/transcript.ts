@@ -65,7 +65,7 @@ export interface TranscriptState {
 const readWindow = (sessionId: string, file: string, from: number, through: number): Promise<string> =>
   settled(
     api.GET("/dashboard/api/v2/sessions/{sessionId}/transcript", {
-      params: { path: { sessionId }, query: { file, records: `${from}-${through}` } },
+      params: { path: { sessionId }, query: { file, records: `${from}.${through}` } },
       parseAs: "text",
     }),
   );
