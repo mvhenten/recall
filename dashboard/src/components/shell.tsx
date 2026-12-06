@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useLocation, useMatches } from "@tanstack/react-router";
+import { Link, Outlet, useMatches, useNavigate } from "@tanstack/react-router";
 import {
   CheckIcon,
   KeyboardIcon,
@@ -11,7 +11,7 @@ import {
   SearchIcon,
   SunIcon,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
 import { decisionQueue, inboxList } from "../inbox-queries";
@@ -21,10 +21,10 @@ import { PAGES, PM_TABS } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
 import { useWorkEvents } from "../use-work-events";
 import { CommandMenu } from "./command-menu";
-import { DriverSeatCandidates } from "./driver-seat";
 import { Logo } from "./logo";
 import { Problem } from "./parts";
 import { Shortcuts } from "./shortcuts";
+import { type TriageCommand, TriageCommands, triageKey } from "./triage";
 import { Dot } from "./ui/badge";
 import { Button } from "./ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
@@ -37,7 +37,7 @@ const COLLAPSED_KEY = "recall-sidebar-collapsed";
 const mod = (event: KeyboardEvent): boolean => event.metaKey || event.ctrlKey;
 
 // Who is signed in, what this deployment publishes, and the line on now. The shell is the one
-// observer: it reads /me on load and again on each page opened, and hands the answer down, so no
+// observer: it reads /me and hands the answer down, so no
 // page starts a read of its own.
 const MeContext = createContext<Schemas["Me"] | undefined>(undefined);
 
@@ -224,51 +224,39 @@ export const Shell = () => {
     "/inbox": inbox.data?.nextCursor ? `${inbox.data.threads.length}+` : inbox.data?.threads.length,
     "/decisions": decisionsCount === PM_COUNT_LIMIT ? `${decisionsCount}+` : decisionsCount,
   };
-  const holder = decisions.data?.seat.holder;
-  const driverLabel = `Driver ${holder?.kind === "ChatAgent" ? holder.clientName : holder ? "You" : decisions.isError ? "unavailable" : "…"}`;
-  const [seatOpen, setSeatOpen] = useState(false);
-  const seatTrigger = useRef<HTMLButtonElement>(null);
-  const driverChip = (
-    <button
-      type="button"
-      aria-haspopup="dialog"
-      aria-expanded={seatOpen}
-      className="tint h-11 min-w-0 max-w-full cursor-pointer truncate rounded-pm-sm px-2.5 text-sm hover:opacity-90 sm:h-8 [--c:var(--pm-state-open)]"
-      title={driverLabel}
-      onClick={(event) => {
-        seatTrigger.current = event.currentTarget;
-        setSeatOpen(true);
-      }}
-    >
-      {driverLabel}
-    </button>
-  );
-  // The line on now is read again on every page opened, as every page used to draw it, and never on
-  // a timer: one query, read again when the address changes.
-  const { pathname } = useLocation();
   const pmPage = useMatches({
     select: (matches) => matches.some(({ routeId }) => PM_TABS.some(({ to }) => to === routeId)),
   });
-  const { refetch } = me;
-  const shown = useRef(pathname);
-  useEffect(() => {
-    if (shown.current === pathname) return;
-    shown.current = pathname;
-    void refetch();
-  }, [pathname, refetch]);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const [switching, setSwitching] = useState(false);
   const [keys, setKeys] = useState(false);
+  const triage = useMatches({
+    select: (matches) => matches.some(({ routeId }) => routeId === "/inbox" || routeId === "/decisions"),
+  });
+  const navigate = useNavigate();
+  const [registry] = useState(() => new Map<string, TriageCommand[]>());
+  const [commands, setCommands] = useState<TriageCommand[]>([]);
+  const openMenu = () => {
+    setCommands([...registry.values()].flat());
+    setSwitching(true);
+  };
   const [phoneNav, setPhoneNav] = useState(false);
   const collapse = (next: boolean) => {
     setCollapsed(next);
     localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
   };
   useEffect(() => {
+    const destinations = { i: "/inbox", d: "/decisions", w: "/work" } as const;
+    let prefix = 0;
     const key = (event: KeyboardEvent) => {
       if (mod(event) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setSwitching((open) => !open);
+        if (switching) setSwitching(false);
+        else {
+          setCommands([...registry.values()].flat());
+          setSwitching(true);
+        }
+        return;
       }
       if (mod(event) && event.key === "/") {
         event.preventDefault();
@@ -281,10 +269,34 @@ export const Shell = () => {
           return !was;
         });
       }
+      if (!triage || keys || switching || phoneNav) return;
+      const pressed = triageKey(event);
+      const pending = performance.now() < prefix;
+      prefix = 0;
+      if (!pressed) return;
+      if (pressed === "g") {
+        prefix = performance.now() + 1000;
+        event.preventDefault();
+        return;
+      }
+      if (pending && (pressed === "i" || pressed === "d" || pressed === "w")) {
+        event.preventDefault();
+        void navigate({ to: destinations[pressed] });
+        return;
+      }
+      if (pressed === "?") {
+        event.preventDefault();
+        setKeys(true);
+        return;
+      }
+      const command = [...registry.values()].flat().find(({ keys }) => keys?.includes(pressed));
+      if (!command) return;
+      event.preventDefault();
+      if (!event.repeat || ["j", "k", "ArrowDown", "ArrowUp", "Shift+j", "Shift+k"].includes(pressed)) command.run();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [keys, navigate, phoneNav, registry, switching, triage]);
   return (
     <MeContext value={me.data}>
       <TooltipProvider delayDuration={300}>
@@ -309,15 +321,9 @@ export const Shell = () => {
                   {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
                 </Button>
               </Tooltip>
-              <div className="flex min-w-0 basis-full justify-center">{driverChip}</div>
             </header>
             <Nav collapsed={collapsed} counts={counts} />
-            <SidebarFoot
-              collapsed={collapsed}
-              onSearch={() => setSwitching(true)}
-              onKeys={() => setKeys(true)}
-              me={me.data}
-            />
+            <SidebarFoot collapsed={collapsed} onSearch={openMenu} onKeys={() => setKeys(true)} me={me.data} />
           </aside>
           <div className="min-w-0 flex-1">
             <header className="sticky top-0 z-30 flex h-14 items-center gap-2 bg-background/70 px-4 backdrop-blur-md sm:hidden">
@@ -325,16 +331,9 @@ export const Shell = () => {
                 <MenuIcon />
               </Button>
               <Brand collapsed={false} />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="ml-auto"
-                onClick={() => setSwitching(true)}
-                aria-label="Jump to"
-              >
+              <Button variant="ghost" size="icon" className="ml-auto" onClick={openMenu} aria-label="Jump to">
                 <SearchIcon />
               </Button>
-              {driverChip}
               <ThemeMenu />
             </header>
             {lapsed && <SignedOutBanner />}
@@ -347,36 +346,32 @@ export const Shell = () => {
               </div>
             )}
             <main className={cn("px-4 pt-5 pb-24 md:px-10 md:pt-9", !pmPage && "mx-auto max-w-[1440px]")}>
-              {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
+              <TriageCommands value={registry}>
+                {me.error && !lapsed ? <Problem error={me.error} /> : <Outlet />}
+              </TriageCommands>
             </main>
           </div>
         </div>
         {pmPage && <Nav bottom counts={counts} />}
-        <Sheet open={seatOpen} onOpenChange={setSeatOpen}>
-          <SheetContent
-            title="Driver seat"
-            description="Give a Driver grant from the connector’s consent page."
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              seatTrigger.current?.focus();
-            }}
-          >
-            <DriverSeatCandidates />
-          </SheetContent>
-        </Sheet>
         <Sheet open={phoneNav} onOpenChange={setPhoneNav}>
           <SheetContent title={<Brand collapsed={false} />} side="left" className="gap-6">
             <Nav counts={counts} onGo={() => setPhoneNav(false)} />
-            <SidebarFoot
-              collapsed={false}
-              onSearch={() => setSwitching(true)}
-              onKeys={() => setKeys(true)}
-              me={me.data}
-            />
+            <SidebarFoot collapsed={false} onSearch={openMenu} onKeys={() => setKeys(true)} me={me.data} />
           </SheetContent>
         </Sheet>
-        <CommandMenu open={switching} onOpenChange={setSwitching} artifacts={me.data?.artifacts ?? false} />
-        <Shortcuts open={keys} onOpenChange={setKeys} />
+        <CommandMenu
+          open={switching}
+          onOpenChange={setSwitching}
+          artifacts={me.data?.artifacts ?? false}
+          commands={commands}
+          runCommand={(label) =>
+            [...registry.values()]
+              .flat()
+              .find((command) => command.label === label)
+              ?.run()
+          }
+        />
+        <Shortcuts open={keys} onOpenChange={setKeys} triage={triage} />
         <Toaster />
       </TooltipProvider>
     </MeContext>

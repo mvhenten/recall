@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, settled, useSignedOut } from "../api";
 import { Note } from "./parts";
+import { useTriageCommands } from "./triage";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent } from "./ui/dialog";
 
@@ -10,10 +11,12 @@ export const ThreadBatch = ({
   archiveLabel,
   canDelete,
   onDone,
+  bothArchiveCommands = false,
 }: {
   ids: number[];
   archiveLabel?: "Dismiss" | "Archive" | "Unarchive";
   canDelete: boolean;
+  bothArchiveCommands?: boolean;
   onDone: (ids: number[]) => void;
 }) => {
   const [confirm, setConfirm] = useState<number[]>();
@@ -26,6 +29,22 @@ export const ThreadBatch = ({
     onSuccess: (_, { ids }) => onDone(ids),
   });
   const disabled = signedOut || write.isPending;
+  const archive = () => write.mutate({ ids, action: "archive" });
+  const unarchive = () => write.mutate({ ids, action: "unarchive" });
+  const askDelete = () => setConfirm(ids);
+  useTriageCommands(
+    disabled || confirm || !ids.length
+      ? []
+      : [
+          ...((archiveLabel && archiveLabel !== "Unarchive") || bothArchiveCommands
+            ? [{ label: archiveLabel === "Dismiss" ? "Dismiss" : "Archive", keys: ["e"], run: archive }]
+            : []),
+          ...(archiveLabel === "Unarchive" || bothArchiveCommands
+            ? [{ label: "Unarchive", keys: ["Shift+e"], run: unarchive }]
+            : []),
+          ...(canDelete ? [{ label: "Delete", keys: ["#"], run: askDelete }] : []),
+        ],
+  );
   return (
     <>
       <div className="flex flex-wrap items-center gap-1">
@@ -36,19 +55,13 @@ export const ThreadBatch = ({
             variant="ghost"
             className="h-11 sm:h-8"
             disabled={disabled}
-            onClick={() => write.mutate({ ids, action: archiveLabel === "Unarchive" ? "unarchive" : "archive" })}
+            onClick={archiveLabel === "Unarchive" ? unarchive : archive}
           >
             {archiveLabel}
           </Button>
         )}
         {ids.length > 0 && canDelete && (
-          <Button
-            size="sm"
-            variant="destructive"
-            className="h-11 sm:h-8"
-            disabled={disabled}
-            onClick={() => setConfirm(ids)}
-          >
+          <Button size="sm" variant="destructive" className="h-11 sm:h-8" disabled={disabled} onClick={askDelete}>
             Delete
           </Button>
         )}

@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type ComponentProps, type CSSProperties, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem } from "../components/parts";
@@ -11,16 +11,17 @@ import {
   isParticipant,
   ThreadActions,
   ThreadConversation,
+  type ThreadIntent,
   ThreadOptions,
 } from "../components/thread";
 import { ThreadBatch } from "../components/thread-batch";
+import { useTriageCommands, useTriageRows } from "../components/triage";
 import { Badge, Dot } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { age } from "../format";
 import { type InboxFilters, inboxList, inboxThread } from "../inbox-queries";
 import { cn } from "../lib";
-import { PM_COUNT_LIMIT } from "../limits";
 
 const boxes = [
   { value: "to-me", label: "To me" },
@@ -31,7 +32,17 @@ const boxes = [
 
 type Message = Schemas["InboxMessage"];
 
-const Thread = ({ id }: { id: number }) => {
+const Thread = ({
+  id,
+  active,
+  rowOptions,
+  intent,
+}: {
+  id: number;
+  active: boolean;
+  rowOptions: boolean;
+  intent?: ThreadIntent;
+}) => {
   const thread = useQuery(inboxThread(id));
   const participant = thread.data !== undefined && isParticipant(thread.data.message);
   const { mutate: markRead, error: receiptError } = useMutation({
@@ -53,7 +64,6 @@ const Thread = ({ id }: { id: number }) => {
           <Badge tone={message.withdrawnAt ? "faint" : message.answerId ? "good" : "accent"}>
             {message.withdrawnAt ? "Withdrawn" : message.answerId ? "Answered" : "Open"}
           </Badge>
-          {message.target?.kind === "DriverSeat" && <Badge tone="accent">Driver seat</Badge>}
         </div>
         <h2 id="thread-subject" className="text-xl font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">
           {message.subject}
@@ -70,7 +80,7 @@ const Thread = ({ id }: { id: number }) => {
         </Link>
       )}
       {participant ? (
-        <ThreadActions message={message} />
+        <ThreadActions message={message} active={active} rowOptions={rowOptions} intent={intent} />
       ) : (
         <p className="text-muted-foreground">Only the sender and target can post here.</p>
       )}
@@ -83,6 +93,20 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
   const q = one(search.q);
   const about = one(search.about);
   const unread = one(search.unread) === "true";
+  const searchField = useRef<HTMLInputElement>(null);
+  const itemField = useRef<HTMLInputElement>(null);
+  const boxSearch = (box: string) => ({ ...search, box, cursor: undefined });
+  const toggleUnread = () =>
+    void navigate({ to: "/inbox", search: { ...search, cursor: undefined, unread: unread ? undefined : "true" } });
+  useTriageCommands([
+    ...boxes.map(({ value, label }) => ({
+      label: `Filter: ${label}`,
+      run: () => void navigate({ to: "/inbox", search: boxSearch(value) }),
+    })),
+    { label: unread ? "Filter: show all read statuses" : "Filter: unread", run: toggleUnread },
+    { label: "Filter: about an item", run: () => itemField.current?.focus() },
+    { label: "Search questions", keys: ["/"], run: () => searchField.current?.focus() },
+  ]);
   return (
     <div className="grid gap-1 border-b border-border p-2">
       <nav aria-label="Inbox boxes" className="flex flex-wrap gap-1">
@@ -97,11 +121,7 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
               value === box && "tint font-pm-label [--c:var(--pm-state-open)]",
             )}
           >
-            <Link
-              to="/inbox"
-              search={{ ...search, box: value, cursor: undefined }}
-              aria-current={value === box ? "page" : undefined}
-            >
+            <Link to="/inbox" search={boxSearch(value)} aria-current={value === box ? "page" : undefined}>
               {label}
             </Link>
           </Button>
@@ -125,6 +145,7 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
         }}
       >
         <Input
+          ref={searchField}
           name="q"
           type="search"
           aria-label="Search questions"
@@ -133,6 +154,7 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
           className="h-11 min-w-0 flex-1 rounded-pm-sm text-pm-dense sm:h-8"
         />
         <Input
+          ref={itemField}
           name="about"
           type="search"
           aria-label="About an item (item ID)"
@@ -149,12 +171,7 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
           variant="outline"
           aria-pressed={unread}
           className={cn("h-11 sm:h-8", unread && "tint [--c:var(--pm-state-open)]")}
-          onClick={() =>
-            void navigate({
-              to: "/inbox",
-              search: { ...search, cursor: undefined, unread: unread ? undefined : "true" },
-            })
-          }
+          onClick={toggleUnread}
         >
           Unread
         </Button>
@@ -163,22 +180,31 @@ const InboxToolbar = ({ search, box }: { search: Search; box: InboxFilters["box"
   );
 };
 
+const canAnswer = (message: Message) => isOpen(message) && message.readerRole === "Target";
+
 const ThreadRow = ({
   thread,
   selected,
+  focused,
+  row,
   checked,
   toggle,
   search,
 }: {
   thread: Message;
   selected: boolean;
+  focused: boolean;
+  row: ComponentProps<"a">;
   checked: boolean;
   toggle: () => void;
   search: Search;
 }) => (
   <article
     aria-labelledby={`question-${thread.id}-line`}
-    className={cn("min-w-0 border-b border-border px-2 lg:col-start-1", selected && "tint [--c:var(--pm-state-open)]")}
+    className={cn(
+      "min-w-0 border-b border-border px-2 lg:col-start-1",
+      (selected || focused) && "tint [--c:var(--pm-state-open)]",
+    )}
   >
     <div className="flex items-center gap-1">
       <label className="grid h-11 w-8 shrink-0 cursor-pointer place-items-center sm:h-9">
@@ -191,6 +217,7 @@ const ThreadRow = ({
         />
       </label>
       <Link
+        {...row}
         to="/inbox/$id"
         params={{ id: String(thread.id) }}
         search={search}
@@ -212,13 +239,10 @@ const ThreadRow = ({
             {age(thread.createdAt, Date.now())}
           </time>
           {thread.unread && <span>{thread.answerId ? "New reply" : "Unread"}</span>}
-          {thread.target?.kind === "DriverSeat" && <span>{thread.unread ? " · " : ""}Driver seat</span>}
         </span>
       </Link>
     </div>
-    {isOpen(thread) && thread.readerRole === "Target" && thread.target?.kind === "You" && (
-      <ThreadOptions message={thread} />
-    )}
+    {canAnswer(thread) && <ThreadOptions message={thread} active={focused} />}
   </article>
 );
 
@@ -226,12 +250,18 @@ const noThreads: Message[] = [];
 
 const InboxList = ({ filters, search, selected }: { filters: InboxFilters; search: Search; selected?: string }) => {
   const list = useQuery(inboxList(filters));
-  const [checked, setChecked] = useState<number[]>([]);
+  const navigate = useNavigate();
+  const [intent, setIntent] = useState<{ id: number; action: ThreadIntent }>();
   const rows = list.data?.threads ?? noThreads;
-  const focused = rows.find(({ id }) => String(id) === selected);
   const questionId = Number(selected);
+  const triage = useTriageRows(
+    rows.map(({ id }) => id),
+    selected === undefined ? undefined : questionId,
+  );
+  const focused = rows.find(({ id }) => id === triage.focused);
+  const opened = rows.find(({ id }) => id === questionId);
   const valid = selected !== undefined && /^\d+$/.test(selected) && Number.isSafeInteger(questionId) && questionId > 0;
-  const picked = rows.filter(({ id }) => checked.includes(id));
+  const picked = rows.filter(({ id }) => triage.checked.includes(id));
   const chosen = picked.length ? picked : focused ? [focused] : [];
   const ids = chosen.map(({ id }) => id);
   const canDelete = chosen.every((message) => !isOpen(message));
@@ -248,6 +278,34 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
         ? "Dismiss"
         : "Archive";
 
+  const open = (id: number, key?: string) => {
+    setIntent(key ? { id, action: { key, done: () => setIntent(undefined) } } : undefined);
+    void navigate({ to: "/inbox/$id", params: { id: String(id) }, search });
+  };
+  const close = () => {
+    setIntent(undefined);
+    void navigate({ to: "/inbox", search });
+  };
+  useTriageCommands([
+    ...(focused ? [{ label: "Open thread preview", keys: ["Enter", "o"], run: () => open(focused.id) }] : []),
+    ...(focused && focused.id !== questionId && isParticipant(focused) && !focused.withdrawnAt
+      ? [
+          { label: "Reply", keys: ["r"], run: () => open(focused.id, "r") },
+          ...(isOpen(focused) && focused.readerRole === "Sender"
+            ? [{ label: "Withdraw", keys: ["w"], run: () => open(focused.id, "w") }]
+            : []),
+        ]
+      : []),
+    {
+      label: "Close preview and clear selection",
+      keys: ["Escape"],
+      run: () => {
+        triage.clear();
+        if (selected) close();
+      },
+    },
+  ]);
+
   const preview = (
     <section
       key={`preview-${selected ?? "none"}`}
@@ -260,13 +318,18 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
     >
       {selected && (
         <Button variant="ghost" size="sm" asChild className="mb-2 h-11 sm:h-8">
-          <Link to="/inbox" search={search}>
+          <Link to="/inbox" search={search} onClick={() => setIntent(undefined)}>
             <ArrowLeftIcon /> Back to inbox
           </Link>
         </Button>
       )}
       {valid ? (
-        <Thread id={questionId} />
+        <Thread
+          id={questionId}
+          active={triage.focused === questionId}
+          rowOptions={opened !== undefined && canAnswer(opened)}
+          intent={intent?.id === questionId ? intent.action : undefined}
+        />
       ) : selected ? (
         <p role="alert">This address has an invalid question ID.</p>
       ) : (
@@ -278,12 +341,7 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
     <section aria-label="Questions" className="overflow-hidden rounded-pm-sm border border-border bg-card">
       <InboxToolbar search={search} box={filters.box} />
       <div className="px-2 has-[button]:border-b has-[button]:border-border has-[button]:py-1">
-        <ThreadBatch
-          ids={ids}
-          archiveLabel={archiveLabel}
-          canDelete={canDelete}
-          onDone={(changed) => setChecked((previous) => previous.filter((id) => !changed.includes(id)))}
-        />
+        <ThreadBatch ids={ids} archiveLabel={archiveLabel} canDelete={canDelete} onDone={triage.remove} />
       </div>
       <div className="max-h-[65dvh] overflow-auto">
         <div
@@ -310,20 +368,17 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
                 thread={thread}
                 selected={String(thread.id) === selected}
                 search={search}
-                checked={checked.includes(thread.id)}
-                toggle={() =>
-                  setChecked((previous) =>
-                    previous.includes(thread.id)
-                      ? previous.filter((id) => id !== thread.id)
-                      : previous.length < PM_COUNT_LIMIT
-                        ? [...previous, thread.id]
-                        : previous,
-                  )
-                }
+                focused={thread.id === triage.focused}
+                row={triage.row(thread.id)}
+                checked={triage.checked.includes(thread.id)}
+                toggle={() => {
+                  triage.setPicked(thread.id);
+                  triage.select(thread.id);
+                }}
               />,
               String(thread.id) === selected && preview,
             ]),
-            !focused && preview,
+            !opened && preview,
           ]}
           {(filters.cursor || list.data?.nextCursor) && (
             <nav aria-label="Inbox pages" className="flex flex-wrap gap-2 p-2 lg:col-start-1">

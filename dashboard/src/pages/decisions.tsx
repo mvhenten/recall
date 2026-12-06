@@ -4,8 +4,9 @@ import { ChevronRightIcon } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { Loading, Note, PageHeader, Problem } from "../components/parts";
-import { ThreadActions, ThreadConversation } from "../components/thread";
+import { decisionCommands, ThreadActions, ThreadConversation, type ThreadIntent } from "../components/thread";
 import { ThreadBatch } from "../components/thread-batch";
+import { useTriageCommands, useTriageRows } from "../components/triage";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { NativeSelect } from "../components/ui/input";
@@ -36,8 +37,19 @@ const partyName = (party: Schemas["Party"]) => {
   }
 };
 
-const QuestionPreview = ({ entry }: { entry: Schemas["QuestionEntry"] }) => {
+const QuestionPreview = ({
+  entry,
+  active,
+  intent,
+  request,
+}: {
+  entry: Schemas["QuestionEntry"];
+  active: boolean;
+  intent?: ThreadIntent;
+  request: (key: string) => void;
+}) => {
   const thread = useQuery(inboxThread(entry.questionId));
+  useTriageCommands(active && thread.isPending ? decisionCommands(request) : []);
   if (thread.isPending) return <Loading />;
   if (!thread.data) return <Problem error={thread.error} />;
   return (
@@ -81,7 +93,7 @@ const QuestionPreview = ({ entry }: { entry: Schemas["QuestionEntry"] }) => {
           </ul>
         </section>
       )}
-      <ThreadActions message={thread.data.message} />
+      <ThreadActions message={thread.data.message} active={active} decision intent={intent} />
     </>
   );
 };
@@ -164,15 +176,21 @@ const AssignPicker = ({ entry, close }: { entry: Assignment; close: () => void }
 
 const EntryPreview = ({
   entry,
-  holder,
   waiting,
+  active,
+  intent,
+  request,
 }: {
   entry: Entry;
-  holder: Schemas["SeatHolder"];
   waiting: boolean;
+  active: boolean;
+  intent?: ThreadIntent;
+  request: (key: string) => void;
 }) => {
   const [assigning, setAssigning] = useState(false);
-  const driver = holder.kind === "You";
+  useTriageCommands(
+    active && waiting && entry.kind !== "Question" ? [{ label: "Assign", run: () => setAssigning(true) }] : [],
+  );
   const item = itemOf(entry);
   return (
     <section
@@ -197,10 +215,10 @@ const EntryPreview = ({
         )}
       </header>
       {entry.kind === "Question" ? (
-        <QuestionPreview entry={entry} />
+        <QuestionPreview entry={entry} active={active} intent={intent} request={request} />
       ) : (
         <Sheet open={assigning} onOpenChange={setAssigning}>
-          {driver && waiting && (
+          {waiting && (
             <SheetTrigger asChild>
               <Button size="sm" className="h-11 justify-self-start sm:h-8">
                 Assign
@@ -219,15 +237,40 @@ const EntryPreview = ({
   );
 };
 
-const History = ({ history }: { history: Schemas["Decision"][] }) => {
-  const [picked, setPicked] = useState<number>();
-  const [checked, setChecked] = useState<number[]>([]);
-  const ids = checked.length ? checked : picked === undefined ? [] : [picked];
+const historyKey = (entry: Schemas["Decision"]) => `history-${entry.questionId}`;
+
+const History = ({
+  history,
+  triage,
+  expanded,
+  setExpanded,
+  picked,
+  open,
+}: {
+  history: Schemas["Decision"][];
+  triage: ReturnType<typeof useTriageRows<string>>;
+  expanded: boolean;
+  setExpanded: (open: boolean) => void;
+  picked?: number;
+  open: (id?: number) => void;
+}) => {
+  const chosen = triage.checked.length ? triage.checked : triage.focused ? [triage.focused] : [];
+  const selected = history.filter((decision) => chosen.includes(historyKey(decision)));
+  const ids = expanded && selected.length === chosen.length ? selected.map(({ questionId }) => questionId) : [];
   const thread = useQuery({ ...inboxThread(picked ?? 0), enabled: picked !== undefined });
   const archiveLabel = ids.length === 1 && ids[0] === picked && thread.data?.message.archived ? "Unarchive" : "Archive";
+  useTriageCommands(
+    history.length
+      ? [{ label: expanded ? "Hide decision history" : "Show decision history", run: () => setExpanded(!expanded) }]
+      : [],
+  );
 
   return (
-    <details className="rounded-pm-sm border border-border bg-card lg:col-start-1 lg:mt-3">
+    <details
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+      className="rounded-pm-sm border border-border bg-card lg:col-start-1 lg:mt-3"
+    >
       <summary className="min-h-11 cursor-pointer px-3 py-3 font-pm-label sm:min-h-9 sm:py-2">
         History, last 7 days <span className="text-muted-foreground">· {history.length}</span>
       </summary>
@@ -240,7 +283,8 @@ const History = ({ history }: { history: Schemas["Decision"][] }) => {
               ids={ids}
               archiveLabel={archiveLabel}
               canDelete
-              onDone={(changed) => setChecked((previous) => previous.filter((id) => !changed.includes(id)))}
+              onDone={(changed) => triage.remove(changed.map((id) => `history-${id}`))}
+              bothArchiveCommands
             />
           </div>
           <ul className="divide-y divide-border border-t border-border">
@@ -252,21 +296,22 @@ const History = ({ history }: { history: Schemas["Decision"][] }) => {
                       type="checkbox"
                       className="size-4 accent-primary"
                       aria-label={`Select decision: ${decision.text}`}
-                      checked={checked.includes(decision.questionId)}
-                      onChange={() =>
-                        setChecked((previous) =>
-                          previous.includes(decision.questionId)
-                            ? previous.filter((id) => id !== decision.questionId)
-                            : [...previous, decision.questionId],
-                        )
-                      }
+                      checked={triage.checked.includes(historyKey(decision))}
+                      onChange={() => {
+                        triage.setPicked(historyKey(decision));
+                        triage.select(historyKey(decision));
+                      }}
                     />
                   </label>
                   <button
+                    {...triage.row(historyKey(decision))}
                     type="button"
                     aria-expanded={picked === decision.questionId}
-                    className="grid min-h-11 min-w-0 flex-1 cursor-pointer content-center rounded-pm-sm px-1 text-left hover:bg-muted sm:min-h-9"
-                    onClick={() => setPicked(picked === decision.questionId ? undefined : decision.questionId)}
+                    className={cn(
+                      "grid min-h-11 min-w-0 flex-1 cursor-pointer content-center rounded-pm-sm px-1 text-left hover:bg-muted sm:min-h-9",
+                      triage.focused === historyKey(decision) && "tint [--c:var(--pm-state-open)]",
+                    )}
+                    onClick={() => open(picked === decision.questionId ? undefined : decision.questionId)}
                   >
                     <span className="truncate">{decision.text}</span>
                     <span className="truncate text-xs text-muted-foreground">
@@ -283,7 +328,10 @@ const History = ({ history }: { history: Schemas["Decision"][] }) => {
                     ) : thread.isError ? (
                       <Problem error={thread.error} />
                     ) : (
-                      <ThreadConversation {...thread.data} />
+                      <>
+                        <ThreadConversation {...thread.data} />
+                        <ThreadActions message={thread.data.message} active={triage.focused === historyKey(decision)} />
+                      </>
                     )}
                   </div>
                 )}
@@ -296,15 +344,56 @@ const History = ({ history }: { history: Schemas["Decision"][] }) => {
   );
 };
 
-const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
+const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
   const [picked, setPicked] = useState<Entry | null | undefined>();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyPicked, setHistoryPicked] = useState<number>();
+  const [intent, setIntent] = useState<ThreadIntent>();
   if (picked === undefined && entries[0]) setPicked(entries[0]);
   // Keep the preview mounted if an event removes its row while a write is in flight.
   const selected = picked && (entries.find((entry) => entryKey(entry) === entryKey(picked)) ?? picked);
   const selectedKey = selected && entryKey(selected);
   const waiting = entries.some((entry) => entryKey(entry) === selectedKey);
+  const triage = useTriageRows(
+    [...entries.map(entryKey), ...(historyOpen ? history.map(historyKey) : [])],
+    selectedKey || undefined,
+  );
+  const focused = entries.find((entry) => entryKey(entry) === triage.focused);
+  const focusedHistory = historyOpen ? history.find((decision) => historyKey(decision) === triage.focused) : undefined;
+  const open = (entry: Entry | null, key?: string) => {
+    setPicked(entry);
+    setIntent(key ? { key, done: () => setIntent(undefined) } : undefined);
+  };
+  const close = () => {
+    open(null);
+    setHistoryPicked(undefined);
+    triage.clear();
+  };
+  useTriageCommands([
+    ...(focused ? [{ label: "Open entry preview", keys: ["Enter", "o"], run: () => open(focused) }] : []),
+    ...(focusedHistory
+      ? [
+          {
+            label: "Open history preview",
+            keys: ["Enter", "o"],
+            run: () => setHistoryPicked(focusedHistory.questionId),
+          },
+        ]
+      : []),
+    ...(focused?.kind === "Question" && entryKey(focused) !== selectedKey
+      ? decisionCommands((key) => open(focused, key))
+      : []),
+    { label: "Close preview and clear selection", keys: ["Escape"], run: close },
+  ]);
   const preview = selected && (
-    <EntryPreview key={`preview-${selectedKey}`} entry={selected} holder={seat.holder} waiting={waiting} />
+    <EntryPreview
+      key={`preview-${selectedKey}`}
+      entry={selected}
+      waiting={waiting}
+      active={selectedKey === triage.focused}
+      intent={intent}
+      request={(key) => open(selected, key)}
+    />
   );
 
   return (
@@ -314,7 +403,7 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
     >
       {entries.length === 0 && (
         <p className="rounded-pm-sm border border-border bg-card p-4 text-muted-foreground lg:col-start-1">
-          Nothing is waiting on the Driver.
+          Nothing is waiting.
         </p>
       )}
       {[
@@ -323,40 +412,64 @@ const Queue = ({ entries, seat, history }: Schemas["DecisionQueue"]) => {
           const item = itemOf(entry);
           const expanded = key === selectedKey;
           return [
-            <button
+            <div
               key={key}
-              type="button"
-              aria-expanded={expanded}
-              aria-controls={expanded ? "decision-preview" : undefined}
-              onClick={() => setPicked(expanded ? null : entry)}
               className={cn(
-                "grid min-h-11 w-full min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-pm-sm border border-border bg-card px-3 text-left hover:bg-muted sm:h-9 sm:min-h-9 lg:col-start-1 lg:rounded-none lg:border-t-0 focus-visible:z-10",
+                "flex min-w-0 items-center rounded-pm-sm border border-border bg-card px-2 lg:col-start-1 lg:rounded-none lg:border-t-0",
                 index === 0 && "lg:rounded-t-pm-sm lg:border-t",
                 index === entries.length - 1 && "lg:rounded-b-pm-sm",
-                expanded && "tint [--c:var(--pm-state-open)]",
+                (expanded || key === triage.focused) && "tint [--c:var(--pm-state-open)]",
               )}
             >
-              <span className="min-w-0">
-                <span className="block truncate font-pm-label">{item.title}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {entryLabel[entry.kind]}
-                  {entry.kind === "Question" ? ` · ${partyName(entry.asker)}` : ` · ${item.kind}`}
+              <label className="grid h-11 w-8 shrink-0 cursor-pointer place-items-center sm:h-9">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  aria-label={`Select: ${item.title}`}
+                  checked={triage.checked.includes(key)}
+                  onChange={() => {
+                    triage.setPicked(key);
+                    triage.select(key);
+                  }}
+                />
+              </label>
+              <button
+                {...triage.row(key)}
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={expanded ? "decision-preview" : undefined}
+                onClick={() => open(expanded ? null : entry)}
+                className="grid min-h-11 min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 rounded-pm-sm px-1 text-left hover:bg-muted sm:h-9 sm:min-h-9"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-pm-label">{item.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {entryLabel[entry.kind]}
+                    {entry.kind === "Question" ? ` · ${partyName(entry.asker)}` : ` · ${item.kind}`}
+                  </span>
                 </span>
-              </span>
-              <time className="text-xs text-muted-foreground" dateTime={new Date(entry.enteredAt).toISOString()}>
-                {age(entry.enteredAt, Date.now())}
-              </time>
-              <ChevronRightIcon
-                aria-hidden="true"
-                className={cn("size-3.5 text-muted-foreground", expanded && "rotate-90 lg:rotate-0")}
-              />
-            </button>,
+                <time className="text-xs text-muted-foreground" dateTime={new Date(entry.enteredAt).toISOString()}>
+                  {age(entry.enteredAt, Date.now())}
+                </time>
+                <ChevronRightIcon
+                  aria-hidden="true"
+                  className={cn("size-3.5 text-muted-foreground", expanded && "rotate-90 lg:rotate-0")}
+                />
+              </button>
+            </div>,
             expanded && preview,
           ];
         }),
         !waiting && preview,
       ]}
-      <History history={history} />
+      <History
+        history={history}
+        triage={triage}
+        expanded={historyOpen}
+        setExpanded={setHistoryOpen}
+        picked={historyPicked}
+        open={setHistoryPicked}
+      />
     </div>
   );
 };
@@ -372,18 +485,9 @@ export const DecisionsPage = () => {
         : plural(count, "entry", "entries");
   return (
     <>
-      <PageHeader title="Decisions" description={waiting && `${waiting} waiting on the Driver, oldest first`} />
+      <PageHeader title="Decisions" description={waiting && `${waiting} waiting, oldest first`} />
       {queue.isError && <Problem error={queue.error} />}
       {queue.isPending && <Loading />}
-      {queue.data?.seat.holder.kind === "ChatAgent" && (
-        <div className="mb-3">
-          <Note>
-            <span className="wrap-anywhere">
-              Read only · {queue.data.seat.holder.clientName} holds the Driver seat.
-            </span>
-          </Note>
-        </div>
-      )}
       {queue.data && <Queue {...queue.data} />}
     </>
   );
