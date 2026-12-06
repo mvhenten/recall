@@ -1,24 +1,22 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { type CSSProperties, useState } from "react";
-import { api, type Schemas, settled, useSignedOut } from "../api";
-import { Loading, Note, PageHeader, Problem } from "../components/parts";
+import type { Schemas } from "../api";
+import { AssignPicker } from "../components/assign-picker";
+import { Loading, PageHeader, Problem } from "../components/parts";
 import { ThreadActions, ThreadConversation } from "../components/thread";
 import { ThreadBatch } from "../components/thread-batch";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { NativeSelect } from "../components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
 import { age, moment, plural } from "../format";
 import { decisionQueue, inboxThread } from "../inbox-queries";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
-import { sessionList } from "../session-queries";
 import { referenceBadge } from "./work-card";
 
 type Entry = Schemas["QueueEntry"];
-type Assignment = Exclude<Entry, { kind: "Question" }>;
 
 const itemOf = (entry: Entry) => (entry.kind === "Question" ? entry.about : entry.item);
 const entryKey = (entry: Entry) => (entry.kind === "Question" ? `question-${entry.questionId}` : entry.item.itemId);
@@ -87,82 +85,6 @@ const QuestionPreview = ({ entry }: { entry: Schemas["QuestionEntry"] }) => {
   );
 };
 
-const AssignPicker = ({ entry, close }: { entry: Assignment; close: () => void }) => {
-  const sessions = useQuery(sessionList);
-  const signedOut = useSignedOut();
-  const [picked, setPicked] = useState("");
-  const foreman = entry.kind === "AssignForeman";
-  const write = useMutation({
-    mutationFn: (assignment: Schemas["ItemAssignment"]) =>
-      settled(
-        api.PUT("/dashboard/api/v2/work/items/{itemId}/assignment", {
-          params: { path: { itemId: entry.item.itemId } },
-          body: { assignment },
-        }),
-      ),
-    onSuccess: close,
-  });
-  if (sessions.isPending) return <Loading />;
-  if (sessions.isError && !sessions.data) return <Problem error={sessions.error} />;
-  const live = sessions.data.sessions;
-  const sessionId = live.find(({ sessionId }) => `session:${sessionId}` === picked)?.sessionId;
-  const assignment: Schemas["ItemAssignment"] | undefined = sessionId
-    ? foreman
-      ? { kind: "Foreman", sessionId }
-      : { kind: "Owner", owner: { kind: "Session", sessionId } }
-    : !foreman && picked === "you"
-      ? { kind: "Owner", owner: { kind: "You" } }
-      : undefined;
-  const disabled = signedOut || write.isPending;
-  return (
-    <form
-      className="grid gap-3 text-pm-dense leading-pm-dense tracking-pm-dense"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (assignment && !disabled) write.mutate(assignment);
-      }}
-    >
-      {sessions.isError && <Problem error={sessions.error} />}
-      {write.isError && (
-        <Note tone="bad">
-          <span role="alert" className="wrap-anywhere">
-            {write.error.message}
-          </span>
-        </Note>
-      )}
-      {foreman && live.length === 0 ? (
-        <p className="text-muted-foreground">No live sessions can be assigned as foreman.</p>
-      ) : (
-        <>
-          <div className="grid min-w-0 gap-1.5">
-            <label htmlFor="decision-assignee">{foreman ? "Foreman" : "Owner"}</label>
-            <NativeSelect
-              id="decision-assignee"
-              className="h-11 max-w-full sm:h-9"
-              value={picked}
-              disabled={disabled}
-              onChange={(event) => setPicked(event.target.value)}
-            >
-              <option value="" disabled>
-                Choose {foreman ? "a session" : "an owner"}
-              </option>
-              {!foreman && <option value="you">You</option>}
-              {live.map((session) => (
-                <option key={session.sessionId} value={`session:${session.sessionId}`}>
-                  {session.label || session.sessionId} · {session.hostLabel}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <Button type="submit" size="sm" className="h-11 justify-self-start sm:h-8" disabled={disabled || !assignment}>
-            Assign
-          </Button>
-        </>
-      )}
-    </form>
-  );
-};
-
 const EntryPreview = ({ entry, waiting }: { entry: Entry; waiting: boolean }) => {
   const [assigning, setAssigning] = useState(false);
   const item = itemOf(entry);
@@ -202,8 +124,13 @@ const EntryPreview = ({ entry, waiting }: { entry: Entry; waiting: boolean }) =>
           <SheetContent
             title={entry.kind === "AssignForeman" ? "Assign a foreman" : "Assign an owner"}
             description={item.title}
+            className="text-pm-dense leading-pm-dense tracking-pm-dense"
           >
-            <AssignPicker entry={entry} close={() => setAssigning(false)} />
+            <AssignPicker
+              itemId={item.itemId}
+              foreman={entry.kind === "AssignForeman"}
+              close={() => setAssigning(false)}
+            />
           </SheetContent>
         </Sheet>
       )}
