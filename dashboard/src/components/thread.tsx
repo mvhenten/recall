@@ -28,8 +28,6 @@ const targetName = (target: Message["target"]): string => {
 
 export const isOpen = (message: Message) => message.kind === "question" && !message.answerId && !message.withdrawnAt;
 
-export const isParticipant = ({ readerRole }: Message) => readerRole === "Sender" || readerRole === "Target";
-
 export const firstLine = ({ body, subject }: Message) => body.trim().split("\n", 1)[0] || subject;
 
 export const ThreadConversation = ({ message, replies }: Schemas["InboxThread"]) => {
@@ -63,12 +61,10 @@ export const ThreadConversation = ({ message, replies }: Schemas["InboxThread"])
 const defaultOptions = ["Yes", "No"];
 
 // The one rule for the row and the preview: an open question to You about an item is answered by
-// Decide, whatever the readerRole badge says (it reads Sender when You asked You), so its answer and
-// Decision note commit together. Any other open question to You is answered by its target.
+// Decide, so its answer and Decision note commit together. Any other open question is answered.
 export const answerAction = (message: Message): "answer" | "decide" | undefined => {
-  if (!isOpen(message) || message.target?.kind !== "You") return undefined;
-  if (message.about !== null) return "decide";
-  return message.readerRole === "Target" ? "answer" : undefined;
+  if (!isOpen(message)) return undefined;
+  return message.target?.kind === "You" && message.about !== null ? "decide" : "answer";
 };
 const actionLabel = { answer: "Answer", decide: "Decide", reply: "Reply" };
 
@@ -190,13 +186,12 @@ export const ThreadOptions = ({
 export const ThreadActions = ({ message, active }: { message: Message; active: boolean }) => {
   const signedOut = useSignedOut();
   const open = isOpen(message);
-  const sender = message.readerRole === "Sender";
   const primary = answerAction(message);
   const [reply, setReply] = useState(false);
   const field = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   const mode = primary && !reply ? primary : "reply";
   const write = useThreadWrite(message);
-  const canPost = isParticipant(message) && !message.withdrawnAt;
+  const canPost = !message.withdrawnAt;
   const disabled = write.isPending || signedOut;
   const startReply = () => {
     setReply(true);
@@ -207,19 +202,15 @@ export const ThreadActions = ({ message, active }: { message: Message; active: b
     active && canPost && !disabled
       ? [
           { label: "Reply", keys: ["r"], run: startReply },
-          ...(sender && open ? [{ label: "Withdraw", keys: ["w"], run: withdraw }] : []),
+          ...(open ? [{ label: "Withdraw", keys: ["w"], run: withdraw }] : []),
         ]
       : [],
   );
   return (
     <div className="grid gap-2">
       {write.isError && <WriteProblem error={write.error} />}
-      {message.withdrawnAt ? (
-        <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>
-      ) : sender && open ? (
-        <p className="text-muted-foreground">Waiting on {targetName(message.target)}.</p>
-      ) : null}
-      {canPost && (primary || (sender && open)) && (
+      {message.withdrawnAt && <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>}
+      {canPost && primary && (
         <div className="flex flex-wrap items-center gap-1">
           {primary && (
             <>
@@ -251,7 +242,7 @@ export const ThreadActions = ({ message, active }: { message: Message; active: b
               </Button>
             </>
           )}
-          {sender && open && (
+          {open && (
             <Button size="sm" variant="destructive" className="h-11 sm:h-8" disabled={disabled} onClick={withdraw}>
               Withdraw
             </Button>

@@ -593,13 +593,12 @@ export const InboxThreadPageSchema = z.strictObject({
 
 export const ThreadDeleteSchema = z.strictObject({
   ids: z.array(z.int().min(1).max(9007199254740991)).min(1).max(100),
-  session_id: z.string().min(1).max(64).optional(),
 });
 
 export const ThreadArchiveSchema = z.strictObject({
   ids: z.array(z.int().min(1).max(9007199254740991)).min(1).max(100),
-  session_id: z.string().min(1).max(64).optional(),
   archived: z.boolean(),
+  session_id: z.string().min(1).max(64).optional(),
 });
 
 export const ThreadReadContextSchema = z.strictObject({
@@ -1652,12 +1651,10 @@ export const ProjectListSchema = z.strictObject({
 
 export const CreateProjectRequestSchema = z.strictObject({
   name: z.string().max(500),
-  sessionId: z.string().optional(),
 });
 
 export const AddProjectItemsRequestSchema = z.strictObject({
   itemIds: z.array(z.string().regex(/^itm_[0-9a-f]{32}$/)).max(100),
-  sessionId: z.string().optional(),
 });
 
 export const NoteSchema = z.strictObject({

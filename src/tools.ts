@@ -175,14 +175,13 @@ const inboxBatch = {
     maxItems: 100,
     uniqueItems: true,
   },
-  session_id: inboxSession,
 };
 
 const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_post",
     description:
-      "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works independently of transient messaging and board pickup. Every question for the user always goes here, never in chat: post kind question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. To answer a question, post with reply_to set to its id; recall attempts one answer.posted delivery to each webhook registered at that moment. A client that can subscribe checks GET /v2/webhooks for an existing answer.posted webhook for its receiver and reuses it. It registers one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before it posts the question. It then ends its turn and reads the answer with recall_inbox_thread when notified. A client without a subscription reads the answer later with recall_inbox_thread.",
+      "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works independently of transient messaging and board pickup. Every question for the user always goes here, never in chat: post kind question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. To answer a question, post with reply_to set to its id and as answer; recall attempts one answer.posted delivery to each webhook registered at that moment. A client that can subscribe checks GET /v2/webhooks for an existing answer.posted webhook for its receiver and reuses it. It registers one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before it posts the question. It then ends its turn and reads the answer with recall_inbox_thread when notified. A client without a subscription reads the answer later with recall_inbox_thread.",
     inputSchema: schema(
       {
         sender: { ...text("Nonblank caller-supplied label, at most 64 UTF-8 bytes."), minLength: 1, maxLength: 64 },
@@ -201,7 +200,13 @@ const INBOX_TOOLS: ToolDefinition[] = [
         },
         session_id: inboxSession,
         options: { type: "array", items: { type: "string", minLength: 1, maxLength: 200 }, maxItems: 6 },
-        reply_to: inboxCursor("The retained message this one replies to. A reply to a question is its answer.", 1),
+        reply_to: inboxCursor("The retained message this one replies to.", 1),
+        as: {
+          type: "string",
+          enum: ["answer", "reply"],
+          description:
+            "Whether a reply to a question is its answer or a reply. When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise.",
+        },
       },
       ["sender", "subject", "body"],
     ),
@@ -209,16 +214,19 @@ const INBOX_TOOLS: ToolDefinition[] = [
   {
     name: "recall_inbox_archive",
     description:
-      "Dismiss inbox threads by archiving them for yourself and marking them read. Each reader manages its own archive. An open question waiting on you cannot be archived. Set archived to false to restore threads to your inbox.",
-    inputSchema: schema({ ...inboxBatch, archived: flag("Archive the threads when true, restore them when false.") }, [
-      "ids",
-      "archived",
-    ]),
+      "Dismiss inbox threads by archiving them for yourself and marking them read. Set archived to false to restore threads to your inbox.",
+    inputSchema: schema(
+      {
+        ...inboxBatch,
+        archived: flag("Archive the threads when true, restore them when false."),
+        session_id: inboxSession,
+      },
+      ["ids", "archived"],
+    ),
   },
   {
     name: "recall_inbox_delete",
-    description:
-      "Delete inbox threads for everyone. Only closed threads can be deleted. You may delete any closed thread, and other parties may delete the closed threads they sent.",
+    description: "Delete inbox threads for everyone. Only closed threads can be deleted.",
     inputSchema: schema(inboxBatch, ["ids"]),
   },
   {
@@ -479,25 +487,22 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   {
     name: "recall_work_project_create",
     description: "Create a project.",
-    inputSchema: contractWrite(CreateProjectRequestSchema),
+    inputSchema: schema(z.toJSONSchema(CreateProjectRequestSchema).properties ?? {}, ["name"]),
   },
   {
     name: "recall_work_project_archive",
     description: "Archive a project.",
-    inputSchema: trackerWrite({ projectId }, ["projectId"]),
+    inputSchema: schema({ projectId }, ["projectId"]),
   },
   {
     name: "recall_work_project_add",
     description: "Add items to an open project.",
-    inputSchema: trackerWrite({ projectId, itemIds: strings("The IDs of the items to add.") }, [
-      "projectId",
-      "itemIds",
-    ]),
+    inputSchema: schema({ projectId, itemIds: strings("The IDs of the items to add.") }, ["projectId", "itemIds"]),
   },
   {
     name: "recall_work_project_remove",
     description: "Remove a direct member from an open project.",
-    inputSchema: trackerWrite({ projectId, itemId }, ["projectId", "itemId"]),
+    inputSchema: schema({ projectId, itemId }, ["projectId", "itemId"]),
   },
   {
     name: "recall_work_item_create",

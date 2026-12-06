@@ -9,7 +9,6 @@ import {
   answerAction,
   firstLine,
   isOpen,
-  isParticipant,
   ThreadActions,
   ThreadConversation,
   ThreadOptions,
@@ -34,7 +33,7 @@ type Message = Schemas["InboxMessage"];
 
 const Thread = ({ id, active }: { id: number; active: boolean }) => {
   const thread = useQuery(inboxThread(id));
-  const participant = thread.data !== undefined && isParticipant(thread.data.message);
+  const loaded = thread.data !== undefined;
   const { mutate: markRead, error: receiptError } = useMutation({
     mutationFn: () => settled(api.POST("/dashboard/api/v2/inbox/{id}/read", { params: { path: { id } } })),
     onSuccess: (_data, _variables, _result, { client }) =>
@@ -44,8 +43,8 @@ const Thread = ({ id, active }: { id: number; active: boolean }) => {
       ]),
   });
   useEffect(() => {
-    if (participant) markRead();
-  }, [participant, markRead]);
+    if (loaded) markRead();
+  }, [loaded, markRead]);
 
   if (thread.isPending) return <Loading />;
   if (!thread.data) return <Problem error={thread.error} />;
@@ -74,11 +73,7 @@ const Thread = ({ id, active }: { id: number; active: boolean }) => {
           Work item · {message.about}
         </Link>
       )}
-      {participant ? (
-        <ThreadActions message={message} active={active} />
-      ) : (
-        <p className="text-muted-foreground">Only the sender and target can post here.</p>
-      )}
+      <ThreadActions message={message} active={active} />
     </article>
   );
 };
@@ -268,11 +263,7 @@ const InboxList = ({ filters, search, selected }: { filters: InboxFilters; searc
   const chosen = picked.length ? picked : opened && opened.id === triage.focused ? [opened] : [];
   const ids = chosen.map(({ id }) => id);
   const canDelete = chosen.every((message) => !isOpen(message));
-  const canArchive =
-    chosen.length > 0 &&
-    chosen.every(
-      (message) => isParticipant(message) && (message.archived || message.readerRole !== "Target" || !isOpen(message)),
-    );
+  const canArchive = chosen.length > 0;
   const archiveLabel = !canArchive
     ? undefined
     : filters.box === "archived"

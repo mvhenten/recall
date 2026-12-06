@@ -9,6 +9,7 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -3825,7 +3826,6 @@ export const inboxMessageOf = async (account: AccountDb, row: InboxRow, archived
   };
 };
 
-type InboxSender = Pick<InboxRow, "partyKind" | "partyId">;
 type InboxTarget = Pick<InboxRow, "targetKind" | "targetId">;
 
 // A chat agent speaks for You, so it takes part in a question to You.
@@ -4238,7 +4238,7 @@ export const listInboxThreads = async (
           eq(question.userId, userId),
           eq(question.kind, "question"),
           isNull(question.replyTo),
-          or(sender, target),
+          or(sender, target, isNotNull(archive.questionId)),
           sql`case
             when ${archive.questionId} is not null then 'archived'
             when (${open} and ${target}) or ${unreadReply} then 'to-me'
@@ -4314,41 +4314,35 @@ export const markThreadRead = (
     return { ok: true, value: { change: changed ? inboxChange(tx, userId, [question]) : undefined } };
   });
 
-type InboxBatchThread = InboxThreadChange &
-  InboxSender &
-  InboxTarget & {
-    latest: number;
-    openCount: number;
-    openTargets: string;
-  };
+type InboxBatchThread = InboxThreadChange & {
+  latest: number;
+  openCount: number;
+};
 
 const readInboxBatch = (
   tx: TenantTx,
   userId: string,
   ids: number[],
-  check: (thread: InboxBatchThread, reject: (status: 403 | 409, reason: string) => void) => void,
+  check: (thread: InboxBatchThread, reject: (status: 409, reason: string) => void) => void = () => {},
 ): InboxResult<InboxBatchThread[]> => {
   const rows = tx.all<InboxBatchThread>(sql`
     ${inboxThreads(userId)},
     grouped AS (
       SELECT root_id, max(message.id) AS latest,
-        count(*) FILTER (WHERE ${openInboxQuestion}) AS openCount,
-        json_group_array(json_object('targetKind', message.target_kind, 'targetId', message.target_id))
-          FILTER (WHERE ${openInboxQuestion}) AS openTargets
+        count(*) FILTER (WHERE ${openInboxQuestion}) AS openCount
       FROM thread_members
       JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = thread_members.id
       WHERE root_id IN ${jsonEach(ids)}
       GROUP BY root_id
     )
-    SELECT root.id, root.about_item_id AS aboutItemId, root.party_kind AS partyKind, root.party_id AS partyId,
-      root.target_kind AS targetKind, root.target_id AS targetId, grouped.latest, grouped.openCount, grouped.openTargets
+    SELECT root.id, root.about_item_id AS aboutItemId, grouped.latest, grouped.openCount
     FROM grouped
     JOIN inbox_messages AS root ON root.user_id = ${userId} AND root.id = grouped.root_id AND root.kind = 'question'
   `);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const refused: string[] = [];
-  let status: 404 | 403 | 409 | undefined;
-  const reject = (id: number, code: 404 | 403 | 409, reason: string) => {
+  let status: 404 | 409 | undefined;
+  const reject = (id: number, code: 404 | 409, reason: string) => {
     status ??= code;
     refused.push(`${id}: ${reason}`);
   };
@@ -4369,14 +4363,7 @@ export const archiveThreads = (
   db.transaction((tx) => {
     const { userId } = caller;
     const party = resolveParty(tx, caller, session_id);
-    const threads = readInboxBatch(tx, userId, ids, (question, reject) => {
-      if (archived) {
-        const targets: InboxTarget[] = JSON.parse(question.openTargets);
-        if (targets.some((target) => targetsParty(target, party))) {
-          reject(409, "an open question targets this reader");
-        }
-      }
-    });
+    const threads = readInboxBatch(tx, userId, ids);
     if (!threads.ok) return threads;
     const archive = inboxThreadArchives;
     for (const { id, latest } of threads.value) {

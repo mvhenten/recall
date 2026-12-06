@@ -2,6 +2,8 @@
 -- `DROP COLUMN`, so work_projects is copied; it carries no index, trigger or foreign key for the
 -- drop to take with it.
 DROP TABLE `work_epic_reviews`;--> statement-breakpoint
+UPDATE `work_timeline` SET `detail` = json_set(`detail`, '$.oldValue', NULL, '$.newValue', NULL)
+WHERE `entry` = 'Edit' AND json_extract(`detail`, '$.field') = 'reviewAt';--> statement-breakpoint
 CREATE TABLE `__new_work_projects` (
 	`user_id` text NOT NULL,
 	`project_id` text NOT NULL,

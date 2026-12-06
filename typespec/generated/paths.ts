@@ -1957,7 +1957,6 @@ export interface components {
   schemas: {
     AddProjectItemsRequest: {
       itemIds: components["schemas"]["ItemId"][];
-      sessionId?: string;
     };
     /** @description The body of an answer.posted delivery, in the Standard Webhooks shape. Each delivery carries the webhook-id, webhook-timestamp and webhook-signature headers. */
     AnswerPosted: {
@@ -2380,7 +2379,6 @@ export interface components {
     };
     CreateProjectRequest: {
       name: components["schemas"]["SessionText"];
-      sessionId?: string;
     };
     DaySessions: {
       /** Format: date */
@@ -2703,7 +2701,7 @@ export interface components {
       /** @description The caller's session for party resolution. */
       session_id?: components["schemas"]["InboxSessionId"];
       /**
-       * @description When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.
+       * @description When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise.
        * @enum {string}
        */
       as?: "answer" | "reply";
@@ -3743,14 +3741,13 @@ export interface components {
     ThreadArchive: {
       /** @description Distinct question ids. */
       ids: components["schemas"]["InboxId"][];
-      session_id?: components["schemas"]["InboxSessionId"];
       archived: boolean;
+      session_id?: components["schemas"]["InboxSessionId"];
     };
     ThreadCursor: string;
     ThreadDelete: {
       /** @description Distinct question ids. */
       ids: components["schemas"]["InboxId"][];
-      session_id?: components["schemas"]["InboxSessionId"];
     };
     ThreadReadContext: {
       /** @description The caller's session for party resolution. */
@@ -8596,11 +8593,7 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: {
-      content: {
-        "application/json": components["schemas"]["WorkWriteContext"];
-      };
-    };
+    requestBody?: never;
     responses: {
       /** @description The request has succeeded. */
       200: {
@@ -8757,11 +8750,7 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: {
-      content: {
-        "application/json": components["schemas"]["WorkWriteContext"];
-      };
-    };
+    requestBody?: never;
     responses: {
       /** @description The request has succeeded. */
       200: {
@@ -13998,11 +13987,7 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: {
-      content: {
-        "application/json": components["schemas"]["WorkWriteContext"];
-      };
-    };
+    requestBody?: never;
     responses: {
       /** @description The request has succeeded. */
       200: {
@@ -14159,11 +14144,7 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: {
-      content: {
-        "application/json": components["schemas"]["WorkWriteContext"];
-      };
-    };
+    requestBody?: never;
     responses: {
       /** @description The request has succeeded. */
       200: {

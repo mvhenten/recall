@@ -137,19 +137,19 @@ T1: Only an Open item stalls. The stall window is 60 minutes. An item is stalled
 | 1     | Waiting on a question | Its owner or foreman asked a question about the item more than 60 minutes ago, still open | That oldest open question | The question is answered or withdrawn |
 | 2     | No movement           | Nothing moved on it or its descendants for 60 minutes                                     | The last movement         | Anything moves                        |
 
-T2: A recent movement never clears reason 1 or 2. An item that stops matching every row loses the badge.
+T2: A recent movement never clears reason 1. An item that stops matching every row loses the badge.
 
 T3: The board shows a badge within one minute of the moment its rule starts to hold and removes it within one minute of the moment it stops, while the board stays open.
 
 ## Projects
 
-W1: Any caller creates a project with a name. The name is fixed at creation.
+Any caller creates a project with a name. The name is fixed at creation.
 
-W2: Any caller adds items to an open project and removes them. An added item brings all its descendants, now and later. That set is the project's content.
+Any caller adds items to an open project and removes them. An added item brings all its descendants, now and later. That set is the project's content.
 
-W3: Adding an item already in the content succeeds and changes nothing. Removing an item that is in the content only through an added ancestor fails, and the refusal names that ancestor.
+Adding an item already in the content succeeds and changes nothing. Removing an item that is in the content only through an added ancestor fails, and the refusal names that ancestor.
 
-W4: Any caller archives a project. Archiving removes its lane from the board and leaves every item as it was. An archived project refuses additions and removals. Its content and rollup stay derived on read, so they show later changes to its items and new descendants.
+Any caller archives a project. Archiving removes its lane from the board and leaves every item as it was. An archived project refuses additions and removals. Its content and rollup stay derived on read, so they show later changes to its items and new descendants.
 
 W5: A project's rollup is "Met tasks of all tasks" over its content, with each task counted once.
 
@@ -226,7 +226,7 @@ Q8: Every thread a reader takes part in sits in one inbox list, checked in this 
 
 Opening a thread marks it read for that reader. An answered thread with an unread reply sits in To me until read, then in Answered.
 
-Q9: A question can offer up to 6 options. Its target answers in text as before, or by picking one, or by Yes or No when it offers none, and the pick is the answer's text, under the one-answer rule of Q6. For a question to you about an item, the pick is a Decide (D9).
+Q9: A question can offer up to 6 options. It is answered in text as before, or by picking one, or by Yes or No when it offers none, and the pick is the answer's text, under the one-answer rule of Q6. For a question to you about an item, the pick is a Decide (D9).
 
 Q10: Dismiss is archive: there is no third primitive. A reader archives a thread for itself alone. The thread leaves that reader's three lists for Archived and is marked read for that reader. The reader unarchives it again, and a new answer or reply brings it back to every reader who archived it. Archive changes nothing for anyone else and nothing about the thread. Recall refuses to archive an open question that targets the reader, or you when the reader is a chat agent, so a question waiting on its reader never drops out of sight; it is answered, decided or withdrawn instead.
 
@@ -240,7 +240,7 @@ The inbox as the [README](../README.md#questions-and-answer-webhooks) describes 
 
 1. I1: A question carries a target: you, a session or a chat agent (Q2, Q5, Q6, Q8, D6).
 2. I2: A question can come from a sender with no session: you or a chat agent (Q2, Q5).
-3. I3: The sender withdraws an open question. The thread reads withdrawn and final, and an answer to it is refused (Q7).
+3. I3: Any caller withdraws an open question. The thread reads withdrawn and final, and an answer to it is refused (Q7).
 4. I4: A post states whether it answers or replies, and recall marks a question's answer apart from its replies. A question takes one answer and refuses a second. A reply never answers a question (Q6, D9, D12). Recall keeps room for that one answer from the moment it admits the question.
 5. I5: Each reply that Q4's delivery rule covers sends its own signed `answer.posted` delivery with its own `webhook-id`.
 6. I6: An open question and its thread are neither expired nor evicted until answered or withdrawn (Q7, D6).
@@ -302,40 +302,42 @@ G3: A session may do anything any other caller on the account may do. No rule re
 
 Each intent is one operation in `typespec/main.tsp`, with one MCP tool and, where the CLI has a use for it, one CLI command. [Project-management views](pm-layer-ux.md) maps each control to these intents. The spec names each operation.
 
-| Intent                                                      | Kind  | Who may call                 |
-| ----------------------------------------------------------- | ----- | ---------------------------- |
-| List projects with rollups and counters                     | Read  | Every party                  |
-| List the projects that hold an item                         | Read  | Every party                  |
-| List items, by kind, text, parent, state, badge, project    | Read  | Every party                  |
-| Get an item with rollup, live references and bound sessions | Read  | Every party                  |
-| List an item's timeline, by kind                            | Read  | Every party                  |
-| Read a brief                                                | Read  | Every party                  |
-| Search reference targets                                    | Read  | Every party                  |
-| List threads, by inbox list, subject or target              | Read  | Every party                  |
-| Get a thread                                                | Read  | Every party                  |
-| Get the decision queue                                      | Read  | Every party                  |
-| Create a project                                            | Write | Any caller (W1)              |
-| Archive a project                                           | Write | Any caller (W4)              |
-| Add items to a project                                      | Write | Any caller (W2)              |
-| Remove an item from a project                               | Write | Any caller (W2)              |
-| List the board's columns                                    | Read  | Every party                  |
-| Add, rename, reorder, hide or show a column                 | Write | Any caller (F4)              |
-| Move a card to a column                                     | Write | F5                           |
-| Create an item                                              | Write | Any caller (A2)              |
-| Edit an item                                                | Write | S5                           |
-| Transition an item                                          | Write | S6                           |
-| Assign or transfer an owner or foreman                      | Write | Any caller (A2)              |
-| Append a note                                               | Write | N3                           |
-| Add a reference                                             | Write | R6                           |
-| Remove a reference                                          | Write | R6                           |
-| Ask a question                                              | Write | Every party                  |
-| Answer a question                                           | Write | Q6                           |
-| Reply in a thread                                           | Write | Q6                           |
-| Withdraw a question                                         | Write | Q7                           |
-| Mark a thread read                                          | Write | Each party, for itself       |
-| Archive or unarchive threads (dismiss)                      | Write | Each party, for itself (Q10) |
-| Delete threads                                              | Write | Any caller (Q11)             |
-| Decide                                                      | Write | Any caller (A2)              |
+Any caller on the account may make every one of them (A2, G3).
+
+| Intent                                                      | Kind  |
+| ----------------------------------------------------------- | ----- |
+| List projects with rollups and counters                     | Read  |
+| List the projects that hold an item                         | Read  |
+| List items, by kind, text, parent, state, badge, project    | Read  |
+| Get an item with rollup, live references and bound sessions | Read  |
+| List an item's timeline, by kind                            | Read  |
+| Read a brief                                                | Read  |
+| Search reference targets                                    | Read  |
+| List threads, by inbox list, subject or target              | Read  |
+| Get a thread                                                | Read  |
+| Get the decision queue                                      | Read  |
+| Create a project                                            | Write |
+| Archive a project                                           | Write |
+| Add items to a project                                      | Write |
+| Remove an item from a project                               | Write |
+| List the board's columns                                    | Read  |
+| Add, rename, reorder, hide or show a column                 | Write |
+| Move a card to a column                                     | Write |
+| Create an item                                              | Write |
+| Edit an item                                                | Write |
+| Transition an item                                          | Write |
+| Assign or transfer an owner or foreman                      | Write |
+| Append a note                                               | Write |
+| Add a reference                                             | Write |
+| Remove a reference                                          | Write |
+| Ask a question                                              | Write |
+| Answer a question                                           | Write |
+| Reply in a thread                                           | Write |
+| Withdraw a question                                         | Write |
+| Mark a thread read                                          | Write |
+| Archive or unarchive threads (dismiss)                      | Write |
+| Delete threads                                              | Write |
+| Decide                                                      | Write |
 
 Binding a session (B1) is no operation: it rides on the session record the host already sends.
 

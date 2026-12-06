@@ -113,7 +113,6 @@ const InlineEditor = ({ label, value, save, close, options, type, maxLength }: D
       ) : (
         <Input
           {...field}
-          type={type}
           className="max-sm:h-11 max-sm:text-base"
           readOnly={write.isPending}
           maxLength={maxLength}

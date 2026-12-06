@@ -766,7 +766,7 @@ impl Recall {
 
     #[tool(
         name = "recall_inbox_post",
-        description = "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works with messaging disabled. Every question for the user always goes here, never in chat: post kind question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. To answer a question, post with reply_to set to its id; recall attempts one answer.posted delivery to each webhook registered at that moment. A client that can subscribe checks GET /v2/webhooks for an existing answer.posted webhook for its receiver and reuses it. It registers one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before it posts the question. It then ends its turn and reads the answer with recall_inbox_thread when notified. A client without a subscription reads the answer later with recall_inbox_thread."
+        description = "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works with messaging disabled. Every question for the user always goes here, never in chat: post kind question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. To answer a question, post with reply_to set to its id and as answer; recall attempts one answer.posted delivery to each webhook registered at that moment. A client that can subscribe checks GET /v2/webhooks for an existing answer.posted webhook for its receiver and reuses it. It registers one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before it posts the question. It then ends its turn and reads the answer with recall_inbox_thread when notified. A client without a subscription reads the answer later with recall_inbox_thread."
     )]
     async fn inbox_post(&self, Parameters(params): Parameters<api::InboxPost>) -> Result<String, String> {
         blocking(move || to_json(&client()?.inbox_post(&params)?)).await
@@ -798,7 +798,7 @@ impl Recall {
 
     #[tool(
         name = "recall_inbox_archive",
-        description = "Dismiss inbox threads by archiving them for yourself and marking them read. The sender and target each manage their own archive. An open question waiting on you cannot be archived. Set archived to false to restore threads to your inbox."
+        description = "Dismiss inbox threads by archiving them for yourself and marking them read. Set archived to false to restore threads to your inbox."
     )]
     async fn inbox_archive(&self, Parameters(params): Parameters<api::ThreadArchive>) -> Result<String, String> {
         blocking(move || {
@@ -810,7 +810,7 @@ impl Recall {
 
     #[tool(
         name = "recall_inbox_delete",
-        description = "Delete inbox threads for everyone. Only closed threads can be deleted. You may delete any closed thread, and other parties may delete the closed threads they sent."
+        description = "Delete inbox threads for everyone. Only closed threads can be deleted."
     )]
     async fn inbox_delete(&self, Parameters(params): Parameters<api::ThreadDelete>) -> Result<String, String> {
         blocking(move || {

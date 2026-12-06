@@ -5905,16 +5905,6 @@
             }
           }
         },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkWriteContext"
-              }
-            }
-          }
-        },
         "security": [
           {
             "DashboardSignIn": [],
@@ -6117,16 +6107,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkWriteContext"
               }
             }
           }
@@ -12963,16 +12943,6 @@
             }
           }
         },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkWriteContext"
-              }
-            }
-          }
-        },
         "security": [
           {
             "BearerAuth": []
@@ -13177,16 +13147,6 @@
             }
           }
         },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkWriteContext"
-              }
-            }
-          }
-        },
         "security": [
           {
             "BearerAuth": []
@@ -13359,9 +13319,6 @@
               "$ref": "#/components/schemas/ItemId"
             },
             "maxItems": 100
-          },
-          "sessionId": {
-            "type": "string"
           }
         },
         "additionalProperties": false
@@ -14597,9 +14554,6 @@
         "properties": {
           "name": {
             "$ref": "#/components/schemas/SessionText"
-          },
-          "sessionId": {
-            "type": "string"
           }
         },
         "additionalProperties": false
@@ -15560,7 +15514,7 @@
           "as": {
             "type": "string",
             "enum": ["answer", "reply"],
-            "description": "When omitted, a reply to an open, unanswered question is its answer if the caller may answer it."
+            "description": "When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise."
           }
         },
         "additionalProperties": false
@@ -18625,11 +18579,11 @@
             "uniqueItems": true,
             "description": "Distinct question ids."
           },
-          "session_id": {
-            "$ref": "#/components/schemas/InboxSessionId"
-          },
           "archived": {
             "type": "boolean"
+          },
+          "session_id": {
+            "$ref": "#/components/schemas/InboxSessionId"
           }
         },
         "additionalProperties": false
@@ -18651,9 +18605,6 @@
             "maxItems": 100,
             "uniqueItems": true,
             "description": "Distinct question ids."
-          },
-          "session_id": {
-            "$ref": "#/components/schemas/InboxSessionId"
           }
         },
         "additionalProperties": false

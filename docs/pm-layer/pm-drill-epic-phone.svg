@@ -26,7 +26,7 @@
 <rect x="139.04" y="216" width="57.6" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
 <text x="167.84" y="242.68" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="middle">+ Add</text>
 <text x="16" y="280" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">End condition: every invoice exports as CSV and as</text>
-<text x="16" y="299" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">PDF. Review Dec 12.</text>
+<text x="16" y="299" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">PDF.</text>
 <rect x="16" y="312" width="83.5" height="44" rx="4" fill="#222222" stroke="#555555" stroke-width="1.5"/>
 <text x="57.75" y="338.68" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle">Done, met</text>
 <rect x="107.5" y="312" width="83.5" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
@@ -88,7 +88,7 @@
 <rect x="139.04" y="216" width="57.6" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>
 <text x="167.84" y="242.68" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222222" text-anchor="middle">+ Add</text>
 <text x="16" y="280" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">End condition: every invoice exports as CSV a...</text>
-<text x="16" y="299" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">PDF. Review Dec 12.</text>
+<text x="16" y="299" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555555" text-anchor="start">PDF.</text>
 <rect x="16" y="312" width="76" height="44" rx="4" fill="#222222" stroke="#555555" stroke-width="1.5"/>
 <text x="54" y="338.68" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle">Done, met</text>
 <rect x="100" y="312" width="76" height="44" rx="4" fill="#ffffff" stroke="#555555" stroke-width="1"/>

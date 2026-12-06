@@ -323,11 +323,7 @@ export const WorkPage = () => {
         (lanes.length === 0 ? (
           <EmptyState
             headline={byEpic ? "No epics" : "No open projects"}
-            hint={
-              byEpic
-                ? "Epic lanes appear here when epics are created."
-                : "Create a project to group work over a date range."
-            }
+            hint={byEpic ? "Epic lanes appear here when epics are created." : "Create a project to group work."}
           />
         ) : (
           <div className={cn("work-scroll", itemId && "work-scroll-with-item")} ref={boardScroll}>

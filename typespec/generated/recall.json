@@ -1633,7 +1633,7 @@
               "const": "reply"
             }
           ],
-          "description": "When omitted, a reply to an open, unanswered question is its answer if the caller may answer it."
+          "description": "When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise."
         }
       },
       "required": ["sender", "subject", "body", "reply_to"],
@@ -2128,9 +2128,6 @@
           "maxItems": 100,
           "uniqueItems": true,
           "description": "Distinct question ids."
-        },
-        "session_id": {
-          "$ref": "InboxSessionId.json"
         }
       },
       "required": ["ids"],
@@ -2151,11 +2148,11 @@
           "uniqueItems": true,
           "description": "Distinct question ids."
         },
-        "session_id": {
-          "$ref": "InboxSessionId.json"
-        },
         "archived": {
           "type": "boolean"
+        },
+        "session_id": {
+          "$ref": "InboxSessionId.json"
         }
       },
       "required": ["ids", "archived"],
@@ -6086,9 +6083,6 @@
       "properties": {
         "name": {
           "$ref": "SessionText.json"
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["name"],
@@ -6105,9 +6099,6 @@
             "$ref": "ItemId.json"
           },
           "maxItems": 100
-        },
-        "sessionId": {
-          "type": "string"
         }
       },
       "required": ["itemIds"],

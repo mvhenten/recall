@@ -669,7 +669,7 @@ model InboxReplyPost {
   reply_to: InboxId;
   @doc("The caller's session for party resolution.")
   session_id?: InboxSessionId;
-  @doc("When omitted, a reply to an open, unanswered question is its answer if the caller may answer it.")
+  @doc("When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise.")
   as?: "answer" | "reply";
 }
 
@@ -812,7 +812,6 @@ model ThreadDelete {
   @uniqueItems
   @TypeSpec.OpenAPI.extension("uniqueItems", true)
   ids: InboxId[];
-  session_id?: InboxSessionId;
 }
 
 @extension("additionalProperties", false)
@@ -820,6 +819,7 @@ model ThreadDelete {
 model ThreadArchive {
   ...ThreadDelete;
   archived: boolean;
+  session_id?: InboxSessionId;
 }
 
 @extension("additionalProperties", false)
@@ -2728,7 +2728,6 @@ model ProjectList {
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model CreateProjectRequest {
   ...ProjectCreate;
-  ...WorkWriteContext;
 }
 
 @extension("additionalProperties", false)
@@ -2736,8 +2735,6 @@ model CreateProjectRequest {
 model AddProjectItemsRequest {
   @maxItems(100)
   itemIds: ItemId[];
-
-  ...WorkWriteContext;
 }
 
 enum ReferenceType {
@@ -3178,7 +3175,7 @@ interface WorkOperations<Mount = void> {
   @doc("Archive a project. An already archived project is returned unchanged.")
   @post
   @route("/work/projects/{projectId}/archive")
-  op archiveProject(@path projectId: ProjectId, @body context?: WorkWriteContext): Project | Refusal;
+  op archiveProject(@path projectId: ProjectId): Project | Refusal;
 
   @doc("Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.")
   @post
@@ -3191,7 +3188,6 @@ interface WorkOperations<Mount = void> {
   op removeProjectItem(
     @path projectId: ProjectId,
     @path itemId: ItemId,
-    @body context?: WorkWriteContext,
   ): ProjectLane | Refusal;
 
   @doc("List item cards. With kind set, parent matches every descendant of that kind.")

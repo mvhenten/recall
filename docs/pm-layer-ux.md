@@ -130,7 +130,7 @@ The base size stays the shared 15 px. No text on these pages is heavier than 500
 
 ![Add to project and the inherited membership refusal, phone](pm-layer/pm-membership-phone.svg)
 
-The lane menu holds Add work and Archive. Add work searches items for that lane. Add to project on the drill-down fixes the item and asks for the destination among the open projects. A project that already holds the item reads In and names the ancestor. A chip names the ancestor that brings the item in. Its x, and Remove from this project on a card menu, can hit the W3 refusal. That refusal names the ancestor and links to it, and the chip stays.
+The lane menu holds Add work and Archive. Add work searches items for that lane. Add to project on the drill-down fixes the item and asks for the destination among the open projects. A project that already holds the item reads In and names the ancestor. A chip names the ancestor that brings the item in. Its x, and Remove from this project on a card menu, can hit the refusal for an item held through an ancestor. That refusal names the ancestor and links to it, and the chip stays.
 
 ## Item panel (drill-down)
 
@@ -174,17 +174,16 @@ The forms with the keyboard open hold as the Tumpel mockup drew them, with two c
 
 ![Answering, phone](pm-layer/pm-inbox-phone.svg)
 
-![Sender and outside reader, phone](pm-layer/pm-inbox-waiting-phone.svg)
+![Open question, phone](pm-layer/pm-inbox-waiting-phone.svg)
 
-The inbox is a triage tool, not an email client: see Triage below. As in the mock, the list (320 to 420 px) sits beside the thread's preview on a wide screen, and the decision queue has the same split. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. For the sender or the target, opening a thread row marks the thread read and then shows the thread; for anyone else it only shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the four lists. The composer follows Q6 and G2:
+The inbox is a triage tool, not an email client: see Triage below. As in the mock, the list (320 to 420 px) sits beside the thread's preview on a wide screen, and the decision queue has the same split. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. Opening a thread row marks the thread read for the reader and then shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the four lists. The composer follows the thread's state:
 
-| Reader                                  | Composer                       |
-| --------------------------------------- | ------------------------------ |
-| Target of an open question              | Answer, Reply                  |
-| You, open question to you about an item | Decide, Reply, as in the queue |
-| Sender of an open question              | Waiting line, Reply, Withdraw  |
-| Sender or target, after the answer      | Reply                          |
-| Anyone else                             | Read-only line, no composer    |
+| Thread                             | Composer                                 |
+| ---------------------------------- | ---------------------------------------- |
+| Open question to you about an item | Decide, Reply, Withdraw, as in the queue |
+| Any other open question            | Answer, Reply, Withdraw                  |
+| Answered                           | Reply                                    |
+| Withdrawn                          | Withdrawn line, no composer              |
 
 ## Decision queue
 

@@ -2600,13 +2600,13 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
           case "recall_work_targets":
             return get("/v2/work/reference-targets");
           case "recall_work_project_create":
-            return routed("POST", "/v2/work/projects", body);
+            return routed("POST", "/v2/work/projects", input);
           case "recall_work_project_archive":
-            return routed("POST", `${project}/archive`, body);
+            return routed("POST", `${project}/archive`, input);
           case "recall_work_project_add":
-            return routed("POST", `${project}/items`, body);
+            return routed("POST", `${project}/items`, input);
           case "recall_work_project_remove":
-            return routed("DELETE", `${project}/items/${segment(itemId)}`, body);
+            return routed("DELETE", `${project}/items/${segment(itemId)}`, input);
           case "recall_work_item_create":
             return routed("POST", "/v2/work/items", body);
           case "recall_work_item":
@@ -3704,9 +3704,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         editProjectItems(db, caller, projectId.data, { add: input.data.itemIds }, deps.now()),
       );
     }
-    const body = await request.text();
-    const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
-    if (!context.success) return error(400, firstIssue(context.error.issues));
     if (rawItemId === undefined) {
       return answerWork(env, caller, archiveProject(db, caller, projectId.data));
     }
