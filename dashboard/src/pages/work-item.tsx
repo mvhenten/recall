@@ -7,7 +7,6 @@ import { Eyebrow, Loading, Problem } from "../components/parts";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { age, moment, plural } from "../format";
-import { sessionList } from "../session-queries";
 import { cardsQuery } from "./work";
 import {
   canMoveTo,
@@ -20,7 +19,7 @@ import {
   WorkTag,
 } from "./work-card";
 
-import { InlineEdit, type ItemEditing, ItemNote, ItemTransitions, patchItem, WriteProblem } from "./work-item-edits";
+import { InlineEdit, type ItemEditing, ItemNote, ItemTransitions, patchItem } from "./work-item-edits";
 
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
 const referenceTypes = ["Implements", "Blocks", "Reviews", "Mentions"] as const;
@@ -263,12 +262,6 @@ const ItemContent = ({
   const targets = columns?.filter((target) => canMoveTo(detail, target)) ?? [];
   const editable = item.state.state === "Open" || item.state.state === "Blocked";
   const { itemId, itemVersion } = item;
-  const live = useQuery({ ...sessionList, enabled: editing.field === "owner" });
-  const assignees = (live.data?.sessions ?? []).map(({ sessionId, label, hostLabel }) => ({
-    value: `session:${sessionId}`,
-    label: [label || sessionId, hostLabel].filter(Boolean).join(" · "),
-  }));
-  if (item.kind !== "Story") assignees.unshift({ value: "you", label: "You" });
   const project = memberships.find(({ projectId: id }) => id === projectId);
   const referenceTitle = (id: string) =>
     ancestors.find(({ itemId }) => itemId === id)?.title ??
@@ -363,60 +356,17 @@ const ItemContent = ({
             </dd>
           </div>
         )}
-        <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-4">
           <dt className="text-muted-foreground">{ownerLabel}</dt>
-          <dd className="min-w-0">
-            {editing.field !== "owner" && sessionId && (
-              <>
-                <SessionLink id={sessionId}>{sessionName(sessionId)}</SessionLink>
-                {item.kind === "Story" && item.direction.kind === "Inactive" && " · Inactive"}{" "}
-              </>
+          <dd>
+            {sessionId ? (
+              <SessionLink id={sessionId}>{sessionName(sessionId)}</SessionLink>
+            ) : you ? (
+              "You"
+            ) : (
+              "Unassigned"
             )}
-            <InlineEdit
-              editing={editing}
-              field="owner"
-              label={ownerLabel}
-              value={sessionId ? `session:${sessionId}` : you ? "you" : ""}
-              display={
-                editable
-                  ? you
-                    ? "You"
-                    : sessionId
-                      ? "Transfer"
-                      : `Assign ${ownerLabel.toLowerCase()}`
-                  : you
-                    ? "You"
-                    : sessionId
-                      ? null
-                      : "Unassigned"
-              }
-              editable={editable}
-              options={assignees}
-              save={(value) =>
-                settled(
-                  api.PUT("/dashboard/api/v2/work/items/{itemId}/assignment", {
-                    params: { path: { itemId } },
-                    body: {
-                      assignment:
-                        item.kind === "Story"
-                          ? { kind: "Foreman", sessionId: value.slice("session:".length) }
-                          : {
-                              kind: "Owner",
-                              owner:
-                                value === "you"
-                                  ? { kind: "You" }
-                                  : { kind: "Session", sessionId: value.slice("session:".length) },
-                            },
-                    },
-                  }),
-                )
-              }
-            />
-            {editing.field === "owner" && live.isPending && <p role="status">Loading live sessions…</p>}
-            {editing.field === "owner" && live.error && <WriteProblem error={live.error} />}
-            {editing.field === "owner" && live.isSuccess && item.kind === "Story" && assignees.length === 0 && (
-              <p className="text-muted-foreground">No live sessions can be assigned as foreman.</p>
-            )}
+            {item.kind === "Story" && item.direction.kind === "Inactive" && " · Inactive"}
           </dd>
         </div>
         {item.kind === "Epic" && (

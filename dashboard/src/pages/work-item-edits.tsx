@@ -9,13 +9,13 @@ import { fieldClass, Input, NativeSelect } from "../components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
 import { cn } from "../lib";
 
-type Field = "title" | "statement" | "owner" | "review" | "status";
+type Field = "title" | "statement" | "review" | "status";
 export type ItemEditing = {
   field: Field | null;
   setField: (field: Field | null) => void;
 };
 
-export const WriteProblem = ({ error }: { error: Error }) => (
+const WriteProblem = ({ error }: { error: Error }) => (
   <div role="alert">
     <Note tone="bad">{error.message}</Note>
   </div>
