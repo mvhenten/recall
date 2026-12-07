@@ -1,12 +1,14 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { ok } from "node:assert/strict";
 import { Webhook as StandardWebhook } from "standardwebhooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { INBOX_RETENTION_MS, type InboxMessage } from "../src/inbox";
+import { INBOX_RETENTION_MS } from "../src/inbox";
 import type { Webhook, WebhookDelivery } from "../src/webhooks";
+import type { components } from "../typespec/generated/paths";
 import { type Client, harness, tenantRows } from "./harness";
 
-const post = { sender: "build agent", subject: "Which database?", body: "Postgres or SQLite for the cache?" };
+const text = "Postgres or SQLite for the cache?";
 const HOOK = "https://hooks.example.com/recall";
 
 interface Created {
@@ -21,8 +23,31 @@ interface Delivered {
   body: string;
 }
 
-const posted = async (client: Client, body: unknown): Promise<InboxMessage> =>
-  ((await (await client.request("POST", "/v2/inbox", body)).json()) as { message: InboxMessage }).message;
+const itemQuestions = async (client: Client) => {
+  const created = await client.request("POST", "/v2/work/items", {
+    item: { kind: "Epic", title: "Cache database", endCondition: "Database selected" },
+    assignment: { kind: "Owner", owner: { kind: "You" } },
+  });
+  expect(created.status).toBe(201);
+  const { itemId }: components["schemas"]["Item"] = await created.json();
+  const path = `/v2/work/items/${itemId}/questions`;
+  return {
+    itemId,
+    ask: async (input: Partial<components["schemas"]["AskInput"]> = {}) => {
+      const response = await client.request("POST", path, { text, ...input });
+      expect(response.status).toBe(201);
+      const question: components["schemas"]["ItemQuestion"] = await response.json();
+      return question.questionId;
+    },
+    answer: async (questionId: number) => {
+      const response = await client.request("PUT", `${path}/${questionId}/answer`, { text: "SQLite" });
+      expect(response.status).toBe(200);
+      const { answer }: components["schemas"]["ItemQuestion"] = await response.json();
+      ok(answer);
+      return answer;
+    },
+  };
+};
 
 const register = async (client: Client, url = HOOK, events: Webhook["events"] = ["answer.posted"]): Promise<Created> =>
   (await (await client.request("POST", "/v2/webhooks", { url, events })).json()) as Created;
@@ -65,25 +90,25 @@ describe("/v2/webhooks", () => {
   it("reads only the webhook's subscribed events after the cursor, in sequence order", async () => {
     const h = await harness();
     const client = await h.user("owner");
-    const first = await posted(client, { ...post, kind: "question" });
-    await posted(client, { ...post, reply_to: first.id });
-    const target = { kind: "Session", sessionId: "session-7" };
-    const second = await posted(client, { ...post, kind: "question", target });
-    const third = await posted(client, { ...post, kind: "question", target });
+    const { ask, answer, itemId } = await itemQuestions(client);
+    await answer(await ask());
+    const target = { kind: "Session", sessionId: "session-7" } as const;
+    const second = await ask({ target });
+    const third = await ask({ target });
     const hook = await register(client, HOOK, ["question.asked"]);
 
-    const path = `/v2/webhooks/${hook.id}/events?after=1`;
+    const path = `/v2/webhooks/${hook.id}/events?after=2`;
     const response = await client.request("GET", path);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       events: [
-        [3, second.id],
-        [4, third.id],
+        [4, second],
+        [5, third],
       ].map(([seq, id]) => ({
         seq,
         type: "question.asked",
         actor: { kind: "you", id: "" },
-        items: [],
+        items: [itemId],
         threads: [id],
         sessions: [{ sessionId: "session-7" }],
       })),
@@ -179,46 +204,42 @@ describe("an answer.posted delivery", () => {
     const { delivered, state } = hooked(h.now());
     const settle = await watchDeliveries(client);
     const deliveriesPath = `/v2/webhooks/${id}/deliveries`;
-    const toMe = () => client.request("GET", `/v2/inbox/threads?box=to-me&session_id=${sessionId}`);
-    const thread = (id: number) => client.request("GET", `/v2/inbox/${id}?session_id=${sessionId}`);
+    const { ask, answer } = await itemQuestions(client);
+    const receipts = (questionId: number) =>
+      tenantRows(
+        client.userId,
+        "SELECT reader_id, read_through FROM inbox_thread_reads WHERE user_id = ? AND question_id = ?",
+        client.userId,
+        questionId,
+      );
     const deliveries = async (): Promise<WebhookDelivery[]> =>
       ((await (await client.request("GET", deliveriesPath)).json()) as { deliveries: WebhookDelivery[] }).deliveries;
 
-    const question = await posted(client, { ...post, kind: "question", session_id: sessionId });
-    await posted(client, { ...post, reply_to: question.id });
+    const questionId = await ask({ sessionId });
+    const first = await answer(questionId);
     await settle();
     const [failed] = await deliveries();
     expect(failed).toMatchObject({ status: "failed" });
-    expect(await (await toMe()).json()).toMatchObject({ threads: [{ id: question.id, unread: true }] });
-    expect(await (await thread(question.id)).json()).toMatchObject({ message: { unread: true } });
+    expect(await receipts(questionId)).toEqual([]);
 
     state.down = false;
     const redelivery = await client.request("POST", `${deliveriesPath}/${failed?.id}/redeliver`);
     expect(await redelivery.json()).toMatchObject({ status: "delivered" });
-    expect(await (await toMe()).json()).toMatchObject({ threads: [] });
-    expect(await (await thread(question.id)).json()).toMatchObject({ message: { unread: false } });
+    expect(await receipts(questionId)).toEqual([{ reader_id: sessionId, read_through: first.answerId }]);
 
-    const next = await posted(client, { ...post, kind: "question", session_id: sessionId });
-    await posted(client, { ...post, reply_to: next.id });
+    const next = await ask({ sessionId });
+    const second = await answer(next);
     await settle();
-    expect(await (await toMe()).json()).toMatchObject({ threads: [] });
-    expect(await (await thread(next.id)).json()).toMatchObject({ message: { unread: false } });
+    expect(await receipts(next)).toEqual([{ reader_id: sessionId, read_through: second.answerId }]);
 
-    const untied = await posted(client, { ...post, kind: "question", session_id: "untied-session" });
-    await posted(client, { ...post, reply_to: untied.id });
+    const untied = await ask({ sessionId: "untied-session" });
+    await answer(untied);
     await settle();
     expect(delivered).toHaveLength(4);
     expect(await deliveries()).toContainEqual(
       expect.objectContaining({ id: delivered.at(-1)?.headers["webhook-id"], status: "delivered" }),
     );
-    expect(
-      await tenantRows(
-        client.userId,
-        "SELECT * FROM inbox_thread_reads WHERE user_id = ? AND question_id = ?",
-        client.userId,
-        untied.id,
-      ),
-    ).toEqual([]);
+    expect(await receipts(untied)).toEqual([]);
   });
 
   it("signs one Standard Webhooks delivery per webhook, only when a question is answered", async () => {
@@ -229,11 +250,10 @@ describe("an answer.posted delivery", () => {
     const { delivered, state } = hooked(h.now());
     state.beforeResponse = () => receiver.promise;
     const settle = await watchDeliveries(client);
-    const question = await posted(client, { ...post, kind: "question", session_id: "session-7" });
-    const plain = await posted(client, post);
-    await posted(client, { ...post, reply_to: plain.id });
+    const { ask, answer } = await itemQuestions(client);
+    const questionId = await ask({ sessionId: "session-7" });
     expect(delivered).toEqual([]);
-    const answer = await posted(client, { ...post, body: "SQLite", reply_to: question.id });
+    const answered = await answer(questionId);
     receiver.resolve();
     await settle();
     expect(delivered.map(({ url }) => url).sort()).toEqual([HOOK, `${HOOK}/second`]);
@@ -247,8 +267,8 @@ describe("an answer.posted delivery", () => {
       const secret = hook?.secret ?? "";
       expect(new StandardWebhook(secret).verify(body, headers)).toEqual({
         type: "answer.posted",
-        timestamp: new Date(answer.createdAt).toISOString(),
-        data: { sessionId: "session-7", questionId: question.id, answerId: answer.id },
+        timestamp: new Date(answered.at).toISOString(),
+        data: { sessionId: "session-7", questionId, answerId: answered.answerId },
       });
       expect(headers["webhook-id"]).toBe(`msg_${hook?.id}_${event?.seq}`);
       expect(() => new StandardWebhook(secret).verify(body.replace("session-7", "session-8"), headers)).toThrow();
@@ -276,17 +296,13 @@ describe("an answer.posted delivery", () => {
     const { id, secret } = await register(client, `${HOOK}/down`);
     const { delivered, state } = hooked(h.now());
     const settle = await watchDeliveries(client);
-    await posted(client, { ...post, kind: "question", session_id: "session-7" });
-    const answered = await client.request("POST", "/v2/inbox", { ...post, reply_to: 1 });
-    expect(answered.status).toBe(201);
+    const { ask, answer } = await itemQuestions(client);
+    await answer(await ask({ sessionId: "session-7" }));
     await settle();
     const deliveries = `/v2/webhooks/${id}/deliveries`;
     const [failed] = ((await (await client.request("GET", deliveries)).json()) as { deliveries: WebhookDelivery[] })
       .deliveries;
     expect(failed).toMatchObject({ status: "failed", responseCode: null });
-    const thread = (await (await client.request("GET", "/v2/inbox/1")).json()) as { replies: InboxMessage[] };
-    expect(thread.replies.map((reply) => reply.id)).toEqual([2]);
-
     state.down = false;
     h.tick(60_000);
     vi.setSystemTime(h.now());
@@ -312,8 +328,8 @@ describe("an answer.posted delivery", () => {
     const { id } = await register(client);
     const { state, delivered } = hooked(h.now());
     const settle = await watchDeliveries(client);
-    const question = await posted(client, { ...post, kind: "question", session_id: "session-7" });
-    await posted(client, { ...post, reply_to: question.id });
+    const { ask, answer } = await itemQuestions(client);
+    await answer(await ask({ sessionId: "session-7" }));
     await settle();
 
     const started = deferred();
@@ -345,12 +361,12 @@ describe("an answer.posted delivery", () => {
   it("rebuilds a purged delivery only for a webhook subscribed when the event occurred", async () => {
     const h = await harness();
     const client = await h.user("owner");
+    const { ask, answer } = await itemQuestions(client);
     const { id } = await register(client, `${HOOK}/down`);
     const unsubscribed = await register(client, HOOK, ["item.created"]);
     const { delivered, state } = hooked(h.now());
     const settle = await watchDeliveries(client);
-    await posted(client, { ...post, kind: "question", session_id: "session-7" });
-    await posted(client, { ...post, reply_to: 1 });
+    await answer(await ask({ sessionId: "session-7" }));
     await settle();
     const [first] = delivered;
     const deliveryId = first?.headers["webhook-id"];
@@ -397,6 +413,7 @@ describe("/openapi.json", () => {
       };
     };
     expect(document.openapi).toBe("3.1.0");
+    expect(Object.keys(document.paths).filter((path) => path.includes("/inbox"))).toEqual([]);
     const events = document.components.schemas.WorkEventBellType?.enum ?? [];
     expect(events).toHaveLength(17);
     expect(Object.keys(document.webhooks).sort()).toEqual(

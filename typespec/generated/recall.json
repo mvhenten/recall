@@ -1641,677 +1641,6 @@
       "required": ["score", "memoryName", "type", "tags", "description", "inScope"],
       "description": "One memory worth putting in front of a prompt, without its body: enough to decide whether to read it."
     },
-    "InboxPostFields": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxPostFields.json",
-      "type": "object",
-      "properties": {
-        "sender": {
-          "$ref": "InboxSender.json"
-        },
-        "subject": {
-          "$ref": "InboxSubject.json"
-        },
-        "body": {
-          "$ref": "InboxBody.json"
-        },
-        "link": {
-          "$ref": "InboxLink.json"
-        }
-      },
-      "required": ["sender", "subject", "body"]
-    },
-    "InboxSender": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxSender.json",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64,
-      "description": "A caller-supplied label, never authorization. Nonblank, at most 64 UTF-8 bytes."
-    },
-    "InboxSubject": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxSubject.json",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 160,
-      "description": "Nonblank subject, at most 160 UTF-8 bytes."
-    },
-    "InboxBody": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxBody.json",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096,
-      "description": "Nonblank body, at most 4096 UTF-8 bytes."
-    },
-    "InboxLink": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxLink.json",
-      "type": "string",
-      "maxLength": 2048,
-      "pattern": "^[hH][tT][tT][pP][sS]://[^/\\s]+",
-      "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
-    },
-    "InboxMessagePost": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxMessagePost.json",
-      "type": "object",
-      "properties": {
-        "sender": {
-          "$ref": "InboxSender.json"
-        },
-        "subject": {
-          "$ref": "InboxSubject.json"
-        },
-        "body": {
-          "$ref": "InboxBody.json"
-        },
-        "link": {
-          "$ref": "InboxLink.json"
-        },
-        "kind": {
-          "type": "string",
-          "const": "message"
-        }
-      },
-      "required": ["sender", "subject", "body"],
-      "additionalProperties": false
-    },
-    "InboxReplyPost": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxReplyPost.json",
-      "type": "object",
-      "properties": {
-        "sender": {
-          "$ref": "InboxSender.json"
-        },
-        "subject": {
-          "$ref": "InboxSubject.json"
-        },
-        "body": {
-          "$ref": "InboxBody.json"
-        },
-        "link": {
-          "$ref": "InboxLink.json"
-        },
-        "kind": {
-          "type": "string",
-          "const": "message"
-        },
-        "reply_to": {
-          "$ref": "InboxId.json",
-          "description": "The retained message this one replies to. A missing or expired one is a 404."
-        },
-        "session_id": {
-          "$ref": "InboxSessionId.json",
-          "description": "The caller's session for party resolution."
-        },
-        "as": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "answer"
-            },
-            {
-              "type": "string",
-              "const": "reply"
-            }
-          ],
-          "description": "When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise."
-        }
-      },
-      "required": ["sender", "subject", "body", "reply_to"],
-      "additionalProperties": false
-    },
-    "InboxId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxId.json",
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 9007199254740991
-    },
-    "InboxSessionId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxSessionId.json",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64,
-      "description": "The asking session's id. A caller-supplied label like the sender, never checked. Nonblank, at most 64 UTF-8 bytes."
-    },
-    "InboxQuestionPost": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxQuestionPost.json",
-      "type": "object",
-      "properties": {
-        "sender": {
-          "$ref": "InboxSender.json"
-        },
-        "subject": {
-          "$ref": "InboxSubject.json"
-        },
-        "body": {
-          "$ref": "InboxBody.json"
-        },
-        "link": {
-          "$ref": "InboxLink.json"
-        },
-        "kind": {
-          "type": "string",
-          "const": "question"
-        },
-        "reply_to": {
-          "$ref": "InboxId.json"
-        },
-        "session_id": {
-          "$ref": "InboxSessionId.json"
-        },
-        "target": {
-          "$ref": "QuestionTarget.json"
-        },
-        "about": {
-          "$ref": "ItemId.json"
-        },
-        "options": {
-          "type": "array",
-          "items": {
-            "$ref": "InboxOption.json"
-          },
-          "maxItems": 6
-        }
-      },
-      "required": ["sender", "subject", "body", "kind"],
-      "description": "A question may name the session that an answer's delivery wakes.",
-      "additionalProperties": false
-    },
-    "QuestionTarget": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "QuestionTarget.json",
-      "anyOf": [
-        {
-          "$ref": "YouParty.json"
-        },
-        {
-          "$ref": "SessionParty.json"
-        },
-        {
-          "$ref": "ChatAgentParty.json"
-        },
-        {
-          "$ref": "ItemOwnerTarget.json"
-        }
-      ]
-    },
-    "YouParty": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "YouParty.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "You"
-        }
-      },
-      "required": ["kind"],
-      "additionalProperties": false
-    },
-    "SessionParty": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "SessionParty.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Session"
-        },
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": ["kind", "sessionId"],
-      "additionalProperties": false
-    },
-    "ChatAgentParty": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ChatAgentParty.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "ChatAgent"
-        },
-        "clientId": {
-          "type": "string"
-        },
-        "clientName": {
-          "type": "string"
-        }
-      },
-      "required": ["kind", "clientId", "clientName"],
-      "additionalProperties": false
-    },
-    "ItemOwnerTarget": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ItemOwnerTarget.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "ItemOwner"
-        },
-        "itemId": {
-          "$ref": "ItemId.json"
-        }
-      },
-      "required": ["kind", "itemId"],
-      "additionalProperties": false
-    },
-    "ItemId": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ItemId.json",
-      "type": "string",
-      "pattern": "^itm_[0-9a-f]{32}$"
-    },
-    "InboxOption": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxOption.json",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    },
-    "InboxUnread": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxUnread.json",
-      "type": "object",
-      "properties": {
-        "after": {
-          "$ref": "InboxCursor.json",
-          "default": 0
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20,
-          "default": 10
-        }
-      },
-      "additionalProperties": false
-    },
-    "InboxCursor": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxCursor.json",
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 9007199254740991
-    },
-    "InboxWait": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxWait.json",
-      "type": "object",
-      "properties": {
-        "after": {
-          "$ref": "InboxCursor.json",
-          "default": 0
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20,
-          "default": 10
-        },
-        "timeout_seconds": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 120,
-          "default": 60
-        }
-      },
-      "additionalProperties": false
-    },
-    "InboxReadOne": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxReadOne.json",
-      "type": "object",
-      "properties": {
-        "id": {
-          "$ref": "InboxId.json"
-        }
-      },
-      "required": ["id"],
-      "additionalProperties": false
-    },
-    "InboxReadThrough": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxReadThrough.json",
-      "type": "object",
-      "properties": {
-        "up_to": {
-          "$ref": "InboxCursor.json"
-        }
-      },
-      "required": ["up_to"],
-      "additionalProperties": false
-    },
-    "InboxMessage": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxMessage.json",
-      "type": "object",
-      "properties": {
-        "id": {
-          "$ref": "InboxId.json"
-        },
-        "sender": {
-          "$ref": "InboxSender.json"
-        },
-        "subject": {
-          "$ref": "InboxSubject.json"
-        },
-        "body": {
-          "$ref": "InboxBody.json"
-        },
-        "link": {
-          "anyOf": [
-            {
-              "$ref": "InboxLink.json"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "kind": {
-          "$ref": "InboxKind.json"
-        },
-        "replyTo": {
-          "anyOf": [
-            {
-              "$ref": "InboxId.json"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "sessionId": {
-          "anyOf": [
-            {
-              "$ref": "InboxSessionId.json"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "createdAt": {
-          "type": "integer",
-          "description": "Epoch milliseconds."
-        },
-        "expiresAt": {
-          "type": "integer",
-          "description": "Epoch milliseconds, 30 days after creation."
-        },
-        "readAt": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Epoch milliseconds, null until explicitly acknowledged."
-        },
-        "answerId": {
-          "anyOf": [
-            {
-              "$ref": "InboxId.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "On a question, the id of its answer, or null until answered."
-        },
-        "withdrawnAt": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "On a question, when it was withdrawn in epoch milliseconds, or null."
-        },
-        "target": {
-          "$ref": "QuestionTarget.json",
-          "description": "On a question, the resolved target."
-        },
-        "about": {
-          "anyOf": [
-            {
-              "$ref": "ItemId.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "On a question, its subject item, or null."
-        },
-        "options": {
-          "type": "array",
-          "items": {
-            "$ref": "InboxOption.json"
-          },
-          "maxItems": 6,
-          "description": "On a question, the offered answer texts."
-        },
-        "archived": {
-          "type": "boolean",
-          "description": "On a question, whether the calling reader archived its thread."
-        },
-        "readerRole": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "Sender"
-            },
-            {
-              "type": "string",
-              "const": "Target"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "On a thread read, the caller's role. Sender takes precedence when the caller is both. Null for a reader who does not take part."
-        },
-        "unread": {
-          "type": "boolean",
-          "description": "On a thread read, whether the caller has an unread question or replies from another party."
-        }
-      },
-      "required": [
-        "id",
-        "sender",
-        "subject",
-        "body",
-        "link",
-        "kind",
-        "replyTo",
-        "sessionId",
-        "createdAt",
-        "expiresAt",
-        "readAt"
-      ],
-      "additionalProperties": false
-    },
-    "InboxKind": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxKind.json",
-      "anyOf": [
-        {
-          "type": "string",
-          "const": "message"
-        },
-        {
-          "type": "string",
-          "const": "question"
-        }
-      ],
-      "description": "A question is a message an agent waits on an answer to; an answer is a reply to one."
-    },
-    "InboxPosted": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxPosted.json",
-      "type": "object",
-      "properties": {
-        "message": {
-          "$ref": "InboxMessage.json"
-        }
-      },
-      "required": ["message"],
-      "additionalProperties": false
-    },
-    "InboxThread": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxThread.json",
-      "type": "object",
-      "properties": {
-        "message": {
-          "$ref": "InboxMessage.json"
-        },
-        "replies": {
-          "type": "array",
-          "items": {
-            "$ref": "InboxMessage.json"
-          },
-          "maxItems": 1000
-        }
-      },
-      "required": ["message", "replies"],
-      "description": "A message and its replies, oldest first.",
-      "additionalProperties": false
-    },
-    "InboxPage": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxPage.json",
-      "type": "object",
-      "properties": {
-        "messages": {
-          "type": "array",
-          "items": {
-            "$ref": "InboxMessage.json"
-          },
-          "maxItems": 20
-        },
-        "nextCursor": {
-          "$ref": "InboxCursor.json"
-        }
-      },
-      "required": ["messages", "nextCursor"],
-      "additionalProperties": false
-    },
-    "InboxThreadPage": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxThreadPage.json",
-      "type": "object",
-      "properties": {
-        "threads": {
-          "type": "array",
-          "items": {
-            "$ref": "InboxMessage.json"
-          },
-          "maxItems": 100,
-          "description": "Question messages. Read a thread to get its replies."
-        },
-        "nextCursor": {
-          "$ref": "ThreadCursor.json",
-          "description": "Opaque cursor for the next page. Empty on the last page."
-        }
-      },
-      "required": ["threads", "nextCursor"],
-      "additionalProperties": false
-    },
-    "ThreadCursor": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ThreadCursor.json",
-      "type": "string",
-      "maxLength": 2048
-    },
-    "ThreadDelete": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ThreadDelete.json",
-      "type": "object",
-      "properties": {
-        "ids": {
-          "type": "array",
-          "items": {
-            "$ref": "InboxId.json"
-          },
-          "minItems": 1,
-          "maxItems": 100,
-          "uniqueItems": true,
-          "description": "Distinct question ids."
-        },
-        "session_id": {
-          "$ref": "InboxSessionId.json"
-        }
-      },
-      "required": ["ids"],
-      "additionalProperties": false
-    },
-    "ThreadArchive": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ThreadArchive.json",
-      "type": "object",
-      "properties": {
-        "ids": {
-          "type": "array",
-          "items": {
-            "$ref": "InboxId.json"
-          },
-          "minItems": 1,
-          "maxItems": 100,
-          "uniqueItems": true,
-          "description": "Distinct question ids."
-        },
-        "session_id": {
-          "$ref": "InboxSessionId.json"
-        },
-        "archived": {
-          "type": "boolean"
-        }
-      },
-      "required": ["ids", "archived"],
-      "additionalProperties": false
-    },
-    "ThreadReadContext": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ThreadReadContext.json",
-      "type": "object",
-      "properties": {
-        "session_id": {
-          "$ref": "InboxSessionId.json",
-          "description": "The caller's session for party resolution."
-        }
-      },
-      "additionalProperties": false
-    },
-    "InboxReadResult": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxReadResult.json",
-      "type": "object",
-      "properties": {
-        "updated": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000
-        }
-      },
-      "required": ["updated"],
-      "additionalProperties": false
-    },
     "WebhookCreate": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "WebhookCreate.json",
@@ -2582,6 +1911,21 @@
       "required": ["sessionId", "questionId", "answerId"],
       "additionalProperties": false
     },
+    "InboxSessionId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxSessionId.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The asking session's id. A caller-supplied label like the sender, never checked. Nonblank, at most 64 UTF-8 bytes."
+    },
+    "InboxId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxId.json",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
     "AnswerPosted": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "AnswerPosted.json",
@@ -2770,6 +2114,12 @@
       },
       "required": ["seq", "type", "actor", "items", "threads", "sessions"],
       "additionalProperties": false
+    },
+    "ItemId": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ItemId.json",
+      "type": "string",
+      "pattern": "^itm_[0-9a-f]{32}$"
     },
     "ProjectId": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5040,6 +4390,54 @@
       "description": "A short-lived credential that sends one artifact's files to PUT /v2/artifacts/{name} from a shell.",
       "additionalProperties": false
     },
+    "YouParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "YouParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "You"
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "SessionParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "SessionParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "Session"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "sessionId"],
+      "additionalProperties": false
+    },
+    "ChatAgentParty": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ChatAgentParty.json",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "ChatAgent"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "clientName": {
+          "type": "string"
+        }
+      },
+      "required": ["kind", "clientId", "clientName"],
+      "additionalProperties": false
+    },
     "OpenState": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "OpenState.json",
@@ -6073,6 +5471,21 @@
         }
       ]
     },
+    "InboxBody": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxBody.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "Nonblank body, at most 4096 UTF-8 bytes."
+    },
+    "InboxOption": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxOption.json",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
     "ItemAnswer": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "ItemAnswer.json",
@@ -6182,6 +5595,14 @@
       },
       "required": ["target", "uri"],
       "additionalProperties": false
+    },
+    "InboxLink": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "InboxLink.json",
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^[hH][tT][tT][pP][sS]://[^/\\s]+",
+      "description": "Absolute HTTPS URL, at most 2048 UTF-8 bytes."
     },
     "PullRequestTarget": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7608,33 +7029,6 @@
       "$id": "TimelineEntryKind.json",
       "type": "string",
       "enum": ["Note", "Transition", "Edit", "Assignment", "Reference", "Bind"]
-    },
-    "InboxPost": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxPost.json",
-      "anyOf": [
-        {
-          "$ref": "InboxMessagePost.json"
-        },
-        {
-          "$ref": "InboxReplyPost.json"
-        },
-        {
-          "$ref": "InboxQuestionPost.json"
-        }
-      ]
-    },
-    "InboxMarkRead": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "InboxMarkRead.json",
-      "oneOf": [
-        {
-          "$ref": "InboxReadOne.json"
-        },
-        {
-          "$ref": "InboxReadThrough.json"
-        }
-      ]
     },
     "ArtifactShareCreate": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -11,15 +11,13 @@ import * as tenant from "../src/schema/tenant";
 import { labels, webhookDeliveries, webhooks } from "../src/schema/tenant";
 import { workEvents, workOwners, workSessionBindings, workSessionCredentials } from "../src/schema/work";
 import {
+  askItem,
   chunkMatches,
   createArtifact,
   decideInboxQuestion,
-  deleteThreads,
   endSession,
   getMemory,
   listPeeks,
-  postInbox,
-  purgeInbox,
   putSession,
   requestPeek,
   saveMemory,
@@ -27,7 +25,6 @@ import {
   searchSessionHistory,
   startCursor,
   textCandidates,
-  unreadInbox,
   vectorCandidates,
   writePeek,
 } from "../src/store";
@@ -42,7 +39,7 @@ const storeOf = (userId: string) => env.TENANT.get(env.TENANT.idFromName(userId)
 const inStore = <T>(userId: string, read: (db: TenantDb) => Promise<T>): Promise<T> =>
   runInDurableObject(storeOf(userId), (_instance, state) => read(tenantStoreOf(state.storage)));
 
-const value = <T>(result: import("../src/inbox").InboxResult<T>): T => {
+const value = <T>(result: { ok: true; value: T } | { ok: false; error: string }): T => {
   if (!result.ok) throw new Error(result.error);
   return result.value;
 };
@@ -615,10 +612,7 @@ describe("the tenant store", () => {
   });
 });
 
-describe("the user inbox", () => {
-  const post = { sender: "builder", subject: "Done", body: "Ready for review" };
-  const unread = (userId: string, query: unknown) => inStore(userId, (db) => unreadInbox(db, userId, query));
-
+describe("item questions", () => {
   it("predicts both stall transitions from the same item read", async () => {
     const userId = "work-stall-parity";
     const author = caller(userId);
@@ -642,19 +636,14 @@ describe("the user inbox", () => {
           NOW,
         ),
       );
-      const { message } = value(
-        await postInbox(
-          db,
-          author,
-          { ...post, kind: "question", about: itemId, session_id: sessionId, target: { kind: "You" } },
-          askedAt,
-        ),
+      const question = value(
+        askItem(db, author, itemId, { text: "Ready for review", sessionId, target: { kind: "You" } }, askedAt),
       );
 
       const iso = (at: number) => new Date(at).toISOString();
       const waiting = {
         at: iso(NOW + 90 * minute),
-        stall: { reason: "WaitingOnQuestion", since: iso(askedAt), questionId: message.id, toYou: true },
+        stall: { reason: "WaitingOnQuestion", since: iso(askedAt), questionId: question.id, toYou: true },
       };
       const idle = { at: iso(NOW + 60 * minute), stall: { reason: "NoMovement", since: iso(NOW) } };
       const read = async (minutes: number) => {
@@ -677,47 +666,17 @@ describe("the user inbox", () => {
     });
   });
 
-  it("routes a reply to an answer to the nearest question's asker and session target", async () => {
-    const userId = "work-event-reply";
-    const author = caller(userId);
-    await inStore(userId, async (db) => {
-      const send = async (input: Record<string, unknown>) =>
-        value(await postInbox(db, author, { ...post, ...input }, NOW));
-      const item = value(createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW));
-      const outer = await send({});
-      const question = await send({
-        kind: "question",
-        reply_to: outer.message.id,
-        about: item.itemId,
-        session_id: "asker",
-        target: { kind: "Session", sessionId: "target" },
-      });
-      const answer = await send({ reply_to: question.message.id, as: "answer" });
-      await send({ reply_to: answer.message.id });
-
-      const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
-      const change = { items: [item.itemId], threads: [question.message.id] };
-      expect(events.map(({ type, items, threads, sessions }) => ({ type, items, threads, sessions }))).toEqual([
-        { type: "item.created", items: change.items, threads: [], sessions: [] },
-        { type: "question.asked", ...change, sessions: [{ sessionId: "target" }] },
-        { type: "answer.posted", ...change, sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
-        { type: "reply.posted", ...change, sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
-      ]);
-    });
-  });
-
   it("records one event for a decision with or without a wake", async () => {
     const userId = "work-event-decision";
     const author = caller(userId);
     await inStore(userId, async (db) => {
       const item = value(createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW));
-      for (const session_id of [undefined, "asker"]) {
-        const { message } = value(
-          await postInbox(db, author, { ...post, kind: "question", about: item.itemId, session_id }, NOW),
-        );
+      for (const sessionId of [undefined, "asker"]) {
+        const question = value(askItem(db, author, item.itemId, { text: "Ready for review", sessionId }, NOW));
         const { answer } = value(
           decideInboxQuestion(db, author, {
-            questionId: message.id,
+            itemId: item.itemId,
+            questionId: question.id,
             text: "Approved",
             clientName: "",
             now: NOW,
@@ -725,9 +684,9 @@ describe("the user inbox", () => {
         );
         const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
         expect(events.at(-1)?.data).toEqual(
-          session_id === undefined
+          sessionId === undefined
             ? { seq: events.length }
-            : { sessionId: session_id, questionId: message.id, answerId: answer.id },
+            : { sessionId, questionId: question.id, answerId: answer.id },
         );
       }
       const events = db.select({ type: workEvents.type }).from(workEvents).orderBy(workEvents.seq).all();
@@ -739,153 +698,5 @@ describe("the user inbox", () => {
         "answer.posted",
       ]);
     });
-  });
-
-  it("routes deletion of a closed question without an item to its asker and session target", async () => {
-    const userId = "work-event-delete";
-    const author = caller(userId);
-    await inStore(userId, async (db) => {
-      const { message } = value(
-        await postInbox(
-          db,
-          author,
-          {
-            ...post,
-            kind: "question",
-            session_id: "asker",
-            target: { kind: "Session", sessionId: "target" },
-          },
-          NOW,
-        ),
-      );
-      value(await postInbox(db, author, { ...post, reply_to: message.id, as: "answer" }, NOW));
-      value(deleteThreads(db, author, { ids: [message.id] }, NOW));
-      const events = db.select().from(workEvents).where(eq(workEvents.type, "thread.deleted")).all();
-      expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({
-        items: [],
-        threads: [message.id],
-        sessions: [{ sessionId: "asker" }, { sessionId: "target" }],
-      });
-    });
-  });
-
-  it("orders pages, shares acknowledgements, and keeps newer messages unread", async () => {
-    const userId = crypto.randomUUID();
-    const tenant = storeOf(userId);
-    for (let n = 0; n < 4; n++) value(await tenant.inboxPost(caller(userId), post, NOW));
-    const first = value(await unread(userId, { limit: 2 }));
-    expect(first.messages.map((m) => m.id)).toEqual([1, 2]);
-    expect(first.nextCursor).toBe(2);
-    expect(value(await unread(userId, { after: 2 })).messages.map((m) => m.id)).toEqual([3, 4]);
-    expect(value(await unread(userId, {})).messages).toHaveLength(4);
-    const [a, b] = await Promise.all([
-      tenant.inboxMarkRead(userId, { up_to: 2 }, NOW + 1),
-      tenant.inboxMarkRead(userId, { up_to: 2 }, NOW + 1),
-    ]);
-    expect(value(a).updated + value(b).updated).toBe(2);
-    expect(value(await tenant.inboxMarkRead(userId, { id: 2 }, NOW + 2))).toEqual({ updated: 0 });
-    expect(value(await unread(userId, {})).messages.map((m) => m.id)).toEqual([3, 4]);
-    expect(value(await unread(userId, { after: 4 }))).toEqual({ messages: [], nextCursor: 4 });
-    expect(await unread(userId, { after: 5 })).toMatchObject({ ok: false, status: 400 });
-    expect(await tenant.inboxMarkRead(userId, { up_to: 5 }, NOW)).toMatchObject({ ok: false, status: 400 });
-    expect(await tenant.inboxMarkRead(userId, { id: 5 }, NOW)).toMatchObject({ ok: false, status: 404 });
-  });
-
-  it("validates closed inputs and UTF-8 byte bounds before allocating", async () => {
-    const userId = crypto.randomUUID();
-    const tenant = storeOf(userId);
-    for (const invalid of [
-      { ...post, sender: " " },
-      { ...post, subject: "\n" },
-      { ...post, body: "" },
-      { ...post, sender: "é".repeat(33) },
-      { ...post, subject: "é".repeat(81) },
-      { ...post, body: "é".repeat(2049) },
-      { ...post, link: "http://example.com" },
-      { ...post, link: "/relative" },
-      { ...post, link: `https://example.com/${"é".repeat(1024)}` },
-      { ...post, userId: "other" },
-    ])
-      expect(await tenant.inboxPost(caller(userId), invalid, NOW)).toMatchObject({ ok: false, status: 400 });
-    expect(
-      value(
-        await tenant.inboxPost(
-          caller(userId),
-          { sender: "é".repeat(32), subject: "é".repeat(80), body: "é".repeat(2048), link: "https://example.com" },
-          NOW,
-        ),
-      ).message.id,
-    ).toBe(1);
-    for (const query of [
-      { after: -1 },
-      { after: 0.1 },
-      { after: Number.MAX_SAFE_INTEGER + 1 },
-      { limit: 0 },
-      { limit: 21 },
-      { extra: true },
-    ]) {
-      expect(await unread(userId, query)).toMatchObject({ ok: false, status: 400 });
-    }
-    for (const read of [{}, { id: 1, up_to: 1 }, { id: 0 }, { up_to: -1 }, { id: 1.5 }]) {
-      expect(await tenant.inboxMarkRead(userId, read, NOW)).toMatchObject({ ok: false, status: 400 });
-    }
-  });
-
-  it("bounds serialized pages including JSON escapes", async () => {
-    const userId = crypto.randomUUID();
-    const tenant = storeOf(userId);
-    for (let n = 0; n < 20; n++)
-      value(await tenant.inboxPost(caller(userId), { ...post, body: `${"\u0001".repeat(4095)}x` }, NOW));
-    const page = value(await unread(userId, { limit: 20 }));
-    expect(page.messages.length).toBeGreaterThan(0);
-    expect(page.messages.length).toBeLessThan(20);
-    expect(new TextEncoder().encode(JSON.stringify(page)).length).toBeLessThanOrEqual(96 * 1024);
-    expect(page.nextCursor).toBe(page.messages.at(-1)?.id);
-  });
-
-  it("purges expiry, retains allocation across eviction and deletion, and isolates users", async () => {
-    const userId = crypto.randomUUID();
-    const tenant = storeOf(userId);
-    value(await tenant.inboxPost(caller(userId), post, NOW));
-    const expiredAt = NOW + 30 * 86400000;
-    await inStore(userId, async (db) => purgeInbox(db, userId, expiredAt));
-    expect(value(await unread(userId, {})).messages).toEqual([]);
-    expect(await tenant.inboxMarkRead(userId, { id: 1 }, expiredAt)).toMatchObject({ ok: false, status: 404 });
-    await evictDurableObject(tenant);
-    expect(value(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).message.id).toBe(2);
-    await tenantRows(userId, "DELETE FROM inbox_messages WHERE user_id = ?1", userId);
-    expect(value(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).message.id).toBe(3);
-    await inStore(userId, async (db) => {
-      const { postInbox, markInboxRead } = await import("../src/store");
-      expect(value(await unreadInbox(db, "other", {})).messages).toEqual([]);
-      expect(await markInboxRead(db, "other", { id: 3 }, NOW)).toMatchObject({ ok: false, status: 404 });
-      expect(value(await postInbox(db, caller("other"), post, NOW)).message.id).toBe(1);
-    });
-  });
-
-  it("evicts oldest read rows at capacity, refuses unread loss and safe-integer overflow", async () => {
-    const userId = crypto.randomUUID();
-    await inStore(userId, async (db) => {
-      const { postInbox, markInboxRead } = await import("../src/store");
-      for (let n = 0; n < 1000; n++) value(await postInbox(db, caller(userId), post, NOW));
-      expect(await postInbox(db, caller(userId), post, NOW)).toMatchObject({ ok: false, status: 429 });
-      value(await markInboxRead(db, userId, { id: 2 }, NOW));
-      expect(value(await postInbox(db, caller(userId), post, NOW)).message.id).toBe(1001);
-      expect(await markInboxRead(db, userId, { id: 2 }, NOW)).toMatchObject({ ok: false, status: 404 });
-      expect(value(await unreadInbox(db, userId, {})).messages[0]?.id).toBe(1);
-    });
-    await tenantRows(
-      userId,
-      "UPDATE inbox_counters SET high_water = ?1 WHERE user_id = ?2",
-      Number.MAX_SAFE_INTEGER - 1,
-      userId,
-    );
-    const expiredAt = NOW + 30 * 86400000;
-    await inStore(userId, async (db) => purgeInbox(db, userId, expiredAt));
-    expect(value(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).message.id).toBe(
-      Number.MAX_SAFE_INTEGER,
-    );
-    expect(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).toMatchObject({ ok: false, status: 429 });
   });
 });

@@ -25,22 +25,6 @@ const decisionView = (
 
 const authorOf = ({ authorKind: partyKind, authorId: partyId }: DecisionRow) => ({ partyKind, partyId });
 
-export const viewDecision = async (
-  db: TenantDb,
-  account: AccountDb,
-  userId: string,
-  questionId: number,
-): Promise<Decision> => {
-  // The legacy route answers only questions to You, whose answers commit with a decision.
-  const row = db
-    .select()
-    .from(workDecisions)
-    .where(and(eq(workDecisions.userId, userId), eq(workDecisions.questionId, questionId)))
-    .get() as DecisionRow;
-  const [author] = await partiesOf(account, [authorOf(row)]);
-  return decisionView(row, author);
-};
-
 export const readDecisionQueue = async (
   db: TenantDb,
   account: AccountDb,

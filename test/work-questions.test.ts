@@ -1,5 +1,6 @@
+import { ok } from "node:assert/strict";
 import { describe, expect, it } from "vitest";
-import { INBOX_CAPACITY, INBOX_RETENTION_MS, type InboxMessage } from "../src/inbox";
+import { INBOX_RETENTION_MS } from "../src/inbox";
 import type { components } from "../typespec/generated/paths";
 import { type Client, harness, ORIGIN, tenantRows } from "./harness";
 
@@ -58,6 +59,27 @@ const workRequests = async (mount: "/v2" | "/api/v2", use: string) => {
 };
 
 const mounts = ["/v2", "/api/v2"] as const;
+
+describe("retired inbox routes", () => {
+  it.each(mounts)("returns 404 for every former inbox operation under %s", async (mount) => {
+    const { request } = await workRequests(mount, "retired-inbox");
+    const operations = [
+      ["GET", "/inbox"],
+      ["POST", "/inbox"],
+      ["GET", "/inbox/threads"],
+      ["GET", "/inbox/1"],
+      ["POST", "/inbox/read"],
+      ["POST", "/inbox/1/read"],
+      ["POST", "/inbox/archive"],
+      ["POST", "/inbox/delete"],
+      ["POST", "/inbox/1/withdraw"],
+      ["PUT", "/inbox/1/decision"],
+    ] as const;
+    for (const [method, path] of operations) {
+      expect((await request(method, path, method === "GET" ? undefined : {})).status, `${method} ${path}`).toBe(404);
+    }
+  });
+});
 
 describe("item questions", () => {
   it.each(mounts)("asks under %s and records the owner's waiting question", async (mount) => {
@@ -246,17 +268,26 @@ describe("item questions", () => {
       return askQuestion(client, itemId, { text, sessionId: "release-session", options: ["Stable", "Beta"] });
     };
     const answer = async (question: ItemQuestion, text: string, answerer = client) => {
-      const response = await answerer.request("PUT", `/v2/inbox/${question.questionId}/decision`, { text });
+      const response = await answerer.request(
+        "PUT",
+        `/v2/work/items/${itemId}/questions/${question.questionId}/answer`,
+        { text },
+      );
       expect(response.status).toBe(200);
-      const { answerId, decidedBy }: components["schemas"]["Decision"] = await response.json();
-      return { ...question, answer: { answerId, text, by: decidedBy, at: h.now() } } satisfies ItemQuestion;
+      const answered: ItemQuestion = await response.json();
+      const { answer } = answered;
+      ok(answer);
+      expect(answer).toMatchObject({ text, at: h.now() });
+      return { ...answered, answer };
     };
 
     const { clientId, accessToken } = await h.connect(email);
     const oldestAnswered = await answer(await ask("Release candidate?"), "Candidate 1", h.clientWithToken(accessToken));
     const firstOpen = await ask("Who will publish?");
     const withdrawn = await ask("Release tonight?");
-    expect((await client.request("POST", `/v2/inbox/${withdrawn.questionId}/withdraw`, {})).status).toBe(200);
+    expect(
+      (await client.request("POST", `/v2/work/items/${itemId}/questions/${withdrawn.questionId}/withdraw`, {})).status,
+    ).toBe(204);
     const secondAnswered = await answer(await ask("Which channel?"), "Stable");
     const secondOpen = await ask("Who will announce?");
     const newestAnswered = await answer(await ask("Which version?"), "Version 2");
@@ -341,75 +372,16 @@ describe("item questions", () => {
     });
 
     expect(
-      (await client.request("PUT", `/v2/inbox/${oldestToYou.questionId}/decision`, { text: "Publish it" })).status,
+      (
+        await client.request("PUT", `/v2/work/items/${taskId}/questions/${oldestToYou.questionId}/answer`, {
+          text: "Publish it",
+        })
+      ).status,
     ).toBe(200);
     expect((await cards()).get(taskId)?.question).toEqual({
       questionId: newestToYou.questionId,
       askedAt: newestToYou.askedAt,
       text: longLine.slice(0, 200),
     });
-  });
-
-  it("keeps an answered item thread through inbox admission and expiry", async () => {
-    const h = await harness();
-    const userId = "ask-retention";
-    const email = await h.invite("ask-retention@example.com", userId);
-    const client = h.clientWithToken(await h.login(email), userId);
-    const itemId = await createItem(client);
-    await tenantRows(
-      userId,
-      `INSERT INTO inbox_messages (user_id,id,sender,subject,body,created_at,expires_at,read_at)
-       SELECT ?1, value, 'sender', 'subject', 'body', ?2, ?3, ?2 FROM json_each(?4)`,
-      userId,
-      h.now(),
-      h.now() + INBOX_RETENTION_MS,
-      JSON.stringify(Array.from({ length: INBOX_CAPACITY }, (_, i) => i + 1)),
-    );
-    await tenantRows(userId, "INSERT INTO inbox_counters (user_id, high_water) VALUES (?, ?)", userId, INBOX_CAPACITY);
-
-    const ask = await client.request("POST", `/v2/work/items/${itemId}/questions`, { text: "Publish the release?" });
-    expect(ask.status).toBe(201);
-    const { questionId }: ItemQuestion = await ask.json();
-    const decide = await client.request("PUT", `/v2/inbox/${questionId}/decision`, { text: "Publish it" });
-    expect(decide.status).toBe(200);
-    const { answerId }: components["schemas"]["Decision"] = await decide.json();
-
-    const post = () => client.request("POST", "/v2/inbox", { sender: "Sender", subject: "Subject", body: "Message" });
-    const overflow = await post();
-    expect(overflow.status).toBe(201);
-    const { message }: { message: InboxMessage } = await overflow.json();
-    expect(
-      await tenantRows(
-        userId,
-        "SELECT min(id) AS oldest, count(*) AS kept FROM inbox_messages WHERE user_id = ?",
-        userId,
-      ),
-    ).toEqual([{ oldest: 2, kept: INBOX_CAPACITY + 2 }]);
-
-    // At capacity, only the item thread and the newer overflow message are read.
-    await tenantRows(
-      userId,
-      "UPDATE inbox_messages SET read_at = CASE WHEN id >= ? THEN ? ELSE NULL END WHERE user_id = ?",
-      questionId,
-      h.now(),
-      userId,
-    );
-    expect((await post()).status).toBe(201);
-    expect((await client.request("GET", `/v2/inbox/${message.id}`)).status).toBe(404);
-
-    h.tick(INBOX_RETENTION_MS + 1);
-    expect((await post()).status).toBe(201);
-    expect(
-      await tenantRows(
-        userId,
-        "SELECT id, answer_id, reply_to, body FROM inbox_messages WHERE user_id = ? AND id IN (?, ?) ORDER BY id",
-        userId,
-        questionId,
-        answerId,
-      ),
-    ).toEqual([
-      { id: questionId, answer_id: answerId, reply_to: null, body: "Publish the release?" },
-      { id: answerId, answer_id: 0, reply_to: questionId, body: "Publish it" },
-    ]);
   });
 });

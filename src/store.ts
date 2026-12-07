@@ -4,13 +4,10 @@ import {
   count,
   desc,
   eq,
-  exists,
   getTableName,
   gt,
   gte,
   inArray,
-  isNotNull,
-  isNull,
   lt,
   lte,
   ne,
@@ -57,27 +54,7 @@ import {
 import type { OpenChunk } from "./chunks";
 import type { AccountDb, TenantDb, TenantTx } from "./db";
 import type { Caller } from "./device";
-import {
-  INBOX_CAPACITY,
-  INBOX_PAGE_BYTES,
-  INBOX_RETENTION_MS,
-  type InboxChange,
-  type InboxMessage,
-  type InboxPage,
-  type InboxPost,
-  type InboxResult,
-  type InboxThread,
-  type InboxThreadPage,
-  inboxRefusal,
-  inboxTargetKinds,
-  parseInboxPost,
-  parseInboxQuery,
-  parseInboxRead,
-  parseInboxThread,
-  type ThreadArchive,
-  type ThreadDelete,
-  type ThreadListQuery,
-} from "./inbox";
+import { INBOX_RETENTION_MS } from "./inbox";
 import {
   DAY_MS,
   type DayBounds,
@@ -127,7 +104,6 @@ import {
   usageDay,
   usageDayStart,
 } from "./model";
-import { partiesOf } from "./oauth";
 import { type Refusal, refusal } from "./refusal";
 import { artifactInvites, artifactNames, artifactShares } from "./schema/account";
 import { blobOf, toBytes } from "./schema/columns";
@@ -163,7 +139,7 @@ import {
   webhookDeliveries,
   webhooks as webhooksTable,
 } from "./schema/tenant";
-import { workDecisions, workEvents, workForemen, workItems, workOwners } from "./schema/work";
+import { workDecisions, workEvents, workForemen, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import type { AnswerPosted, Webhook, WebhookCreate, WebhookDelivery, WebhookTarget } from "./webhooks";
@@ -3873,116 +3849,12 @@ const threadMembers = (tx: TenantTx, userId: string) => tx.$with("thread_members
 
 const inboxRootId = (id: number): SQL => sql`(SELECT root_id FROM thread_members WHERE id = ${id})`;
 
-const itemThreadRoots = (userId: string): SQL => sql`
-  SELECT id FROM inbox_messages WHERE user_id = ${userId} AND kind = 'question' AND about_item_id <> ''`;
-
-const removeInboxRoots = (tx: TenantTx, userId: string, roots: SQL): (InboxThreadChange & QuestionRoute)[] => {
-  const removed = tx.all<InboxThreadChange & QuestionRoute & Pick<InboxRow, "kind">>(sql`
-    ${inboxThreads(userId)}
-    DELETE FROM inbox_messages
-    WHERE user_id = ${userId} AND id IN (SELECT id FROM thread_members WHERE root_id IN (${roots}))
-    RETURNING id, kind, about_item_id AS aboutItemId, session_id AS sessionId,
-      target_kind AS targetKind, target_id AS targetId
-  `);
-  if (removed.length) {
-    const ids = jsonEach(removed.map((row) => row.id));
-    for (const table of [inboxThreadReads, inboxThreadArchives]) {
-      tx.delete(table)
-        .where(and(eq(table.userId, userId), sql`${table.questionId} IN ${ids}`))
-        .run();
-    }
-  }
-  return removed.filter((row) => row.kind === "question");
-};
-
-export const purgeInbox = (db: TenantDb, userId: string, now: number): InboxChange | undefined =>
-  db.transaction((tx) =>
-    inboxChange(
-      tx,
-      userId,
-      removeInboxRoots(
-        tx,
-        userId,
-        sql`
-        SELECT thread_members.root_id
-        FROM thread_members JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = thread_members.id
-        WHERE thread_members.root_id IN (
-          SELECT id FROM inbox_messages WHERE user_id = ${userId} AND expires_at <= ${now}
-        )
-          AND thread_members.root_id NOT IN (${itemThreadRoots(userId)})
-        GROUP BY thread_members.root_id
-        HAVING count(*) FILTER (WHERE ${openInboxQuestion}) = 0
-      `,
-      ),
-    ),
-  );
-
 const extendInboxThread = (tx: TenantTx, userId: string, questionId: number, now: number): void => {
   tx.run(sql`
     ${inboxThreads(userId)}
     UPDATE inbox_messages SET expires_at = max(expires_at, ${now + INBOX_RETENTION_MS})
     WHERE user_id = ${userId} AND id = ${inboxRootId(questionId)}
   `);
-};
-
-const admitInboxPost = (
-  tx: TenantTx,
-  {
-    userId,
-    kind = "message",
-    replyTo,
-    aboutItemId,
-  }: Pick<typeof inboxMessages.$inferInsert, "userId" | "kind" | "replyTo" | "aboutItemId">,
-  answers: boolean,
-): InboxThreadChange[] | undefined => {
-  if (answers || (kind === "question" && aboutItemId && replyTo == null)) return [];
-  // K23: new questions reserve one answer slot. Questions open at migration can
-  // all be answered without eviction, for a one-time ceiling of 2,000 messages.
-  const { used, itemThread } = tx.get<{ used: number; itemThread: number }>(sql`
-    ${inboxThreads(userId)},
-    item_members AS (SELECT id FROM thread_members WHERE root_id IN (${itemThreadRoots(userId)}))
-    SELECT count(*) + count(*) FILTER (WHERE ${openInboxQuestion}) AS used,
-      EXISTS (SELECT 1 FROM item_members WHERE id = ${replyTo ?? null}) AS itemThread
-    FROM inbox_messages WHERE user_id = ${userId}
-      AND id NOT IN (SELECT id FROM item_members)
-  `);
-  if (itemThread) return [];
-  let needed = used + (kind === "question" ? 2 : 1) - INBOX_CAPACITY;
-  if (needed <= 0) return [];
-
-  const readRoots = tx.all<{ id: number; size: number }>(sql`
-    ${inboxThreads(userId)}
-    SELECT thread_members.root_id AS id, count(*) AS size
-    FROM thread_members JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = thread_members.id
-    WHERE thread_members.root_id NOT IN (${itemThreadRoots(userId)})
-    GROUP BY thread_members.root_id
-    HAVING count(*) FILTER (WHERE ${openInboxQuestion}) = 0
-      AND count(message.read_at) = count(*)
-      AND count(*) FILTER (WHERE message.id = ${replyTo ?? null}) = 0
-    ORDER BY thread_members.root_id
-  `);
-  const evicted: number[] = [];
-  for (const root of readRoots) {
-    evicted.push(root.id);
-    needed -= root.size;
-    if (needed <= 0)
-      return removeInboxRoots(tx, userId, sql`SELECT value AS id FROM json_each(${JSON.stringify(evicted)})`);
-  }
-  return undefined;
-};
-
-const inboxColumns = {
-  id: inboxMessages.id,
-  sender: inboxMessages.sender,
-  subject: inboxMessages.subject,
-  body: inboxMessages.body,
-  link: inboxMessages.link,
-  kind: inboxMessages.kind,
-  replyTo: inboxMessages.replyTo,
-  sessionId: inboxMessages.sessionId,
-  createdAt: inboxMessages.createdAt,
-  expiresAt: inboxMessages.expiresAt,
-  readAt: inboxMessages.readAt,
 };
 
 const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxRow | undefined =>
@@ -3995,81 +3867,38 @@ const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxRo
 const resolveInboxTarget = (
   tx: TenantTx,
   userId: string,
-  target: Extract<InboxPost, { kind: "question" }>["target"],
-  aboutItemId: string,
-): InboxResult<Pick<InboxRow, "targetKind" | "targetId" | "aboutItemId">, Refusal["status"]> => {
+  itemId: string,
+  target: components["schemas"]["AskInput"]["target"],
+): { ok: true; value: Pick<InboxRow, "targetKind" | "targetId"> } | Refusal => {
   if (target?.kind === "ItemOwner") {
-    const { itemId } = target;
     const foreman = tx
       .select({ sessionId: workForemen.sessionId })
       .from(workForemen)
       .where(and(eq(workForemen.userId, userId), eq(workForemen.itemId, itemId)))
       .get();
-    if (foreman) return { ok: true, value: { targetKind: "session", targetId: foreman.sessionId, aboutItemId } };
+    if (foreman) return { ok: true, value: { targetKind: "session", targetId: foreman.sessionId } };
     const owner = tx
       .select()
       .from(workOwners)
       .where(and(eq(workOwners.userId, userId), eq(workOwners.itemId, itemId)))
       .get();
     if (!owner) return refusal(404, "the item has no owner or foreman to ask");
-    return { ok: true, value: { targetKind: owner.partyKind, targetId: owner.partyId, aboutItemId } };
+    return { ok: true, value: { targetKind: owner.partyKind, targetId: owner.partyId } };
   }
-  const targetKind = inboxTargetKinds[target?.kind ?? "You"];
-  let targetId = "";
-  if (target?.kind === "Session") targetId = target.sessionId;
-  if (target?.kind === "ChatAgent") targetId = target.clientId;
-  return { ok: true, value: { targetKind, targetId, aboutItemId } };
+  if (target?.kind === "Session") return { ok: true, value: { targetKind: "session", targetId: target.sessionId } };
+  if (target?.kind === "ChatAgent") return { ok: true, value: { targetKind: "chat_agent", targetId: target.clientId } };
+  return { ok: true, value: { targetKind: "you", targetId: "" } };
 };
 
-export const inboxMessageOf = async (account: AccountDb, row: InboxRow, archived = false): Promise<InboxMessage> => {
-  const { id, sender, subject, body, link, kind, replyTo, sessionId, createdAt, expiresAt, readAt } = row;
-  const message = { id, sender, subject, body, link, kind, replyTo, sessionId, createdAt, expiresAt, readAt };
-  if (kind === "message") return message;
-  const { targetKind, targetId } = row;
-  const [target] = await partiesOf(account, [{ partyKind: targetKind, partyId: targetId }]);
-  return {
-    ...message,
-    answerId: row.answerId || null,
-    withdrawnAt: row.withdrawnAt || null,
-    target,
-    about: row.aboutItemId || null,
-    options: row.options,
-    archived,
-  };
-};
-
-type InboxTarget = Pick<InboxRow, "targetKind" | "targetId">;
-
-// A chat agent speaks for You, so it takes part in a question to You.
-const targetsParty = (question: InboxTarget, party: ReturnType<typeof resolveParty>): boolean =>
-  (question.targetKind === party.partyKind && question.targetId === party.partyId) ||
-  (question.targetKind === "you" && party.partyKind === "chat_agent");
-
-const archiveKey = (userId: string, id: number | SQL, party: ReturnType<typeof resolveParty>) => {
-  const archive = inboxThreadArchives;
-  return and(
-    eq(archive.userId, userId),
-    eq(archive.questionId, id),
-    eq(archive.readerKind, party.partyKind),
-    eq(archive.readerId, party.partyId),
-  );
-};
-
-const isThreadArchived = (tx: TenantTx, userId: string, id: number, party: ReturnType<typeof resolveParty>): boolean =>
-  tx
-    .with(threadMembers(tx, userId))
-    .select({ id: inboxThreadArchives.questionId })
-    .from(inboxThreadArchives)
-    .where(archiveKey(userId, inboxRootId(id), party))
-    .get() !== undefined;
-
-const inboxChangeFields = (threads: InboxThreadChange[], evicted: InboxThreadChange[] = []) => ({
+const inboxChangeFields = (threads: InboxThreadChange[]) => ({
   items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
-  threads: [...new Set([...evicted, ...threads].map((thread) => thread.id))],
+  threads: [...new Set(threads.map((thread) => thread.id))],
 });
 
-const inboxChange = (tx: TenantTx, userId: string, threads: InboxThreadChange[]): InboxChange | undefined =>
-  threads.length ? { seq: bumpWorkChangeSeq(tx, userId), ...inboxChangeFields(threads) } : undefined;
+const inboxChange = (tx: TenantTx, userId: string, threads: InboxThreadChange[]): WorkChange => ({
+  seq: bumpWorkChangeSeq(tx, userId),
+  ...inboxChangeFields(threads),
+});
 
 type QuestionRoute = Pick<InboxRow, "sessionId" | "targetKind" | "targetId">;
 
@@ -4081,93 +3910,7 @@ const questionSessions = (question: QuestionRoute): string[] => [
   ...targetSessions(question),
 ];
 
-const nearestInboxQuestion = (
-  tx: TenantTx,
-  userId: string,
-  parentId: number,
-): (InboxThreadChange & QuestionRoute) | undefined =>
-  tx.get<(InboxThreadChange & QuestionRoute) | undefined>(sql`
-    WITH RECURSIVE ancestors(id, about_item_id, kind, reply_to, session_id, target_kind, target_id) AS (
-      SELECT id, about_item_id, kind, reply_to, session_id, target_kind, target_id
-      FROM inbox_messages WHERE user_id = ${userId} AND id = ${parentId}
-      UNION ALL
-      SELECT parent.id, parent.about_item_id, parent.kind, parent.reply_to,
-        parent.session_id, parent.target_kind, parent.target_id
-      FROM ancestors
-      JOIN inbox_messages AS parent ON parent.user_id = ${userId} AND parent.id = ancestors.reply_to
-      WHERE ancestors.kind <> 'question'
-    )
-    SELECT id, about_item_id AS aboutItemId, session_id AS sessionId, target_kind AS targetKind, target_id AS targetId
-    FROM ancestors WHERE kind = 'question'
-  `);
-
-export const postInbox = async (
-  db: TenantDb,
-  caller: Caller,
-  input: unknown,
-  now: number,
-): Promise<InboxResult<InboxPostWrite>> => {
-  const parsed = parseInboxPost(input);
-  if (!parsed.ok) return parsed;
-  const post = parsed.value;
-  const { userId } = caller;
-  const replyTo = "reply_to" in post ? post.reply_to : undefined;
-  const sessionId = "session_id" in post ? post.session_id : undefined;
-  const as = "as" in post ? post.as : undefined;
-  return db.transaction((tx) => {
-    const parent = replyTo === undefined ? undefined : retainedInboxMessage(tx, userId, replyTo);
-    if (replyTo !== undefined && parent === undefined) return inboxRefusal(404, "no such inbox message to reply to");
-    const question = parent?.kind === "question" ? parent : undefined;
-    const party = resolveParty(tx, caller, sessionId);
-    let answers = false;
-    if (question) {
-      if (question.withdrawnAt) return inboxRefusal(409, "this question was withdrawn");
-      if (as === "answer" && question.answerId) return inboxRefusal(409, "this question already has an answer");
-      const mayAnswer = targetsParty(question, party);
-      answers = as === "answer" || (as === undefined && post.kind !== "question" && !question.answerId && mayAnswer);
-      // A question to You about an item is answered by Decide alone, so its answer and note commit together.
-      if (answers && question.targetKind === "you" && question.aboutItemId !== "") {
-        return refusal(403, "answer it with Decide");
-      }
-    } else if (as === "answer") {
-      return inboxRefusal(400, "an answer must reply to a question");
-    }
-    const about = post.kind === "question" ? post.about : undefined;
-    if (
-      about !== undefined &&
-      !tx
-        .select({ id: workItems.itemId })
-        .from(workItems)
-        .where(and(eq(workItems.userId, userId), eq(workItems.itemId, about)))
-        .get()
-    ) {
-      return inboxRefusal(404, "no such subject item");
-    }
-    const target = post.kind === "question" ? resolveInboxTarget(tx, userId, post.target, about ?? "") : undefined;
-    if (target && !target.ok) return target;
-    return writeInboxPost(
-      tx,
-      {
-        userId,
-        ...target?.value,
-        sender: post.sender,
-        subject: post.subject,
-        body: post.body,
-        link: post.link,
-        kind: post.kind,
-        options: post.kind === "question" ? post.options : undefined,
-        replyTo,
-        sessionId: post.kind === "question" ? sessionId : undefined,
-        createdAt: now,
-      },
-      party,
-      { question, answers },
-    );
-  });
-};
-
-type InboxPostWrite = { message: InboxRow; change?: InboxChange };
-export type InboxWorkWrite<T> = WorkWrite<T> | Extract<InboxResult<never>, { ok: false }>;
+export type InboxWorkWrite<T> = WorkWrite<T> | { ok: false; status: 429; error: string };
 
 export const askItem = (
   db: TenantDb,
@@ -4180,19 +3923,15 @@ export const askItem = (
     const { userId } = caller;
     const editable = editableItem(tx, caller, { userId, itemId }, sessionId);
     if (!editable.ok) return editable;
-    const address = resolveInboxTarget(
-      tx,
-      userId,
-      target?.kind === "ItemOwner" ? { ...target, itemId } : target,
-      itemId,
-    );
+    const address = resolveInboxTarget(tx, userId, itemId, target);
     if (!address.ok) return address;
     const { party } = editable.actor;
-    const written = writeInboxPost(
+    return writeInboxPost(
       tx,
       {
         userId,
         ...address.value,
+        aboutItemId: itemId,
         sender: party.partyKind === "you" ? "You" : party.partyId,
         subject: editable.item.title,
         body: text,
@@ -4203,30 +3942,17 @@ export const askItem = (
       },
       party,
     );
-    if (!written.ok) return written;
-    const { message, change } = written.value;
-    return { ok: true, value: message, change: change ?? null };
   });
 
 const writeInboxPost = (
   tx: TenantTx,
   row: Omit<typeof inboxMessages.$inferInsert, "id" | "expiresAt" | "partyKind" | "partyId">,
   actor: ReturnType<typeof resolveParty>,
-  {
-    question,
-    answers = false,
-    otherwise = "reply.posted",
-  }: {
-    question?: InboxRow;
-    answers?: boolean;
-    otherwise?: "reply.posted" | "item.decided";
-  } = {},
-): InboxResult<InboxPostWrite> => {
+  question?: InboxRow,
+): InboxWorkWrite<InboxRow> => {
   const { userId, createdAt } = row;
   const highWater = inboxHighWater(tx, userId);
-  if (highWater === Number.MAX_SAFE_INTEGER) return inboxRefusal(429, "inbox ids exhausted");
-  const evicted = admitInboxPost(tx, row, answers);
-  if (!evicted) return inboxRefusal(429, "inbox is full of unread messages");
+  if (highWater === Number.MAX_SAFE_INTEGER) return { ok: false, status: 429, error: "inbox ids exhausted" };
   const id = highWater + 1;
   tx.insert(inboxCounters)
     .values({ userId, highWater: id })
@@ -4237,16 +3963,15 @@ const writeInboxPost = (
     .values({ ...row, ...actor, id, expiresAt: createdAt + INBOX_RETENTION_MS })
     .returning()
     .get();
-  if (answers && question) {
+  if (question) {
     extendInboxThread(tx, userId, question.id, createdAt);
     tx.update(inboxMessages)
       .set({ answerId: id })
       .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, question.id)))
       .run();
   }
-  const replyTo = row.replyTo ?? undefined;
   const root =
-    replyTo === undefined
+    question === undefined
       ? undefined
       : tx
           .with(threadMembers(tx, userId))
@@ -4256,7 +3981,7 @@ const writeInboxPost = (
             and(
               eq(inboxMessages.userId, userId),
               eq(inboxMessages.kind, "question"),
-              eq(inboxMessages.id, inboxRootId(replyTo)),
+              eq(inboxMessages.id, inboxRootId(question.id)),
             ),
           )
           .get();
@@ -4265,40 +3990,32 @@ const writeInboxPost = (
       .where(and(eq(inboxThreadArchives.userId, userId), eq(inboxThreadArchives.questionId, root.id)))
       .run();
   }
-  const selfReply = !answers && actor.partyKind === "session" && actor.partyId === question?.sessionId;
-  const wake =
-    question && question.sessionId !== null && !selfReply
-      ? { sessionId: question.sessionId, questionId: question.id }
-      : undefined;
-  if (message.kind !== "question" && replyTo === undefined) {
-    return { ok: true, value: { message, change: inboxChange(tx, userId, evicted) } };
-  }
-
-  const event = wake
-    ? { type: "answer.posted" as const, data: { ...wake, answerId: id } }
-    : { type: message.kind === "question" ? ("question.asked" as const) : otherwise };
-  const ancestor =
-    question ??
-    (event.type !== "question.asked" && replyTo !== undefined ? nearestInboxQuestion(tx, userId, replyTo) : undefined);
-  const threads = [root, ancestor, message.kind === "question" ? message : undefined].filter(
-    (row): row is InboxThreadChange => row !== undefined,
-  );
+  const event =
+    question === undefined
+      ? { type: "question.asked" as const }
+      : question.sessionId === null
+        ? { type: "item.decided" as const }
+        : {
+            type: "answer.posted" as const,
+            data: { sessionId: question.sessionId, questionId: question.id, answerId: id },
+          };
+  const threads = root && question ? [root, question] : [question ?? message];
   const change = recordWorkEvent(
     tx,
     userId,
     {
       ...event,
       actor,
-      change: inboxChangeFields(threads, evicted),
-      sessions: event.type === "question.asked" ? targetSessions(message) : ancestor ? questionSessions(ancestor) : [],
+      change: inboxChangeFields(threads),
+      sessions: question === undefined ? targetSessions(message) : questionSessions(question),
     },
     createdAt,
   );
-  return { ok: true, value: { message, change } };
+  return { ok: true, value: message, change };
 };
 
 type DecisionWrite = InboxWorkWrite<{ answer: InboxRow }>;
-export type QuestionScope = { questionId: number; itemId?: string; now: number };
+export type QuestionScope = { questionId: number; itemId: string; now: number };
 
 export const decideInboxQuestion = (
   db: TenantDb,
@@ -4310,20 +4027,14 @@ export const decideInboxQuestion = (
     text,
     sessionId,
     clientName,
-    targetKind,
-  }: QuestionScope & components["schemas"]["DecideInput"] & { clientName: string; targetKind?: "you" },
+  }: QuestionScope & components["schemas"]["DecideInput"] & { clientName: string },
 ): DecisionWrite =>
   db.transaction((tx): DecisionWrite => {
     const { userId } = caller;
     const question = retainedInboxMessage(tx, userId, questionId);
-    if (question?.kind !== "question" || (itemId !== undefined && question.aboutItemId !== itemId)) {
+    if (question?.kind !== "question" || question.aboutItemId !== itemId) {
       return refusal(404, "no such inbox question");
     }
-    if (targetKind !== undefined && question.targetKind !== targetKind) {
-      return refusal(409, "this question does not target You");
-    }
-    const { aboutItemId } = question;
-    if (!aboutItemId) return refusal(409, "this question has no subject item");
     if (question.withdrawnAt) return refusal(409, "this question was withdrawn");
     if (question.answerId) {
       // The answer is written atomically with answerId and retained with its question.
@@ -4344,24 +4055,18 @@ export const decideInboxQuestion = (
         createdAt: now,
       },
       party,
-      { question, answers: true, otherwise: "item.decided" },
+      question,
     );
     if (!written.ok) return written;
-    const { message: answer, change } = written.value;
+    const { value: answer, change } = written;
     if (question.targetKind === "you") {
-      const note = writeNote(
-        tx,
-        { userId, itemId: aboutItemId },
-        { party, sessionId },
-        { kind: "Decision", text },
-        now,
-      );
+      const note = writeNote(tx, { userId, itemId }, { party, sessionId }, { kind: "Decision", text }, now);
       tx.insert(workDecisions)
         .values({
           userId,
           questionId,
           answerId: answer.id,
-          itemId: aboutItemId,
+          itemId,
           noteSeq: note.seq,
           text,
           authorKind,
@@ -4370,246 +4075,39 @@ export const decideInboxQuestion = (
         })
         .run();
     }
-    return { ok: true, value: { answer }, change: change ?? null };
+    return { ok: true, value: { answer }, change };
   });
 
 export const withdrawInboxQuestion = (
   db: TenantDb,
   caller: Caller,
   { questionId: id, itemId, sessionId, now }: QuestionScope & { sessionId?: string },
-): InboxResult<{ message: InboxRow; archived: boolean; change?: InboxChange }> =>
+): WorkWrite<null> =>
   db.transaction((tx) => {
     const { userId } = caller;
     const question = retainedInboxMessage(tx, userId, id);
-    if (question?.kind !== "question" || (itemId !== undefined && question.aboutItemId !== itemId)) {
-      return inboxRefusal(404, "no such inbox question");
-    }
-    const party = resolveParty(tx, caller, sessionId);
-    if (question.answerId) return inboxRefusal(409, "this question already has an answer");
-    const archived = isThreadArchived(tx, userId, id, party);
-    if (question.withdrawnAt) return { ok: true, value: { message: question, archived } };
-    extendInboxThread(tx, userId, question.id, now);
-    const message = tx
-      .update(inboxMessages)
+    if (question?.kind !== "question" || question.aboutItemId !== itemId) return refusal(404, "no such inbox question");
+    if (question.answerId) return refusal(409, "this question already has an answer");
+    if (question.withdrawnAt) return { ok: true, value: null, change: null };
+
+    extendInboxThread(tx, userId, id, now);
+    tx.update(inboxMessages)
       .set({ withdrawnAt: now })
       .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
-      .returning()
-      .get();
+      .run();
     const change = recordWorkEvent(
       tx,
       userId,
       {
         type: "thread.withdrawn",
-        actor: party,
-        change: inboxChangeFields([message]),
+        actor: resolveParty(tx, caller, sessionId),
+        change: { items: [itemId], threads: [id] },
         sessions: [],
       },
       now,
     );
-    return { ok: true, value: { message, archived, change } };
+    return { ok: true, value: null, change };
   });
-
-const inboxThreadReader = (tx: TenantTx, caller: Caller, sessionId?: string) => {
-  const party = resolveParty(tx, caller, sessionId);
-  const { partyKind, partyId } = party;
-  const question = inboxMessages;
-  const receipt = inboxThreadReads;
-  const reply = alias(inboxMessages, "inbox_reply");
-  const sender = and(eq(question.partyKind, partyKind), eq(question.partyId, partyId));
-  const target = or(
-    and(eq(question.targetKind, partyKind), eq(question.targetId, partyId)),
-    partyKind === "chat_agent" ? eq(question.targetKind, "you") : undefined,
-  );
-  const readThrough = sql`max(coalesce(${receipt.readThrough}, 0), case when ${target} then ${question.answerId} else 0 end)`;
-  const unreadReply = exists(
-    tx
-      .select({ id: reply.id })
-      .from(reply)
-      .where(
-        and(
-          eq(reply.userId, question.userId),
-          sql`${reply.id} IN (SELECT id FROM thread_members WHERE root_id = ${qualified(question.id)} AND id <> root_id)`,
-          gt(reply.id, readThrough),
-          or(ne(reply.partyKind, partyKind), ne(reply.partyId, partyId)),
-        ),
-      ),
-  );
-  return {
-    party,
-    sender,
-    target,
-    unreadReply,
-    readerRole: sql<InboxMessage["readerRole"]>`case when ${sender} then 'Sender' when ${target} then 'Target' end`,
-    unread:
-      sql`(${sender} or ${target}) and ((${target} and not (${sender}) and ${question.id} > ${readThrough}) or ${unreadReply})`.mapWith(
-        Boolean,
-      ),
-    receiptKey: and(
-      eq(receipt.userId, question.userId),
-      eq(receipt.questionId, question.id),
-      eq(receipt.readerKind, partyKind),
-      eq(receipt.readerId, partyId),
-    ),
-  };
-};
-
-export const inboxThread = async (
-  db: TenantDb,
-  account: AccountDb,
-  caller: Caller,
-  input: unknown,
-  sessionId?: string,
-): Promise<InboxResult<InboxThread>> => {
-  const parsed = parseInboxThread(input);
-  if (!parsed.ok) return parsed;
-  const id = parsed.value;
-  const { userId } = caller;
-  const thread = db.transaction((tx) => {
-    const message = retainedInboxMessage(tx, userId, id);
-    if (message === undefined) return inboxRefusal(404, "no such inbox message");
-    const members = threadMembers(tx, userId);
-    const replies = tx
-      .with(members)
-      .select()
-      .from(inboxMessages)
-      .where(
-        and(
-          eq(inboxMessages.userId, userId),
-          or(
-            eq(inboxMessages.replyTo, id),
-            sql`${inboxMessages.id} IN (SELECT id FROM thread_members WHERE root_id = ${id} AND id <> ${id})`,
-          ),
-        ),
-      )
-      .orderBy(asc(inboxMessages.id))
-      .all();
-    const reader = inboxThreadReader(tx, caller, sessionId);
-    const archive = inboxThreadArchives;
-    const root = tx
-      .with(members)
-      .select({ readerRole: reader.readerRole, unread: reader.unread, archived: archive.archivedAt })
-      .from(inboxMessages)
-      .leftJoin(archive, archiveKey(userId, qualified(inboxMessages.id), reader.party))
-      .leftJoin(inboxThreadReads, reader.receiptKey)
-      .where(
-        and(
-          eq(inboxMessages.userId, userId),
-          eq(inboxMessages.kind, "question"),
-          eq(inboxMessages.id, inboxRootId(id)),
-        ),
-      )
-      .get();
-    return { ok: true, value: { message, replies, root } } as const;
-  });
-  if (!thread.ok) return thread;
-  const { message, replies, root } = thread.value;
-  const archived = root?.archived != null;
-  return {
-    ok: true,
-    value: {
-      message: {
-        ...(await inboxMessageOf(account, message, archived)),
-        ...(root && { readerRole: root.readerRole, unread: root.unread }),
-      },
-      replies: await Promise.all(replies.map((reply) => inboxMessageOf(account, reply, archived))),
-    },
-  };
-};
-
-export const listInboxThreads = async (
-  db: TenantDb,
-  account: AccountDb,
-  caller: Caller,
-  query: ThreadListQuery,
-): Promise<InboxResult<InboxThreadPage>> => {
-  const { box, about, targetKind, targetId, q, unread, session_id, cursor, limit = 50 } = query;
-  const key = decodeCursor(cursor, "desc");
-  if (key === null || typeof key[0] !== "number") return inboxRefusal(400, "invalid thread cursor");
-  const [createdAt, after] = key;
-  const { userId } = caller;
-  const rows = db.transaction((tx) => {
-    const {
-      party,
-      sender,
-      target,
-      unreadReply,
-      readerRole,
-      unread: hasUnread,
-      receiptKey,
-    } = inboxThreadReader(tx, caller, session_id);
-    const question = inboxMessages;
-    const receipt = inboxThreadReads;
-    const archive = inboxThreadArchives;
-    const reply = alias(inboxMessages, "inbox_reply");
-    const members = threadMembers(tx, userId);
-    const open = and(eq(question.answerId, 0), eq(question.withdrawnAt, 0));
-    const contains = (column: SQLiteColumn) => sql`instr(lower(${qualified(column)}), lower(${q})) > 0`;
-    const matchesText =
-      q &&
-      or(
-        contains(question.subject),
-        contains(question.body),
-        contains(workItems.title),
-        exists(
-          tx
-            .select({ id: reply.id })
-            .from(reply)
-            .where(
-              and(
-                eq(reply.userId, question.userId),
-                sql`${reply.id} IN (SELECT id FROM thread_members WHERE root_id = ${qualified(question.id)} AND id <> root_id)`,
-                or(contains(reply.subject), contains(reply.body)),
-              ),
-            ),
-        ),
-      );
-    return tx
-      .with(members)
-      .select({ question, archived: archive.archivedAt, readerRole, unread: hasUnread })
-      .from(question)
-      .leftJoin(archive, archiveKey(userId, qualified(question.id), party))
-      .leftJoin(workItems, and(eq(workItems.userId, question.userId), eq(workItems.itemId, question.aboutItemId)))
-      .leftJoin(receipt, receiptKey)
-      .where(
-        and(
-          eq(question.userId, userId),
-          eq(question.kind, "question"),
-          isNull(question.replyTo),
-          or(sender, target, isNotNull(archive.questionId)),
-          sql`case
-            when ${archive.questionId} is not null then 'archived'
-            when (${open} and ${target}) or ${unreadReply} then 'to-me'
-            when ${open} and ${sender} then 'from-me'
-            else 'answered'
-          end = ${box}`,
-          about === undefined ? undefined : eq(question.aboutItemId, about),
-          targetKind === undefined ? undefined : eq(question.targetKind, targetKind),
-          targetId === undefined ? undefined : eq(question.targetId, targetId),
-          matchesText || undefined,
-          unread === undefined ? undefined : sql`(${hasUnread}) = ${Number(unread)}`,
-          or(lt(question.createdAt, createdAt), and(eq(question.createdAt, createdAt), lt(question.id, sql`${after}`))),
-        ),
-      )
-      .orderBy(desc(question.createdAt), desc(question.id))
-      .limit(limit + 1)
-      .all();
-  });
-  const page = rows.slice(0, limit);
-  const last = page.at(-1)?.question;
-  return {
-    ok: true,
-    value: {
-      threads: await Promise.all(
-        page.map(async ({ question, archived, readerRole, unread }) => ({
-          ...(await inboxMessageOf(account, question, archived !== null)),
-          readerRole,
-          unread,
-        })),
-      ),
-      nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, String(last.id)) : "",
-    },
-  };
-};
 
 const writeThreadReceipt = (
   tx: TenantTx,
@@ -4631,184 +4129,6 @@ const writeThreadReceipt = (
       .returning({ questionId: receipt.questionId })
       .get() !== undefined
   );
-};
-
-export const markThreadRead = (
-  db: TenantDb,
-  caller: Caller,
-  id: number,
-  sessionId?: string,
-): InboxResult<{ change?: InboxChange }> =>
-  db.transaction((tx) => {
-    const { userId } = caller;
-    const question = retainedInboxMessage(tx, userId, id);
-    if (question?.kind !== "question" || question.replyTo !== null) return inboxRefusal(404, "no such inbox thread");
-    const party = resolveParty(tx, caller, sessionId);
-    const { latest } = tx.get<{ latest: number }>(sql`
-      ${inboxThreads(userId)} SELECT max(id) AS latest FROM thread_members WHERE root_id = ${id}
-    `);
-    const changed = writeThreadReceipt(tx, userId, id, party, latest);
-    return { ok: true, value: { change: changed ? inboxChange(tx, userId, [question]) : undefined } };
-  });
-
-type InboxBatchThread = InboxThreadChange & {
-  latest: number;
-  openCount: number;
-};
-
-const readInboxBatch = (
-  tx: TenantTx,
-  userId: string,
-  ids: number[],
-  requireClosed: boolean,
-): InboxResult<InboxBatchThread[], 404 | 409> => {
-  const rows = tx.all<InboxBatchThread>(sql`
-    ${inboxThreads(userId)},
-    grouped AS (
-      SELECT root_id, max(message.id) AS latest,
-        count(*) FILTER (WHERE ${openInboxQuestion}) AS openCount
-      FROM thread_members
-      JOIN inbox_messages AS message ON message.user_id = ${userId} AND message.id = thread_members.id
-      WHERE root_id IN ${jsonEach(ids)}
-      GROUP BY root_id
-    )
-    SELECT root.id, root.about_item_id AS aboutItemId, grouped.latest, grouped.openCount
-    FROM grouped
-    JOIN inbox_messages AS root ON root.user_id = ${userId} AND root.id = grouped.root_id AND root.kind = 'question'
-  `);
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const refused: string[] = [];
-  let status: 404 | 409 | undefined;
-  const reject = (id: number, code: 404 | 409, reason: string) => {
-    status ??= code;
-    refused.push(`${id}: ${reason}`);
-  };
-  for (const id of ids) {
-    const thread = byId.get(id);
-    if (!thread) reject(id, 404, "no such inbox thread");
-    else if (requireClosed && thread.openCount) reject(id, 409, "the thread contains an open question");
-  }
-  return status === undefined ? { ok: true, value: rows } : { ok: false, status, error: refused.join("; ") };
-};
-
-export const archiveThreads = (
-  db: TenantDb,
-  caller: Caller,
-  { ids, archived, session_id }: ThreadArchive,
-  now: number,
-): InboxResult<{ change?: InboxChange }> =>
-  db.transaction((tx) => {
-    const { userId } = caller;
-    const party = resolveParty(tx, caller, session_id);
-    const threads = readInboxBatch(tx, userId, ids, false);
-    if (!threads.ok) return threads;
-    const archive = inboxThreadArchives;
-    for (const { id, latest } of threads.value) {
-      if (archived) {
-        tx.insert(archive)
-          .values({ userId, questionId: id, readerKind: party.partyKind, readerId: party.partyId, archivedAt: now })
-          .onConflictDoNothing()
-          .run();
-        writeThreadReceipt(tx, userId, id, party, latest);
-      } else {
-        tx.delete(archive)
-          .where(archiveKey(userId, id, party))
-          .run();
-      }
-    }
-    const change = archived
-      ? recordWorkEvent(
-          tx,
-          userId,
-          {
-            type: "thread.archived",
-            actor: party,
-            change: inboxChangeFields(threads.value),
-            sessions: [],
-          },
-          now,
-        )
-      : inboxChange(tx, userId, threads.value);
-    return { ok: true, value: { change } };
-  });
-
-export const deleteThreads = (
-  db: TenantDb,
-  caller: Caller,
-  { ids, session_id }: ThreadDelete,
-  now: number,
-): InboxResult<{ change?: InboxChange }> =>
-  db.transaction((tx) => {
-    const { userId } = caller;
-    const threads = readInboxBatch(tx, userId, ids, true);
-    if (!threads.ok) return threads;
-    const removed = removeInboxRoots(tx, userId, sql`SELECT value FROM json_each(${JSON.stringify(ids)})`);
-    const change = recordWorkEvent(
-      tx,
-      userId,
-      {
-        type: "thread.deleted",
-        actor: resolveParty(tx, caller, session_id),
-        change: inboxChangeFields(removed),
-        sessions: removed.flatMap(questionSessions),
-      },
-      now,
-    );
-    return { ok: true, value: { change } };
-  });
-
-export const unreadInbox = async (db: TenantDb, userId: string, input: unknown): Promise<InboxResult<InboxPage>> => {
-  const parsed = parseInboxQuery(input);
-  if (!parsed.ok) return parsed;
-  const { after, limit } = parsed.value;
-  return db.transaction((tx) => {
-    if (after > inboxHighWater(tx, userId)) return inboxRefusal(400, "after exceeds the allocated high-water mark");
-    const rows = tx
-      .select(inboxColumns)
-      .from(inboxMessages)
-      .where(and(eq(inboxMessages.userId, userId), gt(inboxMessages.id, after), isNull(inboxMessages.readAt)))
-      .orderBy(asc(inboxMessages.id))
-      .limit(limit)
-      .all();
-    const page: InboxPage = { messages: [], nextCursor: after };
-    for (const row of rows) {
-      const candidate = { messages: [...page.messages, row], nextCursor: row.id };
-      if (new TextEncoder().encode(JSON.stringify(candidate)).length > INBOX_PAGE_BYTES) break;
-      page.messages.push(row);
-      page.nextCursor = row.id;
-    }
-    return { ok: true, value: page };
-  });
-};
-
-export const markInboxRead = async (
-  db: TenantDb,
-  userId: string,
-  input: unknown,
-  now: number,
-): Promise<InboxResult<{ updated: number }>> => {
-  const parsed = parseInboxRead(input);
-  if (!parsed.ok) return parsed;
-  const { id, up_to } = parsed.value;
-  return db.transaction((tx) => {
-    if (up_to !== undefined && up_to > inboxHighWater(tx, userId))
-      return inboxRefusal(400, "up_to exceeds the allocated high-water mark");
-    if (id !== undefined && retainedInboxMessage(tx, userId, id) === undefined)
-      return inboxRefusal(404, "no such inbox message");
-    const updated = tx
-      .update(inboxMessages)
-      .set({ readAt: now })
-      .where(
-        and(
-          eq(inboxMessages.userId, userId),
-          isNull(inboxMessages.readAt),
-          id !== undefined ? eq(inboxMessages.id, id) : lte(inboxMessages.id, up_to),
-        ),
-      )
-      .returning({ id: inboxMessages.id })
-      .all().length;
-    return { ok: true, value: { updated } };
-  });
 };
 
 const webhookOf = (row: typeof webhooksTable.$inferSelect): Webhook => ({
@@ -4935,7 +4255,7 @@ export const recordDelivery = async (
   db: TenantDb,
   userId: string,
   attempt: DeliveryAttempt,
-): Promise<{ delivery: WebhookDelivery; change?: InboxChange } | null> =>
+): Promise<{ delivery: WebhookDelivery; change?: WorkChange } | null> =>
   db.transaction((tx) => {
     purgeDeliveries(tx, userId, attempt.attemptedAt);
     const { responseCode, attemptedAt } = attempt;
