@@ -197,23 +197,6 @@ export const countedFiles = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.sessionId, table.file] })],
 );
 
-export const boardMessages = sqliteTable(
-  "board_messages",
-  {
-    userId: text("user_id").notNull(),
-    messageId: text("message_id").notNull(),
-    scope: text("scope", { enum: ["fleet", "host", "session"] }).notNull(),
-    target: text("target").notNull(),
-    fromDeviceId: text("from_device_id").notNull(),
-    fromHost: text("from_host").notNull(),
-    fromName: text("from_name").notNull(),
-    body: text("body").notNull(),
-    createdAt: integer("created_at").notNull(),
-    expiresAt: integer("expires_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.messageId] })],
-);
-
 // What this account has published, one row per artifact. The bytes live in R2 under
 // `<user id>/<name>/<rev>/<path>`, and `rev` is what makes a publish atomic: the new revision's
 // files are written under a prefix no reader can reach, and the row moving forward is the publish.
@@ -399,20 +382,6 @@ export const memoryTags = sqliteTable(
     primaryKey({ columns: [table.memoryId, table.tag] }),
     index("memory_tags_by_tag").on(table.tag, table.memoryId),
   ],
-);
-
-// WITHOUT ROWID likewise. The primary key is the whole of the single-taker guarantee.
-export const boardPickups = sqliteTable(
-  "board_pickups",
-  {
-    userId: text("user_id").notNull(),
-    messageId: text("message_id").notNull(),
-    sessionId: text("session_id").notNull(),
-    deviceId: text("device_id").notNull(),
-    host: text("host").notNull(),
-    pickedUpAt: integer("picked_up_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.messageId] })],
 );
 
 // Keeps question and answer ids from being reused.

@@ -79,7 +79,6 @@ import {
   readArtifactFile,
   sharesPath,
 } from "./artifacts";
-import { type BoardAddress, type BoardPost, type BoardTaker, parseV2Post } from "./board";
 import { type Chunk, chunkTurnsCarrying, closeChunks } from "./chunks";
 import { type AccountDb, accountStoreOf, type TenantDb } from "./db";
 import {
@@ -275,7 +274,6 @@ import {
   chunkReach,
   chunkVectors,
   claimArtifactName,
-  claimBoardMessages,
   commitRecords,
   countedFiles,
   createEmailShare,
@@ -301,7 +299,6 @@ import {
   type InboxWorkWrite,
   type IndexedChunk,
   labelTargets,
-  listBoard,
   listDeliveries,
   listInvites,
   listMemories,
@@ -320,7 +317,6 @@ import {
   openChunks,
   type PendingDeletion,
   pendingWorkDeliveries,
-  postBoardMessage,
   putSession,
   type QuestionScope,
   type ReviewOutcome,
@@ -470,9 +466,6 @@ const itemListQuery = z.object({
   project: ProjectSchema.shape.projectId.optional(),
   cursor: z.string().max(2048).optional(),
 });
-
-// How a surface reads the address off a board post. The two differ only there.
-type PostReader = (input: unknown, userId: string) => Parsed<BoardPost>;
 
 // What a request below the device token knows about artifacts: the addresses they answer on, the
 // bytes behind them, and whether this deployment shares any at all. The artifact hostname is the
@@ -672,7 +665,7 @@ const CSRF_META = "recall-csrf";
 // The operations the dashboard app calls, and the only ones its sign-in opens. Host ingestion,
 // device revocation, webhooks and the rest stay with a device or connector token.
 const DASHBOARD_OPERATIONS: readonly RegExp[] = [
-  /^GET \/v2\/(me|devices|sessions|board|memories|stats|stats\/memories|insights|labels|artifacts|history\/sessions|history\/filters)$/,
+  /^GET \/v2\/(me|devices|sessions|memories|stats|stats\/memories|insights|labels|artifacts|history\/sessions|history\/filters)$/,
   /^GET \/v2\/sessions\/[^/]+(\/(usage|manifest|reach|transcript))?$/,
   /^GET \/v2\/memories\/[^/]+$/,
   /^GET \/v2\/artifacts\/[^/]+(\/shares)?$/,
@@ -689,7 +682,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
   /^PUT \/v2\/work\/projects\/[^/]+\/state$/,
   /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
-  /^POST \/v2\/(messages|board|memories\/search)$/,
+  /^POST \/v2\/(messages|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
   /^POST \/v2\/work\/items(\/[^/]+\/(transitions|notes|questions|references))?$/,
   /^PATCH \/v2\/work\/items\/[^/]+$/,
@@ -699,10 +692,6 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^(PATCH|DELETE) \/v2\/artifacts\/[^/]+\/shares\/[^/]+$/,
   /^DELETE \/v2\/artifacts\/[^/]+\/shares$/,
 ];
-
-// How many board messages one page of the listing holds, for the dashboard and `recall board`
-// alike. The window is a week, so a board a fleet actually works from fits in one or two.
-const BOARD_PAGE = 50;
 
 // The largest set of chunks one embedding call carries.
 const EMBED_BATCH = 96;
@@ -1138,25 +1127,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     };
   };
 
-  // The board, which is the bus's opposite. A message posted here is held until a session picks it
-  // up, and the address is the one `recall send` already resolves: the fleet, a host, or a session.
-  // A post names its target in the one `address` every other endpoint carries.
-  const board = async (
-    request: Request,
-    url: URL,
-    env: TenantEnv,
-    caller: Caller,
-    segment: string | undefined,
-    read: PostReader,
-  ): Promise<Response> => {
-    if (segment === "pickup") {
-      return request.method === "POST" ? pickUpBoard(request, env.DB, caller) : error(405, "method not allowed");
-    }
-    if (segment !== undefined) return error(404, "not found");
-    if (request.method === "GET") return readBoard(url, env.DB, caller.userId);
-    return request.method === "POST" ? postToBoard(request, env, caller, read) : error(405, "method not allowed");
-  };
-
   const webhookEventsQuery = z.strictObject({
     after: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative()),
   });
@@ -1212,74 +1182,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const { event, body, createdAt } = delivery;
     const recorded = await attemptDelivery(env, userId, target, { id: deliveryId, event, body, createdAt }, deps.now());
     return recorded === null ? error(404, "no such webhook") : json(recorded);
-  };
-
-  const readBoard = async (url: URL, db: TenantDb, userId: string): Promise<Response> => {
-    const cursor = decodeCursor(url.searchParams.get("cursor") ?? "", "desc");
-    if (cursor === null) return error(400, "cursor must be one this listing issued");
-    return json(await listBoard(db, userId, BOARD_PAGE, cursor, deps.now()));
-  };
-
-  // A post names an address the account holds, and is refused outright where it does not: a message
-  // waiting on a device or a session that is not this account's would sit on the board for a week
-  // with nobody who could ever take it.
-  const addressFor = async (
-    env: TenantEnv,
-    userId: string,
-    address: BoardAddress,
-  ): Promise<BoardAddress | Response> => {
-    if (address.scope === "host" && !(await hasDevice(env.ACCOUNT, userId, address.target))) {
-      return error(404, `no device ${address.target}`);
-    }
-    if (address.scope === "session" && !(await sessionOnRecord(env.DB, userId, address.target))) {
-      return error(404, `no session ${address.target}`);
-    }
-    return address;
-  };
-
-  const postToBoard = async (request: Request, env: TenantEnv, caller: Caller, read: PostReader): Promise<Response> => {
-    const input = read(await readJson(request), caller.userId);
-    if (!input.ok) return error(400, input.error);
-    if (new TextEncoder().encode(input.value.body).byteLength > MAX_BODY_BYTES) {
-      return error(413, `body must hold at most ${MAX_BODY_BYTES} bytes`);
-    }
-    const now = deps.now();
-    const address = await addressFor(env, caller.userId, input.value.address);
-    if (address instanceof Response) return address;
-    const from = await senderOf(env.DB, caller, input.value.fromSessionId, now);
-    return json(
-      await postBoardMessage(env.DB, {
-        userId: caller.userId,
-        messageId: crypto.randomUUID(),
-        address,
-        fromDeviceId: from.deviceId,
-        fromHost: from.host,
-        fromName: from.name,
-        body: input.value.body,
-        createdAt: now,
-      }),
-      201,
-    );
-  };
-
-  // The caller names the session taking the messages, and the claim is what settles whether that
-  // session is the caller's: a session-addressed message is only taken from the device that session
-  // runs on. The check lives in the claim rather than here because a session the hook has not
-  // synced yet must leave its message waiting instead of having the pickup refused.
-  const pickUpBoard = async (request: Request, db: TenantDb, caller: Caller): Promise<Response> => {
-    const body = await readJson(request);
-    const asked = isRecord(body) ? body.sessionId : undefined;
-    if (typeof asked !== "string") return error(400, "sessionId must be the id of the session taking the messages");
-    const sessionId = parseSessionId(asked);
-    if (!sessionId.ok) return error(400, sessionId.error);
-    const now = deps.now();
-    const taker: BoardTaker = {
-      sessionId: sessionId.value,
-      deviceId: caller.deviceId,
-      host: caller.host,
-      pickedUpAt: now,
-    };
-    return json({ messages: await claimBoardMessages(db, caller.userId, taker, now) });
   };
 
   // The whole address a share answers on, built in one place. For a link it exists on the one
@@ -3856,7 +3758,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "work" && rawName === "columns") return workColumns(request, env, caller, rest);
     if (collection === "work" && rawName === "projects") return v2Projects(request, url, env, caller, rest);
     if (collection === "webhooks") return v2Webhooks(request, url, env, caller, rawName, rest);
-    if (collection === "board") return board(request, url, env, caller, rawName, parseV2Post);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
     if (collection === "history") {
       if (rawName !== undefined) return v2HistoryPages(request, url, db, caller, rawName);

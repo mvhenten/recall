@@ -84,26 +84,17 @@ function registerSession(input, repoTag) {
 // beside it. Every session brings the daemon up, registered or not: it is what carries this host's
 // sessions to the service, and a host with messaging off still belongs in the list
 // `recall sessions` prints.
-//
-// This is also where a session picks up its board messages: the injected context is the only hook
-// that runs at start, so the brief and what the pickup took lead the memory crib. A
-// pickup that never reached the service takes nothing, and the next session's start reads the board
-// again. One that timed out after the service wrote the claim is read back by this same session,
-// since `SessionStart` fires again on resume and on compact and a pickup hands a session what it
-// already holds.
 async function run(input) {
   const repo = await recall(["repo"], { cwd: input.cwd, timeout: TIMEOUT_MS });
   const repoTag = repo.ok ? repo.stdout.trim() : "";
   const { state: messaging, spineItem } = registerSession(input, repoTag);
-  const listening = messaging === "registered";
   const options = { cwd: input.cwd, timeout: TIMEOUT_MS };
   const work = [
     recall(["config", "get", "mode"], options),
-    listening ? recall(["pickup", "--session", input.session_id], options) : null,
     spineItem ? recall(["work", "brief", spineItem], options) : null,
     recall(["listen", "--ensure"], options),
   ];
-  const [config, picked, brief] = await Promise.all(work);
+  const [config, brief] = await Promise.all(work);
   if (!config.ok && config.error.includes("recall CLI not found")) {
     sessionContext(INSTALL_HINT);
     return "not-installed";
@@ -113,12 +104,10 @@ async function run(input) {
     sessionContext(`recall is misconfigured: ${error}`);
     return `error:${firstLine(error)}`;
   }
-  const board = picked?.ok ? picked.stdout.trim() : "";
   const spine = brief?.ok ? brief.stdout.trim() : "";
-  sessionContext([spine, board, context(mode, repoTag)].filter(Boolean).join("\n\n"));
-  const took = board === "" ? "" : ":board";
+  sessionContext([spine, context(mode, repoTag)].filter(Boolean).join("\n\n"));
   const briefFailure = brief && !brief.ok ? `:brief-failed:${firstLine(brief.error)}` : "";
-  return `crib:${mode}:${repoTag ? "repo" : "global"}:messaging:${messaging}${took}${briefFailure}`;
+  return `crib:${mode}:${repoTag ? "repo" : "global"}:messaging:${messaging}${briefFailure}`;
 }
 
 const started = Date.now();

@@ -73,24 +73,6 @@ export interface paths {
     patch: operations["dashboardExtendArtifactShare"];
     trace?: never;
   };
-  "/api/v2/board": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** @description The board, newest first. */
-    get: operations["dashboardListBoard"];
-    put?: never;
-    /** @description Post a message to the board, to wait for the first session at its address that reads it. */
-    post: operations["dashboardPostToBoard"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/v2/devices": {
     parameters: {
       query?: never;
@@ -970,24 +952,6 @@ export interface paths {
     put?: never;
     /** @description Copy a kept version's files into a new revision. The title, description and permissions stay as they are. */
     post: operations["revertArtifact"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v2/board": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** @description The board, newest first. */
-    get: operations["listBoard"];
-    put?: never;
-    /** @description Post a message to the board, to wait for the first session at its address that reads it. */
-    post: operations["postToBoard"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2526,11 +2490,6 @@ export interface components {
       state: "Blocked";
       reason: components["schemas"]["ItemReason"];
     };
-    /** @description Where a post goes. The fleet is the account, so that scope takes no target. */
-    BoardAddress: {
-      scope: components["schemas"]["BoardScope"];
-      target?: string;
-    };
     BoardColumn: {
       columnId: components["schemas"]["ColumnId"];
       name: components["schemas"]["ColumnName"];
@@ -2539,39 +2498,6 @@ export interface components {
     };
     BoardColumns: {
       columns: components["schemas"]["BoardColumn"][];
-    };
-    BoardEntry: components["schemas"]["WaitingBoardEntry"] | components["schemas"]["TakenBoardEntry"];
-    BoardMessage: {
-      messageId: string;
-      scope: components["schemas"]["BoardScope"];
-      target: string;
-      fromDeviceId: string;
-      fromHost: string;
-      fromName: string;
-      body: string;
-      /** Format: int64 */
-      createdAt: number;
-      /** Format: int64 */
-      expiresAt: number;
-    };
-    BoardPage: {
-      entries: components["schemas"]["BoardEntry"][];
-      nextCursor: string;
-    };
-    BoardPost: {
-      address: components["schemas"]["BoardAddress"];
-      /** @description The session the post runs inside; leave it out where none does, as the dashboard does. */
-      fromSessionId?: string;
-      body: string;
-    };
-    /** @enum {string} */
-    BoardScope: "fleet" | "host" | "session";
-    BoardTaker: {
-      sessionId: string;
-      deviceId: string;
-      host: string;
-      /** Format: int64 */
-      pickedUpAt: number;
     };
     BoundSession: {
       sessionId: string;
@@ -3874,12 +3800,6 @@ export interface components {
       parent?: components["schemas"]["StoryParent"];
       sessionId?: string;
     };
-    TakenBoardEntry: {
-      /** @enum {string} */
-      state: "taken";
-      message: components["schemas"]["BoardMessage"];
-      takenBy: components["schemas"]["BoardTaker"];
-    };
     TakenOutcome: {
       /** @enum {string} */
       state: "taken";
@@ -4191,11 +4111,6 @@ export interface components {
       openMs: number;
       /** Format: int64 */
       turns: number;
-    };
-    WaitingBoardEntry: {
-      /** @enum {string} */
-      state: "waiting";
-      message: components["schemas"]["BoardMessage"];
     };
     WaitingStall: {
       /**
@@ -4901,169 +4816,6 @@ export interface operations {
       };
       /** @description The request conflicts with the current state of the server. */
       409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  dashboardListBoard: {
-    parameters: {
-      query?: {
-        cursor?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BoardPage"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  dashboardPostToBoard: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["BoardPost"];
-      };
-    };
-    responses: {
-      /** @description The request has succeeded and a new resource has been created as a result. */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BoardMessage"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      413: {
         headers: {
           [name: string]: unknown;
         };
@@ -9936,169 +9688,6 @@ export interface operations {
       };
       /** @description Service unavailable. */
       503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  listBoard: {
-    parameters: {
-      query?: {
-        cursor?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The request has succeeded. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BoardPage"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-    };
-  };
-  postToBoard: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["BoardPost"];
-      };
-    };
-    responses: {
-      /** @description The request has succeeded and a new resource has been created as a result. */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["BoardMessage"];
-        };
-      };
-      /** @description The server could not understand the request due to invalid syntax. */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is unauthorized. */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Access is forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The server cannot find the requested resource. */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      405: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description The request conflicts with the current state of the server. */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["Problem"];
-        };
-      };
-      /** @description Client error */
-      413: {
         headers: {
           [name: string]: unknown;
         };

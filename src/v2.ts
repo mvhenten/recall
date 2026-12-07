@@ -353,7 +353,7 @@ export const parseUsageDelta = (body: unknown, now: number, epoch: number, ahead
   };
 };
 
-// Where a bus message is addressed, in the vocabulary the board already resolves. `/v1` addressed
+// Where a bus message is addressed: a host or a session. `/v1` addressed
 // one to a device and said "every session on it" with an empty session id, so the two scopes were
 // one field that meant two things depending on whether it was filled in.
 export const parseV2Send = (body: unknown): Parsed<V2SendInput> => validated(SendMessageSchema, body);

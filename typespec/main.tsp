@@ -1330,69 +1330,6 @@ model SentMessage {
   outcome: SendOutcome;
 }
 
-union BoardScope {
-  "fleet",
-  "host",
-  "session",
-}
-
-@doc("Where a post goes. The fleet is the account, so that scope takes no target.")
-model BoardAddress {
-  scope: BoardScope;
-  target?: string;
-}
-
-model BoardPost {
-  address: BoardAddress;
-
-  @doc("The session the post runs inside; leave it out where none does, as the dashboard does.")
-  fromSessionId?: string;
-
-  @minLength(1)
-  @maxLength(maxMessageBody)
-  body: string;
-}
-
-model BoardMessage {
-  messageId: string;
-  scope: BoardScope;
-  target: string;
-  fromDeviceId: string;
-  fromHost: string;
-  fromName: string;
-  body: string;
-  createdAt: safeint;
-  expiresAt: safeint;
-}
-
-model BoardTaker {
-  sessionId: string;
-  deviceId: string;
-  host: string;
-  pickedUpAt: safeint;
-}
-
-model WaitingBoardEntry {
-  state: "waiting";
-  message: BoardMessage;
-}
-
-model TakenBoardEntry {
-  state: "taken";
-  message: BoardMessage;
-  takenBy: BoardTaker;
-}
-
-union BoardEntry {
-  WaitingBoardEntry,
-  TakenBoardEntry,
-}
-
-model BoardPage {
-  entries: BoardEntry[];
-  nextCursor: string;
-}
-
 model HistoryPage {
   sessions: PastSession[];
   nextCursor: string;
@@ -1834,30 +1771,6 @@ interface Messages extends MessagesOperations {}
 @route("/api/v2/messages")
 interface DashboardMessages extends MessagesOperations {}
 
-interface BoardOperations<Mount = void> {
-  @doc("The board, newest first.")
-  @get
-  op list(@query cursor?: string): BoardPage | Refusal;
-
-  @doc("Post a message to the board, to wait for the first session at its address that reads it.")
-  @post
-  op post(@body post: BoardPost): {
-    @statusCode statusCode: 201;
-    @body message: BoardMessage;
-  } | Refusal | {
-    @statusCode statusCode: 413;
-    @body problem: Problem;
-  };
-}
-
-@useAuth(BearerAuth)
-@route("/v2/board")
-interface Board extends BoardOperations {}
-
-@useAuth([DashboardSignIn, DashboardRequestToken])
-@route("/api/v2/board")
-interface DashboardBoard extends BoardOperations {}
-
 interface HistoryOperations<Mount = void> {
   @doc("""
     Every session ever synced. Without `q` it pages newest first or by agent name on the cursor; with
@@ -2123,10 +2036,6 @@ interface DashboardArtifacts extends ArtifactsOperations {}
 @@TypeSpec.OpenAPI.operationId(DashboardSessions.reach, "dashboardReadTranscriptReach");
 @@TypeSpec.OpenAPI.operationId(Messages.send, "sendMessage");
 @@TypeSpec.OpenAPI.operationId(DashboardMessages.send, "dashboardSendMessage");
-@@TypeSpec.OpenAPI.operationId(Board.list, "listBoard");
-@@TypeSpec.OpenAPI.operationId(DashboardBoard.list, "dashboardListBoard");
-@@TypeSpec.OpenAPI.operationId(Board.post, "postToBoard");
-@@TypeSpec.OpenAPI.operationId(DashboardBoard.post, "dashboardPostToBoard");
 @@TypeSpec.OpenAPI.operationId(History.list, "listSessionHistory");
 @@TypeSpec.OpenAPI.operationId(DashboardHistory.list, "dashboardListSessionHistory");
 @@TypeSpec.OpenAPI.operationId(History.filters, "readHistoryFilters");
