@@ -464,173 +464,6 @@ export const InjectedMemorySchema = z.object({
   inScope: z.boolean(),
 });
 
-export const InboxPostFieldsSchema = z.object({
-  sender: z.string().min(1).max(64),
-  subject: z.string().min(1).max(160),
-  body: z.string().min(1).max(4096),
-  link: z
-    .string()
-    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
-    .max(2048)
-    .optional(),
-});
-
-export const InboxMessagePostSchema = z.strictObject({
-  sender: z.string().min(1).max(64),
-  subject: z.string().min(1).max(160),
-  body: z.string().min(1).max(4096),
-  link: z
-    .string()
-    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
-    .max(2048)
-    .optional(),
-  kind: z.literal("message").optional(),
-});
-
-export const InboxReplyPostSchema = z.strictObject({
-  sender: z.string().min(1).max(64),
-  subject: z.string().min(1).max(160),
-  body: z.string().min(1).max(4096),
-  link: z
-    .string()
-    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
-    .max(2048)
-    .optional(),
-  kind: z.literal("message").optional(),
-  reply_to: z.int().min(1).max(9007199254740991),
-  session_id: z.string().min(1).max(64).optional(),
-  as: z.union([z.literal("answer"), z.literal("reply")]).optional(),
-});
-
-export const YouPartySchema = z.strictObject({
-  kind: z.literal("You"),
-});
-
-export const SessionPartySchema = z.strictObject({
-  kind: z.literal("Session"),
-  sessionId: z.string(),
-});
-
-export const ChatAgentPartySchema = z.strictObject({
-  kind: z.literal("ChatAgent"),
-  clientId: z.string(),
-  clientName: z.string(),
-});
-
-export const ItemOwnerTargetSchema = z.strictObject({
-  kind: z.literal("ItemOwner"),
-  itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
-});
-
-export const InboxQuestionPostSchema = z.strictObject({
-  sender: z.string().min(1).max(64),
-  subject: z.string().min(1).max(160),
-  body: z.string().min(1).max(4096),
-  link: z
-    .string()
-    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
-    .max(2048)
-    .optional(),
-  kind: z.literal("question"),
-  reply_to: z.int().min(1).max(9007199254740991).optional(),
-  session_id: z.string().min(1).max(64).optional(),
-  target: z
-    .discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema, ItemOwnerTargetSchema])
-    .optional(),
-  about: z
-    .string()
-    .regex(/^itm_[0-9a-f]{32}$/)
-    .optional(),
-  options: z.array(z.string().min(1).max(200)).max(6).optional(),
-});
-
-export const InboxUnreadSchema = z.strictObject({
-  after: z.int().min(0).max(9007199254740991).optional(),
-  limit: z.int().min(1).max(20).optional(),
-});
-
-export const InboxWaitSchema = z.strictObject({
-  after: z.int().min(0).max(9007199254740991).optional(),
-  limit: z.int().min(1).max(20).optional(),
-  timeout_seconds: z.int().min(0).max(120).optional(),
-});
-
-export const InboxReadOneSchema = z.strictObject({
-  id: z.int().min(1).max(9007199254740991),
-});
-
-export const InboxReadThroughSchema = z.strictObject({
-  up_to: z.int().min(0).max(9007199254740991),
-});
-
-export const InboxMessageSchema = z.strictObject({
-  id: z.int().min(1).max(9007199254740991),
-  sender: z.string().min(1).max(64),
-  subject: z.string().min(1).max(160),
-  body: z.string().min(1).max(4096),
-  link: z.union([
-    z
-      .string()
-      .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
-      .max(2048),
-    z.null(),
-  ]),
-  kind: z.union([z.literal("message"), z.literal("question")]),
-  replyTo: z.union([z.int().min(1).max(9007199254740991), z.null()]),
-  sessionId: z.union([z.string().min(1).max(64), z.null()]),
-  createdAt: z.int(),
-  expiresAt: z.int(),
-  readAt: z.union([z.int(), z.null()]),
-  answerId: z.union([z.int().min(1).max(9007199254740991), z.null()]).optional(),
-  withdrawnAt: z.union([z.int(), z.null()]).optional(),
-  target: z
-    .discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema, ItemOwnerTargetSchema])
-    .optional(),
-  about: z.union([z.string().regex(/^itm_[0-9a-f]{32}$/), z.null()]).optional(),
-  options: z.array(z.string().min(1).max(200)).max(6).optional(),
-  archived: z.boolean().optional(),
-  readerRole: z.union([z.literal("Sender"), z.literal("Target"), z.null()]).optional(),
-  unread: z.boolean().optional(),
-});
-
-export const InboxPostedSchema = z.strictObject({
-  message: InboxMessageSchema,
-});
-
-export const InboxThreadSchema = z.strictObject({
-  message: InboxMessageSchema,
-  replies: z.array(InboxMessageSchema).max(1000),
-});
-
-export const InboxPageSchema = z.strictObject({
-  messages: z.array(InboxMessageSchema).max(20),
-  nextCursor: z.int().min(0).max(9007199254740991),
-});
-
-export const InboxThreadPageSchema = z.strictObject({
-  threads: z.array(InboxMessageSchema).max(100),
-  nextCursor: z.string().max(2048),
-});
-
-export const ThreadDeleteSchema = z.strictObject({
-  ids: z.array(z.int().min(1).max(9007199254740991)).min(1).max(100),
-  session_id: z.string().min(1).max(64).optional(),
-});
-
-export const ThreadArchiveSchema = z.strictObject({
-  ids: z.array(z.int().min(1).max(9007199254740991)).min(1).max(100),
-  session_id: z.string().min(1).max(64).optional(),
-  archived: z.boolean(),
-});
-
-export const ThreadReadContextSchema = z.strictObject({
-  session_id: z.string().min(1).max(64).optional(),
-});
-
-export const InboxReadResultSchema = z.strictObject({
-  updated: z.int().min(0).max(1000),
-});
-
 export const WebhookCreateSchema = z.strictObject({
   url: z
     .string()
@@ -1425,6 +1258,21 @@ export const ArtifactUploadTicketSchema = z.strictObject({
   uploadUrl: z.string(),
   uploadToken: z.string(),
   expiresAt: z.int(),
+});
+
+export const YouPartySchema = z.strictObject({
+  kind: z.literal("You"),
+});
+
+export const SessionPartySchema = z.strictObject({
+  kind: z.literal("Session"),
+  sessionId: z.string(),
+});
+
+export const ChatAgentPartySchema = z.strictObject({
+  kind: z.literal("ChatAgent"),
+  clientId: z.string(),
+  clientName: z.string(),
 });
 
 export const OpenStateSchema = z.strictObject({

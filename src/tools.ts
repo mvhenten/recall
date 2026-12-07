@@ -21,7 +21,6 @@ import {
   UnblockSchema,
 } from "../typespec/generated/schemas";
 import type { Device } from "./device";
-import { inboxTargetNames, threadBoxes } from "./inbox";
 import {
   type DayBounds,
   dayBounds,
@@ -152,149 +151,6 @@ const schema = (properties: Record<string, unknown>, required: string[] = []): T
 });
 
 const NAME_SCHEMA = schema({ name: text("The memory's kebab-case name.") }, ["name"]);
-
-const inboxCursor = (description: string, minimum = 0): Record<string, unknown> => ({
-  type: "integer",
-  minimum,
-  maximum: Number.MAX_SAFE_INTEGER,
-  description,
-});
-const inboxUnreadProperties = {
-  after: {
-    ...inboxCursor("Unread ids greater than this cursor. Use 0 to reconnect and recover the unread backlog."),
-    default: 0,
-  },
-  limit: { type: "integer", minimum: 1, maximum: 20, default: 10 },
-};
-const inboxSession = {
-  ...text(
-    "The caller's session for party resolution, at most 64 UTF-8 bytes. On a question it is also the wake address.",
-  ),
-  minLength: 1,
-  maxLength: 64,
-};
-const inboxBatch = {
-  ids: {
-    type: "array",
-    items: inboxCursor("A question id.", 1),
-    minItems: 1,
-    maxItems: 100,
-    uniqueItems: true,
-  },
-  session_id: inboxSession,
-};
-
-const INBOX_TOOLS: ToolDefinition[] = [
-  {
-    name: "recall_inbox_post",
-    description:
-      "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works independently of transient messaging and board pickup. Every question for the user always goes here, never in chat: post kind question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. To answer a question, post with reply_to set to its id and as answer; recall attempts one answer.posted delivery to each webhook registered at that moment. A client that can subscribe checks GET /v2/webhooks for an existing answer.posted webhook for its receiver and reuses it. It registers one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before it posts the question. It then ends its turn and reads the answer with recall_inbox_thread when notified. A client without a subscription reads the answer later with recall_inbox_thread.",
-    inputSchema: schema(
-      {
-        sender: { ...text("Nonblank caller-supplied label, at most 64 UTF-8 bytes."), minLength: 1, maxLength: 64 },
-        subject: { ...text("Nonblank subject, at most 160 UTF-8 bytes."), minLength: 1, maxLength: 160 },
-        body: { ...text("Nonblank body, at most 4096 UTF-8 bytes."), minLength: 1, maxLength: 4096 },
-        link: {
-          ...text("Absolute HTTPS URL, at most 2048 UTF-8 bytes."),
-          maxLength: 2048,
-          pattern: "^[hH][tT][tT][pP][sS]://[^/\\s]+",
-        },
-        kind: {
-          type: "string",
-          enum: ["message", "question"],
-          default: "message",
-          description: "A question is one an agent waits on an answer to.",
-        },
-        session_id: inboxSession,
-        options: { type: "array", items: { type: "string", minLength: 1, maxLength: 200 }, maxItems: 6 },
-        reply_to: inboxCursor("The retained message this one replies to.", 1),
-        as: {
-          type: "string",
-          enum: ["answer", "reply"],
-          description:
-            "Whether a reply to a question is its answer or a reply. When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise.",
-        },
-      },
-      ["sender", "subject", "body"],
-    ),
-  },
-  {
-    name: "recall_inbox_archive",
-    description:
-      "Dismiss inbox threads by archiving them for yourself and marking them read. Set archived to false to restore threads to your inbox.",
-    inputSchema: schema({ ...inboxBatch, archived: flag("Archive the threads when true, restore them when false.") }, [
-      "ids",
-      "archived",
-    ]),
-  },
-  {
-    name: "recall_inbox_delete",
-    description: "Delete inbox threads for everyone. Only closed threads can be deleted.",
-    inputSchema: schema(inboxBatch, ["ids"]),
-  },
-  {
-    name: "recall_inbox_threads",
-    description:
-      "List inbox threads you take part in. Filter by box, subject item, target, unread status or text in the question, replies and subject item's title.",
-    inputSchema: schema(
-      {
-        box: { type: "string", enum: threadBoxes },
-        about: text("Subject item id."),
-        targetKind: { type: "string", enum: Object.values(inboxTargetNames) },
-        targetId: text("Target session or client id."),
-        q: text("Text to find."),
-        unread: flag("Filter by unread status."),
-        session_id: inboxSession,
-        cursor: { type: "string", maxLength: 2048 },
-        limit: { type: "integer", minimum: 1, maximum: 100 },
-      },
-      ["box"],
-    ),
-  },
-  {
-    name: "recall_inbox_withdraw",
-    description: "Withdraw an unanswered question. A repeat succeeds.",
-    inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
-  },
-  {
-    name: "recall_inbox_thread_read",
-    description: "Mark a thread read for yourself.",
-    inputSchema: schema({ id: inboxCursor("The question id.", 1), session_id: inboxSession }, ["id"]),
-  },
-  {
-    name: "recall_inbox_unread",
-    description:
-      "Read this user's retained unread messages in ascending id order. Returns {messages,nextCursor}, bounded to 96 KiB. Reading and advancing the cursor do not acknowledge messages. Shared across chats; reads do not claim work.",
-    inputSchema: schema(inboxUnreadProperties),
-  },
-  {
-    name: "recall_inbox_mark_read",
-    description:
-      "Explicitly acknowledge exactly one id or all retained unread ids through up_to. Returns {updated}. Shared user read state; higher ids stay unread. A repeated acknowledgement updates zero messages; an absent or expired id is an error.",
-    inputSchema: {
-      ...schema({
-        id: inboxCursor("One message to acknowledge.", 1),
-        up_to: inboxCursor("Acknowledge retained unread messages at or below this cursor."),
-      }),
-      oneOf: [{ required: ["id"] }, { required: ["up_to"] }],
-    },
-  },
-  {
-    name: "recall_inbox_thread",
-    description:
-      "Read one retained inbox message and its replies, oldest first. Returns {message,replies}; reading acknowledges nothing. An asking agent reads its question's answers here by the question's id. An absent or expired id is an error.",
-    inputSchema: schema({ id: inboxCursor("The message whose thread to read.", 1), session_id: inboxSession }, ["id"]),
-  },
-  {
-    name: "recall_inbox_wait",
-    description:
-      "Wait for this user's unread inbox messages, reading immediately then polling until messages or timeout. Returns {messages,nextCursor}; timeout returns an empty page. Does not acknowledge or claim messages. Loop with nextCursor and explicitly mark processed messages read. Reconnect from after=0. A suspended chat does not keep running.",
-    inputSchema: schema({
-      ...inboxUnreadProperties,
-      timeout_seconds: { type: "integer", minimum: 0, maximum: 120, default: 60 },
-    }),
-  },
-];
 
 const ARTIFACT_NAME = { type: "string", minLength: 1, maxLength: 100, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" };
 
@@ -662,7 +518,6 @@ const COLUMN_TOOLS: ToolDefinition[] = [
 ];
 
 export const TOOLS: ToolDefinition[] = [
-  ...INBOX_TOOLS,
   ...COLUMN_TOOLS,
   ...TRACKER_TOOLS,
   {

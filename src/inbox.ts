@@ -1,17 +1,11 @@
 import { z } from "zod";
 import type { components } from "../typespec/generated/paths";
 import {
-  InboxMessagePostSchema,
-  type InboxMessageSchema,
-  InboxQuestionPostSchema,
-  InboxReadOneSchema,
-  InboxReadThroughSchema,
-  InboxReplyPostSchema,
-  InboxThreadPageSchema,
-  InboxUnreadSchema,
-  InboxWaitSchema,
-  type ThreadArchiveSchema,
-  type ThreadDeleteSchema,
+  AskInputSchema,
+  ChatAgentPartySchema,
+  SessionPartySchema,
+  TaskCreateSchema,
+  YouPartySchema,
 } from "../typespec/generated/schemas";
 import { DAY_MS } from "./model";
 
@@ -20,14 +14,81 @@ export const INBOX_CAPACITY = 1000;
 export const INBOX_BODY_BYTES = 4096;
 export const INBOX_PAGE_BYTES = 96 * 1024;
 
-// The emitter writes no schema for a union of these models.
-const InboxPostSchema = z.union([InboxMessagePostSchema, InboxReplyPostSchema, InboxQuestionPostSchema]);
+// These validators are used by the retained store operations.
+const inboxId = z.int().positive();
+const inboxCursor = z.int().nonnegative();
+const messageFields = {
+  sender: z.string().min(1).max(64),
+  subject: z.string().min(1).max(160),
+  body: AskInputSchema.shape.text,
+  link: z
+    .string()
+    .regex(/^[hH][tT][tT][pP][sS]:\/\/[^/\s]+/)
+    .max(2048)
+    .optional(),
+};
+const ItemOwnerTargetSchema = z.strictObject({
+  kind: z.literal("ItemOwner"),
+  itemId: TaskCreateSchema.shape.parentItemId,
+});
+const InboxQuestionPostSchema = z.strictObject({
+  ...messageFields,
+  kind: z.literal("question"),
+  reply_to: inboxId.optional(),
+  session_id: AskInputSchema.shape.sessionId,
+  target: z
+    .discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema, ItemOwnerTargetSchema])
+    .optional(),
+  about: TaskCreateSchema.shape.parentItemId.optional(),
+  options: AskInputSchema.shape.options,
+});
+const plainFields = { ...messageFields, kind: z.literal("message").optional() };
+const InboxPostSchema = z.union([
+  z.strictObject(plainFields),
+  z.strictObject({
+    ...plainFields,
+    reply_to: inboxId,
+    session_id: AskInputSchema.shape.sessionId,
+    as: z.enum(["answer", "reply"]).optional(),
+  }),
+  InboxQuestionPostSchema,
+]);
+const InboxUnreadSchema = z.strictObject({
+  after: inboxCursor.optional(),
+  limit: z.int().min(1).max(20).optional(),
+});
+const InboxReadOneSchema = z.strictObject({ id: inboxId });
+const InboxReadThroughSchema = z.strictObject({ up_to: inboxCursor });
+
 export type InboxPost = z.infer<typeof InboxPostSchema>;
-export type InboxMessage = z.infer<typeof InboxMessageSchema>;
+export interface InboxMessage {
+  id: number;
+  sender: string;
+  subject: string;
+  body: string;
+  link: string | null;
+  kind: "message" | "question";
+  replyTo: number | null;
+  sessionId: string | null;
+  createdAt: number;
+  expiresAt: number;
+  readAt: number | null;
+  answerId?: number | null;
+  withdrawnAt?: number | null;
+  target?: z.infer<typeof InboxQuestionPostSchema>["target"];
+  about?: string | null;
+  options?: string[];
+  archived?: boolean;
+  readerRole?: "Sender" | "Target" | null;
+  unread?: boolean;
+}
 export type InboxChange = Omit<components["schemas"]["WorkChanged"], "event">;
-export type InboxThreadPage = z.infer<typeof InboxThreadPageSchema>;
-export type ThreadArchive = z.infer<typeof ThreadArchiveSchema>;
-export type ThreadDelete = z.infer<typeof ThreadDeleteSchema>;
+export interface InboxThreadPage {
+  threads: InboxMessage[];
+  nextCursor: string;
+}
+export type ThreadDelete = { ids: number[]; session_id?: string };
+export type ThreadArchive = ThreadDelete & { archived: boolean };
 
 export const inboxTargetNames = {
   you: "You",
@@ -41,31 +102,21 @@ export const inboxTargetKinds = Object.fromEntries(
   Object.entries(inboxTargetNames).map(([kind, name]) => [name, kind]),
 ) as Record<TargetName, StoredTargetKind>;
 
-export const threadBoxes = ["to-me", "from-me", "answered", "archived"] as const;
-export const ThreadListQuerySchema = z.strictObject({
-  box: z.enum(threadBoxes),
-  about: InboxQuestionPostSchema.shape.about,
-  targetKind: z
-    .enum(inboxTargetNames)
-    .transform((kind) => inboxTargetKinds[kind])
-    .optional(),
-  targetId: z.string().optional(),
-  q: z.string().trim().optional(),
-  unread: z.stringbool({ truthy: ["true"], falsy: ["false"], case: "sensitive" }).optional(),
-  session_id: InboxQuestionPostSchema.shape.session_id,
-  cursor: InboxThreadPageSchema.shape.nextCursor.default(""),
-  limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(1).max(100)).optional(),
-});
-
-export type ThreadListQuery = z.infer<typeof ThreadListQuerySchema>;
+export interface ThreadListQuery {
+  box: "to-me" | "from-me" | "answered" | "archived";
+  about?: string;
+  targetKind?: StoredTargetKind;
+  targetId?: string;
+  q?: string;
+  unread?: boolean;
+  session_id?: string;
+  cursor: string;
+  limit?: number;
+}
 
 export interface InboxQuery {
   after: number;
   limit: number;
-}
-
-export interface InboxWait extends InboxQuery {
-  timeout_seconds: number;
 }
 
 export type InboxRead = { id: number; up_to?: never } | { up_to: number; id?: never };
@@ -132,22 +183,6 @@ export const parseQuery = <T>(params: URLSearchParams, schema: z.ZodType<T>): In
   if (params.size !== Object.keys(query).length) return inboxRefusal(400, "query parameters may be given once");
   const parsed = schema.safeParse(query);
   return parsed.success ? { ok: true, value: parsed.data } : inboxRefusal(400, parsed.error.message);
-};
-
-export const parseThreadBatch = <T extends ThreadDelete>(input: unknown, schema: z.ZodType<T>): InboxResult<T> => {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) return inboxRefusal(400, parsed.error.message);
-  const duplicates = parsed.data.ids.filter((id, index, ids) => ids.indexOf(id) !== index);
-  return duplicates.length
-    ? inboxRefusal(400, `thread ids must be distinct: ${[...new Set(duplicates)].join(", ")}`)
-    : { ok: true, value: parsed.data };
-};
-
-export const parseInboxWait = (input: unknown): InboxResult<InboxWait> => {
-  const parsed = InboxWaitSchema.safeParse(input);
-  if (!parsed.success) return inboxRefusal(400, parsed.error.message);
-  const { after = 0, limit = 10, timeout_seconds = 60 } = parsed.data;
-  return { ok: true, value: { after, limit, timeout_seconds } };
 };
 
 export const parseInboxThread = (input: unknown): InboxResult<number> => {

@@ -31,9 +31,6 @@ import {
   StoryPatchSchema,
   TaskCreateSchema,
   TaskPatchSchema,
-  ThreadArchiveSchema,
-  ThreadDeleteSchema,
-  ThreadReadContextSchema,
   TimelineEntryKindSchema,
   TimelinePageSchema,
   UnblockSchema,
@@ -111,13 +108,9 @@ import {
   boundedText,
   INBOX_BODY_BYTES,
   type InboxChange,
-  type InboxMessage,
-  type InboxPage,
   type InboxResult,
   parseInboxThread,
   parseQuery,
-  parseThreadBatch,
-  ThreadListQuerySchema,
 } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
@@ -139,7 +132,6 @@ import {
   type RunTool,
   type ToolCall,
   type ToolResult,
-  waitInbox,
 } from "./mcp";
 import {
   DAY_MS,
@@ -280,7 +272,6 @@ import {
   type ArtifactReads,
   type ArtifactStore,
   accountReadableElsewhere,
-  archiveThreads,
   artifactCursorDirection,
   artifactShareList,
   askItem,
@@ -303,7 +294,6 @@ import {
   deleteDeadEmailShare,
   deleteExpiredShare,
   deleteMemory,
-  deleteThreads,
   deleteWebhook,
   deliveryOf,
   describeMemories,
@@ -317,12 +307,9 @@ import {
   historyCursorDirection,
   type InboxWorkWrite,
   type IndexedChunk,
-  inboxMessageOf,
-  inboxThread,
   labelTargets,
   listBoard,
   listDeliveries,
-  listInboxThreads,
   listInvites,
   listMemories,
   listPeeks,
@@ -334,8 +321,6 @@ import {
   liveSessionDevice,
   liveTally,
   MAX_INVITES,
-  markInboxRead,
-  markThreadRead,
   memoryCounts,
   memoryCursorDirection,
   nameSession,
@@ -343,8 +328,6 @@ import {
   type PendingDeletion,
   pendingWorkDeliveries,
   postBoardMessage,
-  postInbox,
-  purgeInbox,
   putSession,
   type QuestionScope,
   type ReviewOutcome,
@@ -383,7 +366,6 @@ import {
   sharesFor,
   tagsOfMemories,
   textCandidates,
-  unreadInbox,
   usageRepos,
   vectorCandidates,
   viewShare,
@@ -476,7 +458,7 @@ import {
   removeReference,
   transitionItem,
 } from "./work";
-import { readDecisionQueue, viewDecision } from "./work-decisions";
+import { readDecisionQueue } from "./work-decisions";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
 import { getItem, itemQuestions, listItems } from "./work-reads";
 import { searchReferenceTargets } from "./work-reference-targets";
@@ -706,9 +688,6 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^PUT \/v2\/work\/(columns\/(order|[^/]+\/(name|hidden))|items\/[^/]+\/column)$/,
   /^PUT \/v2\/work\/items\/[^/]+\/questions\/\d+\/answer$/,
   /^POST \/v2\/work\/items\/[^/]+\/questions\/\d+\/withdraw$/,
-  /^GET \/v2\/inbox\/(\d+|threads)$/,
-  /^POST \/v2\/inbox(\/(archive|delete)|\/\d+\/(withdraw|read))?$/,
-  /^PUT \/v2\/inbox\/\d+\/decision$/,
   /^GET \/v2\/work\/decisions$/,
   /^GET \/v2\/work\/projects$/,
   /^GET \/v2\/work\/reference-targets$/,
@@ -1052,19 +1031,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     await announceWorkChange(env, userId, change, deps.now(), deps.waitUntil);
   };
 
-  const postToInbox = async (
-    env: TenantEnv,
-    caller: Caller,
-    input: unknown,
-    now: number,
-  ): Promise<InboxResult<{ message: InboxMessage }>> => {
-    const posted = await postInbox(env.DB, caller, input, now);
-    if (!posted.ok) return posted;
-    const { message, change } = posted.value;
-    await publishWorkEvent(env, caller.userId, change);
-    return { ok: true, value: { message: await inboxMessageOf(env.ACCOUNT, message) } };
-  };
-
   // The chunks with their vectors, embedded in batches the provider takes in one call.
   const embedChunks = async (closed: readonly Chunk[]): Promise<IndexedChunk[]> => {
     const indexed: IndexedChunk[] = [];
@@ -1177,88 +1143,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
   const inboxResponse = <T>(result: InboxResult<T>, status = 200): Response =>
     result.ok ? json(result.value, status) : error(result.status, result.error);
-
-  const inbox = async (
-    request: Request,
-    url: URL,
-    env: TenantEnv,
-    caller: Caller,
-    segment: string | undefined,
-    rest: readonly string[],
-  ): Promise<Response> => {
-    const now = deps.now();
-    const purged = purgeInbox(env.DB, caller.userId, now);
-    await publishInboxChange(env, caller.userId, purged);
-    const [action] = rest;
-    if (
-      rest.length === 1 &&
-      (action === "withdraw" || action === "read" || action === "decision") &&
-      segment !== undefined &&
-      /^\d+$/.test(segment)
-    ) {
-      if (request.method !== (action === "decision" ? "PUT" : "POST")) return error(405, "method not allowed");
-      const id = parseInboxThread({ id: Number(segment) });
-      if (!id.ok) return inboxResponse(id);
-      if (action === "decision") return decide(request, env, caller, { questionId: id.value, now });
-      if (action === "read") {
-        const context = ThreadReadContextSchema.safeParse(request.body === null ? {} : await readJson(request));
-        if (!context.success) return error(400, context.error.message);
-        const marked = markThreadRead(env.DB, caller, id.value, context.data.session_id);
-        if (!marked.ok) return inboxResponse(marked);
-        await publishInboxChange(env, caller.userId, marked.value.change);
-        return new Response(null, { status: 204 });
-      }
-      return withdraw(request, env, caller, { questionId: id.value, now });
-    }
-    if (rest.length) return error(404, "not found");
-    if (segment === "archive" || segment === "delete") {
-      if (request.method !== "POST") return error(405, "method not allowed");
-      const body = await readJson(request);
-      const changed = (() => {
-        if (segment === "archive") {
-          const input = parseThreadBatch(body, ThreadArchiveSchema);
-          return input.ok ? archiveThreads(env.DB, caller, input.value, now) : input;
-        }
-        const input = parseThreadBatch(body, ThreadDeleteSchema);
-        return input.ok ? deleteThreads(env.DB, caller, input.value, now) : input;
-      })();
-      if (!changed.ok) return inboxResponse(changed);
-      await publishWorkEvent(env, caller.userId, changed.value.change);
-      return new Response(null, { status: 204 });
-    }
-    if (segment === "threads") {
-      if (request.method !== "GET") return error(405, "method not allowed");
-      const query = parseQuery(url.searchParams, ThreadListQuerySchema);
-      if (!query.ok) return inboxResponse(query);
-      return inboxResponse(await listInboxThreads(env.DB, env.ACCOUNT, caller, query.value));
-    }
-    if (segment === "read") {
-      return request.method === "POST"
-        ? inboxResponse(await markInboxRead(env.DB, caller.userId, await readJson(request), now))
-        : error(405, "method not allowed");
-    }
-    if (segment !== undefined) {
-      if (!/^\d+$/.test(segment)) return error(404, "not found");
-      if (request.method !== "GET") return error(405, "method not allowed");
-      const context = parseQuery(url.searchParams, ThreadReadContextSchema);
-      if (!context.ok) return inboxResponse(context);
-      return inboxResponse(
-        await inboxThread(env.DB, env.ACCOUNT, caller, { id: Number(segment) }, context.value.session_id),
-      );
-    }
-    if (request.method === "POST") {
-      return inboxResponse(await postToInbox(env, caller, await readJson(request), now), 201);
-    }
-    if (request.method !== "GET") return error(405, "method not allowed");
-    const query: Record<string, unknown> = {};
-    for (const [key, raw] of url.searchParams) {
-      if ((key !== "after" && key !== "limit") || key in query || !/^\d+$/.test(raw)) {
-        return error(400, "inbox query takes after and limit as integers, once each");
-      }
-      query[key] = Number(raw);
-    }
-    return inboxResponse(await unreadInbox(env.DB, caller.userId, query));
-  };
 
   const webhookEventsQuery = z.strictObject({
     after: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative()),
@@ -2723,31 +2607,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (definition === undefined) return refused(`no tool named ${call.name}`);
       const args = toolArguments(definition, call.arguments);
       if (!args.ok) return refused(args.error);
-      if (call.name === "recall_inbox_post") return routed("POST", "/v2/inbox", args.value);
-      if (call.name === "recall_inbox_mark_read") return routed("POST", "/v2/inbox/read", args.value);
-      if (call.name === "recall_inbox_thread") {
-        const { id, ...filters } = args.value;
-        const query = new URLSearchParams(Object.entries(filters).map(([key, value]) => [key, String(value)]));
-        return routed("GET", `/v2/inbox/${encodeURIComponent(String(id))}?${query}`);
-      }
-      if (call.name === "recall_inbox_archive") return routed("POST", "/v2/inbox/archive", args.value, { done: true });
-      if (call.name === "recall_inbox_delete") return routed("POST", "/v2/inbox/delete", args.value, { done: true });
-      if (call.name === "recall_inbox_threads") {
-        const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
-        return routed("GET", `/v2/inbox/threads?${query}`);
-      }
-      if (call.name === "recall_inbox_withdraw") {
-        const { id, session_id: sessionId } = args.value;
-        return routed("POST", `/v2/inbox/${encodeURIComponent(String(id))}/withdraw`, { sessionId });
-      }
-      if (call.name === "recall_inbox_thread_read") {
-        const { id, ...context } = args.value;
-        return routed("POST", `/v2/inbox/${encodeURIComponent(String(id))}/read`, context, { done: true });
-      }
-      if (call.name === "recall_inbox_unread") {
-        const query = new URLSearchParams(Object.entries(args.value).map(([key, value]) => [key, String(value)]));
-        return routed("GET", `/v2/inbox?${query}`);
-      }
       if (call.name.startsWith("recall_work_")) {
         const { session_id: sessionId, itemId, projectId, referenceId, questionId, ...input } = args.value;
         const segment = (id: unknown) => encodeURIComponent(String(id));
@@ -3585,7 +3444,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
   };
 
-  const decide = async (request: Request, env: TenantEnv, caller: Caller, scope: QuestionScope): Promise<Response> => {
+  const decide = async (
+    request: Request,
+    env: TenantEnv,
+    caller: Caller,
+    scope: QuestionScope & { itemId: string },
+  ): Promise<Response> => {
     const input = DecideInputSchema.safeParse(await readJson(request));
     if (!input.success) return error(400, firstIssue(input.error.issues));
     const { text } = input.data;
@@ -3600,7 +3464,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       ...scope,
       ...input.data,
       clientName,
-      targetKind: itemId === undefined ? "you" : undefined,
     });
     if (!result.ok) return error(result.status, result.error);
     const { answer } = result.value;
@@ -3611,32 +3474,27 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return error(409, `already answered by ${name}: ${answer.body}`);
     }
 
-    if (itemId !== undefined) {
-      return answerWork(
-        env,
-        caller,
-        result,
-        200,
-        async () => (await itemQuestions(env.DB, env.ACCOUNT, caller.userId, itemId, questionId))[0],
-      );
-    }
-    return answerWork(env, caller, result, 200, () => viewDecision(env.DB, env.ACCOUNT, caller.userId, questionId));
+    return answerWork(
+      env,
+      caller,
+      result,
+      200,
+      async () => (await itemQuestions(env.DB, env.ACCOUNT, caller.userId, itemId, questionId))[0],
+    );
   };
 
   const withdraw = async (
     request: Request,
     env: TenantEnv,
     caller: Caller,
-    scope: QuestionScope,
+    scope: QuestionScope & { itemId: string },
   ): Promise<Response> => {
     const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
     if (!context.success) return error(400, context.error.message);
     const withdrawn = withdrawInboxQuestion(env.DB, caller, { ...scope, ...context.data });
     if (!withdrawn.ok) return inboxResponse(withdrawn);
-    const { message, archived, change } = withdrawn.value;
-    await publishWorkEvent(env, caller.userId, change);
-    if (scope.itemId !== undefined) return new Response(null, { status: 204 });
-    return json(await inboxMessageOf(env.ACCOUNT, message, archived));
+    await publishWorkEvent(env, caller.userId, withdrawn.value.change);
+    return new Response(null, { status: 204 });
   };
 
   const workReferences = async (
@@ -3982,7 +3840,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (request.method !== "GET") return error(405, "method not allowed");
       return json(await readDecisionQueue(db, env.ACCOUNT, caller.userId, deps.now()));
     }
-    if (collection === "inbox") return inbox(request, url, env, caller, rawName, rest);
     if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
     if (collection === "work" && rawName === "reference-targets" && rest.length === 0)
       return workReferenceTargets(request, url, env, caller);
@@ -4862,27 +4719,7 @@ export const createApp = (deps: Deps): App => {
           route: (made, name, rest) => account.artifacts(made, new URL(made.url), env.DB, store, caller, name, rest),
           setRead: (name, read) => account.setArtifactRead(env.DB, store, caller, name, read),
         },
-        (made) =>
-          made.name === "recall_inbox_wait"
-            ? waitInbox(
-                made.arguments,
-                async ({ after, limit }) => {
-                  const response = await tenant.api(
-                    new Request(`https://recall/v2/inbox?after=${after}&limit=${limit}`),
-                    caller,
-                    handed(),
-                  );
-                  if (response.ok) return { ok: true, value: await response.json<InboxPage>() };
-                  return {
-                    ok: false,
-                    status: response.status,
-                    error: (await response.json<{ error: string }>()).error,
-                  };
-                },
-                request.signal,
-                deps.now,
-              )
-            : tenant.tool(made, caller, handed(), origin),
+        (made) => tenant.tool(made, caller, handed(), origin),
       );
     });
     return withHeaders(answered, corsHeaders(request));
@@ -4935,7 +4772,6 @@ export const createApp = (deps: Deps): App => {
       collection !== "sessions" &&
       collection !== "artifacts" &&
       collection !== "memories" &&
-      collection !== "inbox" &&
       collection !== "webhooks" &&
       collection !== "work"
     ) {

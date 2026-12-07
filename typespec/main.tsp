@@ -627,23 +627,9 @@ model InjectedMemory {
   inScope: boolean;
 }
 
-@minValue(0)
-@maxValue(9007199254740991)
-scalar InboxCursor extends safeint;
-
 @minValue(1)
 @maxValue(9007199254740991)
 scalar InboxId extends safeint;
-
-@doc("A caller-supplied label, never authorization. Nonblank, at most 64 UTF-8 bytes.")
-@minLength(1)
-@maxLength(64)
-scalar InboxSender extends string;
-
-@doc("Nonblank subject, at most 160 UTF-8 bytes.")
-@minLength(1)
-@maxLength(160)
-scalar InboxSubject extends string;
 
 @doc("Nonblank body, at most 4096 UTF-8 bytes.")
 @minLength(1)
@@ -655,12 +641,6 @@ scalar InboxBody extends string;
 @pattern("^[hH][tT][tT][pP][sS]://[^/\\s]+")
 scalar InboxLink extends string;
 
-@doc("A question is a message an agent waits on an answer to; an answer is a reply to one.")
-union InboxKind {
-  "message",
-  "question",
-}
-
 @doc("The asking session's id. A caller-supplied label like the sender, never checked. Nonblank, at most 64 UTF-8 bytes.")
 @minLength(1)
 @maxLength(64)
@@ -669,197 +649,6 @@ scalar InboxSessionId extends string;
 @minLength(1)
 @maxLength(200)
 scalar InboxOption extends string;
-
-model InboxPostFields {
-  sender: InboxSender;
-  subject: InboxSubject;
-  body: InboxBody;
-  link?: InboxLink;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxMessagePost {
-  ...InboxPostFields;
-  kind?: "message";
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxReplyPost {
-  ...InboxPostFields;
-  kind?: "message";
-  @doc("The retained message this one replies to. A missing or expired one is a 404.")
-  reply_to: InboxId;
-  @doc("The caller's session for party resolution.")
-  session_id?: InboxSessionId;
-  @doc("When omitted, a reply to an open, unanswered question is its answer when the caller is its target, or a chat agent on a question to You, and a reply otherwise.")
-  as?: "answer" | "reply";
-}
-
-@doc("A question may name the session that an answer's delivery wakes.")
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxQuestionPost {
-  ...InboxPostFields;
-  kind: "question";
-  reply_to?: InboxId;
-  session_id?: InboxSessionId;
-  target?: QuestionTarget;
-  about?: ItemId;
-  @maxItems(6)
-  options?: InboxOption[];
-}
-
-union InboxPost {
-  InboxMessagePost,
-  InboxReplyPost,
-  InboxQuestionPost,
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxUnread {
-  after?: InboxCursor = 0;
-  @minValue(1)
-  @maxValue(20)
-  limit?: int32 = 10;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxWait {
-  ...InboxUnread;
-  @minValue(0)
-  @maxValue(120)
-  timeout_seconds?: int32 = 60;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxReadOne {
-  id: InboxId;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxReadThrough {
-  up_to: InboxCursor;
-}
-
-@oneOf
-union InboxMarkRead {
-  InboxReadOne,
-  InboxReadThrough,
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxMessage {
-  id: InboxId;
-  sender: InboxSender;
-  subject: InboxSubject;
-  body: InboxBody;
-  link: InboxLink | null;
-  kind: InboxKind;
-  replyTo: InboxId | null;
-  sessionId: InboxSessionId | null;
-  @doc("Epoch milliseconds.")
-  createdAt: safeint;
-  @doc("Epoch milliseconds, 30 days after creation.")
-  expiresAt: safeint;
-  @doc("Epoch milliseconds, null until explicitly acknowledged.")
-  readAt: safeint | null;
-
-  @doc("On a question, the id of its answer, or null until answered.")
-  answerId?: InboxId | null;
-  @doc("On a question, when it was withdrawn in epoch milliseconds, or null.")
-  withdrawnAt?: safeint | null;
-  @doc("On a question, the resolved target.")
-  target?: QuestionTarget;
-  @doc("On a question, its subject item, or null.")
-  about?: ItemId | null;
-  @doc("On a question, the offered answer texts.")
-  @maxItems(6)
-  options?: InboxOption[];
-  @doc("On a question, whether the calling reader archived its thread.")
-  archived?: boolean;
-  @doc("On a thread read, the caller's role. Sender takes precedence when the caller is both. Null for a reader who does not take part.")
-  readerRole?: "Sender" | "Target" | null;
-  @doc("On a thread read, whether the caller has an unread question or replies from another party.")
-  unread?: boolean;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxPosted {
-  message: InboxMessage;
-}
-
-@doc("A message and its replies, oldest first.")
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxThread {
-  message: InboxMessage;
-  @maxItems(1000)
-  replies: InboxMessage[];
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxPage {
-  @maxItems(20)
-  messages: InboxMessage[];
-  nextCursor: InboxCursor;
-}
-
-@maxLength(2048)
-scalar ThreadCursor extends string;
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxThreadPage {
-  @doc("Question messages. Read a thread to get its replies.")
-  @maxItems(maxListRows)
-  threads: InboxMessage[];
-
-  @doc("Opaque cursor for the next page. Empty on the last page.")
-  nextCursor: ThreadCursor;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model ThreadDelete {
-  @doc("Distinct question ids.")
-  @minItems(1)
-  @maxItems(100)
-  @uniqueItems
-  @TypeSpec.OpenAPI.extension("uniqueItems", true)
-  ids: InboxId[];
-  session_id?: InboxSessionId;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model ThreadArchive {
-  ...ThreadDelete;
-  archived: boolean;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model ThreadReadContext {
-  @doc("The caller's session for party resolution.")
-  session_id?: InboxSessionId;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model InboxReadResult {
-  @minValue(0)
-  @maxValue(1000)
-  updated: int32;
-}
 
 union WorkEventBellType {
   "item.created",
@@ -2394,26 +2183,11 @@ model ChatAgentParty {
   clientName: string;
 }
 
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model ItemOwnerTarget {
-  kind: "ItemOwner";
-  itemId: ItemId;
-}
-
 @discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
 union Party {
   You: YouParty,
   Session: SessionParty,
   ChatAgent: ChatAgentParty,
-}
-
-@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
-union QuestionTarget {
-  You: YouParty,
-  Session: SessionParty,
-  ChatAgent: ChatAgentParty,
-  ItemOwner: ItemOwnerTarget,
 }
 
 @pattern("^itm_[0-9a-f]{32}$")
@@ -3620,54 +3394,6 @@ interface WorkOperations<Mount = void> {
   @get
   @route("/work/decisions")
   op getDecisionQueue(): DecisionQueue | Refusal;
-
-  @doc("Answer a question to You about an item and append its Decision note in one transaction. Repeating the same text returns the decision. Different text conflicts.")
-  @put
-  @route("/inbox/{id}/decision")
-  op decide(@path id: InboxId, @body input: DecideInput): Decision | InboxWriteRefusal;
-
-  @post
-  @route("/inbox")
-  op postInbox(@body post: InboxPost): {
-    @statusCode statusCode: 201;
-    @body posted: InboxPosted;
-  } | InboxWriteRefusal;
-
-  @get
-  @route("/inbox/{id}")
-  op getThread(@path id: InboxId, @query session_id?: InboxSessionId): InboxThread | Refusal;
-
-  @get
-  @route("/inbox/threads")
-  op listThreads(
-    @query box: "to-me" | "from-me" | "answered" | "archived",
-    @query about?: ItemId,
-    @query targetKind?: "You" | "Session" | "ChatAgent",
-    @query targetId?: string,
-    @query q?: string,
-    @query unread?: boolean,
-    @query session_id?: InboxSessionId,
-    @query cursor?: ThreadCursor,
-    @query @minValue(1) @maxValue(maxListRows) limit?: int32,
-  ): InboxThreadPage | Refusal;
-
-  @post
-  @route("/inbox/archive")
-  op archiveThreads(@body input: ThreadArchive): NoContentResponse | Refusal;
-
-  @post
-  @route("/inbox/delete")
-  op deleteThreads(@body input: ThreadDelete): NoContentResponse | Refusal;
-
-  @doc("Withdraw an unanswered question. A repeat succeeds.")
-  @post
-  @route("/inbox/{id}/withdraw")
-  op withdrawQuestion(@path id: InboxId, @body context?: WorkWriteContext): InboxMessage | Refusal;
-
-  @doc("Record the caller's read receipt for this thread.")
-  @post
-  @route("/inbox/{id}/read")
-  op markThreadRead(@path id: InboxId, @body context?: ThreadReadContext): NoContentResponse | Refusal;
 }
 
 @useAuth(BearerAuth)
@@ -3748,21 +3474,4 @@ interface DashboardWork extends WorkOperations {
 @@TypeSpec.OpenAPI.operationId(DashboardWork.searchReferenceTargets, "dashboardSearchReferenceTargets");
 @@TypeSpec.OpenAPI.operationId(Work.getDecisionQueue, "getDecisionQueue");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.getDecisionQueue, "dashboardGetDecisionQueue");
-@@TypeSpec.OpenAPI.operationId(Work.decide, "decide");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.decide, "dashboardDecide");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.workEvents, "dashboardWorkEvents");
-
-@@TypeSpec.OpenAPI.operationId(Work.postInbox, "postInbox");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.postInbox, "dashboardPostInbox");
-@@TypeSpec.OpenAPI.operationId(Work.getThread, "getThread");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.getThread, "dashboardGetThread");
-@@TypeSpec.OpenAPI.operationId(Work.listThreads, "listThreads");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.listThreads, "dashboardListThreads");
-@@TypeSpec.OpenAPI.operationId(Work.archiveThreads, "archiveThreads");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.archiveThreads, "dashboardArchiveThreads");
-@@TypeSpec.OpenAPI.operationId(Work.deleteThreads, "deleteThreads");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.deleteThreads, "dashboardDeleteThreads");
-@@TypeSpec.OpenAPI.operationId(Work.withdrawQuestion, "withdrawQuestion");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.withdrawQuestion, "dashboardWithdrawQuestion");
-@@TypeSpec.OpenAPI.operationId(Work.markThreadRead, "markThreadRead");
-@@TypeSpec.OpenAPI.operationId(DashboardWork.markThreadRead, "dashboardMarkThreadRead");
