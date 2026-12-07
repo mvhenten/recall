@@ -15,6 +15,8 @@ import {
   workItemColumns,
   workItems,
   workOwners,
+  workProjectItems,
+  workProjects,
   workReferences,
   workReferenceTargets,
   workSessionBindings,
@@ -218,6 +220,44 @@ export const workContent = (userId: string, roots: SQL) => sql`
     WHERE stories.user_id = ${userId}
   )
 `;
+
+// Under S1 an item has at most two ancestors, so the project test lists them without recursion.
+export const needsAssignment = (userId: string, itemId: SQL) => sql`EXISTS (
+  SELECT 1 FROM ${workItems} AS pending
+  LEFT JOIN ${workTaskParents} AS task_parent
+    ON task_parent.user_id = pending.user_id AND task_parent.item_id = pending.item_id
+  WHERE pending.user_id = ${userId} AND pending.item_id = ${itemId}
+    AND CASE pending.kind
+      WHEN 'Story' THEN pending.state IN ('Open', 'Blocked') AND NOT EXISTS (
+        SELECT 1 FROM ${workForemen} AS foreman
+        WHERE foreman.user_id = pending.user_id AND foreman.item_id = pending.item_id
+      )
+      ELSE pending.state = 'Open' AND NOT EXISTS (
+        SELECT 1 FROM ${workOwners} AS owner
+        WHERE owner.user_id = pending.user_id AND owner.item_id = pending.item_id
+      ) AND NOT EXISTS (
+        SELECT 1 FROM ${workForemen} AS foreman
+        WHERE foreman.user_id = pending.user_id AND foreman.item_id = task_parent.parent_item_id
+        UNION ALL
+        SELECT 1 FROM ${workOwners} AS owner
+        WHERE owner.user_id = pending.user_id AND owner.item_id = task_parent.parent_item_id
+          AND owner.party_kind = 'session'
+      )
+    END
+    AND NOT EXISTS (
+      SELECT 1 FROM ${workProjectItems} AS member
+      JOIN ${workProjects} AS project USING (user_id, project_id)
+      WHERE member.user_id = pending.user_id AND member.item_id IN (
+          pending.item_id,
+          task_parent.parent_item_id,
+          (SELECT epic.epic_item_id FROM ${workStoryEpics} AS epic
+           WHERE epic.user_id = pending.user_id
+             AND epic.item_id = COALESCE(task_parent.parent_item_id, pending.item_id))
+        )
+      GROUP BY member.user_id
+      HAVING COUNT(*) FILTER (WHERE project.state = 'Open') = 0
+    )
+)`;
 
 const forItem = (table: { userId: SQLiteColumn; itemId: SQLiteColumn }, key: ItemKey) =>
   and(eq(table.userId, key.userId), eq(table.itemId, key.itemId));
@@ -552,7 +592,15 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     appendTimeline(tx, key, actor, now, [
       { entry: "Edit", detail: { field: "title", oldValue: null, newValue: item.title } },
     ]);
-    if (assignment !== undefined) assign(tx, key, roles, actor, assignment, now);
+    const parentDirected = parent !== undefined && (parent.foremanId !== null || parent.owner?.kind === "session");
+    const creatorAssignment: ItemAssignment | undefined =
+      sessionId === undefined || (kind === "Task" && parentDirected)
+        ? undefined
+        : kind === "Story"
+          ? { kind: "Foreman", sessionId }
+          : { kind: "Owner", owner: { kind: "Session", sessionId } };
+    const chosen = assignment ?? creatorAssignment;
+    if (chosen !== undefined) assign(tx, key, roles, actor, chosen, now);
     return writtenItem(tx, key, "item.created", actor.party, now);
   });
 

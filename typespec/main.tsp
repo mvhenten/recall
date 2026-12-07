@@ -2586,6 +2586,12 @@ model AssignItemRequest {
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model CreateItemRequest {
   item: TaskCreate | StoryCreate | EpicCreate;
+
+  @doc("""
+    Who takes the new item. When absent and `sessionId` is set, that session becomes the story's
+    foreman or the epic's owner, and the task's owner unless its parent already has a session as
+    foreman or owner. When absent without `sessionId`, the item starts unassigned.
+    """)
   assignment?: ItemAssignment;
   ...WorkWriteContext;
 }

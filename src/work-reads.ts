@@ -14,6 +14,7 @@ import {
   itemColumn,
   itemView,
   listBoardColumns,
+  needsAssignment,
   referenceRollup,
   resolveTargets,
   workAncestry,
@@ -54,6 +55,7 @@ type ReadCard = CardRow & {
   aggregateMovementAt: number;
   question: string | null;
   stall: UpcomingStall["stall"]["reason"] | null;
+  needsAssignment: 0 | 1;
 } & (
     | { waitingId: null; waitingSince: null; waitingTargetKind: null }
     | { waitingId: number; waitingSince: number; waitingTargetKind: typeof inboxMessages.$inferSelect.targetKind }
@@ -230,6 +232,7 @@ const readCards = <Row extends ReadCard>(
     ${workAncestry(userId, sql`(SELECT itemId FROM page)`)}
     SELECT page.*,
       ${column.id} AS column,
+      ${needsAssignment(userId, sql`page.itemId`)} AS needsAssignment,
       ${blockers(userId, detail === undefined ? 1 : BLOCKER_LIMIT)} AS blockers,
       (SELECT json_object('questionId', id, 'askedAt', created_at, 'text', body)
        FROM inbox_messages
@@ -285,7 +288,6 @@ const itemDetailColumns = (userId: string) => sql`
 const cardOf = (row: ReadCard & { blockers: Blockers }, now: number, links: ItemDetail["links"]): ItemCard => {
   const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
   const item = itemView({ ...row, owner }, now);
-  const done = row.state === "DoneMet" || row.state === "DoneDropped";
   const { aggregateMovementAt, waitingId, waitingSince, waitingTargetKind } = row;
   const lastMovementAt = isoOf(aggregateMovementAt);
 
@@ -327,8 +329,7 @@ const cardOf = (row: ReadCard & { blockers: Blockers }, now: number, links: Item
     rollup: { metTasks: row.metTasks, allTasks: row.allTasks },
     stall,
     upcoming,
-    needsAssignment:
-      !done && (item.kind === "Story" ? item.direction.kind !== "Active" : item.owner.kind === "Unowned"),
+    needsAssignment: row.needsAssignment === 1,
     openQuestions: row.openQuestions,
     question,
     stalledDescendants: row.stalledDescendants,
