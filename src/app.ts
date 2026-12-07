@@ -104,14 +104,7 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import {
-  boundedText,
-  INBOX_BODY_BYTES,
-  type InboxChange,
-  type InboxResult,
-  parseInboxThread,
-  parseQuery,
-} from "./inbox";
+import { boundedText, INBOX_BODY_BYTES } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -457,6 +450,7 @@ import {
   placeItem,
   removeReference,
   transitionItem,
+  type WorkChange,
 } from "./work";
 import { readDecisionQueue } from "./work-decisions";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
@@ -997,7 +991,7 @@ const attemptDelivery = async (
   return recorded.delivery;
 };
 
-const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxChange | undefined): Promise<void> => {
+const publishInboxChange = async (env: TenantEnv, userId: string, change: WorkChange | undefined): Promise<void> => {
   if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
@@ -1005,7 +999,7 @@ const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxC
 export const announceWorkChange = async (
   env: TenantEnv,
   userId: string,
-  change: InboxChange,
+  change: WorkChange,
   now: number,
   waitUntil: (promise: Promise<unknown>) => void,
 ): Promise<void> => {
@@ -1025,7 +1019,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const publishWorkEvent = async (
     env: TenantEnv,
     userId: string,
-    change: InboxChange | null | undefined,
+    change: WorkChange | null | undefined,
   ): Promise<void> => {
     if (!change) return;
     await announceWorkChange(env, userId, change, deps.now(), deps.waitUntil);
@@ -1141,9 +1135,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return request.method === "POST" ? postToBoard(request, env, caller, read) : error(405, "method not allowed");
   };
 
-  const inboxResponse = <T>(result: InboxResult<T>, status = 200): Response =>
-    result.ok ? json(result.value, status) : error(result.status, result.error);
-
   const webhookEventsQuery = z.strictObject({
     after: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative()),
   });
@@ -1177,9 +1168,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (word === "events" && deliveryId === undefined) {
       if (request.method !== "GET") return error(405, "method not allowed");
-      const query = parseQuery(url.searchParams, webhookEventsQuery);
-      if (!query.ok) return inboxResponse(query);
-      const events = listWebhookEvents(db, userId, id, query.value.after);
+      const params = Object.fromEntries(url.searchParams);
+      if (url.searchParams.size !== Object.keys(params).length) return error(400, "query parameters may be given once");
+      const query = webhookEventsQuery.safeParse(params);
+      if (!query.success) return error(400, query.error.message);
+      const events = listWebhookEvents(db, userId, id, query.data.after);
       return events === null ? error(404, "no such webhook") : json({ events });
     }
     if (word !== "deliveries" || beyond.length > 0 || (deliveryId !== undefined && verb !== "redeliver")) {
@@ -3444,12 +3437,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
   };
 
-  const decide = async (
-    request: Request,
-    env: TenantEnv,
-    caller: Caller,
-    scope: QuestionScope & { itemId: string },
-  ): Promise<Response> => {
+  const decide = async (request: Request, env: TenantEnv, caller: Caller, scope: QuestionScope): Promise<Response> => {
     const input = DecideInputSchema.safeParse(await readJson(request));
     if (!input.success) return error(400, firstIssue(input.error.issues));
     const { text } = input.data;
@@ -3487,14 +3475,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     request: Request,
     env: TenantEnv,
     caller: Caller,
-    scope: QuestionScope & { itemId: string },
+    scope: QuestionScope,
   ): Promise<Response> => {
     const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
     if (!context.success) return error(400, context.error.message);
-    const withdrawn = withdrawInboxQuestion(env.DB, caller, { ...scope, ...context.data });
-    if (!withdrawn.ok) return inboxResponse(withdrawn);
-    await publishWorkEvent(env, caller.userId, withdrawn.value.change);
-    return new Response(null, { status: 204 });
+    return answerWork(env, caller, withdrawInboxQuestion(env.DB, caller, { ...scope, ...context.data }), 204);
   };
 
   const workReferences = async (
@@ -3649,9 +3634,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (action !== "answer" && action !== "withdraw") return error(404, "not found");
       if (method !== (action === "answer" ? "PUT" : "POST")) return error(405, "method not allowed");
       if (!/^\d+$/.test(rawEntryId)) return error(400, "questionId must contain only digits");
-      const id = parseInboxThread({ id: Number(rawEntryId) });
-      if (!id.ok) return inboxResponse(id);
-      const scope = { questionId: id.value, itemId: itemId.data, now: deps.now() };
+      const questionId = Number(rawEntryId);
+      if (!isInteger(questionId, 1, Number.MAX_SAFE_INTEGER)) {
+        return error(400, "an inbox id is a positive JSON safe integer");
+      }
+      const scope = { questionId, itemId: itemId.data, now: deps.now() };
       return action === "answer" ? decide(request, env, caller, scope) : withdraw(request, env, caller, scope);
     }
     if (subresource === undefined && method === "GET") {

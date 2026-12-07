@@ -5,7 +5,6 @@ import type { ArtifactListInput, ArtifactRecord, ArtifactVersionRecord } from ".
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "./db";
 import type { Caller } from "./device";
 import { migrateDurableObject } from "./durable-migrate";
-import type { InboxResult } from "./inbox";
 import type { Env } from "./index";
 import type { ToolCall, ToolResult } from "./mcp";
 import {
@@ -31,12 +30,10 @@ import {
   finishDeletion,
   listArtifactPage,
   listArtifactVersions,
-  markInboxRead,
   markReleased,
   type PendingDeletion,
   pendingDeletion,
   postComment,
-  postInbox,
   postReply,
   type ReplaceOutcome,
   type ReplyInput,
@@ -208,14 +205,6 @@ export class Tenant extends DurableObject<Env> {
     const bucket = this.env.ARTIFACTS;
     if (bucket === undefined) throw new Error("this deployment binds no artifact bucket");
     return adoptArtifacts(this.db, bucket, userId);
-  }
-
-  inboxPost(caller: Caller, input: unknown, now: number): ReturnType<typeof postInbox> {
-    return postInbox(this.db, caller, input, now);
-  }
-
-  inboxMarkRead(userId: string, input: unknown, now: number): Promise<InboxResult<{ updated: number }>> {
-    return markInboxRead(this.db, userId, input, now);
   }
 
   private store(): TenantEnv {
