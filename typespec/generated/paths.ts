@@ -1997,23 +1997,6 @@ export interface webhooks {
     patch?: never;
     trace?: never;
   };
-  "reply.posted": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** @description One reply.posted delivery, signed per Standard Webhooks. */
-    post: operations["replyPosted"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "item.decided": {
     parameters: {
       query?: never;
@@ -2042,40 +2025,6 @@ export interface webhooks {
     put?: never;
     /** @description One thread.withdrawn delivery, signed per Standard Webhooks. */
     post: operations["threadWithdrawn"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "thread.archived": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** @description One thread.archived delivery, signed per Standard Webhooks. */
-    post: operations["threadArchived"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "thread.deleted": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** @description One thread.deleted delivery, signed per Standard Webhooks. */
-    post: operations["threadDeleted"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4314,11 +4263,8 @@ export interface components {
       | "project.changed"
       | "session.bound"
       | "question.asked"
-      | "reply.posted"
       | "item.decided"
-      | "thread.withdrawn"
-      | "thread.archived"
-      | "thread.deleted";
+      | "thread.withdrawn";
     WorkEventList: {
       events: components["schemas"]["WorkEvent"][];
     };
@@ -14282,35 +14228,6 @@ export interface operations {
       };
     };
   };
-  replyPosted: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description The delivery id. A redelivery carries the same one. */
-        "webhook-id": string;
-        /** @description Unix seconds the delivery was signed at. */
-        "webhook-timestamp": string;
-        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
-        "webhook-signature": string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["WorkEventBell"];
-      };
-    };
-    responses: {
-      /** @description The receiver took the delivery. */
-      "2XX": {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
   itemDecided: {
     parameters: {
       query?: never;
@@ -14341,64 +14258,6 @@ export interface operations {
     };
   };
   threadWithdrawn: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description The delivery id. A redelivery carries the same one. */
-        "webhook-id": string;
-        /** @description Unix seconds the delivery was signed at. */
-        "webhook-timestamp": string;
-        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
-        "webhook-signature": string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["WorkEventBell"];
-      };
-    };
-    responses: {
-      /** @description The receiver took the delivery. */
-      "2XX": {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  threadArchived: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description The delivery id. A redelivery carries the same one. */
-        "webhook-id": string;
-        /** @description Unix seconds the delivery was signed at. */
-        "webhook-timestamp": string;
-        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
-        "webhook-signature": string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["WorkEventBell"];
-      };
-    };
-    responses: {
-      /** @description The receiver took the delivery. */
-      "2XX": {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  threadDeleted: {
     parameters: {
       query?: never;
       header: {

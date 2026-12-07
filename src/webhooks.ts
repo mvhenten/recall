@@ -6,7 +6,7 @@ import {
   type WebhookDeliverySchema,
   type WebhookSchema,
 } from "../typespec/generated/schemas";
-import { fail, type Parsed } from "./model";
+import { DAY_MS, fail, type Parsed } from "./model";
 
 export type WebhookCreate = z.infer<typeof WebhookCreateSchema>;
 export type Webhook = z.infer<typeof WebhookSchema>;
@@ -19,6 +19,8 @@ export interface WebhookTarget {
   url: string;
   secret: string;
 }
+
+export const WEBHOOK_DELIVERY_RETENTION_MS = 30 * DAY_MS;
 
 const SECRET_PREFIX = "whsec_";
 

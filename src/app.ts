@@ -104,14 +104,6 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import {
-  boundedText,
-  INBOX_BODY_BYTES,
-  type InboxChange,
-  type InboxResult,
-  parseInboxThread,
-  parseQuery,
-} from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -457,6 +449,7 @@ import {
   placeItem,
   removeReference,
   transitionItem,
+  type WorkChange,
 } from "./work";
 import { readDecisionQueue } from "./work-decisions";
 import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
@@ -978,6 +971,13 @@ const transcriptRecords = async (
   });
 };
 
+const MAX_QUESTION_TEXT_BYTES = 4096;
+
+const boundedText = (key: string, value: string, max: number): string | null =>
+  value.trim() === "" || new TextEncoder().encode(value).length > max
+    ? `${key} must be nonblank and at most ${max} UTF-8 bytes`
+    : null;
+
 // One attempt at one delivery, and its outcome in the log the redeliver route reads.
 const attemptDelivery = async (
   env: TenantEnv,
@@ -986,30 +986,23 @@ const attemptDelivery = async (
   delivery: Omit<DeliveryAttempt, "webhookId" | "responseCode" | "attemptedAt">,
   now: number,
 ): Promise<WebhookDelivery | null> => {
-  const recorded = await recordDelivery(env.DB, userId, {
+  return recordDelivery(env.DB, userId, {
     ...delivery,
     webhookId: target.id,
     responseCode: await sendDelivery(target, delivery.id, delivery.body, now),
     attemptedAt: now,
   });
-  if (recorded === null) return null;
-  await publishInboxChange(env, userId, recorded.change);
-  return recorded.delivery;
-};
-
-const publishInboxChange = async (env: TenantEnv, userId: string, change: InboxChange | undefined): Promise<void> => {
-  if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
 // A recorded work event, told to the open dashboards and sent to every webhook that takes it.
 export const announceWorkChange = async (
   env: TenantEnv,
   userId: string,
-  change: InboxChange,
+  change: WorkChange,
   now: number,
   waitUntil: (promise: Promise<unknown>) => void,
 ): Promise<void> => {
-  await publishInboxChange(env, userId, change);
+  await mailboxFor(env, userId).publishWorkChanged(change);
   const pending = pendingWorkDeliveries(env.DB, userId, change.seq);
   if (pending.length === 0) return;
   waitUntil(
@@ -1025,7 +1018,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const publishWorkEvent = async (
     env: TenantEnv,
     userId: string,
-    change: InboxChange | null | undefined,
+    change: WorkChange | null | undefined,
   ): Promise<void> => {
     if (!change) return;
     await announceWorkChange(env, userId, change, deps.now(), deps.waitUntil);
@@ -1141,9 +1134,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return request.method === "POST" ? postToBoard(request, env, caller, read) : error(405, "method not allowed");
   };
 
-  const inboxResponse = <T>(result: InboxResult<T>, status = 200): Response =>
-    result.ok ? json(result.value, status) : error(result.status, result.error);
-
   const webhookEventsQuery = z.strictObject({
     after: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative()),
   });
@@ -1177,9 +1167,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (word === "events" && deliveryId === undefined) {
       if (request.method !== "GET") return error(405, "method not allowed");
-      const query = parseQuery(url.searchParams, webhookEventsQuery);
-      if (!query.ok) return inboxResponse(query);
-      const events = listWebhookEvents(db, userId, id, query.value.after);
+      const params = Object.fromEntries(url.searchParams);
+      if (url.searchParams.size !== Object.keys(params).length) return error(400, "query parameters may be given once");
+      const query = webhookEventsQuery.safeParse(params);
+      if (!query.success) return error(400, query.error.message);
+      const events = listWebhookEvents(db, userId, id, query.data.after);
       return events === null ? error(404, "no such webhook") : json({ events });
     }
     if (word !== "deliveries" || beyond.length > 0 || (deliveryId !== undefined && verb !== "redeliver")) {
@@ -3444,27 +3436,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return status === 204 ? new Response(null, { status }) : json(await view(write.value), status);
   };
 
-  const decide = async (
-    request: Request,
-    env: TenantEnv,
-    caller: Caller,
-    scope: QuestionScope & { itemId: string },
-  ): Promise<Response> => {
+  const decide = async (request: Request, env: TenantEnv, caller: Caller, scope: QuestionScope): Promise<Response> => {
     const input = DecideInputSchema.safeParse(await readJson(request));
     if (!input.success) return error(400, firstIssue(input.error.issues));
     const { text } = input.data;
-    const issue = boundedText("text", text, INBOX_BODY_BYTES);
+    const issue = boundedText("text", text, MAX_QUESTION_TEXT_BYTES);
     if (issue !== null) return error(400, issue);
 
-    const { via } = caller;
-    const clientName =
-      via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
     const { itemId, questionId } = scope;
-    const result = decideInboxQuestion(env.DB, caller, {
-      ...scope,
-      ...input.data,
-      clientName,
-    });
+    const result = decideInboxQuestion(env.DB, caller, { ...scope, ...input.data });
     if (!result.ok) return error(result.status, result.error);
     const { answer } = result.value;
     if (answer.body !== text) {
@@ -3487,14 +3467,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     request: Request,
     env: TenantEnv,
     caller: Caller,
-    scope: QuestionScope & { itemId: string },
+    scope: QuestionScope,
   ): Promise<Response> => {
     const context = WorkWriteContextSchema.safeParse(request.body === null ? {} : await readJson(request));
     if (!context.success) return error(400, context.error.message);
-    const withdrawn = withdrawInboxQuestion(env.DB, caller, { ...scope, ...context.data });
-    if (!withdrawn.ok) return inboxResponse(withdrawn);
-    await publishWorkEvent(env, caller.userId, withdrawn.value.change);
-    return new Response(null, { status: 204 });
+    return answerWork(env, caller, withdrawInboxQuestion(env.DB, caller, { ...scope, ...context.data }), 204);
   };
 
   const workReferences = async (
@@ -3649,9 +3626,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (action !== "answer" && action !== "withdraw") return error(404, "not found");
       if (method !== (action === "answer" ? "PUT" : "POST")) return error(405, "method not allowed");
       if (!/^\d+$/.test(rawEntryId)) return error(400, "questionId must contain only digits");
-      const id = parseInboxThread({ id: Number(rawEntryId) });
-      if (!id.ok) return inboxResponse(id);
-      const scope = { questionId: id.value, itemId: itemId.data, now: deps.now() };
+      const questionId = Number(rawEntryId);
+      if (!isInteger(questionId, 1, Number.MAX_SAFE_INTEGER)) {
+        return error(400, "an inbox id is a positive JSON safe integer");
+      }
+      const scope = { questionId, itemId: itemId.data, now: deps.now() };
       return action === "answer" ? decide(request, env, caller, scope) : withdraw(request, env, caller, scope);
     }
     if (subresource === undefined && method === "GET") {
@@ -3698,7 +3677,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (!input.success) return error(400, firstIssue(input.error.issues));
       const { text, sessionId } = input.data;
       const issue =
-        boundedText("text", text, INBOX_BODY_BYTES) ??
+        boundedText("text", text, MAX_QUESTION_TEXT_BYTES) ??
         (sessionId === undefined ? null : boundedText("sessionId", sessionId, 64));
       if (issue !== null) return error(400, issue);
       const write = askItem(db, caller, itemId.data, input.data, deps.now());

@@ -1,10 +1,5 @@
-import { runInDurableObject } from "cloudflare:test";
-import { env } from "cloudflare:workers";
 import { ok } from "node:assert/strict";
 import { describe, expect, it } from "vitest";
-import { tenantStoreOf } from "../src/db";
-import { INBOX_CAPACITY, INBOX_RETENTION_MS } from "../src/inbox";
-import { purgeInbox } from "../src/store";
 import type { components } from "../typespec/generated/paths";
 import { type Client, harness, ORIGIN, tenantRows } from "./harness";
 
@@ -300,12 +295,11 @@ describe("item questions", () => {
     await tenantRows(
       userId,
       `INSERT INTO inbox_messages
-       (user_id,id,sender,subject,body,kind,party_kind,about_item_id,created_at,expires_at)
-       SELECT ?1,value,'You','Release','Release question','question','you',?2,?3,?4 FROM json_each(?5)`,
+       (user_id,id,body,kind,party_kind,about_item_id,created_at)
+       SELECT ?1,value,'Release question','question','you',?2,?3 FROM json_each(?4)`,
       userId,
       itemId,
       h.now(),
-      h.now() + INBOX_RETENTION_MS,
       JSON.stringify(extraOpenIds),
     );
 
@@ -387,81 +381,5 @@ describe("item questions", () => {
       askedAt: newestToYou.askedAt,
       text: longLine.slice(0, 200),
     });
-  });
-
-  it("keeps an answered item thread through inbox admission and expiry", async () => {
-    const h = await harness();
-    const userId = "ask-retention";
-    const email = await h.invite("ask-retention@example.com", userId);
-    const client = h.clientWithToken(await h.login(email), userId);
-    const itemId = await createItem(client);
-    await tenantRows(
-      userId,
-      `INSERT INTO inbox_messages (user_id,id,sender,subject,body,created_at,expires_at,read_at)
-       SELECT ?1, value, 'sender', 'subject', 'body', ?2, ?3, ?2 FROM json_each(?4)`,
-      userId,
-      h.now(),
-      h.now() + INBOX_RETENTION_MS,
-      JSON.stringify(Array.from({ length: INBOX_CAPACITY }, (_, i) => i + 1)),
-    );
-    await tenantRows(userId, "INSERT INTO inbox_counters (user_id, high_water) VALUES (?, ?)", userId, INBOX_CAPACITY);
-
-    const ask = await client.request("POST", `/v2/work/items/${itemId}/questions`, { text: "Publish the release?" });
-    expect(ask.status).toBe(201);
-    const { questionId }: ItemQuestion = await ask.json();
-    const decide = await client.request("PUT", `/v2/work/items/${itemId}/questions/${questionId}/answer`, {
-      text: "Publish it",
-    });
-    expect(decide.status).toBe(200);
-    const { answer }: ItemQuestion = await decide.json();
-    ok(answer);
-    expect(answer.text).toBe("Publish it");
-
-    const tenant = env.TENANT.get(env.TENANT.idFromName(userId));
-    const post = () =>
-      tenant.inboxPost(
-        { userId, deviceId: "retention-test", name: "test", host: "test", via: { kind: "device" } },
-        { sender: "Sender", subject: "Subject", body: "Message" },
-        h.now(),
-      );
-    const overflow = await post();
-    if (!overflow.ok) throw new Error(overflow.error);
-    const { message } = overflow.value;
-    expect(
-      await tenantRows(
-        userId,
-        "SELECT min(id) AS oldest, count(*) AS kept FROM inbox_messages WHERE user_id = ?",
-        userId,
-      ),
-    ).toEqual([{ oldest: 2, kept: INBOX_CAPACITY + 2 }]);
-
-    // At capacity, only the item thread and the newer overflow message are read.
-    await tenantRows(
-      userId,
-      "UPDATE inbox_messages SET read_at = CASE WHEN id >= ? THEN ? ELSE NULL END WHERE user_id = ?",
-      questionId,
-      h.now(),
-      userId,
-    );
-    expect(await post()).toMatchObject({ ok: true });
-    expect(
-      await tenantRows(userId, "SELECT id FROM inbox_messages WHERE user_id = ? AND id = ?", userId, message.id),
-    ).toEqual([]);
-
-    h.tick(INBOX_RETENTION_MS + 1);
-    await runInDurableObject(tenant, (_instance, state) => purgeInbox(tenantStoreOf(state.storage), userId, h.now()));
-    expect(await post()).toMatchObject({ ok: true });
-    expect(
-      await tenantRows(
-        userId,
-        "SELECT id, answer_id, reply_to, body FROM inbox_messages WHERE user_id = ? AND id IN (?, ?) ORDER BY id",
-        userId,
-        questionId,
-        answer.answerId,
-      ),
-    ).toEqual([
-      { id: questionId, answer_id: answer.answerId, reply_to: null, body: "Publish the release?" },
-      { id: answer.answerId, answer_id: 0, reply_to: questionId, body: "Publish it" },
-    ]);
   });
 });

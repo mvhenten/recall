@@ -120,6 +120,13 @@
       "when": 1796600943300,
       "tag": "0018_artifact_version_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796608058789,
+      "tag": "0019_retire_inbox",
+      "breakpoints": true
     }
   ]
 }

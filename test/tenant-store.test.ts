@@ -3,23 +3,19 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { describe, expect, it } from "vitest";
-import retireInbox from "../migrations/tenant/pending/0016_retire_inbox.sql";
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "../src/db";
-import { migrateDurableObject } from "../src/durable-migrate";
 import { type HistoryInput, PEEK_HISTORY } from "../src/model";
 import * as tenant from "../src/schema/tenant";
 import { labels, webhookDeliveries, webhooks } from "../src/schema/tenant";
 import { workEvents, workOwners, workSessionBindings, workSessionCredentials } from "../src/schema/work";
 import {
+  askItem,
   chunkMatches,
   createArtifact,
   decideInboxQuestion,
-  deleteThreads,
   endSession,
   getMemory,
   listPeeks,
-  postInbox,
-  purgeInbox,
   putSession,
   requestPeek,
   saveMemory,
@@ -27,7 +23,6 @@ import {
   searchSessionHistory,
   startCursor,
   textCandidates,
-  unreadInbox,
   vectorCandidates,
   writePeek,
 } from "../src/store";
@@ -42,7 +37,7 @@ const storeOf = (userId: string) => env.TENANT.get(env.TENANT.idFromName(userId)
 const inStore = <T>(userId: string, read: (db: TenantDb) => Promise<T>): Promise<T> =>
   runInDurableObject(storeOf(userId), (_instance, state) => read(tenantStoreOf(state.storage)));
 
-const value = <T>(result: import("../src/inbox").InboxResult<T>): T => {
+const value = <T>(result: { ok: true; value: T } | { ok: false; error: string }): T => {
   if (!result.ok) throw new Error(result.error);
   return result.value;
 };
@@ -351,102 +346,6 @@ describe("the tenant store", () => {
     expect(await tenantRows(userId, "SELECT value FROM labels")).toEqual([{ value: "a" }]);
   });
 
-  it("keeps item questions and their named answers when retiring the inbox", async () => {
-    await runInDurableObject(storeOf("retire-inbox"), (_instance, { storage }) => {
-      const read = (query: string) => storage.sql.exec(query).toArray();
-      storage.sql.exec(`
-        INSERT INTO inbox_messages
-          (user_id, id, kind, about_item_id, answer_id, withdrawn_at, reply_to,
-           sender, subject, body, created_at, expires_at)
-        VALUES
-          ('retire-inbox', 1, 'question', 'item', 0, 0, NULL, 'Asker', 'Work', 'Open?', 1, 100),
-          ('retire-inbox', 2, 'question', 'item', 3, 0, NULL, 'Asker', 'Work', 'Answered?', 1, 100),
-          ('retire-inbox', 3, 'message', '', 0, 0, 2, 'You', 'Work', 'Answer', 1, 100),
-          ('retire-inbox', 4, 'message', '', 0, 0, 2, 'You', 'Work', 'Ordinary reply', 1, 100),
-          ('retire-inbox', 5, 'question', 'item', 0, 2, NULL, 'Asker', 'Work', 'Withdrawn?', 1, 100),
-          ('retire-inbox', 6, 'question', '', 7, 0, NULL, 'Asker', 'Work', 'No item?', 1, 100),
-          ('retire-inbox', 7, 'message', '', 0, 0, 6, 'You', 'Work', 'Answer without item', 1, 100),
-          ('retire-inbox', 8, 'message', '', 0, 0, NULL, 'Asker', 'Work', 'Plain message', 1, 100),
-          ('other', 4, 'question', 'item', 0, 0, NULL, 'Asker', 'Work', 'Other open?', 1, 100);
-
-        INSERT INTO inbox_counters (user_id, high_water) VALUES ('retire-inbox', 8), ('other', 4);
-        INSERT INTO work_change_seq (user_id, seq) VALUES ('retire-inbox', 12), ('other', 8);
-
-        WITH seed(user_id, seq, type, data) AS (VALUES
-          ('retire-inbox', 2, 'answer.posted', '{"sessionId":"asker","questionId":2,"answerId":3}'),
-          ('retire-inbox', 4, 'answer.posted', '{"sessionId":"asker","questionId":2,"answerId":4}'),
-          ('retire-inbox', 6, 'answer.posted', '{"sessionId":"asker","questionId":6,"answerId":7}'),
-          ('retire-inbox', 7, 'reply.posted', '{"seq":7}'),
-          ('retire-inbox', 8, 'thread.archived', '{"seq":8}'),
-          ('retire-inbox', 9, 'question.asked', '{"seq":9}'),
-          ('retire-inbox', 12, 'thread.deleted', '{"seq":12}'),
-          ('other', 7, 'question.asked', '{"seq":7}'),
-          ('other', 8, 'answer.posted', '{"sessionId":"asker","questionId":2,"answerId":3}')
-        )
-        INSERT INTO work_events
-          (user_id, seq, type, data, actor_kind, actor_id, items, threads, sessions, created_at)
-        SELECT user_id, seq, type, json(data), 'you', '', '[]', '[]', '[]', 1
-        FROM seed;
-
-        INSERT INTO webhooks (user_id, id, events, url, secret, created_at) VALUES
-          ('retire-inbox', 'mixed', '["answer.posted","reply.posted"]', 'https://example.com', 'secret', 1),
-          ('retire-inbox', 'emptied', '["thread.deleted"]', 'https://example.com', 'secret', 1),
-          ('other', 'emptied', '["question.asked"]', 'https://example.com', 'secret', 1);
-
-        INSERT INTO webhook_deliveries
-          (user_id, id, webhook_id, event, body, status, response_code, created_at, attempted_at)
-        SELECT user_id, 'msg_' || webhook_id || '_' || seq, webhook_id, type,
-          json_object('type', type, 'timestamp', '1970-01-01T00:00:00.001Z', 'data', json(data)),
-          'delivered', 200, 1, 1
-        FROM (
-          SELECT user_id, seq, type, data, 'mixed' AS webhook_id
-          FROM work_events WHERE user_id = 'retire-inbox' AND seq IN (2, 4, 6, 7, 8)
-          UNION ALL
-          SELECT user_id, seq, type, data, 'emptied'
-          FROM work_events WHERE (user_id = 'retire-inbox' AND seq IN (2, 12)) OR (user_id = 'other' AND seq = 7)
-        );
-      `);
-
-      const workSequence = read("SELECT * FROM work_change_seq ORDER BY user_id");
-      const inboxCounters = read("SELECT * FROM inbox_counters ORDER BY user_id");
-      const keptDeliveries = read(
-        "SELECT * FROM webhook_deliveries WHERE id IN ('msg_mixed_2', 'msg_emptied_7') ORDER BY id",
-      );
-      const columns = () =>
-        storage.sql
-          .exec<{ name: string }>("SELECT name FROM pragma_table_info('inbox_messages') ORDER BY cid")
-          .toArray();
-      const keptColumns = columns().filter(
-        ({ name }) => !["sender", "subject", "link", "read_at", "expires_at"].includes(name),
-      );
-
-      migrateDurableObject(storage, [{ name: "0016_retire_inbox", sql: retireInbox }]);
-
-      expect(read("SELECT user_id, id, answer_id, body FROM inbox_messages ORDER BY user_id, id")).toEqual([
-        { user_id: "other", id: 4, answer_id: 0, body: "Other open?" },
-        { user_id: "retire-inbox", id: 1, answer_id: 0, body: "Open?" },
-        { user_id: "retire-inbox", id: 2, answer_id: 3, body: "Answered?" },
-        { user_id: "retire-inbox", id: 3, answer_id: 0, body: "Answer" },
-      ]);
-      expect(read("SELECT user_id, seq, type FROM work_events ORDER BY user_id, seq")).toEqual([
-        { user_id: "other", seq: 7, type: "question.asked" },
-        { user_id: "retire-inbox", seq: 2, type: "answer.posted" },
-        { user_id: "retire-inbox", seq: 9, type: "question.asked" },
-      ]);
-      expect(read("SELECT user_id, id, events FROM webhooks ORDER BY user_id, id")).toEqual([
-        { user_id: "other", id: "emptied", events: '["question.asked"]' },
-        { user_id: "retire-inbox", id: "mixed", events: '["answer.posted"]' },
-      ]);
-      expect(read("SELECT * FROM webhook_deliveries ORDER BY id")).toEqual(keptDeliveries);
-      expect(read("SELECT * FROM work_change_seq ORDER BY user_id")).toEqual(workSequence);
-      expect(read("SELECT * FROM inbox_counters ORDER BY user_id")).toEqual(inboxCounters);
-      expect(columns()).toEqual(keptColumns);
-      expect(
-        read("SELECT name FROM sqlite_master WHERE name IN ('inbox_thread_reads', 'inbox_thread_archives')"),
-      ).toEqual([]);
-    });
-  });
-
   it("records one note event and one pending delivery per subscribing webhook", async () => {
     const userId = "work-event-note";
     const writer = caller(userId);
@@ -615,10 +514,7 @@ describe("the tenant store", () => {
   });
 });
 
-describe("the user inbox", () => {
-  const post = { sender: "builder", subject: "Done", body: "Ready for review" };
-  const unread = (userId: string, query: unknown) => inStore(userId, (db) => unreadInbox(db, userId, query));
-
+describe("item questions", () => {
   it("predicts both stall transitions from the same item read", async () => {
     const userId = "work-stall-parity";
     const author = caller(userId);
@@ -642,19 +538,14 @@ describe("the user inbox", () => {
           NOW,
         ),
       );
-      const { message } = value(
-        await postInbox(
-          db,
-          author,
-          { ...post, kind: "question", about: itemId, session_id: sessionId, target: { kind: "You" } },
-          askedAt,
-        ),
+      const question = value(
+        askItem(db, author, itemId, { text: "Ready for review", sessionId, target: { kind: "You" } }, askedAt),
       );
 
       const iso = (at: number) => new Date(at).toISOString();
       const waiting = {
         at: iso(NOW + 90 * minute),
-        stall: { reason: "WaitingOnQuestion", since: iso(askedAt), questionId: message.id, toYou: true },
+        stall: { reason: "WaitingOnQuestion", since: iso(askedAt), questionId: question.id, toYou: true },
       };
       const idle = { at: iso(NOW + 60 * minute), stall: { reason: "NoMovement", since: iso(NOW) } };
       const read = async (minutes: number) => {
@@ -677,57 +568,26 @@ describe("the user inbox", () => {
     });
   });
 
-  it("routes a reply to an answer to the nearest question's asker and session target", async () => {
-    const userId = "work-event-reply";
-    const author = caller(userId);
-    await inStore(userId, async (db) => {
-      const send = async (input: Record<string, unknown>) =>
-        value(await postInbox(db, author, { ...post, ...input }, NOW));
-      const item = value(createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW));
-      const outer = await send({});
-      const question = await send({
-        kind: "question",
-        reply_to: outer.message.id,
-        about: item.itemId,
-        session_id: "asker",
-        target: { kind: "Session", sessionId: "target" },
-      });
-      const answer = await send({ reply_to: question.message.id, as: "answer" });
-      await send({ reply_to: answer.message.id });
-
-      const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
-      const change = { items: [item.itemId], threads: [question.message.id] };
-      expect(events.map(({ type, items, threads, sessions }) => ({ type, items, threads, sessions }))).toEqual([
-        { type: "item.created", items: change.items, threads: [], sessions: [] },
-        { type: "question.asked", ...change, sessions: [{ sessionId: "target" }] },
-        { type: "answer.posted", ...change, sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
-        { type: "reply.posted", ...change, sessions: [{ sessionId: "asker" }, { sessionId: "target" }] },
-      ]);
-    });
-  });
-
   it("records one event for a decision with or without a wake", async () => {
     const userId = "work-event-decision";
     const author = caller(userId);
     await inStore(userId, async (db) => {
       const item = value(createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW));
-      for (const session_id of [undefined, "asker"]) {
-        const { message } = value(
-          await postInbox(db, author, { ...post, kind: "question", about: item.itemId, session_id }, NOW),
-        );
+      for (const sessionId of [undefined, "asker"]) {
+        const question = value(askItem(db, author, item.itemId, { text: "Ready for review", sessionId }, NOW));
         const { answer } = value(
           decideInboxQuestion(db, author, {
-            questionId: message.id,
+            itemId: item.itemId,
+            questionId: question.id,
             text: "Approved",
-            clientName: "",
             now: NOW,
           }),
         );
         const events = db.select().from(workEvents).orderBy(workEvents.seq).all();
         expect(events.at(-1)?.data).toEqual(
-          session_id === undefined
+          sessionId === undefined
             ? { seq: events.length }
-            : { sessionId: session_id, questionId: message.id, answerId: answer.id },
+            : { sessionId, questionId: question.id, answerId: answer.id },
         );
       }
       const events = db.select({ type: workEvents.type }).from(workEvents).orderBy(workEvents.seq).all();
@@ -739,153 +599,5 @@ describe("the user inbox", () => {
         "answer.posted",
       ]);
     });
-  });
-
-  it("routes deletion of a closed question without an item to its asker and session target", async () => {
-    const userId = "work-event-delete";
-    const author = caller(userId);
-    await inStore(userId, async (db) => {
-      const { message } = value(
-        await postInbox(
-          db,
-          author,
-          {
-            ...post,
-            kind: "question",
-            session_id: "asker",
-            target: { kind: "Session", sessionId: "target" },
-          },
-          NOW,
-        ),
-      );
-      value(await postInbox(db, author, { ...post, reply_to: message.id, as: "answer" }, NOW));
-      value(deleteThreads(db, author, { ids: [message.id] }, NOW));
-      const events = db.select().from(workEvents).where(eq(workEvents.type, "thread.deleted")).all();
-      expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({
-        items: [],
-        threads: [message.id],
-        sessions: [{ sessionId: "asker" }, { sessionId: "target" }],
-      });
-    });
-  });
-
-  it("orders pages, shares acknowledgements, and keeps newer messages unread", async () => {
-    const userId = crypto.randomUUID();
-    const tenant = storeOf(userId);
-    for (let n = 0; n < 4; n++) value(await tenant.inboxPost(caller(userId), post, NOW));
-    const first = value(await unread(userId, { limit: 2 }));
-    expect(first.messages.map((m) => m.id)).toEqual([1, 2]);
-    expect(first.nextCursor).toBe(2);
-    expect(value(await unread(userId, { after: 2 })).messages.map((m) => m.id)).toEqual([3, 4]);
-    expect(value(await unread(userId, {})).messages).toHaveLength(4);
-    const [a, b] = await Promise.all([
-      tenant.inboxMarkRead(userId, { up_to: 2 }, NOW + 1),
-      tenant.inboxMarkRead(userId, { up_to: 2 }, NOW + 1),
-    ]);
-    expect(value(a).updated + value(b).updated).toBe(2);
-    expect(value(await tenant.inboxMarkRead(userId, { id: 2 }, NOW + 2))).toEqual({ updated: 0 });
-    expect(value(await unread(userId, {})).messages.map((m) => m.id)).toEqual([3, 4]);
-    expect(value(await unread(userId, { after: 4 }))).toEqual({ messages: [], nextCursor: 4 });
-    expect(await unread(userId, { after: 5 })).toMatchObject({ ok: false, status: 400 });
-    expect(await tenant.inboxMarkRead(userId, { up_to: 5 }, NOW)).toMatchObject({ ok: false, status: 400 });
-    expect(await tenant.inboxMarkRead(userId, { id: 5 }, NOW)).toMatchObject({ ok: false, status: 404 });
-  });
-
-  it("validates closed inputs and UTF-8 byte bounds before allocating", async () => {
-    const userId = crypto.randomUUID();
-    const tenant = storeOf(userId);
-    for (const invalid of [
-      { ...post, sender: " " },
-      { ...post, subject: "\n" },
-      { ...post, body: "" },
-      { ...post, sender: "é".repeat(33) },
-      { ...post, subject: "é".repeat(81) },
-      { ...post, body: "é".repeat(2049) },
-      { ...post, link: "http://example.com" },
-      { ...post, link: "/relative" },
-      { ...post, link: `https://example.com/${"é".repeat(1024)}` },
-      { ...post, userId: "other" },
-    ])
-      expect(await tenant.inboxPost(caller(userId), invalid, NOW)).toMatchObject({ ok: false, status: 400 });
-    expect(
-      value(
-        await tenant.inboxPost(
-          caller(userId),
-          { sender: "é".repeat(32), subject: "é".repeat(80), body: "é".repeat(2048), link: "https://example.com" },
-          NOW,
-        ),
-      ).message.id,
-    ).toBe(1);
-    for (const query of [
-      { after: -1 },
-      { after: 0.1 },
-      { after: Number.MAX_SAFE_INTEGER + 1 },
-      { limit: 0 },
-      { limit: 21 },
-      { extra: true },
-    ]) {
-      expect(await unread(userId, query)).toMatchObject({ ok: false, status: 400 });
-    }
-    for (const read of [{}, { id: 1, up_to: 1 }, { id: 0 }, { up_to: -1 }, { id: 1.5 }]) {
-      expect(await tenant.inboxMarkRead(userId, read, NOW)).toMatchObject({ ok: false, status: 400 });
-    }
-  });
-
-  it("bounds serialized pages including JSON escapes", async () => {
-    const userId = crypto.randomUUID();
-    const tenant = storeOf(userId);
-    for (let n = 0; n < 20; n++)
-      value(await tenant.inboxPost(caller(userId), { ...post, body: `${"\u0001".repeat(4095)}x` }, NOW));
-    const page = value(await unread(userId, { limit: 20 }));
-    expect(page.messages.length).toBeGreaterThan(0);
-    expect(page.messages.length).toBeLessThan(20);
-    expect(new TextEncoder().encode(JSON.stringify(page)).length).toBeLessThanOrEqual(96 * 1024);
-    expect(page.nextCursor).toBe(page.messages.at(-1)?.id);
-  });
-
-  it("purges expiry, retains allocation across eviction and deletion, and isolates users", async () => {
-    const userId = crypto.randomUUID();
-    const tenant = storeOf(userId);
-    value(await tenant.inboxPost(caller(userId), post, NOW));
-    const expiredAt = NOW + 30 * 86400000;
-    await inStore(userId, async (db) => purgeInbox(db, userId, expiredAt));
-    expect(value(await unread(userId, {})).messages).toEqual([]);
-    expect(await tenant.inboxMarkRead(userId, { id: 1 }, expiredAt)).toMatchObject({ ok: false, status: 404 });
-    await evictDurableObject(tenant);
-    expect(value(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).message.id).toBe(2);
-    await tenantRows(userId, "DELETE FROM inbox_messages WHERE user_id = ?1", userId);
-    expect(value(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).message.id).toBe(3);
-    await inStore(userId, async (db) => {
-      const { postInbox, markInboxRead } = await import("../src/store");
-      expect(value(await unreadInbox(db, "other", {})).messages).toEqual([]);
-      expect(await markInboxRead(db, "other", { id: 3 }, NOW)).toMatchObject({ ok: false, status: 404 });
-      expect(value(await postInbox(db, caller("other"), post, NOW)).message.id).toBe(1);
-    });
-  });
-
-  it("evicts oldest read rows at capacity, refuses unread loss and safe-integer overflow", async () => {
-    const userId = crypto.randomUUID();
-    await inStore(userId, async (db) => {
-      const { postInbox, markInboxRead } = await import("../src/store");
-      for (let n = 0; n < 1000; n++) value(await postInbox(db, caller(userId), post, NOW));
-      expect(await postInbox(db, caller(userId), post, NOW)).toMatchObject({ ok: false, status: 429 });
-      value(await markInboxRead(db, userId, { id: 2 }, NOW));
-      expect(value(await postInbox(db, caller(userId), post, NOW)).message.id).toBe(1001);
-      expect(await markInboxRead(db, userId, { id: 2 }, NOW)).toMatchObject({ ok: false, status: 404 });
-      expect(value(await unreadInbox(db, userId, {})).messages[0]?.id).toBe(1);
-    });
-    await tenantRows(
-      userId,
-      "UPDATE inbox_counters SET high_water = ?1 WHERE user_id = ?2",
-      Number.MAX_SAFE_INTEGER - 1,
-      userId,
-    );
-    const expiredAt = NOW + 30 * 86400000;
-    await inStore(userId, async (db) => purgeInbox(db, userId, expiredAt));
-    expect(value(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).message.id).toBe(
-      Number.MAX_SAFE_INTEGER,
-    );
-    expect(await storeOf(userId).inboxPost(caller(userId), post, expiredAt)).toMatchObject({ ok: false, status: 429 });
   });
 });

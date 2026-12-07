@@ -16,6 +16,7 @@ import tenant0015 from "../migrations/tenant/0015_work_events.sql";
 import tenant0016 from "../migrations/tenant/0016_work_references_by_target.sql";
 import tenant0017 from "../migrations/tenant/0017_cover_work_references_by_target.sql";
 import tenant0018 from "../migrations/tenant/0018_artifact_version_sessions.sql";
+import tenant0019 from "../migrations/tenant/0019_retire_inbox.sql";
 import type { Migration } from "./durable-migrate";
 
 // What `migrateDurableObject` applies, in order. A tenant migration runs from here and not from
@@ -40,4 +41,5 @@ export const TENANT_MIGRATIONS: readonly Migration[] = [
   { name: "0016_work_references_by_target", sql: tenant0016 },
   { name: "0017_cover_work_references_by_target", sql: tenant0017 },
   { name: "0018_artifact_version_sessions", sql: tenant0018 },
+  { name: "0019_retire_inbox", sql: tenant0019 },
 ];
