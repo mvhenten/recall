@@ -40,7 +40,7 @@ const workRequests = async (mount: "/v2" | "/api/v2", use: string) => {
   let request: Client["request"] = (method, path, body) => client.request(method, `/v2${path}`, body);
   if (mount === "/api/v2") {
     const assertion = await h.assertionFor(email);
-    const page = await h.send("/work", { headers: { "cf-access-jwt-assertion": assertion } });
+    const page = await h.send("/", { headers: { "cf-access-jwt-assertion": assertion } });
     expect(page.status).toBe(200);
     const token = /<meta name="recall-csrf" content="([^"]+)">/.exec(await page.text())?.[1];
     expect(token).toBeTruthy();

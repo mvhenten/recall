@@ -259,8 +259,6 @@ The phone mockups no longer drive the layout. They stay only as the phone sanity
 
 ## FAQ
 
-**Why is it called Work and not Board?** Recall's dashboard and CLI already have a board, the one-taker message board for sessions. Two boards would make every link, tool and command ambiguous.
-
 **Why are states the columns and projects the rows?** A row per project keeps each working set together. State columns put stalled and blocked work side by side across projects.
 
 **Why does Stalled only keep the rows?** The reader keeps the project context and the level while acting on a stall.
