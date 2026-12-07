@@ -160,6 +160,10 @@ describe("the connector handshake", () => {
     expect((result.serverInfo as { name: string }).name).toBe("recall");
     expect(result.instructions).toContain("durable memory");
     expect(result.instructions).toContain('call recall_list once with tags ["standard"] and limit 100');
+    expect(result.instructions).toContain("ask it on the work item it is about with recall_work_ask");
+    expect(result.instructions).toContain("Report results and blockers as a note on the item with recall_work_note.");
+    expect(result.instructions).toContain("read the answer with recall_work_item, passing the item and the questionId");
+    expect(result.instructions).not.toContain("inbox");
 
     const listed = await mcp.call("tools/list");
     const tools = (listed.result as { tools: ToolDefinition[] }).tools;

@@ -35,7 +35,7 @@ const QuestionPreview = ({ entry, waiting }: { entry: Schemas["QuestionEntry"]; 
   return (
     <>
       {item.isError && <Problem error={item.error} />}
-      {question && (question.answer || (waiting && question.target.kind === "You")) && (
+      {question && (question.answer || waiting) && (
         <ItemQuestion
           itemId={itemId}
           question={question}
@@ -156,7 +156,7 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
   const selectedKey = selected && entryKey(selected);
   const waiting = entries.some((entry) => entryKey(entry) === selectedKey);
   const open = (id: string) => setPicked(entries.find((entry) => entryKey(entry) === id));
-  const triage = useTriageRows(entries.map(entryKey), selectedKey ?? undefined, open, []);
+  const triage = useTriageRows(entries.map(entryKey), selectedKey ?? undefined, open);
   const focused = triage.focused;
   useTriageCommands([
     ...(focused === undefined ? [] : [{ label: "Open entry preview", keys: ["Enter", "o"], run: () => open(focused) }]),
