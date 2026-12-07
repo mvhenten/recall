@@ -219,8 +219,8 @@ export interface HistoryFilters {
 }
 
 export interface HistoryInput {
-  host: string;
-  repo: string;
+  hosts: string[];
+  repos: string[];
   cursor: string;
   limit: number;
   sort: string;
@@ -562,17 +562,23 @@ export const parseSearch = (body: unknown): Parsed<SearchInput> => {
 
 export const DEFAULT_PAGE_ROWS = 20;
 
+// A Durable Object query binds at most 100 parameters, and every filter value is one of them.
+const MAX_HISTORY_FILTER_VALUES = 40;
+
 export const parseHistory = (params: URLSearchParams, sort: string): Parsed<HistoryInput> => {
-  const host = params.get("host") ?? "";
-  const repo = params.get("repo") ?? "";
-  if (host.length > MAX_SESSION_TEXT_CHARS || repo.length > MAX_SESSION_TEXT_CHARS) {
-    return fail(`host and repo must each hold at most ${MAX_SESSION_TEXT_CHARS} characters`);
+  const hosts = [...new Set(params.getAll("host").filter((value) => value !== ""))];
+  const repos = [...new Set(params.getAll("repo").filter((value) => value !== ""))];
+  if (hosts.length > MAX_HISTORY_FILTER_VALUES || repos.length > MAX_HISTORY_FILTER_VALUES) {
+    return fail(`host and repo each take at most ${MAX_HISTORY_FILTER_VALUES} values`);
+  }
+  if ([...hosts, ...repos].some((value) => value.length > MAX_SESSION_TEXT_CHARS)) {
+    return fail(`each host and repo must hold at most ${MAX_SESSION_TEXT_CHARS} characters`);
   }
   const limit = Number(params.get("limit") ?? DEFAULT_PAGE_ROWS);
   if (!isInteger(limit, 1, 100)) return fail("limit must be a whole number from 1 to 100");
   const query = params.get("q") ?? "";
   if (query.length > MAX_QUERY_CHARS) return fail(`q must hold at most ${MAX_QUERY_CHARS} characters`);
-  return { ok: true, value: { host, repo, cursor: params.get("cursor") ?? "", limit, sort, query } };
+  return { ok: true, value: { hosts, repos, cursor: params.get("cursor") ?? "", limit, sort, query } };
 };
 
 export const parseSessionSearch = (params: URLSearchParams): Parsed<SessionSearch> => {

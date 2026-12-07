@@ -846,8 +846,8 @@ const HISTORY_ORDERS: Record<string, Order<PastSession>> = {
 export const historyCursorDirection = (sort: string): "desc" | "asc" => orderFor(HISTORY_ORDERS, sort).direction;
 
 const hostAndRepo = (input: HistoryInput): SQL => {
-  const host = input.host === "" ? sql`1 = 1` : eq(sessionHistory.host, input.host);
-  const repo = input.repo === "" ? sql`1 = 1` : eq(sessionHistory.repo, input.repo);
+  const host = input.hosts.length === 0 ? sql`1 = 1` : inArray(sessionHistory.host, input.hosts);
+  const repo = input.repos.length === 0 ? sql`1 = 1` : inArray(sessionHistory.repo, input.repos);
   return sql`${host} AND ${repo}`;
 };
 

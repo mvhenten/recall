@@ -47,25 +47,20 @@ const emptyOf = (search: Search) => {
 };
 
 // Every session ever synced, by UTC day, narrowed by host and repo or searched by what it was about.
-// The API takes one host and one repo, so two or more of either are applied to each page here.
 export const HistoryPage = () => {
   const search: Search = useSearch({ strict: false });
   const [q, sort, cursor] = [one(search.q), one(search.sort), one(search.cursor)];
   const [hosts, repos] = [all(search.host), all(search.repo)];
-  const [host, repo] = [hosts.length === 1 ? (hosts[0] ?? "") : "", repos.length === 1 ? (repos[0] ?? "") : ""];
   const page = useQuery({
-    queryKey: ["history", q, host, repo, sort, cursor],
+    queryKey: ["history", q, hosts, repos, sort, cursor],
     queryFn: () =>
       settled(
         api.GET("/api/v2/history/sessions", {
-          params: { query: { q, host, repo, cursor, sort: sortKey(HISTORY_SORTS, sort) } },
+          params: { query: { q, host: hosts, repo: repos, cursor, sort: sortKey(HISTORY_SORTS, sort) } },
         }),
       ),
   });
-  const sessions = (page.data?.sessions ?? []).filter(
-    (session) =>
-      (hosts.length < 2 || hosts.includes(session.host)) && (repos.length < 2 || repos.includes(session.repo)),
-  );
+  const sessions = page.data?.sessions ?? [];
   const filters = useQuery({
     queryKey: ["history-filters"],
     queryFn: () => settled(api.GET("/api/v2/history/filters")),

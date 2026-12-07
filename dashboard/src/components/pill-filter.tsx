@@ -1,14 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, XIcon } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { all, type Search } from "../app";
 import type { Tone } from "../lib";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "./ui/command";
 
-export type PillChoice = { value: string; label: string };
+type PillChoice = { value: string; label: string };
 
 export const PillFilter = ({
   param,
@@ -24,38 +24,30 @@ export const PillFilter = ({
   search: Search;
 }) => {
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [typed, setTyped] = useState("");
   const picked = all(search[param]);
   const labelOf = (value: string): string => choices.find((choice) => choice.value === value)?.label ?? value;
   const change = (values: string[]) => navigate({ to: ".", search: { ...search, [param]: values, cursor: "" } });
-  const words = typed.trim().toLowerCase();
-  const remaining = choices.filter(
-    (choice) => !picked.includes(choice.value) && `${choice.label} ${choice.value}`.toLowerCase().includes(words),
-  );
+  const remaining = choices.filter((choice) => !picked.includes(choice.value));
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Popover.Root
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          setTyped("");
-        }}
-      >
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <Popover.Root onOpenChange={() => setTyped("")}>
         <Popover.Trigger asChild>
-          <Button variant="outline" size="sm" aria-label={`Filter by ${noun}`}>
+          <Button ref={trigger} variant="outline" size="sm">
             {picked.length === 0 ? `All ${noun}s` : `${picked.length} ${noun}${picked.length === 1 ? "" : "s"}`}
             <ChevronDownIcon />
           </Button>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
+            aria-label={`Filter by ${noun}`}
             align="start"
             sideOffset={8}
             collisionPadding={12}
             className="z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-lg bg-popover shadow-float"
           >
-            <Command shouldFilter={false} loop>
+            <Command label={`Search ${noun}s`} loop>
               <CommandInput value={typed} onValueChange={setTyped} placeholder={`Search ${noun}s…`} className="h-11" />
               <CommandList className="max-h-72">
                 <CommandEmpty>No {noun} matches.</CommandEmpty>
@@ -63,6 +55,7 @@ export const PillFilter = ({
                   <CommandItem
                     key={choice.value}
                     value={choice.value}
+                    keywords={[choice.label]}
                     onSelect={() => {
                       change([...picked, choice.value]);
                       setTyped("");
@@ -77,16 +70,19 @@ export const PillFilter = ({
         </Popover.Portal>
       </Popover.Root>
       {picked.map((value) => (
-        <Badge key={value} tone={tone} className="max-w-full gap-1 py-1 pr-1 text-[13px]">
+        <Badge key={value} tone={tone} className="max-w-full min-w-0 gap-0.5 py-0 pr-0 text-[13px]">
           <span className="truncate">{labelOf(value)}</span>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             aria-label={`Remove ${labelOf(value)}`}
-            className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full hover:bg-foreground/10"
-            onClick={() => change(picked.filter((other) => other !== value))}
+            onClick={() => {
+              change(picked.filter((other) => other !== value));
+              trigger.current?.focus();
+            }}
           >
             <XIcon />
-          </button>
+          </Button>
         </Badge>
       ))}
     </div>

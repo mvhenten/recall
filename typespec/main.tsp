@@ -1779,8 +1779,8 @@ interface HistoryOperations<Mount = void> {
   @get
   @route("/sessions")
   op list(
-    @query host?: string,
-    @query repo?: string,
+    @doc("Sessions on any of these hosts.") @query(#{ explode: true }) host?: string[],
+    @doc("Sessions in any of these repositories.") @query(#{ explode: true }) repo?: string[],
     @query q?: string,
     @query sort?: "newest" | "agent",
     @query cursor?: string,
