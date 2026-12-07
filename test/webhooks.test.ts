@@ -160,15 +160,29 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-const watchDeliveries = (client: Client) =>
-  runInDurableObject(env.TENANT.get(env.TENANT.idFromName(client.userId)), (_tenant, ctx) => {
+const realSetTimeout = globalThis.setTimeout;
+
+// Settles the deliveries started so far, moving the faked clock past each retry's wait. The waits
+// fire inside the object, because the retry after each one does that object's I/O.
+const watchDeliveries = (client: Client) => {
+  const tenant = env.TENANT.get(env.TENANT.idFromName(client.userId));
+  return runInDurableObject(tenant, (_tenant, ctx) => {
     const waitUntil = vi.spyOn(ctx, "waitUntil");
     return async () => {
       const promises = waitUntil.mock.calls.map(([promise]) => promise);
       waitUntil.mockClear();
-      await Promise.all(promises);
+      let settled = false;
+      const all = Promise.all(promises).finally(() => {
+        settled = true;
+      });
+      while (!settled) {
+        await runInDurableObject(tenant, () => vi.advanceTimersToNextTimerAsync());
+        await new Promise((resolve) => realSetTimeout(resolve, 1));
+      }
+      await all;
     };
   });
+};
 
 describe("an answer.posted delivery", () => {
   afterEach(() => {
@@ -177,13 +191,16 @@ describe("an answer.posted delivery", () => {
   });
 
   // Every outbound request to a hook lands here, and a hook whose URL ends in /down refuses while
-  // `down` holds; anything else goes out as it would have. The clock is the harness's, which the
-  // reference verifier holds a delivery's timestamp to.
+  // `down` holds; anything else answers the next of `statuses`, then 204, or goes out as it would
+  // have. The clock is the harness's, which the reference verifier holds a delivery's timestamp to.
   const hooked = (now: number) => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
     vi.setSystemTime(now);
     const delivered: Delivered[] = [];
-    const state: { down: boolean; beforeResponse?: () => Promise<void> } = { down: true };
+    const state: { down: boolean; statuses: number[]; beforeResponse?: () => Promise<void> } = {
+      down: true,
+      statuses: [],
+    };
     const real = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
@@ -191,7 +208,7 @@ describe("an answer.posted delivery", () => {
       delivered.push({ url: request.url, headers: Object.fromEntries(request.headers), body: await request.text() });
       await state.beforeResponse?.();
       if (request.url.endsWith("/down") && state.down) throw new Error("connection refused");
-      return new Response(null, { status: 204 });
+      return new Response(null, { status: state.statuses.shift() ?? 204 });
     });
     return { delivered, state };
   };
@@ -401,19 +418,21 @@ describe("an answer.posted delivery", () => {
     const [failed] = ((await (await client.request("GET", deliveries)).json()) as { deliveries: WebhookDelivery[] })
       .deliveries;
     expect(failed).toMatchObject({ status: "failed", responseCode: null });
+    expect(delivered).toHaveLength(11);
     state.down = false;
     h.tick(60_000);
     vi.setSystemTime(h.now());
     const redeliver = `${deliveries}/${failed?.id}/redeliver`;
     const resent = await client.request("POST", redeliver);
     expect(await resent.json()).toEqual({ ...failed, status: "delivered", responseCode: 204, attemptedAt: h.now() });
-    const [first, again] = delivered;
+    const [first] = delivered;
+    const again = delivered.at(-1);
     expect(again?.headers["webhook-id"]).toBe(failed?.id);
     expect(again?.body).toBe(first?.body);
     expect(new StandardWebhook(secret).verify(again?.body ?? "", again?.headers ?? {})).toBeTruthy();
     const twice = await client.request("POST", redeliver);
     expect(await twice.json()).toEqual({ ...failed, status: "delivered", responseCode: 204, attemptedAt: h.now() });
-    expect(delivered.map(({ headers }) => headers["webhook-id"])).toEqual([failed?.id, failed?.id, failed?.id]);
+    expect(delivered.map(({ headers }) => headers["webhook-id"])).toEqual(Array(13).fill(failed?.id));
     expect((await client.request("POST", `${deliveries}/msg_missing/redeliver`)).status).toBe(404);
     expect((await (await h.user("bob")).request("POST", redeliver)).status).toBe(404);
     expect((await client.request("DELETE", `/v2/webhooks/${id}`)).status).toBe(204);
@@ -480,8 +499,8 @@ describe("an answer.posted delivery", () => {
     const retried = await client.request("POST", `${deliveries}/${deliveryId}/redeliver`);
     expect(retried.status).toBe(200);
     expect(await retried.json()).toMatchObject({ id: deliveryId, status: "delivered" });
-    expect(delivered[1]?.headers["webhook-id"]).toBe(deliveryId);
-    expect(delivered[1]?.body).toBe(first?.body);
+    expect(delivered.at(-1)?.headers["webhook-id"]).toBe(deliveryId);
+    expect(delivered.at(-1)?.body).toBe(first?.body);
 
     for (const webhookId of [unsubscribed.id, later.id]) {
       const otherId = deliveryId?.replace(id, webhookId);
@@ -491,7 +510,28 @@ describe("an answer.posted delivery", () => {
     }
     const noncanonical = deliveryId?.replace(`msg_${id}_`, `msg_${id}_0`);
     expect((await client.request("POST", `${deliveries}/${noncanonical}/redeliver`)).status).toBe(404);
+    expect(delivered).toHaveLength(12);
+  });
+
+  it("retries a delivery that got no 2xx under the same webhook-id until it is delivered", async () => {
+    const h = await harness();
+    const client = await h.user("owner");
+    const { id, secret } = await register(client);
+    const { delivered, state } = hooked(h.now());
+    state.statuses = [500];
+    const settle = await watchDeliveries(client);
+    const { ask, answer } = await itemQuestions(client);
+    await answer(await ask({ sessionId: "session-7" }));
+    await settle();
+    const [first, retry] = delivered;
     expect(delivered).toHaveLength(2);
+    expect(retry?.headers["webhook-id"]).toBe(first?.headers["webhook-id"]);
+    expect(retry?.body).toBe(first?.body);
+    expect(new StandardWebhook(secret).verify(retry?.body ?? "", retry?.headers ?? {})).toBeTruthy();
+    const { deliveries } = (await (await client.request("GET", `/v2/webhooks/${id}/deliveries`)).json()) as {
+      deliveries: WebhookDelivery[];
+    };
+    expect(deliveries).toMatchObject([{ id: first?.headers["webhook-id"], status: "delivered", responseCode: 204 }]);
   });
 });
 
