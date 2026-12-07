@@ -300,20 +300,23 @@ describe("session history", () => {
       nextCursor: "",
     });
   });
-  it("filters history by any of several repos before it cuts the page", async () => {
+
+  it("filters history by any of over a hundred repos before it cuts the page", async () => {
     const h = await harness();
     const { laptop } = await account(h);
     await laptop.sync("alpha", { repo: "alpha", focus: { first: "ship", latest: "ship" }, lastActivityAt: h.now() });
     await laptop.sync("beta", { repo: "beta", focus: { first: "ship", latest: "ship" }, lastActivityAt: h.tick(1) });
-    for (const sessionId of ["noise-1", "noise-2", "noise-3"]) {
+    for (const sessionId of ["noise-1", "noise-2"]) {
       await laptop.sync(sessionId, {
         repo: "noise",
         focus: { first: "ship", latest: "ship" },
         lastActivityAt: h.tick(1),
       });
     }
+    const repos = ["alpha", "beta", ...Array.from({ length: 120 }, (_, index) => `absent-${index}`)];
     const found = async (query: string): Promise<string[]> => {
-      const response = await laptop.request("GET", `/v2/history/sessions?repo=alpha&repo=beta&${query}`);
+      const filter = repos.map((repo) => `repo=${repo}`).join("&");
+      const response = await laptop.request("GET", `/v2/history/sessions?${filter}&${query}`);
       expect(response.status).toBe(200);
       const body: { sessions: Array<{ sessionId: string }> } = await response.json();
       return body.sessions.map((session) => session.sessionId);

@@ -75,6 +75,7 @@ export const PillFilter = ({
           <Button
             variant="ghost"
             size="icon-sm"
+            className="shrink-0"
             aria-label={`Remove ${labelOf(value)}`}
             onClick={() => {
               change(picked.filter((other) => other !== value));

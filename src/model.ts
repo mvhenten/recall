@@ -562,15 +562,9 @@ export const parseSearch = (body: unknown): Parsed<SearchInput> => {
 
 export const DEFAULT_PAGE_ROWS = 20;
 
-// A Durable Object query binds at most 100 parameters, and every filter value is one of them.
-const MAX_HISTORY_FILTER_VALUES = 40;
-
 export const parseHistory = (params: URLSearchParams, sort: string): Parsed<HistoryInput> => {
   const hosts = [...new Set(params.getAll("host").filter((value) => value !== ""))];
   const repos = [...new Set(params.getAll("repo").filter((value) => value !== ""))];
-  if (hosts.length > MAX_HISTORY_FILTER_VALUES || repos.length > MAX_HISTORY_FILTER_VALUES) {
-    return fail(`host and repo each take at most ${MAX_HISTORY_FILTER_VALUES} values`);
-  }
   if ([...hosts, ...repos].some((value) => value.length > MAX_SESSION_TEXT_CHARS)) {
     return fail(`each host and repo must hold at most ${MAX_SESSION_TEXT_CHARS} characters`);
   }

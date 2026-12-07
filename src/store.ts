@@ -845,11 +845,11 @@ const HISTORY_ORDERS: Record<string, Order<PastSession>> = {
 
 export const historyCursorDirection = (sort: string): "desc" | "asc" => orderFor(HISTORY_ORDERS, sort).direction;
 
-const hostAndRepo = (input: HistoryInput): SQL => {
-  const host = input.hosts.length === 0 ? sql`1 = 1` : inArray(sessionHistory.host, input.hosts);
-  const repo = input.repos.length === 0 ? sql`1 = 1` : inArray(sessionHistory.repo, input.repos);
-  return sql`${host} AND ${repo}`;
-};
+const hostAndRepo = (input: HistoryInput): SQL | undefined =>
+  and(
+    input.hosts.length === 0 ? undefined : sql`${sessionHistory.host} IN ${jsonEach(input.hosts)}`,
+    input.repos.length === 0 ? undefined : sql`${sessionHistory.repo} IN ${jsonEach(input.repos)}`,
+  );
 
 export const listSessionHistory = async (
   db: TenantDb,
