@@ -3,7 +3,7 @@ import type { components } from "../typespec/generated/paths";
 import { parseSessionId } from "./model";
 
 // A message is a ping that is relevant now. It goes to the sockets attached when it is sent and to
-// nothing else: the bus is not a board a session reads at boot, so one that was not listening then
+// nothing else: a session reads no backlog at boot, so one that was not listening then
 // never sees it. Nothing is stored anywhere, and the only thing a send ever waits on is the one
 // session that takes an order, which lives in this isolate until its host names it.
 export const MAX_BODY_BYTES = 32_768;

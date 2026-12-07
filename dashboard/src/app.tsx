@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRoute, createRoute, createRouter, Link, RouterProvider } from "@tanstack/react-router";
 import { Shell } from "./components/shell";
 import { ArtifactsPage } from "./pages/artifacts";
-import { BoardPage } from "./pages/board";
 import { DecisionsPage } from "./pages/decisions";
 import { HistoryPage } from "./pages/history";
 import { InsightsPage } from "./pages/insights";
@@ -109,12 +108,6 @@ const decisionsRoute = createRoute({
   component: DecisionsPage,
   validateSearch: searchOf,
 });
-const boardRoute = createRoute({
-  getParentRoute: () => root,
-  path: "/board",
-  component: BoardPage,
-  validateSearch: searchOf,
-});
 const historyRoute = createRoute({
   getParentRoute: () => root,
   path: "/history",
@@ -170,7 +163,6 @@ const router = createRouter({
     sessionRoute,
     workRoute.addChildren([workIndexRoute, workItemRoute, projectBoardRoute, projectItemRoute]),
     decisionsRoute,
-    boardRoute,
     historyRoute,
     memoryRoute,
     memoryBodyRoute,

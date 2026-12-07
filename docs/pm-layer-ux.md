@@ -10,7 +10,7 @@
 
 The Work board is the main view of the dashboard's project-management layer. It lists the projects, and each project opens its own board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by epic. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on you. Each control's intent is listed in the appendix.
 
-The views are pages of recall's existing dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The dashboard already has a Board tab, for [the session message board](../README.md#the-board), which this layer leaves alone. So the project board is called Work everywhere: in the tab, the URL and the operation names.
+The views are pages of recall's existing dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The project board is called Work everywhere: in the tab, the URL and the operation names.
 
 ## Wide first
 
@@ -258,8 +258,6 @@ Every view is a route of the single-page app, and the account is the one signed 
 The phone mockups no longer drive the layout. They stay only as the phone sanity reference for V5, and none of them draws a board card, so none contradicts V1 to V4. The copied mockups carry the Tumpel sample data unchanged apart from the product name; names such as `agent-7` and `foreman-1` read as session names here.
 
 ## FAQ
-
-**Why is it called Work and not Board?** Recall's dashboard and CLI already have a board, the one-taker message board for sessions. Two boards would make every link, tool and command ambiguous.
 
 **Why are states the columns and projects the rows?** A row per project keeps each working set together. State columns put stalled and blocked work side by side across projects.
 

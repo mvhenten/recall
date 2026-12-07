@@ -6,7 +6,6 @@ import {
   FileTextIcon,
   KanbanIcon,
   ListChecksIcon,
-  MessageSquareIcon,
   SparklesIcon,
   TagIcon,
 } from "lucide-react";
@@ -22,7 +21,6 @@ export const PM_TABS = [
 export const PAGES = [
   ...PM_TABS,
   { to: "/sessions", label: "Sessions", icon: DiscIcon },
-  { to: "/board", label: "Board", icon: MessageSquareIcon },
   { to: "/history", label: "History", icon: ClockIcon },
   { to: "/memory", label: "Memory", icon: BookmarkIcon },
   { to: "/artifacts", label: "Artifacts", icon: FileTextIcon },

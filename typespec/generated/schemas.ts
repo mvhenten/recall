@@ -860,52 +860,6 @@ export const SentMessageSchema = z.object({
   outcome: z.union([FanoutOutcomeSchema, TakenOutcomeSchema, UntakenOutcomeSchema]),
 });
 
-export const BoardAddressSchema = z.object({
-  scope: z.union([z.literal("fleet"), z.literal("host"), z.literal("session")]),
-  target: z.string().optional(),
-});
-
-export const BoardPostSchema = z.object({
-  address: BoardAddressSchema,
-  fromSessionId: z.string().optional(),
-  body: z.string().min(1).max(32768),
-});
-
-export const BoardMessageSchema = z.object({
-  messageId: z.string(),
-  scope: z.union([z.literal("fleet"), z.literal("host"), z.literal("session")]),
-  target: z.string(),
-  fromDeviceId: z.string(),
-  fromHost: z.string(),
-  fromName: z.string(),
-  body: z.string(),
-  createdAt: z.int(),
-  expiresAt: z.int(),
-});
-
-export const BoardTakerSchema = z.object({
-  sessionId: z.string(),
-  deviceId: z.string(),
-  host: z.string(),
-  pickedUpAt: z.int(),
-});
-
-export const WaitingBoardEntrySchema = z.object({
-  state: z.literal("waiting"),
-  message: BoardMessageSchema,
-});
-
-export const TakenBoardEntrySchema = z.object({
-  state: z.literal("taken"),
-  message: BoardMessageSchema,
-  takenBy: BoardTakerSchema,
-});
-
-export const BoardPageSchema = z.object({
-  entries: z.array(z.union([WaitingBoardEntrySchema, TakenBoardEntrySchema])),
-  nextCursor: z.string(),
-});
-
 export const HistoryPageSchema = z.object({
   sessions: z.array(PastSessionSchema),
   nextCursor: z.string(),
