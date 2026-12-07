@@ -295,7 +295,7 @@ export const Shell = () => {
       const command = getCommands().find(({ keys }) => keys?.includes(pressed));
       if (!command) return;
       event.preventDefault();
-      if (!event.repeat || ["j", "k", "ArrowDown", "ArrowUp", "Shift+j", "Shift+k"].includes(pressed)) command.run();
+      if (!event.repeat || ["j", "k", "ArrowDown", "ArrowUp"].includes(pressed)) command.run();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
