@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
+import type { ContentPublish } from "../src/app";
 import { type ArtifactView, artifactPrefix, MAX_CONNECTOR_HTML_BYTES } from "../src/artifacts";
+import { sha256Hex } from "../src/device";
 import { NO_PEEK_LISTENING, ORDERS, ORDERS_HEADER, type PeekFrame, type PeekOrder } from "../src/mailbox";
 import { authenticatedTools, MCP_PATH, waitInbox } from "../src/mcp";
 import { LIVE_WITHIN_MS, type Peek, SESSION_TTL_MS } from "../src/model";
@@ -15,7 +17,15 @@ import {
   type ToolDefinition,
 } from "../src/tools";
 import type { V2Peek } from "../src/v2";
-import { ARTIFACT_AUDIENCE, type Client, harness, MCP_PROTOCOL_VERSION, tenantRows } from "./harness";
+import {
+  ARTIFACT_AUDIENCE,
+  ARTIFACT_HOSTNAME,
+  type Client,
+  harness,
+  MCP_PROTOCOL_VERSION,
+  ORIGIN,
+  tenantRows,
+} from "./harness";
 
 const MODERN = "2026-07-28";
 const MODERN_META = { "io.modelcontextprotocol/protocolVersion": MODERN };
@@ -183,6 +193,7 @@ describe("the connector handshake", () => {
       "recall_list",
       "recall_peek",
       "recall_publish",
+      "recall_publish_ticket",
       "recall_read",
       "recall_revert",
       "recall_save",
@@ -194,6 +205,7 @@ describe("the connector handshake", () => {
       "recall_session_usage",
       "recall_sessions",
       "recall_share",
+      "recall_unpublish",
       "recall_unshare",
       "recall_usage",
       "recall_versions",
@@ -1039,11 +1051,15 @@ describe("reusing a peek the session already holds", () => {
 
 describe("publishing from the connector", () => {
   it("keeps a tiny publish's encoding buffer below the full cap", async () => {
-    const publish = vi.fn(async (_name: string, bytes: Uint8Array) => {
+    const publish = vi.fn(async ({ bytes }: ContentPublish) => {
       expect(bytes.buffer.byteLength).toBeLessThan(MAX_CONNECTOR_HTML_BYTES);
       return Response.json({ artifact: { bytes: bytes.byteLength } });
     });
-    const run = authenticatedTools(publish, vi.fn(), vi.fn(), vi.fn(), vi.fn());
+    const run = authenticatedTools(
+      { publish, ticket: vi.fn(), unpublish: vi.fn(), list: vi.fn(), route: vi.fn(), setRead: vi.fn() },
+      vi.fn(),
+    );
+
     expect(await run({ name: "recall_publish", arguments: { name: "tiny", content: "<p>x</p>" } })).toEqual({
       ok: true,
       text: JSON.stringify({ bytes: 8 }),
@@ -1089,7 +1105,7 @@ describe("publishing from the connector", () => {
       ].sort(),
     );
     const assertion = await h.assertionFor(email, ARTIFACT_AUDIENCE);
-    const served = await h.sendToArtifactHost(new URL(first.url).pathname, assertion);
+    const served = await h.openArtifact(new URL(first.url).pathname, assertion);
     expect(await served.text()).toBe(content);
     expect(served.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(served.headers.get("content-security-policy")).toContain("sandbox allow-scripts allow-downloads");
@@ -1097,7 +1113,7 @@ describe("publishing from the connector", () => {
     h.advance(1000);
     const second = (await mcp.json("recall_publish", { name: "my-page", content: "<p>updated</p>" })) as ArtifactView;
     expect(second).toMatchObject({ url: first.url, createdAt: first.createdAt, updatedAt: h.now(), bytes: 14 });
-    expect(await (await h.sendToArtifactHost(new URL(first.url).pathname, assertion)).text()).toBe("<p>updated</p>");
+    expect(await (await h.openArtifact(new URL(first.url).pathname, assertion)).text()).toBe("<p>updated</p>");
     expect((await mcp.json("recall_artifacts")).total).toBe(1);
   });
 
@@ -1122,7 +1138,7 @@ describe("publishing from the connector", () => {
       }
       expect((await mcp.json("recall_artifacts")).artifacts).toEqual([first]);
       const assertion = await h.assertionFor(email, ARTIFACT_AUDIENCE);
-      expect(await (await h.sendToArtifactHost("/a/boundary", assertion)).text()).toBe(content);
+      expect(await (await h.openArtifact("/a/boundary", assertion)).text()).toBe(content);
     },
     30_000,
   );
@@ -1205,7 +1221,7 @@ describe("publishing from the connector", () => {
       files: [{ path: "index.html", body: "original" }],
     });
     await expect(other.tool("recall_publish", { name: "shared-page", content: "changed" })).rejects.toThrow(
-      "only replaces your own sites",
+      "shared-page holds a site; publish under another name",
     );
     await mcp.json("recall_publish", { name: "private-page", content: "alice" });
     expect((await other.json("recall_artifacts")).artifacts).toEqual([]);
@@ -1246,7 +1262,7 @@ describe("publishing from the connector", () => {
       content: [{ text: expect.stringContaining("was written by another request") }],
     });
     const assertion = await h.assertionFor(email, ARTIFACT_AUDIENCE);
-    expect(await (await h.sendToArtifactHost("/a/race", assertion)).text()).toBe("winner");
+    expect(await (await h.openArtifact("/a/race", assertion)).text()).toBe("winner");
     const stored = (await env.ARTIFACTS.list({ prefix: artifactPrefix(userId, "race") })).objects;
     expect(stored.map((object) => object.key.split("/")[2]).sort()).toEqual(["1", "3"]);
   });
@@ -1381,7 +1397,7 @@ describe("sharing from the connector", () => {
     const opened = await mcp.json("recall_share", { name, mode: "account" });
     expect(opened.artifact).toMatchObject({ name, read: "account", shareCount: 1 });
     expect(opened.address).toBe(opened.artifact.url);
-    const served = await h.sendToArtifactHost(new URL(opened.address).pathname, reader);
+    const served = await h.openArtifact(new URL(opened.address).pathname, reader);
     expect(served.status).toBe(200);
     expect(await served.text()).toBe("<p>plan</p>");
     h.advance(1000);
@@ -1393,8 +1409,8 @@ describe("sharing from the connector", () => {
     expect(closed).toEqual({ artifact: expect.objectContaining({ read: "private", shareCount: 1 }) });
     expect((await h.sendToArtifactHost(`/a/${name}`, reader)).status).toBe(404);
     const owner = await h.assertionFor(email, ARTIFACT_AUDIENCE);
-    expect(await (await h.sendToArtifactHost(`/a/${name}`, owner)).text()).toBe("<p>plan</p>");
-    expect((await h.sendToSharePrefix(new URL(link.address).pathname, null)).status).toBe(200);
+    expect(await (await h.openArtifact(`/a/${name}`, owner)).text()).toBe("<p>plan</p>");
+    expect((await h.openArtifact(new URL(link.address).pathname, null)).status).toBe(200);
   });
 
   it("refuses an account change from a non-owner with write access and leaves read alone", async () => {
@@ -1432,7 +1448,7 @@ describe("sharing from the connector", () => {
     expect(made).toMatchObject({ artifact: { name, read: "private", shareCount: 1 }, replaced: false });
     expect(made.share).toMatchObject({ mode: "link" });
     const path = new URL(made.address).pathname;
-    const opened = await h.sendToSharePrefix(path, null);
+    const opened = await h.openArtifact(path, null);
     expect(opened.status).toBe(200);
     expect(await opened.text()).toBe("<p>plan</p>");
 
@@ -1720,5 +1736,276 @@ describe("the connector inbox", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("publishing every artifact type from the connector", () => {
+  interface Ticket {
+    name: string;
+    uploadUrl: string;
+    uploadToken: string;
+    expiresAt: number;
+  }
+
+  type Part = { path: string; body: string | Uint8Array };
+
+  const send = (
+    h: Harness,
+    ticket: Ticket,
+    type: string,
+    files: Part[],
+    path = new URL(ticket.uploadUrl).pathname,
+  ): Promise<Response> => {
+    const blobs = files.map((file) => ({ path: file.path, blob: new Blob([file.body]) }));
+    const form = new FormData();
+    form.set(
+      "manifest",
+      JSON.stringify({
+        type,
+        title: `${type} title`,
+        description: "",
+        read: "private",
+        write: "owner",
+        files: blobs.map(({ path: one, blob }) => ({ path: one, bytes: blob.size })),
+      }),
+    );
+    for (const { path: one, blob } of blobs) form.append("f", blob, one);
+    return h.send(path, { method: "PUT", headers: { authorization: `Bearer ${ticket.uploadToken}` }, body: form });
+  };
+
+  const ticketFor = async (mcp: Awaited<ReturnType<Harness["connector"]>>, name: string): Promise<Ticket> =>
+    mcp.json("recall_publish_ticket", { name });
+
+  it("publishes a five-file site, a document with an image and an audio artifact through tickets", async () => {
+    const { h, mcp } = await signedIn();
+    const site = await ticketFor(mcp, "holiday");
+    expect(site).toEqual({
+      name: "holiday",
+      uploadUrl: `${ORIGIN}/v2/artifacts/holiday`,
+      uploadToken: expect.stringMatching(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
+      expiresAt: h.now() + 15 * 60_000,
+    });
+    const jpeg = new Uint8Array([255, 216, 255, 224]);
+    const published = await send(h, site, "site", [
+      { path: "index.html", body: '<link rel="stylesheet" href="css/site.css"><img src="img/beach.jpg">' },
+      { path: "css/site.css", body: "body{margin:0}" },
+      { path: "img/beach.jpg", body: jpeg },
+      { path: "img/hotel.jpg", body: jpeg },
+      { path: "img/dinner.jpg", body: jpeg },
+    ]);
+    expect(published.status).toBe(200);
+    expect(((await published.json()) as { artifact: unknown }).artifact).toMatchObject({
+      name: "holiday",
+      type: "site",
+      fileCount: 5,
+    });
+
+    const notes = await send(h, await ticketFor(mcp, "trip-notes"), "document", [
+      { path: "notes.md", body: "# Trip\n\n![chart](img/chart.png)\n" },
+      { path: "img/chart.png", body: new Uint8Array([137, 80, 78, 71]) },
+    ]);
+    expect(((await notes.json()) as { artifact: unknown }).artifact).toMatchObject({ type: "document", fileCount: 2 });
+
+    const tracks = await send(h, await ticketFor(mcp, "playlist"), "audio", [
+      { path: "01-intro.mp3", body: new Uint8Array([73, 68, 51]) },
+      { path: "02-outro.mp3", body: new Uint8Array([73, 68, 51]) },
+    ]);
+    expect(((await tracks.json()) as { artifact: unknown }).artifact).toMatchObject({ type: "audio", fileCount: 2 });
+  });
+
+  it("refuses another name with 403, another type with 409, and an expired or signed-out token with 401", async () => {
+    const { h, email, mcp } = await signedIn();
+    const ticket = await ticketFor(mcp, "only-this");
+    const elsewhere = await send(h, ticket, "site", [{ path: "index.html", body: "x" }], "/v2/artifacts/another");
+    expect(elsewhere.status).toBe(403);
+    expect((await h.send("/v2/memories", { headers: { authorization: `Bearer ${ticket.uploadToken}` } })).status).toBe(
+      403,
+    );
+
+    await mcp.json("recall_publish", { name: "notes", type: "document", content: "# notes" });
+    const typed = await send(h, await ticketFor(mcp, "notes"), "site", [{ path: "index.html", body: "x" }]);
+    expect(typed.status).toBe(409);
+    expect(((await typed.json()) as { error: string }).error).toBe(
+      "notes holds a document; publish under another name",
+    );
+
+    h.advance(15 * 60_000);
+    const expired = await send(h, ticket, "site", [{ path: "index.html", body: "x" }]);
+    expect(expired.status).toBe(401);
+    expect(((await expired.json()) as { error: string }).error).toBe(
+      "this upload token expired or its connector was signed out; call recall_publish_ticket again",
+    );
+
+    const fresh = await ticketFor(mcp, "only-this");
+    const other = await h.connector(email);
+    const kept = await ticketFor(other, "only-this");
+    await env.DB.prepare(
+      "DELETE FROM oauth_tokens WHERE sign_in_id = (SELECT sign_in_id FROM oauth_tokens WHERE token_sha256 = ?)",
+    )
+      .bind(await sha256Hex(mcp.accessToken))
+      .run();
+    expect((await send(h, fresh, "site", [{ path: "index.html", body: "x" }])).status).toBe(401);
+    expect((await send(h, kept, "site", [{ path: "index.html", body: "x" }])).status).toBe(200);
+  });
+
+  it("replaces its own artifact of the same type and keeps its permissions and shares", async () => {
+    const { h, mcp } = await signedIn();
+    await send(h, await ticketFor(mcp, "board"), "site", [{ path: "index.html", body: "one" }]);
+    await mcp.json("recall_share", { name: "board", mode: "account" });
+    await mcp.json("recall_share", { name: "board", mode: "link" });
+    const again = await send(h, await ticketFor(mcp, "board"), "site", [{ path: "index.html", body: "two" }]);
+    expect(((await again.json()) as { artifact: unknown }).artifact).toMatchObject({
+      read: "account",
+      shareCount: 1,
+      title: "site title",
+    });
+  });
+});
+
+describe("publishing a document with recall_publish", () => {
+  it("stores markdown as index.md and renders it at the bare address", async () => {
+    const { h, email, mcp } = await signedIn();
+    const published = await mcp.json("recall_publish", { name: "spec", type: "document", content: "# Hello" });
+    expect(published).toMatchObject({ name: "spec", type: "document", fileCount: 1 });
+    const versions = await mcp.json("recall_versions", { name: "spec" });
+    expect(versions.versions[0].files.map((file: { path: string }) => file.path)).toEqual(["index.md"]);
+    const page = await h.sendToArtifactHost("/a/spec", await h.assertionFor(email, ARTIFACT_AUDIENCE));
+    expect(await page.text()).toContain("<h1>Hello</h1>");
+  });
+
+  it("keeps title, permissions and shares on a replace and applies a title or description given", async () => {
+    const { mcp } = await signedIn();
+    await mcp.json("recall_publish", {
+      name: "brief",
+      type: "document",
+      content: "# one",
+      title: "The brief",
+      description: "what we agreed",
+    });
+    await mcp.json("recall_share", { name: "brief", mode: "account" });
+    await mcp.json("recall_share", { name: "brief", mode: "link" });
+    const kept = await mcp.json("recall_publish", { name: "brief", type: "document", content: "# two" });
+    expect(kept).toMatchObject({ title: "The brief", description: "what we agreed", read: "account", shareCount: 1 });
+    const retitled = await mcp.json("recall_publish", {
+      name: "brief",
+      type: "document",
+      content: "# three",
+      title: "The final brief",
+    });
+    expect(retitled).toMatchObject({ title: "The final brief", description: "what we agreed", artifactVersion: 4 });
+  });
+
+  it("refuses to replace a site with a document", async () => {
+    const { mcp } = await signedIn();
+    await mcp.json("recall_publish", { name: "landing", content: "<p>site</p>" });
+    await expect(mcp.tool("recall_publish", { name: "landing", type: "document", content: "# doc" })).rejects.toThrow(
+      "landing holds a site; publish under another name",
+    );
+  });
+});
+
+describe("finding how to publish", () => {
+  it("names all three types and both publish tools in the instructions, the recipe and the contract", async () => {
+    const { h, mcp } = await signedIn();
+    const opened = await mcp.call("initialize", {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "desktop", version: "1" },
+    });
+    const instructions = String((opened.result as { instructions: string }).instructions);
+    for (const word of ["as a document", "as a site", "as audio", "recall_publish ", "recall_publish_ticket"]) {
+      expect(instructions).toContain(word);
+    }
+    const tools = ((await mcp.call("tools/list")).result as { tools: ToolDefinition[] }).tools;
+    const ticket = tools.find((tool) => tool.name === "recall_publish_ticket");
+    expect(ticket?.description).toContain('curl -X PUT "$UPLOAD_URL" -H "authorization: Bearer $UPLOAD_TOKEN"');
+    expect(ticket?.description).toContain("200 files and 64 MB");
+    expect(tools.find((tool) => tool.name === "recall_publish")?.description).toContain("recall_publish_ticket");
+    const contract = (await (await h.send("/openapi.json")).json()) as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    expect(contract.paths["/v2/artifacts/{name}"]).toHaveProperty("put");
+  });
+});
+
+describe("artifact parity on the connector", () => {
+  it("lists a download address for every file that answers its bytes", async () => {
+    const { h, mcp } = await signedIn();
+    await mcp.json("recall_publish", { name: "page", content: "<p>v1</p>" });
+    const { versions } = await mcp.json("recall_versions", { name: "page" });
+    const url = new URL(versions[0].files[0].url);
+    expect(url.hostname).toBe(ARTIFACT_HOSTNAME);
+    const downloaded = await h.sendToArtifactHost(url.pathname, null);
+    expect(await downloaded.text()).toBe("<p>v1</p>");
+  });
+
+  it("unpublishes the caller's own artifact and refuses another account's", async () => {
+    const { h, mcp } = await signedIn();
+    await mcp.json("recall_publish", { name: "mine", content: "<p>mine</p>" });
+    expect(await mcp.json("recall_unpublish", { name: "mine" })).toEqual({ unpublished: "mine" });
+    expect((await mcp.json("recall_artifacts")).artifacts).toEqual([]);
+    const other = await h.user("other");
+    await other.publishArtifact("theirs", { read: "account", write: "account" });
+    await expect(mcp.tool("recall_unpublish", { name: "theirs" })).rejects.toThrow("removes only your own artifacts");
+  });
+
+  it("filters the listing by the session that published", async () => {
+    const { mcp } = await signedIn();
+    await mcp.json("recall_publish", { name: "from-a", content: "a", session_id: "session-a" });
+    await mcp.json("recall_publish", { name: "from-b", content: "b", session_id: "session-b" });
+    const listed = await mcp.json("recall_artifacts", { session_id: "session-a" });
+    expect(listed.artifacts.map((one: ArtifactView) => one.name)).toEqual(["from-a"]);
+  });
+
+  it("records one event per comment and reply for the publishing session, and none from that session", async () => {
+    const { h, email, mcp } = await signedIn();
+    const userId = await h.userIdFor(email);
+    await mcp.json("recall_publish", { name: "review-me", content: "<p>x</p>", session_id: "publisher" });
+    const posted = await mcp.json("recall_comment", { name: "review-me", body: "looks good", session_id: "reviewer" });
+    const commentId = posted.comment.artifactCommentId;
+    await mcp.json("recall_comment_reply", { name: "review-me", artifactCommentId: commentId, body: "thanks" });
+    await mcp.json("recall_comment", { name: "review-me", body: "a note to self", session_id: "publisher" });
+    const events = await tenantRows<{ type: string; data: string }>(
+      userId,
+      "SELECT type, data FROM work_events WHERE user_id = ? AND type LIKE 'comment.%' ORDER BY seq",
+      userId,
+    );
+    const data = { sessionId: "publisher", name: "review-me", artifactVersion: 1, artifactCommentId: commentId };
+    expect(events.map((event) => [event.type, JSON.parse(event.data)])).toEqual([
+      ["comment.posted", data],
+      ["comment.replied", data],
+    ]);
+  });
+
+  it("pages a read of a file whose name is outside Latin-1", async () => {
+    const h = await harness();
+    const email = await h.invite(`owner-${crypto.randomUUID()}@example.com`);
+    const owner = h.clientWithToken(await h.login(email));
+    const body = `# 資料\n${"x".repeat(70_000)}`;
+    await owner.publishArtifact("records", { type: "document", files: [{ path: "資料.md", body }] });
+    const mcp = await h.connector(email);
+    const first = await mcp.json("recall_read", { name: "records", path: "資料.md" });
+    expect(first.nextCursor).not.toBe("");
+    const rest = await mcp.json("recall_read", { name: "records", cursor: first.nextCursor });
+    expect(first.text + rest.text).toBe(body);
+  });
+
+  it("saves a comment of 32,768 characters", async () => {
+    const { mcp } = await signedIn();
+    await mcp.json("recall_publish", { name: "long-review", content: "<p>x</p>" });
+    const posted = await mcp.json("recall_comment", { name: "long-review", body: "x".repeat(32_768) });
+    expect(posted.comment.body).toHaveLength(32_768);
+  });
+
+  it("takes a share expiry up to 365 days out and refuses one past it", async () => {
+    const { h, mcp } = await signedIn();
+    await mcp.json("recall_publish", { name: "shared", content: "<p>x</p>" });
+    const at = new Date(h.now() + 365 * 86_400_000).toISOString();
+    const made = await mcp.json("recall_share", { name: "shared", mode: "link", expiresAt: at });
+    expect(made.share.expiresAt).toBe(Date.parse(at));
+    const late = new Date(h.now() + 366 * 86_400_000).toISOString();
+    await expect(mcp.tool("recall_share", { name: "shared", mode: "link", expiresAt: late })).rejects.toThrow(
+      "at most 365 days out",
+    );
   });
 });

@@ -960,7 +960,8 @@ export interface paths {
       cookie?: never;
     };
     get: operations["readArtifact"];
-    put?: never;
+    /** @description Publish an artifact: a manifest part, then one part per file in manifest order. Takes a device token, a connector access token or an upload token from recall_publish_ticket. */
+    put: operations["publishArtifact"];
     post?: never;
     delete?: never;
     options?: never;
@@ -2360,6 +2361,40 @@ export interface webhooks {
     patch?: never;
     trace?: never;
   };
+  "comment.posted": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One comment.posted delivery, signed per Standard Webhooks. */
+    post: operations["commentPosted"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "comment.replied": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description One comment.replied delivery, signed per Standard Webhooks. */
+    post: operations["commentReplied"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export interface components {
   schemas: {
@@ -2434,6 +2469,8 @@ export interface components {
       artifactVersion?: number;
       body: string;
       quote?: components["schemas"]["ArtifactQuote"];
+      /** @description The commenter's own session. A comment never wakes the session that wrote it. */
+      sessionId?: components["schemas"]["InboxSessionId"];
     };
     ArtifactCommentPage: {
       comments: components["schemas"]["ArtifactComment"][];
@@ -2467,6 +2504,25 @@ export interface components {
     ArtifactCommentStatusChange: {
       status: components["schemas"]["ArtifactCommentStatus"];
     };
+    /** @description The body of a comment.posted or comment.replied delivery, in the Standard Webhooks shape. The event goes to the session that published the commented version. */
+    ArtifactCommented: {
+      /** @enum {string} */
+      type: "comment.posted" | "comment.replied";
+      /**
+       * Format: date-time
+       * @description When the comment or the reply was posted.
+       */
+      timestamp: string;
+      data: components["schemas"]["ArtifactCommentedData"];
+    };
+    ArtifactCommentedData: {
+      /** @description The session that published the version, which the receiver wakes. */
+      sessionId: components["schemas"]["InboxSessionId"];
+      name: string;
+      /** Format: int32 */
+      artifactVersion: number;
+      artifactCommentId: string;
+    };
     /** @description One invite, listed in the `invites` array of the hand-written shares route. */
     ArtifactInvite: {
       artifactInviteId: string;
@@ -2477,6 +2533,12 @@ export interface components {
       /** Format: int64 */
       expiresAt: number;
     };
+    /** @description A file copied from the version being replaced. No part carries it. */
+    ArtifactKeptFile: {
+      path: string;
+      /** @enum {boolean} */
+      keep: true;
+    };
     ArtifactListing: {
       artifacts: components["schemas"]["ListedArtifact"][];
       nextCursor: string;
@@ -2486,10 +2548,37 @@ export interface components {
       /** @description How many artifacts of each type the account publishes, for the type chips. */
       byType: components["schemas"]["ArtifactTypeCount"][];
     };
+    ArtifactManifest: {
+      /** @description site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order. */
+      type: components["schemas"]["ArtifactType"];
+      title: string;
+      description: string;
+      /** @enum {string} */
+      read: "private" | "account";
+      /** @enum {string} */
+      write: "owner" | "account";
+      /** @description Entry file first. Parts follow the manifest in this order. */
+      files: (components["schemas"]["ArtifactManifestFile"] | components["schemas"]["ArtifactKeptFile"])[];
+    };
+    ArtifactManifestFile: {
+      /** @description Segments joined by /, no leading /, no empty, . or .. segment, no NUL or control character, at most 512 UTF-8 bytes. Case is kept. */
+      path: string;
+      /** @description A media type without parameters. Absent, the extension decides. */
+      contentType?: string;
+      /**
+       * Format: int64
+       * @description Exact byte length of the part that carries this file.
+       */
+      bytes: number;
+    };
     ArtifactPick: {
       /** @enum {string} */
       kind: "Artifact";
       name: string;
+    };
+    ArtifactPublishBody: {
+      manifest: components["schemas"]["ArtifactManifest"];
+      files: unknown[];
     };
     ArtifactQuote: {
       path: string;
@@ -2502,6 +2591,8 @@ export interface components {
     };
     ArtifactReplyCreate: {
       body: string;
+      /** @description The replier's own session. A reply never wakes the session that wrote it. */
+      sessionId?: components["schemas"]["InboxSessionId"];
     };
     ArtifactShare: components["schemas"]["LinkShare"] | components["schemas"]["EmailShare"];
     ArtifactShareCreate:
@@ -2548,6 +2639,19 @@ export interface components {
       /** Format: int64 */
       count: number;
     };
+    /** @description A short-lived credential that sends one artifact's files to PUT /v2/artifacts/{name} from a shell. */
+    ArtifactUploadTicket: {
+      name: string;
+      /** @description https://<hostname>/v2/artifacts/<name> */
+      uploadUrl: string;
+      /** @description The bearer token PUT /v2/artifacts/{name} takes for this name until expiresAt. */
+      uploadToken: string;
+      /**
+       * Format: int64
+       * @description Epoch milliseconds, UTC. Fifteen minutes after the ticket is minted.
+       */
+      expiresAt: number;
+    };
     ArtifactVersion: {
       name: string;
       /** Format: int32 */
@@ -2569,9 +2673,11 @@ export interface components {
       /** Format: int64 */
       bytes: number;
       contentType: string;
+      /** @description A /view/ address minted for the caller, valid 12 hours. */
+      url: string;
     };
     ArtifactVersionList: {
-      /** @description Newest first, current version included. */
+      /** @description Newest first, current version included. Every version stays until the artifact is unpublished. */
       versions: components["schemas"]["ArtifactVersion"][];
     };
     ArtifactView: {
@@ -2937,6 +3043,11 @@ export interface components {
       /** @enum {string} */
       mode: "email";
       address: string;
+      /**
+       * Format: date-time
+       * @description ISO 8601 with an offset, at most 365 days out. Absent, 30 days.
+       */
+      expiresAt?: string;
     };
     /** @description An email share. `renewed` says the address already held one and its expiry moved instead. */
     EmailShareMinted: {
@@ -3423,6 +3534,11 @@ export interface components {
        * @default true
        */
       replace: boolean;
+      /**
+       * Format: date-time
+       * @description ISO 8601 with an offset, at most 365 days out. Absent, 30 days.
+       */
+      expiresAt?: string;
     };
     /** @description A new link share, which replaces the one held. `address` is the link, which no later read returns. */
     LinkShareMinted: {
@@ -4581,7 +4697,7 @@ export interface components {
       deliveries: components["schemas"]["WebhookDelivery"][];
     };
     /** @description What a webhook is told of. */
-    WebhookEvent: components["schemas"]["WorkEventBellType"] | "answer.posted";
+    WebhookEvent: components["schemas"]["WorkEventBellType"] | ("answer.posted" | "comment.posted" | "comment.replied");
     WebhookList: {
       webhooks: components["schemas"]["Webhook"][];
     };
@@ -4708,6 +4824,8 @@ export interface operations {
         sort?: "newest" | "name" | "largest";
         cursor?: string;
         shares?: boolean;
+        /** @description Only artifacts with a version this session published. */
+        sessionId?: components["schemas"]["InboxSessionId"];
       };
       header?: never;
       path?: never;
@@ -9770,6 +9888,8 @@ export interface operations {
         sort?: "newest" | "name" | "largest";
         cursor?: string;
         shares?: boolean;
+        /** @description Only artifacts with a version this session published. */
+        sessionId?: components["schemas"]["InboxSessionId"];
       };
       header?: never;
       path?: never;
@@ -9909,6 +10029,88 @@ export interface operations {
       };
       /** @description The request conflicts with the current state of the server. */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  publishArtifact: {
+    parameters: {
+      query?: {
+        replace?: boolean;
+      };
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["ArtifactPublishBody"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ArtifactRecord"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      413: {
         headers: {
           [name: string]: unknown;
         };
@@ -15977,6 +16179,64 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["AnswerPosted"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  commentPosted: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ArtifactCommented"];
+      };
+    };
+    responses: {
+      /** @description The receiver took the delivery. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  commentReplied: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The delivery id. A redelivery carries the same one. */
+        "webhook-id": string;
+        /** @description Unix seconds the delivery was signed at. */
+        "webhook-timestamp": string;
+        /** @description v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`> */
+        "webhook-signature": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ArtifactCommented"];
       };
     };
     responses: {

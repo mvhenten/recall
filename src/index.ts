@@ -32,6 +32,9 @@ export interface Env {
   // artifacts and share none. It is the email share application's audience, and binding it is what
   // turns both share modes on.
   ARTIFACT_SHARE_ACCESS_AUD?: string;
+  // The secret that signs view and upload tokens. A deployment that publishes artifacts binds it;
+  // the deploy and the setup generate it once and never replace it.
+  ARTIFACT_SITE_KEY?: string;
   // The audience of the Access application fronting the connector's consent page, which is the
   // one address of the OAuth flow a person signs in at; every deployment binds it. The endpoint
   // itself takes a bearer token that sign-in led to.
@@ -65,10 +68,18 @@ const artifactHost = (env: Env, keys: KeySource, issuer: string): ArtifactHost |
     DASHBOARD_HOSTNAME: dashboard,
     ARTIFACTS: bucket,
     ARTIFACT_SHARE_ACCESS_AUD: shareAudience,
+    ARTIFACT_SITE_KEY: siteKey,
   } = env;
   if (!hostname || !audience || !dashboard || !bucket) return null;
+  if (!siteKey) {
+    throw new Error(
+      "this deployment publishes artifacts and binds no ARTIFACT_SITE_KEY; run the deploy or setup again",
+    );
+  }
   return {
     hostname,
+    siteKey,
+
     verify: accessVerifier(keys, issuer, audience),
     bucket,
     dashboard: `https://${dashboard}/`,

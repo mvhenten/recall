@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { createTenant, type TenantApi, type TenantCall, type TenantEnv } from "./app";
+import { announceWorkChange, createTenant, type TenantApi, type TenantCall, type TenantEnv } from "./app";
 import { getArtifact } from "./artifact-store";
 import type { ArtifactListInput, ArtifactRecord, ArtifactVersionRecord } from "./artifacts";
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "./db";
@@ -21,13 +21,13 @@ import {
   adoptArtifacts,
   artifactCounts,
   beginUnpublish,
+  type Commented,
   type CommentInput,
   type CommentPageInput,
   type Cursor,
   claimRevision,
   commentPage,
   createArtifact,
-  dropVersions,
   finishDeletion,
   listArtifactPage,
   listArtifactVersions,
@@ -35,7 +35,6 @@ import {
   markReleased,
   type PendingDeletion,
   pendingDeletion,
-  pendingTrims,
   postComment,
   postInbox,
   postReply,
@@ -47,10 +46,10 @@ import {
   readArtifactVersion,
   replaceArtifact,
   replyPage,
+  retainRevisions,
   type StatusInput,
   searchArtifacts,
   setCommentStatus,
-  type TrimVersion,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
 
@@ -114,8 +113,14 @@ export class Tenant extends DurableObject<Env> {
     return listArtifactPage(this.db, userId, input, cursor);
   }
 
-  artifactMatches(userId: string, type: string, match: string, limit: number): Promise<ArtifactMatches> {
-    return searchArtifacts(this.db, userId, type, match, limit);
+  artifactMatches(
+    userId: string,
+    type: string,
+    sessionId: string,
+    match: string,
+    limit: number,
+  ): Promise<ArtifactMatches> {
+    return searchArtifacts(this.db, userId, type, sessionId, match, limit);
   }
 
   artifactTally(userId: string): Promise<ArtifactCounts> {
@@ -134,15 +139,7 @@ export class Tenant extends DurableObject<Env> {
     return replaceArtifact(this.db, commit, from);
   }
 
-  pendingTrims(_userId: string, artifactId: string): Promise<TrimVersion[]> {
-    return pendingTrims(this.db, artifactId);
-  }
-
-  dropVersions(_userId: string, artifactId: string, revs: number[]): Promise<void> {
-    return dropVersions(this.db, artifactId, revs);
-  }
-
-  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<string[] | null> {
+  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<number[] | null> {
     return beginUnpublish(this.db, userId, name, artifactId, rev, at);
   }
 
@@ -152,6 +149,10 @@ export class Tenant extends DurableObject<Env> {
 
   markReleased(userId: string, artifactId: string): Promise<void> {
     return markReleased(this.db, userId, artifactId);
+  }
+
+  retainRevisions(userId: string, artifactId: string, revs: number[]): Promise<void> {
+    return retainRevisions(this.db, userId, artifactId, revs);
   }
 
   finishDeletion(userId: string, artifactId: string): Promise<void> {
@@ -166,12 +167,27 @@ export class Tenant extends DurableObject<Env> {
     return readArtifactVersion(this.db, target, rev);
   }
 
-  postComment(input: CommentInput): Promise<ReviewOutcome<ArtifactCommentPosted>> {
-    return postComment(this.db, input);
+  async postComment(input: CommentInput): Promise<ReviewOutcome<ArtifactCommentPosted>> {
+    return this.announced(input.userId, input.at, await postComment(this.db, input));
   }
 
-  postReply(input: ReplyInput): Promise<ReviewOutcome<ArtifactCommentReply>> {
-    return postReply(this.db, input);
+  async postReply(input: ReplyInput): Promise<ReviewOutcome<ArtifactCommentReply>> {
+    return this.announced(input.userId, input.at, await postReply(this.db, input));
+  }
+
+  // A comment wakes the session that published the version it is on, the way an answer wakes the
+  // session that asked.
+  private async announced<T>(
+    userId: string,
+    at: number,
+    outcome: ReviewOutcome<Commented<T>>,
+  ): Promise<ReviewOutcome<T>> {
+    if (!outcome.ok) return outcome;
+    const { posted, change } = outcome.value;
+    if (change !== null) {
+      await announceWorkChange(this.store(), userId, change, at, (promise) => this.ctx.waitUntil(promise));
+    }
+    return { ok: true, value: posted };
   }
 
   setCommentStatus(input: StatusInput): Promise<ReviewOutcome<ArtifactComment>> {
@@ -213,9 +229,14 @@ export class Tenant extends DurableObject<Env> {
 
   private half(call: TenantCall): TenantApi {
     const bucket = this.env.ARTIFACTS;
+    const siteKey = this.env.ARTIFACT_SITE_KEY;
     return createTenant({
       embedder: { embed: (texts: string[]): Promise<Float32Array[]> => call.embed(texts) },
-      artifacts: call.artifacts === null || bucket === undefined ? null : { ...call.artifacts, bucket },
+      artifacts:
+        call.artifacts === null || bucket === undefined || siteKey === undefined
+          ? null
+          : { ...call.artifacts, bucket, siteKey },
+
       now: (): number => call.now,
       waitUntil: (promise) => this.ctx.waitUntil(promise),
     });

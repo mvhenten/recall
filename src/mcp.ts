@@ -1,7 +1,15 @@
 import manifest from "../.claude-plugin/plugin.json";
-import { MAX_CONNECTOR_HTML_BYTES, type ReadPermission } from "./artifacts";
+import type { ContentPublish } from "./app";
+import {
+  MAX_CONNECTOR_HTML_BYTES,
+  MAX_DESCRIPTION_CHARS,
+  MAX_TITLE_CHARS,
+  parseArtifactSession,
+  type ReadPermission,
+} from "./artifacts";
 import { type InboxPage, type InboxQuery, type InboxResult, parseInboxWait } from "./inbox";
 import { parseName } from "./model";
+import { base64url } from "./shares";
 import { TOOLS, toolArguments } from "./tools";
 
 // The remote MCP endpoint, on streamable HTTP. It answers both eras of the transport: a client that
@@ -24,7 +32,7 @@ const BASE64_SENTINEL = /^=\?base64\?(.*)\?=$/;
 const SERVER_INFO = { name: "recall", version: manifest.version };
 
 const INSTRUCTIONS =
-  "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, always call recall_inbox_post with kind \"question\", enough context to be answered cold, numbered options with your recommendation first, and your session_id. Never ask in your chat, a plain message or any other channel instead. An answer is a post with reply_to set to the question's id. When recall processes an answer, it attempts one answer.posted delivery, carrying the asking session's id, to each webhook registered for that event at that moment, so a webhook registered later never receives it. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists all subscribable work events in its webhooks map. A receiver can keep its last event seq and recover missed events of its subscribed types with GET /v2/webhooks/{id}/events?after=<seq>. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before you post the question. Then end your turn and read the answer with recall_inbox_thread when the delivery arrives. Otherwise read the answer later with recall_inbox_thread.\n\nAn agent passes its own session_id on every tracker write.";
+  "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, always call recall_inbox_post with kind \"question\", enough context to be answered cold, numbered options with your recommendation first, and your session_id. Never ask in your chat, a plain message or any other channel instead. An answer is a post with reply_to set to the question's id. When recall processes an answer, it attempts one answer.posted delivery, carrying the asking session's id, to each webhook registered for that event at that moment, so a webhook registered later never receives it. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists all subscribable work events in its webhooks map. A receiver can keep its last event seq and recover missed events of its subscribed types with GET /v2/webhooks/{id}/events?after=<seq>. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before you post the question. Then end your turn and read the answer with recall_inbox_thread when the delivery arrives. Otherwise read the answer later with recall_inbox_thread.\n\nArtifacts: publish prose, notes, specs and reports as a document, markdown recall renders and readers comment on. Publish a designed or interactive page as a site, HTML with its stylesheets, scripts, fonts and images as separate files. Publish recorded tracks as audio. recall_publish takes one HTML or markdown file as content. Anything with several files or binary files goes through recall_publish_ticket, whose upload URL and token take the manifest and the files in one curl from a shell. Pass your session_id so a comment on the artifact wakes you.\n\nAn agent passes its own session_id on every tracker write.";
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
@@ -45,7 +53,14 @@ export type RunTool = (call: ToolCall) => Promise<ToolResult>;
 
 export type Authorize = () => Promise<RunTool | Response>;
 
-const ARTIFACT_TOOLS = ["recall_publish", "recall_artifacts", "recall_share", "recall_unshare"];
+const ARTIFACT_TOOLS = [
+  "recall_publish",
+  "recall_publish_ticket",
+  "recall_unpublish",
+  "recall_artifacts",
+  "recall_share",
+  "recall_unshare",
+];
 
 const SHARE_MODES = {
   recall_share: ["account", "link", "email", "invite"],
@@ -55,6 +70,29 @@ const SHARE_MODES = {
 const ADDRESSED_MODES = ["email", "invite"];
 
 type ArtifactRoute = (request: Request, name: string, rest: readonly string[]) => Promise<Response>;
+
+// What the connector's artifact tools reach in the Worker, which keeps artifact bytes and shares.
+export interface ConnectorArtifacts {
+  publish(input: ContentPublish): Promise<Response>;
+  ticket(name: string, sessionId: string | null): Promise<Response>;
+  unpublish(name: string): Promise<Response>;
+  list(params: URLSearchParams): Promise<Response>;
+  route: ArtifactRoute;
+  setRead(name: string, read: ReadPermission): Promise<Response>;
+}
+
+const sessionArgument = (value: unknown): { ok: true; value: string | null } | ToolResult => {
+  if (value === undefined) return { ok: true, value: null };
+  const session = parseArtifactSession(value);
+  return session.ok ? session : refused(`session_id: ${session.error}`);
+};
+
+const optionalText = (args: Record<string, unknown>, field: string, max: number): ToolResult | string | null => {
+  const value = args[field];
+  if (value === undefined) return null;
+  if (typeof value !== "string" || value.length > max) return refused(`${field} must hold at most ${max} characters`);
+  return value;
+};
 
 const refused = (reason: string): ToolResult => ({ ok: false, error: `recall: ${reason}` });
 
@@ -92,8 +130,12 @@ const shareTool = async (
   }
   const collection = new URL(`https://recall/v2/artifacts/${name.value}/shares`);
   let request: Request;
+  if (args.expiresAt !== undefined && mode !== "link" && mode !== "email") {
+    return refused(`mode ${mode} takes no expiresAt`);
+  }
   if (sharing) {
-    const body = addressed ? { mode, address: args.address } : { mode };
+    const expiry = args.expiresAt === undefined ? {} : { expiresAt: args.expiresAt };
+    const body = addressed ? { mode, address: args.address, ...expiry } : { mode, ...expiry };
     request = new Request(collection, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -174,13 +216,14 @@ interface ReadCursor {
   contentType: string;
 }
 
-const encodeReadCursor = (cursor: ReadCursor): string =>
-  btoa(JSON.stringify(cursor)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+// The cursor's JSON goes through UTF-8 bytes, so a path outside Latin-1 survives the base64 step.
+const encodeReadCursor = (cursor: ReadCursor): string => base64url(new TextEncoder().encode(JSON.stringify(cursor)));
 
 const decodeReadCursor = (text: string): ReadCursor | null => {
   const parsed: unknown = (() => {
     try {
-      return JSON.parse(atob(text.replaceAll("-", "+").replaceAll("_", "/")));
+      const bytes = Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
+      return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
     } catch {
       return null;
     }
@@ -279,10 +322,11 @@ const readTool = async (name: string, args: Record<string, unknown>, route: Arti
   // An empty file is still read, with both pins and no range, so a read whose artifact went away
   // since its metadata answers the error rather than empty text.
   const range: Record<string, string> = pinned.bytes === 0 ? {} : { range: `bytes=${pinned.offset}-${end - 1}` };
-  const address = new URL(`https://recall/v2/artifacts/${name}/files/${pinned.path}`);
+  const segments = pinned.path.split("/").map(encodeURIComponent);
+  const address = new URL(`https://recall/v2/artifacts/${name}/files/${segments.join("/")}`);
   address.searchParams.set("artifactVersion", String(pinned.artifactVersion));
   address.searchParams.set("artifactId", pinned.artifactId);
-  const response = await route(new Request(address, { headers: range }), name, ["files", ...pinned.path.split("/")]);
+  const response = await route(new Request(address, { headers: range }), name, ["files", ...segments]);
   if (response.status === 404 && resuming) {
     return refused(`${pinned.path} of ${name} changed since this read began; read it again from the start`);
   }
@@ -326,8 +370,14 @@ const reviewTool = async (tool: string, args: Record<string, unknown>, route: Ar
     recall_comments: () => sent("GET", `/comments${query(["artifactVersion", "status", "limit", "cursor"])}`),
     recall_comment_replies: () => sent("GET", `/comments/${commentId}/replies${query(["limit", "cursor"])}`),
     recall_comment: () =>
-      sent("POST", "/comments", { artifactVersion: args.artifactVersion, body: args.body, quote: args.quote }),
-    recall_comment_reply: () => sent("POST", `/comments/${commentId}/replies`, { body: args.body }),
+      sent("POST", "/comments", {
+        artifactVersion: args.artifactVersion,
+        body: args.body,
+        quote: args.quote,
+        sessionId: args.session_id,
+      }),
+    recall_comment_reply: () =>
+      sent("POST", `/comments/${commentId}/replies`, { body: args.body, sessionId: args.session_id }),
     recall_comment_status: () => sent("PATCH", `/comments/${commentId}`, { status: args.status }),
   };
   const build = asked[tool];
@@ -341,13 +391,7 @@ const reviewTool = async (tool: string, args: Record<string, unknown>, route: Ar
 
 // Artifact bytes and shares stay in the Worker; only the remaining tools cross to the tenant object.
 export const authenticatedTools =
-  (
-    publish: (name: string, bytes: Uint8Array) => Promise<Response>,
-    artifacts: (params: URLSearchParams) => Promise<Response>,
-    route: ArtifactRoute,
-    setRead: (name: string, read: ReadPermission) => Promise<Response>,
-    tenant: RunTool,
-  ): RunTool =>
+  (artifacts: ConnectorArtifacts, tenant: RunTool): RunTool =>
   async (call) => {
     if (!ARTIFACT_TOOLS.includes(call.name) && !REVIEW_TOOLS.includes(call.name)) return tenant(call);
     const definition = toolNamed(call.name);
@@ -355,17 +399,44 @@ export const authenticatedTools =
     const parsed = toolArguments(definition, call.arguments);
     if (!parsed.ok) return refused(parsed.error);
     const args = parsed.value;
+    const { route, setRead } = artifacts;
     if (call.name === "recall_share" || call.name === "recall_unshare") {
       return shareTool(call.name, args, route, setRead);
     }
     if (REVIEW_TOOLS.includes(call.name)) return reviewTool(call.name, args, route);
-    let response: Response;
-    if (call.name === "recall_publish") {
+    const session = sessionArgument(args.session_id);
+    if (!("value" in session)) return session;
+    const named = (): { ok: true; value: string } | ToolResult => {
       if (typeof args.name !== "string") return refused("name must be a kebab-case slug");
       const name = parseName(args.name);
-      if (!name.ok) return refused(name.error);
+      return name.ok ? name : refused(name.error);
+    };
+    if (call.name === "recall_publish_ticket") {
+      const name = named();
+      if (!("value" in name)) return name;
+      const answered = await answerOf(await artifacts.ticket(name.value, session.value));
+      return "value" in answered ? { ok: true, text: JSON.stringify(answered.value) } : answered;
+    }
+    if (call.name === "recall_unpublish") {
+      const name = named();
+      if (!("value" in name)) return name;
+      const response = await artifacts.unpublish(name.value);
+      if (response.ok) return { ok: true, text: JSON.stringify({ unpublished: name.value }) };
+      const failed = await answerOf(response);
+      return "value" in failed ? refused(`unpublishing ${name.value} failed (${response.status})`) : failed;
+    }
+    let response: Response;
+    if (call.name === "recall_publish") {
+      const name = named();
+      if (!("value" in name)) return name;
+      const type = args.type ?? "site";
+      if (type !== "site" && type !== "document") return refused("type must be site or document");
+      const title = optionalText(args, "title", MAX_TITLE_CHARS);
+      if (typeof title === "object" && title !== null) return title;
+      const description = optionalText(args, "description", MAX_DESCRIPTION_CHARS);
+      if (typeof description === "object" && description !== null) return description;
       if (typeof args.content !== "string" || args.content.trim().length === 0) {
-        return refused("content must be a nonblank HTML string");
+        return refused(`content must be a nonblank ${type === "site" ? "HTML" : "markdown"} string`);
       }
       if (args.content.length > MAX_CONNECTOR_HTML_BYTES) {
         return refused(`content must hold at most ${MAX_CONNECTOR_HTML_BYTES} UTF-8 bytes`);
@@ -375,7 +446,14 @@ export const authenticatedTools =
       if (read < args.content.length) {
         return refused(`content must hold at most ${MAX_CONNECTOR_HTML_BYTES} UTF-8 bytes`);
       }
-      response = await publish(name.value, buffer.subarray(0, written));
+      response = await artifacts.publish({
+        name: name.value,
+        type,
+        bytes: buffer.subarray(0, written),
+        title,
+        description,
+        sessionId: session.value,
+      });
     } else {
       const params = new URLSearchParams();
       for (const [field, max] of [
@@ -407,7 +485,8 @@ export const authenticatedTools =
         if (typeof args.shares !== "boolean") return refused("shares must be true or false");
         if (args.shares) params.set("shares", "true");
       }
-      response = await artifacts(params);
+      if (session.value !== null) params.set("sessionId", session.value);
+      response = await artifacts.list(params);
     }
     const result: { error?: string; artifact?: unknown } = await response.json();
     if (!response.ok) return refused(result.error ?? `artifact operation failed (${response.status})`);

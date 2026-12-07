@@ -56,6 +56,16 @@
               "type": "boolean"
             },
             "explode": false
+          },
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": false,
+            "description": "Only artifacts with a version this session published.",
+            "schema": {
+              "$ref": "#/components/schemas/InboxSessionId"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -6655,6 +6665,16 @@
               "type": "boolean"
             },
             "explode": false
+          },
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": false,
+            "description": "Only artifacts with a version this session published.",
+            "schema": {
+              "$ref": "#/components/schemas/InboxSessionId"
+            },
+            "explode": false
           }
         ],
         "responses": {
@@ -6816,6 +6836,124 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "publishArtifact",
+        "description": "Publish an artifact: a manifest part, then one part per file in manifest order. Takes a device token, a connector access token or an upload token from recall_publish_ticket.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "replace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "explode": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactPublishBody"
+              },
+              "encoding": {
+                "manifest": {
+                  "contentType": "application/json"
+                },
+                "files": {
+                  "contentType": "*/*"
                 }
               }
             }
@@ -14232,7 +14370,7 @@
           },
           "body": {
             "type": "string",
-            "maxLength": 8000
+            "maxLength": 32768
           },
           "authorUserId": {
             "type": "string"
@@ -14275,7 +14413,7 @@
           },
           "path": {
             "type": "string",
-            "maxLength": 200
+            "maxLength": 512
           },
           "exact": {
             "type": "string",
@@ -14307,10 +14445,14 @@
           "body": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 8000
+            "maxLength": 32768
           },
           "quote": {
             "$ref": "#/components/schemas/ArtifactQuote"
+          },
+          "sessionId": {
+            "$ref": "#/components/schemas/InboxSessionId",
+            "description": "The commenter's own session. A comment never wakes the session that wrote it."
           }
         },
         "additionalProperties": false
@@ -14384,7 +14526,7 @@
           },
           "body": {
             "type": "string",
-            "maxLength": 8000
+            "maxLength": 32768
           },
           "authorUserId": {
             "type": "string"
@@ -14432,6 +14574,47 @@
         },
         "additionalProperties": false
       },
+      "ArtifactCommented": {
+        "type": "object",
+        "required": ["type", "timestamp", "data"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["comment.posted", "comment.replied"]
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the comment or the reply was posted."
+          },
+          "data": {
+            "$ref": "#/components/schemas/ArtifactCommentedData"
+          }
+        },
+        "description": "The body of a comment.posted or comment.replied delivery, in the Standard Webhooks shape. The event goes to the session that published the commented version.",
+        "additionalProperties": false
+      },
+      "ArtifactCommentedData": {
+        "type": "object",
+        "required": ["sessionId", "name", "artifactVersion", "artifactCommentId"],
+        "properties": {
+          "sessionId": {
+            "$ref": "#/components/schemas/InboxSessionId",
+            "description": "The session that published the version, which the receiver wakes."
+          },
+          "name": {
+            "type": "string"
+          },
+          "artifactVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "artifactCommentId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "ArtifactInvite": {
         "type": "object",
         "required": ["artifactInviteId", "name", "address", "createdAt", "expiresAt"],
@@ -14455,6 +14638,22 @@
           }
         },
         "description": "One invite, listed in the `invites` array of the hand-written shares route.",
+        "additionalProperties": false
+      },
+      "ArtifactKeptFile": {
+        "type": "object",
+        "required": ["path", "keep"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "keep": {
+            "type": "boolean",
+            "enum": [true]
+          }
+        },
+        "description": "A file copied from the version being replaced. No part carries it.",
         "additionalProperties": false
       },
       "ArtifactListing": {
@@ -14486,6 +14685,69 @@
           }
         }
       },
+      "ArtifactManifest": {
+        "type": "object",
+        "required": ["type", "title", "description", "read", "write", "files"],
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/ArtifactType",
+            "description": "site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order."
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "read": {
+            "type": "string",
+            "enum": ["private", "account"]
+          },
+          "write": {
+            "type": "string",
+            "enum": ["owner", "account"]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ArtifactManifestFile"
+                },
+                {
+                  "$ref": "#/components/schemas/ArtifactKeptFile"
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 200,
+            "description": "Entry file first. Parts follow the manifest in this order."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ArtifactManifestFile": {
+        "type": "object",
+        "required": ["path", "bytes"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Segments joined by /, no leading /, no empty, . or .. segment, no NUL or control character, at most 512 UTF-8 bytes. Case is kept."
+          },
+          "contentType": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "A media type without parameters. Absent, the extension decides."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Exact byte length of the part that carries this file."
+          }
+        },
+        "additionalProperties": false
+      },
       "ArtifactPick": {
         "type": "object",
         "required": ["kind", "name"],
@@ -14500,6 +14762,19 @@
         },
         "additionalProperties": false
       },
+      "ArtifactPublishBody": {
+        "type": "object",
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/ArtifactManifest"
+          },
+          "files": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": ["manifest", "files"]
+      },
       "ArtifactQuote": {
         "type": "object",
         "required": ["path", "exact", "prefix", "suffix"],
@@ -14507,7 +14782,7 @@
           "path": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 512
           },
           "exact": {
             "type": "string",
@@ -14541,7 +14816,11 @@
           "body": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 8000
+            "maxLength": 32768
+          },
+          "sessionId": {
+            "$ref": "#/components/schemas/InboxSessionId",
+            "description": "The replier's own session. A reply never wakes the session that wrote it."
           }
         },
         "additionalProperties": false
@@ -14696,6 +14975,30 @@
           }
         }
       },
+      "ArtifactUploadTicket": {
+        "type": "object",
+        "required": ["name", "uploadUrl", "uploadToken", "expiresAt"],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "uploadUrl": {
+            "type": "string",
+            "description": "https://<hostname>/v2/artifacts/<name>"
+          },
+          "uploadToken": {
+            "type": "string",
+            "description": "The bearer token PUT /v2/artifacts/{name} takes for this name until expiresAt."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Epoch milliseconds, UTC. Fifteen minutes after the ticket is minted."
+          }
+        },
+        "description": "A short-lived credential that sends one artifact's files to PUT /v2/artifacts/{name} from a shell.",
+        "additionalProperties": false
+      },
       "ArtifactVersion": {
         "type": "object",
         "required": ["name", "artifactVersion", "type", "files", "bytes", "lastWriter", "createdAt"],
@@ -14715,7 +15018,7 @@
             "items": {
               "$ref": "#/components/schemas/ArtifactVersionFile"
             },
-            "maxItems": 50,
+            "maxItems": 200,
             "description": "Entry file first."
           },
           "bytes": {
@@ -14735,7 +15038,7 @@
       },
       "ArtifactVersionFile": {
         "type": "object",
-        "required": ["path", "bytes", "contentType"],
+        "required": ["path", "bytes", "contentType", "url"],
         "properties": {
           "path": {
             "type": "string"
@@ -14746,6 +15049,10 @@
           },
           "contentType": {
             "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "A /view/ address minted for the caller, valid 12 hours."
           }
         },
         "additionalProperties": false
@@ -14759,8 +15066,7 @@
             "items": {
               "$ref": "#/components/schemas/ArtifactVersion"
             },
-            "maxItems": 10,
-            "description": "Newest first, current version included."
+            "description": "Newest first, current version included. Every version stays until the artifact is unpublished."
           }
         },
         "additionalProperties": false
@@ -15789,6 +16095,11 @@
           },
           "address": {
             "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 with an offset, at most 365 days out. Absent, 30 days."
           }
         }
       },
@@ -17310,6 +17621,11 @@
             "type": "boolean",
             "description": "Retire a live link to mint this one. False refuses with 409 where a live link is held.",
             "default": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ISO 8601 with an offset, at most 365 days out. Absent, 30 days."
           }
         }
       },
@@ -20618,7 +20934,7 @@
           },
           {
             "type": "string",
-            "enum": ["answer.posted"]
+            "enum": ["answer.posted", "comment.posted", "comment.replied"]
           }
         ],
         "description": "What a webhook is told of."
@@ -21780,6 +22096,106 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AnswerPosted"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "comment.posted": {
+      "post": {
+        "operationId": "commentPosted",
+        "description": "One comment.posted delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactCommented"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "description": "The receiver took the delivery."
+          }
+        }
+      }
+    },
+    "comment.replied": {
+      "post": {
+        "operationId": "commentReplied",
+        "description": "One comment.replied delivery, signed per Standard Webhooks.",
+        "parameters": [
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "description": "The delivery id. A redelivery carries the same one.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds the delivery was signed at.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "description": "v1,<base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`>",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactCommented"
               }
             }
           }

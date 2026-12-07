@@ -1,10 +1,11 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
-import { type ArtifactView, RAW_INLINE_BYTES } from "../src/artifacts";
+import { describe, expect, it, vi } from "vitest";
+import { type ArtifactView, deleteKeys, MAX_ARTIFACT_BYTES, RAW_INLINE_BYTES } from "../src/artifacts";
 import { tenantStoreOf } from "../src/db";
+import { signUploadToken } from "../src/site-tokens";
 import { claimRevision } from "../src/store";
-import { ARTIFACT_AUDIENCE, ARTIFACT_HOSTNAME, type Client, harness, ORIGIN, tenantRows } from "./harness";
+import { ARTIFACT_AUDIENCE, ARTIFACT_HOSTNAME, type Client, harness, ORIGIN, SITE_KEY, tenantRows } from "./harness";
 
 const PAGE = `<!doctype html><html lang="en"><head><title>burn-up</title><style>body{color:#0f0}</style></head>
 <body><h1>Burn-up</h1><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><script>document.title="drawn"</script></body></html>`;
@@ -53,26 +54,34 @@ describe("publishing", () => {
     const before = await listed(alice);
     const mcp = await h.connector(email);
     await expect(mcp.tool("recall_publish", { name: "notes", content: "<p>new</p>" })).rejects.toThrow(
-      "only replaces sites",
+      "notes holds a document; publish under another name",
     );
     expect(await listed(alice)).toEqual(before);
     expect(await (await alice.request("GET", "/v2/artifacts/notes/files/notes.md")).text()).toBe("# original");
   });
 
-  it("serves the stored bytes raw on the artifact hostname", async () => {
+  it("redirects a site to a view address that serves the stored bytes in the sandbox", async () => {
     const { h, alice, assertion } = await publisher();
     expect((await alice.publish("burn-up", PAGE)).status).toBe(200);
 
-    const response = await h.sendToArtifactHost("/a/burn-up", assertion);
+    const redirect = await h.sendToArtifactHost("/a/burn-up", assertion);
+    expect(redirect.status).toBe(302);
+    const location = redirect.headers.get("location") ?? "";
+    expect(location).toMatch(/^\/view\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\/index\.html$/);
+    const base = `https://${ARTIFACT_HOSTNAME}${location.slice(0, -"index.html".length)}`;
+
+    const response = await h.sendToArtifactHost(location, null);
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(PAGE);
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    expect(response.headers.get("cache-control")).toBe("private, no-cache");
+    expect(response.headers.get("cache-control")).toBe("private, max-age=43200, immutable");
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
     const csp = response.headers.get("content-security-policy") ?? "";
     expect(csp).toContain("sandbox allow-scripts allow-downloads");
     expect(csp).toContain("default-src 'none'");
-    expect(csp).toContain("script-src 'unsafe-inline'");
-    expect(csp).toContain("img-src data: blob:");
+    expect(csp).toContain(`script-src 'unsafe-inline' ${base};`);
+    expect(csp).toContain(`font-src data: ${base};`);
+    expect(csp).toContain(`img-src data: blob: ${base};`);
   });
 
   it("records the type, the metadata and the permissions the manifest names", async () => {
@@ -132,21 +141,21 @@ describe("publishing", () => {
     expect(refused.error).toContain("burn-up already holds a site artifact");
     expect(refused.error).toContain("--replace");
     expect(refused.artifact.bytes).toBe(PAGE.length);
-    expect(await (await h.sendToArtifactHost("/a/burn-up", assertion)).text()).toBe(PAGE);
+    expect(await (await h.openArtifact("/a/burn-up", assertion)).text()).toBe(PAGE);
 
     const replaced = await alice.publishArtifact("burn-up", {
       replace: true,
       files: [{ path: "index.html", body: "<p>redrawn</p>" }],
     });
     expect(replaced.status).toBe(200);
-    expect(await (await h.sendToArtifactHost("/a/burn-up", assertion)).text()).toBe("<p>redrawn</p>");
+    expect(await (await h.openArtifact("/a/burn-up", assertion)).text()).toBe("<p>redrawn</p>");
 
     const page = await listed(alice);
     expect(page.artifacts).toHaveLength(1);
     expect(page.artifacts[0]?.bytes).toBe("<p>redrawn</p>".length);
 
     expect((await alice.request("DELETE", "/v2/artifacts/burn-up")).status).toBe(204);
-    expect((await h.sendToArtifactHost("/a/burn-up", assertion)).status).toBe(404);
+    expect((await h.openArtifact("/a/burn-up", assertion)).status).toBe(404);
     expect((await alice.request("DELETE", "/v2/artifacts/burn-up")).status).toBe(404);
   });
 
@@ -170,8 +179,8 @@ describe("publishing", () => {
     });
     expect(replaced.status).toBe(200);
 
-    expect(await (await h.sendToArtifactHost("/a/deck", assertion)).text()).toContain("<h1>two</h1>");
-    expect((await h.sendToArtifactHost("/a/deck/f/style.css", assertion)).status).toBe(404);
+    expect(await (await h.openArtifact("/a/deck", assertion)).text()).toContain("<h1>two</h1>");
+    expect((await h.openArtifact("/a/deck/f/style.css", assertion)).status).toBe(404);
     const page = await listed(alice);
     expect(page.artifacts[0]?.fileCount).toBe(1);
   });
@@ -190,19 +199,16 @@ describe("publishing", () => {
     expect([...claimed].sort((left, right) => left - right)).toEqual([1, 2, 3]);
   });
 
-  it("refuses a site naming more than one file and names the types that hold several", async () => {
+  it("publishes a site of 200 files and refuses one of 201", async () => {
     const { alice } = await publisher();
-    const refused = await alice.publishArtifact("two-file-site", {
-      files: [
-        { path: "index.html", body: "<p>one</p>" },
-        { path: "style.css", body: "p{color:red}" },
-      ],
-    });
+    const files = (count: number) => [
+      { path: "index.html", body: "<p>one</p>" },
+      ...Array.from({ length: count - 1 }, (_, at) => ({ path: `img/photo-${at}.txt`, body: `${at}` })),
+    ];
+    expect((await alice.publishArtifact("two-hundred", { files: files(200) })).status).toBe(200);
+    const refused = await alice.publishArtifact("two-hundred-one", { files: files(201) });
     expect(refused.status).toBe(400);
-    const body: { error: string } = await refused.json();
-    expect(body.error).toContain("a site holds one file");
-    expect(body.error).toContain("document");
-    expect(body.error).toContain("audio");
+    expect(((await refused.json()) as { error: string }).error).toBe("files must name 1 to 200 files");
   });
 });
 
@@ -212,29 +218,26 @@ describe("the artifact hostname", () => {
     await alice.publish("burn-up", PAGE);
 
     for (const path of ["/v2/memories", "/v2/artifacts", "/sessions", "/stats", "/device", "/"]) {
-      const response = await h.sendToArtifactHost(path, assertion);
+      const response = await h.openArtifact(path, assertion);
       expect([path, response.status]).toEqual([path, 404]);
     }
-    expect((await h.sendToArtifactHost("/a/burn-up", assertion, { method: "DELETE" })).status).toBe(405);
+    expect((await h.openArtifact("/a/burn-up", assertion, { method: "DELETE" })).status).toBe(405);
   });
 
   it("takes an Access sign-in for its own application alone", async () => {
     const { h, email, alice, assertion } = await publisher();
     await alice.publish("burn-up", PAGE);
 
-    expect((await h.sendToArtifactHost("/a/burn-up", null)).status).toBe(401);
-    expect((await h.sendToArtifactHost("/a/burn-up", await h.assertionFor(email))).status).toBe(401);
-    expect((await h.sendToArtifactHost("/a/burn-up", assertion)).status).toBe(200);
+    expect((await h.openArtifact("/a/burn-up", null)).status).toBe(401);
+    expect((await h.openArtifact("/a/burn-up", await h.assertionFor(email))).status).toBe(401);
+    expect((await h.openArtifact("/a/burn-up", assertion)).status).toBe(200);
   });
 
   it("refuses an assertion that names a service token and no email", async () => {
     const { h, alice } = await publisher();
     await alice.publish("burn-up", PAGE);
 
-    const response = await h.sendToArtifactHost(
-      "/a/burn-up",
-      await h.serviceAssertionFor("robot.access", ARTIFACT_AUDIENCE),
-    );
+    const response = await h.openArtifact("/a/burn-up", await h.serviceAssertionFor("robot.access", ARTIFACT_AUDIENCE));
     expect(response.status).toBe(401);
     const html = await response.text();
     expect(html).toContain("carries no email");
@@ -245,7 +248,7 @@ describe("the artifact hostname", () => {
     const { h, alice } = await publisher();
     await alice.publish("burn-up", PAGE);
     const stranger = `nobody-${crypto.randomUUID()}@example.com`;
-    const response = await h.sendToArtifactHost("/a/burn-up", await h.assertionFor(stranger, ARTIFACT_AUDIENCE));
+    const response = await h.openArtifact("/a/burn-up", await h.assertionFor(stranger, ARTIFACT_AUDIENCE));
     expect(response.status).toBe(403);
     expect(await response.text()).toContain(stranger);
   });
@@ -257,11 +260,11 @@ describe("the artifact hostname", () => {
     await h.invite(bob);
     const theirs = await h.assertionFor(bob, ARTIFACT_AUDIENCE);
 
-    const refused = await h.sendToArtifactHost("/a/burn-up", theirs);
-    const missing = await h.sendToArtifactHost("/a/no-such-thing", theirs);
+    const refused = await h.openArtifact("/a/burn-up", theirs);
+    const missing = await h.openArtifact("/a/no-such-thing", theirs);
     expect(refused.status).toBe(404);
     expect(await refused.text()).toBe(await missing.text());
-    expect((await h.sendToArtifactHost("/a/burn-up", assertion)).status).toBe(200);
+    expect((await h.openArtifact("/a/burn-up", assertion)).status).toBe(200);
   });
 
   it("serves an account-readable artifact to another invited reader", async () => {
@@ -272,7 +275,7 @@ describe("the artifact hostname", () => {
     });
     const bob = `bob-${crypto.randomUUID()}@example.com`;
     await h.invite(bob);
-    const response = await h.sendToArtifactHost("/a/shared-notes", await h.assertionFor(bob, ARTIFACT_AUDIENCE));
+    const response = await h.openArtifact("/a/shared-notes", await h.assertionFor(bob, ARTIFACT_AUDIENCE));
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("<p>shared</p>");
   });
@@ -289,7 +292,7 @@ describe("the artifact hostname", () => {
       ],
     });
 
-    const rendered = await h.sendToArtifactHost("/a/spec", assertion);
+    const rendered = await h.openArtifact("/a/spec", assertion);
     expect(rendered.status).toBe(200);
     const html = await rendered.text();
     expect(html).toContain("<h1>Heading</h1>");
@@ -303,10 +306,10 @@ describe("the artifact hostname", () => {
     expect(csp).toContain("img-src 'self'");
     expect(csp).not.toContain("sandbox");
 
-    const raw = await h.sendToArtifactHost("/a/spec?view=raw", assertion);
+    const raw = await h.openArtifact("/a/spec?view=raw", assertion);
     expect(await raw.text()).toContain("# Heading");
 
-    const file = await h.sendToArtifactHost("/a/spec/f/notes.md", assertion);
+    const file = await h.openArtifact("/a/spec/f/notes.md", assertion);
     expect(file.status).toBe(200);
     expect(file.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
     expect(file.headers.get("x-content-type-options")).toBe("nosniff");
@@ -327,18 +330,18 @@ describe("the artifact hostname", () => {
       ],
     });
 
-    const player = await h.sendToArtifactHost("/a/episode-12", assertion);
+    const player = await h.openArtifact("/a/episode-12", assertion);
     expect(player.status).toBe(200);
     const html = await player.text();
     expect(html.indexOf("track-01.mp3")).toBeLessThan(html.indexOf("track-02.mp3"));
     expect(html).toContain("2 tracks");
 
-    const whole = await h.sendToArtifactHost("/a/episode-12/f/track-01.mp3", assertion);
+    const whole = await h.openArtifact("/a/episode-12/f/track-01.mp3", assertion);
     expect(whole.status).toBe(200);
     expect(whole.headers.get("content-type")).toBe("audio/mpeg");
     expect(whole.headers.get("accept-ranges")).toBe("bytes");
 
-    const part = await h.sendToArtifactHost("/a/episode-12/f/track-01.mp3", assertion, {
+    const part = await h.openArtifact("/a/episode-12/f/track-01.mp3", assertion, {
       headers: { range: "bytes=0-4" },
     });
     expect(part.status).toBe(206);
@@ -354,11 +357,11 @@ describe("the artifact hostname", () => {
       files: [{ path: "long.md", body: long }],
     });
 
-    const bare = await h.sendToArtifactHost("/a/long-doc", assertion);
+    const bare = await h.openArtifact("/a/long-doc", assertion);
     expect(bare.status).toBe(302);
     expect(bare.headers.get("location")).toBe("/a/long-doc?view=raw");
 
-    const raw = await h.sendToArtifactHost("/a/long-doc?view=raw", assertion);
+    const raw = await h.openArtifact("/a/long-doc?view=raw", assertion);
     expect(raw.status).toBe(200);
     const html = await raw.text();
     expect(html).toContain("too long to render");
@@ -370,12 +373,12 @@ describe("the artifact hostname", () => {
     const source = `# Long\n\n${"x".repeat(RAW_INLINE_BYTES)}the-very-end`;
     await alice.publishArtifact("capped-doc", { type: "document", files: [{ path: "capped.md", body: source }] });
 
-    const html = await (await h.sendToArtifactHost("/a/capped-doc?view=raw", assertion)).text();
+    const html = await (await h.openArtifact("/a/capped-doc?view=raw", assertion)).text();
     expect(html).toContain("This view shows the start of the file.");
     expect(html).toContain('href="/a/capped-doc/f/capped.md"');
     expect(html).not.toContain("the-very-end");
 
-    const whole = await h.sendToArtifactHost("/a/capped-doc/f/capped.md", assertion);
+    const whole = await h.openArtifact("/a/capped-doc/f/capped.md", assertion);
     expect(whole.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
     expect(await whole.text()).toBe(source);
   });
@@ -383,7 +386,7 @@ describe("the artifact hostname", () => {
   it("says when a document holds no text, and keeps both views", async () => {
     const { h, alice, assertion } = await publisher();
     await alice.publishArtifact("empty-doc", { type: "document", files: [{ path: "empty.md", body: "" }] });
-    const html = await (await h.sendToArtifactHost("/a/empty-doc", assertion)).text();
+    const html = await (await h.openArtifact("/a/empty-doc", assertion)).text();
     expect(html).toContain("empty-doc holds no text.");
     expect(html).toContain("Republish it with recall publish --replace");
     expect(html).toContain("?view=raw");
@@ -401,23 +404,23 @@ describe("the artifact hostname", () => {
     });
     await h.dropArtifactFile(await h.userIdFor(email), "gone-episode", 1, "track-02.mp3");
 
-    const html = await (await h.sendToArtifactHost("/a/gone-episode", assertion)).text();
+    const html = await (await h.openArtifact("/a/gone-episode", assertion)).text();
     expect(html).toContain("UNAVAILABLE");
     expect(html).toContain("track-02.mp3. Storage holds no file at this path");
-    expect((await h.sendToArtifactHost("/a/gone-episode/f/track-02.mp3", assertion)).status).toBe(404);
+    expect((await h.openArtifact("/a/gone-episode/f/track-02.mp3", assertion)).status).toBe(404);
   });
 
   it("carries one link to the dashboard on the 404 and none on the 401", async () => {
     const { h } = await publisher();
     const owner = `alice-${crypto.randomUUID()}@example.com`;
     await h.invite(owner);
-    const missing = await h.sendToArtifactHost("/a/no-such-thing", await h.assertionFor(owner, ARTIFACT_AUDIENCE));
+    const missing = await h.openArtifact("/a/no-such-thing", await h.assertionFor(owner, ARTIFACT_AUDIENCE));
     expect(missing.status).toBe(404);
     const page = await missing.text();
     expect(page).toContain(`href="${ORIGIN}/"`);
     expect(page).toContain('target="_blank"');
 
-    const signedOut = await h.sendToArtifactHost("/a/no-such-thing", null);
+    const signedOut = await h.openArtifact("/a/no-such-thing", null);
     expect(signedOut.status).toBe(401);
     const refused = await signedOut.text();
     expect(refused).not.toContain(`href="${ORIGIN}/"`);
@@ -431,10 +434,10 @@ describe("the artifact hostname", () => {
       files: [{ path: "player.js.mp3", body: "bytes" }],
     });
 
-    const script = await h.sendToArtifactHost("/a/episode-13/player.js", assertion);
+    const script = await h.openArtifact("/a/episode-13/player.js", assertion);
     expect(script.status).toBe(200);
     expect(script.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
-    expect((await h.sendToArtifactHost("/player.js", assertion)).status).toBe(404);
+    expect((await h.openArtifact("/player.js", assertion)).status).toBe(404);
   });
 });
 
@@ -474,7 +477,7 @@ describe("a write permission", () => {
     });
     const mine = await bob.publishArtifact("notes", { files: [{ path: "index.html", body: "<p>bob</p>" }] });
     expect(mine.status).toBe(200);
-    expect(await (await h.sendToArtifactHost("/a/notes", assertion)).text()).toBe("<p>alice</p>");
+    expect(await (await h.openArtifact("/a/notes", assertion)).text()).toBe("<p>alice</p>");
 
     const bobEmail = (await bob.request("GET", "/v2/artifacts/notes")).json() as Promise<{ artifact: ArtifactView }>;
     expect((await bobEmail).artifact.bytes).toBe("<p>bob</p>".length);
@@ -527,7 +530,7 @@ describe("a write permission", () => {
       files: [{ path: "index.html", body: "<p>theirs</p>" }],
     });
     expect(replaced.status).toBe(200);
-    expect(await (await h.sendToArtifactHost("/a/shared-ledger", assertion)).text()).toBe("<p>theirs</p>");
+    expect(await (await h.openArtifact("/a/shared-ledger", assertion)).text()).toBe("<p>theirs</p>");
   });
 });
 
@@ -573,7 +576,7 @@ describe("resolving a name across two tenants", () => {
     expect(await heldBy(aliceId, "shared-plan")).toEqual([{ name: "shared-plan" }]);
     expect(await heldBy(bobId, "shared-plan")).toEqual([]);
 
-    const read = await h.sendToArtifactHost("/a/shared-plan", bobAssertion);
+    const read = await h.openArtifact("/a/shared-plan", bobAssertion);
     expect(read.status).toBe(200);
     expect(await read.text()).toBe("<p>alice</p>");
   });
@@ -583,11 +586,11 @@ describe("resolving a name across two tenants", () => {
     await alice.publishArtifact("private-plan", { files: [{ path: "index.html", body: "<p>alice</p>" }] });
 
     expect(await claims("private-plan")).toEqual([{ user_id: aliceId, read_perm: "private" }]);
-    const refused = await h.sendToArtifactHost("/a/private-plan", bobAssertion);
-    const missing = await h.sendToArtifactHost("/a/no-such-plan", bobAssertion);
+    const refused = await h.openArtifact("/a/private-plan", bobAssertion);
+    const missing = await h.openArtifact("/a/no-such-plan", bobAssertion);
     expect(refused.status).toBe(404);
     expect(await refused.text()).toBe(await missing.text());
-    expect((await h.sendToArtifactHost("/a/private-plan/f/index.html", bobAssertion)).status).toBe(404);
+    expect((await h.openArtifact("/a/private-plan/f/index.html", bobAssertion)).status).toBe(404);
   });
 
   it("refuses the second account-readable publish of one name and writes nothing for it", async () => {
@@ -639,8 +642,8 @@ describe("resolving a name across two tenants", () => {
 
     // Each account still reads its own under that name, and the claim is what every other reader
     // of the hostname resolves to.
-    expect(await (await h.sendToArtifactHost("/a/ledger", assertion)).text()).toBe("<p>alice</p>");
-    expect(await (await h.sendToArtifactHost("/a/ledger", bobAssertion)).text()).toBe("<p>bob</p>");
+    expect(await (await h.openArtifact("/a/ledger", assertion)).text()).toBe("<p>alice</p>");
+    expect(await (await h.openArtifact("/a/ledger", bobAssertion)).text()).toBe("<p>bob</p>");
   });
 
   it("opens a share link against the owner's object and never another account's name", async () => {
@@ -683,7 +686,7 @@ describe("adopting what was published before a row carried a type", () => {
     const { h, email, alice, assertion } = await publisher();
     await h.writeLegacyArtifact(await h.userIdFor(email), "old-page", "<p>from before</p>");
 
-    const served = await h.sendToArtifactHost("/a/old-page", assertion);
+    const served = await h.openArtifact("/a/old-page", assertion);
     expect(served.status).toBe(200);
     expect(await served.text()).toBe("<p>from before</p>");
     expect((await listed(alice)).artifacts).toHaveLength(0);
@@ -695,9 +698,267 @@ describe("adopting what was published before a row carried a type", () => {
     const page = await listed(alice);
     expect(page.artifacts.map((one) => one.name)).toEqual(["old-page"]);
     expect(page.artifacts[0]?.type).toBe("site");
-    expect(await (await h.sendToArtifactHost("/a/old-page", assertion)).text()).toBe("<p>from before</p>");
+    const adoptedPage = await h.sendToArtifactHost("/a/old-page", assertion);
+    expect(adoptedPage.status).toBe(200);
+    expect(adoptedPage.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(await adoptedPage.text()).toBe("<p>from before</p>");
 
     const again = await alice.request("POST", "/v2/artifacts/adopt");
     expect(await again.json()).toEqual({ adopted: 0 });
+  });
+});
+
+describe("a site of several files", () => {
+  const SITE = [
+    {
+      path: "index.html",
+      body: '<link rel="stylesheet" href="css/site.css"><script type="module" src="js/app.mjs"></script><img src="img/Photo One.jpg"><a href="about/">about</a>',
+    },
+    { path: "css/site.css", body: "@font-face{font-family:x;src:url(../fonts/inter.woff2)}" },
+    { path: "js/app.mjs", body: "export const ready = true;" },
+    { path: "fonts/inter.woff2", body: new Uint8Array([119, 79, 70, 50]) },
+    { path: "img/Photo One.jpg", body: new Uint8Array([255, 216, 255]) },
+    { path: "about/index.html", body: "<p>about</p>" },
+  ];
+
+  const viewBase = async (h: Awaited<ReturnType<typeof harness>>, path: string, assertion: string) => {
+    const redirect = await h.sendToArtifactHost(path, assertion);
+    expect(redirect.status).toBe(302);
+    const location = redirect.headers.get("location") ?? "";
+    return location.slice(0, location.lastIndexOf("/") + 1);
+  };
+
+  it("serves the stylesheet, module script, font and images from their own paths", async () => {
+    const { h, alice, assertion } = await publisher();
+    expect((await alice.publishArtifact("mockup", { files: SITE })).status).toBe(200);
+    const base = await viewBase(h, "/a/mockup", assertion);
+    const served = async (path: string) => {
+      const response = await h.sendToArtifactHost(`${base}${path}`, null);
+      return [path, response.status, response.headers.get("content-type")];
+    };
+    expect(await served("css/site.css")).toEqual(["css/site.css", 200, "text/css; charset=utf-8"]);
+    expect(await served("js/app.mjs")).toEqual(["js/app.mjs", 200, "text/javascript; charset=utf-8"]);
+    expect(await served("fonts/inter.woff2")).toEqual(["fonts/inter.woff2", 200, "font/woff2"]);
+    expect(await served("img/Photo%20One.jpg")).toEqual(["img/Photo%20One.jpg", 200, "image/jpeg"]);
+    const about = await h.sendToArtifactHost(`${base}about/`, null);
+    expect(await about.text()).toBe("<p>about</p>");
+    const file = await h.sendToArtifactHost("/a/mockup/f/css/site.css", assertion);
+    expect(file.status).toBe(302);
+    expect(file.headers.get("location")).toMatch(/^\/view\/[^/]+\/css\/site\.css$/);
+  });
+
+  it("matches a path exactly, keeps its case and serves a declared content type", async () => {
+    const { h, alice, assertion } = await publisher();
+    const path = "Deck/Q3 Review/Slides/Assets/Chart Final.svg";
+    const published = await alice.publishArtifact("deck-files", {
+      files: [
+        { path: "index.html", body: "<p>deck</p>" },
+        { path, body: "<svg/>" },
+        { path: "data/series", body: "1,2,3", contentType: "text/csv" },
+      ],
+    });
+    expect(published.status).toBe(200);
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    const read = await alice.request("GET", `/v2/artifacts/deck-files/files/${encoded}`);
+    expect([read.status, await read.text()]).toEqual([200, "<svg/>"]);
+    const lower = await alice.request("GET", `/v2/artifacts/deck-files/files/${encoded.toLowerCase()}`);
+    expect(lower.status).toBe(404);
+    const base = await viewBase(h, "/a/deck-files", assertion);
+    expect((await h.sendToArtifactHost(`${base}data/series`, null)).headers.get("content-type")).toBe("text/csv");
+  });
+
+  it("refuses a path with an empty, a dot or a dot-dot segment, a leading slash or a control character", async () => {
+    const { alice } = await publisher();
+    for (const path of ["/index.html", "a//b.css", "./a.css", "a/../b.css", "a\u0007.css", `${"x".repeat(509)}.css`]) {
+      const refused = await alice.publishArtifact("bad-path", {
+        files: [
+          { path: "index.html", body: "<p>x</p>" },
+          { path, body: "p{}" },
+        ],
+      });
+      expect([path, refused.status]).toEqual([path, 400]);
+    }
+  });
+
+  it("refuses a forged, a mispurposed and an expired view token", async () => {
+    const { h, alice, assertion } = await publisher();
+    expect((await alice.publishArtifact("mockup", { files: SITE })).status).toBe(200);
+    const base = await viewBase(h, "/a/mockup", assertion);
+    const token = base.split("/")[2] ?? "";
+    const [payload] = token.split(".");
+    expect((await h.sendToArtifactHost(`/view/${payload}.AAAA/index.html`, null)).status).toBe(404);
+    const upload = await signUploadToken(SITE_KEY, {
+      userId: "x",
+      clientId: "x",
+      signInId: "x",
+      name: "mockup",
+      sessionId: null,
+      expiresAt: h.now() + 60_000,
+    });
+    expect((await h.sendToArtifactHost(`/view/${upload}/index.html`, null)).status).toBe(404);
+    h.advance(12 * 3_600_000);
+    expect((await h.sendToArtifactHost(`${base}index.html`, null)).status).toBe(404);
+  });
+
+  it("keeps serving the pinned revision across a replace and stops after an unpublish", async () => {
+    const { h, alice, assertion } = await publisher();
+    expect((await alice.publishArtifact("mockup", { files: SITE })).status).toBe(200);
+    const base = await viewBase(h, "/a/mockup", assertion);
+    const replaced = await alice.publishArtifact("mockup", {
+      replace: true,
+      files: [{ path: "index.html", body: "<p>second</p>" }],
+    });
+    expect(replaced.status).toBe(200);
+    expect(await (await h.sendToArtifactHost(`${base}css/site.css`, null)).text()).toContain("@font-face");
+    expect((await alice.request("DELETE", "/v2/artifacts/mockup")).status).toBe(204);
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(404);
+  });
+
+  it("stops serving a link share's view address on the next file after a revoke", async () => {
+    const { h, alice } = await publisher();
+    expect((await alice.publishArtifact("mockup", { files: SITE })).status).toBe(200);
+    const made: { address: string } = await (
+      await alice.request("POST", "/v2/artifacts/mockup/shares", { mode: "link" })
+    ).json();
+    const shared = new URL(made.address);
+    const redirect = await h.sendToSharePrefix(shared.pathname, null);
+    expect(redirect.status).toBe(302);
+    const location = redirect.headers.get("location") ?? "";
+    const base = location.slice(0, location.lastIndexOf("/") + 1);
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(200);
+    expect((await alice.request("DELETE", "/v2/artifacts/mockup/shares?link")).status).toBe(200);
+    expect((await h.sendToArtifactHost(`${base}js/app.mjs`, null)).status).toBe(404);
+  });
+
+  it("lists every file of an artifact on its files view", async () => {
+    const { h, alice, assertion } = await publisher();
+    expect((await alice.publishArtifact("mockup", { files: SITE })).status).toBe(200);
+    const page = await h.sendToArtifactHost("/a/mockup?view=files", assertion);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    for (const file of SITE) expect(html).toContain(`>${file.path}</a>`);
+    expect(html).toContain('href="/a/mockup/f/img/Photo%20One.jpg"');
+  });
+
+  it("keeps every version readable past ten", async () => {
+    const { alice } = await publisher();
+    for (let round = 1; round <= 12; round += 1) {
+      const published = await alice.publishArtifact("history", {
+        replace: round > 1,
+        files: [{ path: "index.html", body: `<p>${round}</p>` }],
+      });
+      expect(published.status).toBe(200);
+    }
+    const listed: { versions: Array<{ artifactVersion: number }> } = await (
+      await alice.request("GET", "/v2/artifacts/history/versions")
+    ).json();
+    expect(listed.versions).toHaveLength(12);
+    const first = await alice.request("GET", "/v2/artifacts/history/files/index.html?artifactVersion=1");
+    expect(await first.text()).toBe("<p>1</p>");
+  });
+
+  it("publishes one file of the whole 64 MB an artifact holds", async () => {
+    const { alice } = await publisher();
+    const big = new Uint8Array(MAX_ARTIFACT_BYTES);
+    const published = await alice.publishArtifact("big", {
+      files: [{ path: "index.html", body: big }],
+    });
+    expect(published.status).toBe(200);
+  });
+
+  it("stops serving an account reader's view address once the reader's account is removed", async () => {
+    const { h, email, alice, assertion } = await publisher();
+    expect((await alice.publishArtifact("mockup", { files: SITE })).status).toBe(200);
+    const base = await viewBase(h, "/a/mockup", assertion);
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(200);
+    await env.DB.prepare("DELETE FROM principals WHERE email = ?").bind(email).run();
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(404);
+  });
+
+  it("serves the account-readable site a reader opened when an invite names another artifact of that name", async () => {
+    const h = await harness();
+    const sign = async (label: string) => {
+      const email = await h.invite(`${label}-${crypto.randomUUID()}@example.com`);
+      return { email, client: h.clientWithToken(await h.login(email)) };
+    };
+    const name = `plan-${crypto.randomUUID().slice(0, 8)}`;
+    const alice = await sign("alice");
+    const carol = await sign("carol");
+    const bob = await sign("bob");
+    expect((await alice.client.publishArtifact(name, { read: "account", files: SITE })).status).toBe(200);
+    await carol.client.publishArtifact(name, { type: "document", files: [{ path: "plan.md", body: "# carol" }] });
+    const invited = await carol.client.request("POST", `/v2/artifacts/${name}/shares`, {
+      mode: "invite",
+      address: bob.email,
+    });
+    expect(invited.status).toBe(200);
+    const opened = await h.openArtifact(
+      `/a/${name}/f/css/site.css`,
+      await h.assertionFor(bob.email, ARTIFACT_AUDIENCE),
+    );
+    expect([opened.status, await opened.text()]).toEqual([200, SITE[1]?.body]);
+  });
+
+  it("stops serving an account page's view address once the site goes private, invite or not", async () => {
+    const h = await harness();
+    const sign = async (label: string) => {
+      const email = await h.invite(`${label}-${crypto.randomUUID()}@example.com`);
+      return { email, client: h.clientWithToken(await h.login(email)) };
+    };
+    const name = `closing-${crypto.randomUUID().slice(0, 8)}`;
+    const alice = await sign("alice");
+    const bob = await sign("bob");
+    expect((await alice.client.publishArtifact(name, { read: "account", files: SITE })).status).toBe(200);
+    const invited = await alice.client.request("POST", `/v2/artifacts/${name}/shares`, {
+      mode: "invite",
+      address: bob.email,
+    });
+    expect(invited.status).toBe(200);
+    const base = await viewBase(h, `/a/${name}`, await h.assertionFor(bob.email, ARTIFACT_AUDIENCE));
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(200);
+    const closed = await alice.client.publishArtifact(name, { replace: true, read: "private", files: SITE });
+    expect(closed.status).toBe(200);
+    expect((await h.sendToArtifactHost(`${base}css/site.css`, null)).status).toBe(404);
+  });
+
+  it("takes a manifest of 200 files with long paths", async () => {
+    const { alice } = await publisher();
+    const files = [
+      { path: "index.html", body: "<p>x</p>" },
+      ...Array.from({ length: 199 }, (_, at) => ({ path: `img/${"p".repeat(400)}-${at}.jpg`, body: "x" })),
+    ];
+    expect((await alice.publishArtifact("long-paths", { files })).status).toBe(200);
+  });
+
+  it("deletes the keys of an unpublish in batches of 1,000", async () => {
+    const deleted = vi.spyOn(env.ARTIFACTS, "delete");
+    await deleteKeys(
+      env.ARTIFACTS,
+      Array.from({ length: 2_000 }, (_, at) => `batch-test/${at}`),
+    );
+    expect(deleted).toHaveBeenCalledTimes(2);
+    deleted.mockRestore();
+  });
+});
+
+describe("the markdown editor", () => {
+  it("opens for an account that can write a document it does not own", async () => {
+    const h = await harness();
+    const ownerEmail = await h.invite(`owner-${crypto.randomUUID()}@example.com`);
+    const owner = h.clientWithToken(await h.login(ownerEmail));
+    const writerEmail = await h.invite(`writer-${crypto.randomUUID()}@example.com`);
+    const published = await owner.publishArtifact("team-notes", {
+      type: "document",
+      read: "account",
+      write: "account",
+      files: [{ path: "notes.md", body: "# notes" }],
+    });
+    expect(published.status).toBe(200);
+    const editor = await h.sendToArtifactHost(
+      "/a/team-notes?view=edit",
+      await h.assertionFor(writerEmail, ARTIFACT_AUDIENCE),
+    );
+    expect(editor.status).toBe(200);
+    expect(editor.headers.get("content-security-policy")).toContain("easymde");
   });
 });

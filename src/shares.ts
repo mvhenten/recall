@@ -19,6 +19,7 @@ export const EDITOR_SEGMENT = "editor.js";
 
 export const SHARE_DAYS = 30;
 export const SHARE_WINDOW_MS = SHARE_DAYS * 86_400_000;
+export const MAX_SHARE_DAYS = 365;
 
 // Past this a share's expiry date reads the same as any other date, so the row prints the date
 // alone and names the time left only once it is near.
@@ -73,7 +74,7 @@ export type ShareView =
       uses: number;
     };
 
-const base64url = (bytes: Uint8Array): string => {
+export const base64url = (bytes: Uint8Array): string => {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");

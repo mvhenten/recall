@@ -85,6 +85,7 @@ export const authorizationServerMetadata = (origin: string): unknown => ({
   authorization_endpoint: `${origin}${AUTHORIZE_PATH}`,
   token_endpoint: `${origin}${TOKEN_PATH}`,
   registration_endpoint: `${origin}${REGISTER_PATH}`,
+
   scopes_supported: [SCOPE],
   response_types_supported: ["code"],
   response_modes_supported: ["query"],
@@ -588,4 +589,16 @@ export const signInForAccessToken = async (db: AccountDb, token: string, now: nu
     .get();
   if (row === undefined || row.expiresAt <= now) return null;
   return row;
+};
+
+// Whether a connector sign-in still holds a live token. Its tokens rotate under one sign-in id, so a
+// sign-in with none left was signed out or let lapse.
+export const signInLive = async (db: AccountDb, userId: string, signInId: string, now: number): Promise<boolean> => {
+  const row = await db
+    .select({ tokenSha256: oauthTokens.tokenSha256 })
+    .from(oauthTokens)
+    .where(and(eq(oauthTokens.userId, userId), eq(oauthTokens.signInId, signInId), gt(oauthTokens.expiresAt, now)))
+    .limit(1)
+    .get();
+  return row !== undefined;
 };

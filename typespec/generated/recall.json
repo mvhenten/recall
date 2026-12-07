@@ -2349,6 +2349,14 @@
         {
           "type": "string",
           "const": "answer.posted"
+        },
+        {
+          "type": "string",
+          "const": "comment.posted"
+        },
+        {
+          "type": "string",
+          "const": "comment.replied"
         }
       ],
       "description": "What a webhook is told of."
@@ -2596,6 +2604,60 @@
       "description": "The body of an answer.posted delivery, in the Standard Webhooks shape. Each delivery carries the webhook-id, webhook-timestamp and webhook-signature headers.",
       "additionalProperties": false
     },
+    "ArtifactCommentedData": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommentedData.json",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "$ref": "InboxSessionId.json",
+          "description": "The session that published the version, which the receiver wakes."
+        },
+        "name": {
+          "type": "string"
+        },
+        "artifactVersion": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "artifactCommentId": {
+          "type": "string"
+        }
+      },
+      "required": ["sessionId", "name", "artifactVersion", "artifactCommentId"],
+      "additionalProperties": false
+    },
+    "ArtifactCommented": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactCommented.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "comment.posted"
+            },
+            {
+              "type": "string",
+              "const": "comment.replied"
+            }
+          ]
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the comment or the reply was posted."
+        },
+        "data": {
+          "$ref": "ArtifactCommentedData.json"
+        }
+      },
+      "required": ["type", "timestamp", "data"],
+      "description": "The body of a comment.posted or comment.replied delivery, in the Standard Webhooks shape. The event goes to the session that published the commented version.",
+      "additionalProperties": false
+    },
     "WorkEventBellData": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "WorkEventBellData.json",
@@ -2754,9 +2816,13 @@
         },
         "contentType": {
           "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "description": "A /view/ address minted for the caller, valid 12 hours."
         }
       },
-      "required": ["path", "bytes", "contentType"],
+      "required": ["path", "bytes", "contentType", "url"],
       "additionalProperties": false
     },
     "ArtifactVersion": {
@@ -2780,7 +2846,7 @@
           "items": {
             "$ref": "ArtifactVersionFile.json"
           },
-          "maxItems": 50,
+          "maxItems": 200,
           "description": "Entry file first."
         },
         "bytes": {
@@ -2813,8 +2879,7 @@
           "items": {
             "$ref": "ArtifactVersion.json"
           },
-          "maxItems": 10,
-          "description": "Newest first, current version included."
+          "description": "Newest first, current version included. Every version stays until the artifact is unpublished."
         }
       },
       "required": ["versions"],
@@ -2838,7 +2903,7 @@
         },
         "body": {
           "type": "string",
-          "maxLength": 8000
+          "maxLength": 32768
         },
         "authorUserId": {
           "type": "string"
@@ -2901,7 +2966,7 @@
         },
         "path": {
           "type": "string",
-          "maxLength": 200
+          "maxLength": 512
         },
         "exact": {
           "type": "string",
@@ -2935,7 +3000,7 @@
         },
         "body": {
           "type": "string",
-          "maxLength": 8000
+          "maxLength": 32768
         },
         "authorUserId": {
           "type": "string"
@@ -3023,7 +3088,7 @@
         "path": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 200
+          "maxLength": 512
         },
         "exact": {
           "type": "string",
@@ -3056,10 +3121,14 @@
         "body": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 8000
+          "maxLength": 32768
         },
         "quote": {
           "$ref": "ArtifactQuote.json"
+        },
+        "sessionId": {
+          "$ref": "InboxSessionId.json",
+          "description": "The commenter's own session. A comment never wakes the session that wrote it."
         }
       },
       "required": ["body"],
@@ -3073,7 +3142,11 @@
         "body": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 8000
+          "maxLength": 32768
+        },
+        "sessionId": {
+          "$ref": "InboxSessionId.json",
+          "description": "The replier's own session. A reply never wakes the session that wrote it."
         }
       },
       "required": ["body"],
@@ -4678,6 +4751,11 @@
           "type": "boolean",
           "default": true,
           "description": "Retire a live link to mint this one. False refuses with 409 where a live link is held."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 with an offset, at most 365 days out. Absent, 30 days."
         }
       },
       "required": ["mode"]
@@ -4693,6 +4771,11 @@
         },
         "address": {
           "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 with an offset, at most 365 days out. Absent, 30 days."
         }
       },
       "required": ["mode", "address"]
@@ -4802,6 +4885,160 @@
         }
       },
       "required": ["share", "shares", "invites"]
+    },
+    "ArtifactManifestFile": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactManifestFile.json",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Segments joined by /, no leading /, no empty, . or .. segment, no NUL or control character, at most 512 UTF-8 bytes. Case is kept."
+        },
+        "contentType": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "A media type without parameters. Absent, the extension decides."
+        },
+        "bytes": {
+          "type": "integer",
+          "description": "Exact byte length of the part that carries this file."
+        }
+      },
+      "required": ["path", "bytes"],
+      "additionalProperties": false
+    },
+    "ArtifactKeptFile": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactKeptFile.json",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "keep": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": ["path", "keep"],
+      "description": "A file copied from the version being replaced. No part carries it.",
+      "additionalProperties": false
+    },
+    "ArtifactManifest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactManifest.json",
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "ArtifactType.json",
+          "description": "site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order."
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "read": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "private"
+            },
+            {
+              "type": "string",
+              "const": "account"
+            }
+          ]
+        },
+        "write": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "owner"
+            },
+            {
+              "type": "string",
+              "const": "account"
+            }
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "ArtifactManifestFile.json"
+              },
+              {
+                "$ref": "ArtifactKeptFile.json"
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 200,
+          "description": "Entry file first. Parts follow the manifest in this order."
+        }
+      },
+      "required": ["type", "title", "description", "read", "write", "files"],
+      "additionalProperties": false
+    },
+    "ArtifactPublishBody": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactPublishBody.json",
+      "type": "object",
+      "properties": {
+        "manifest": {
+          "$ref": "#/$defs/HttpPartArtifactManifest"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HttpPartFileStringBytes"
+          }
+        }
+      },
+      "required": ["manifest", "files"],
+      "$defs": {
+        "HttpPartArtifactManifest": {
+          "type": "object",
+          "properties": {},
+          "description": "Represents a single part of a multipart payload."
+        },
+        "HttpPartFileStringBytes": {
+          "type": "object",
+          "properties": {},
+          "description": "Represents a single part of a multipart payload."
+        }
+      }
+    },
+    "ArtifactUploadTicket": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ArtifactUploadTicket.json",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "uploadUrl": {
+          "type": "string",
+          "description": "https://<hostname>/v2/artifacts/<name>"
+        },
+        "uploadToken": {
+          "type": "string",
+          "description": "The bearer token PUT /v2/artifacts/{name} takes for this name until expiresAt."
+        },
+        "expiresAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds, UTC. Fifteen minutes after the ticket is minted."
+        }
+      },
+      "required": ["name", "uploadUrl", "uploadToken", "expiresAt"],
+      "description": "A short-lived credential that sends one artifact's files to PUT /v2/artifacts/{name} from a shell.",
+      "additionalProperties": false
     },
     "OpenState": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

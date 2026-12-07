@@ -8,9 +8,10 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { listSecrets, siteKeySecrets } from "./site-key.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -271,4 +272,15 @@ writeFileSync(syncPath, `${sync}\n`);
 wrangler(["d1", "execute", "recall", "--remote", "--yes", `--file=${syncPath}`, "-c", deployConfigPath]);
 console.log(`users: ${Object.keys(users).join(", ")}`);
 
-wrangler(["deploy", "-c", deployConfigPath]);
+// The secret ships with the code as one version, so a first deploy never runs without its key.
+const secrets =
+  artifactHostname === ""
+    ? null
+    : siteKeySecrets(
+        listSecrets(join(ROOT, "node_modules", ".bin", "wrangler"), ["-c", deployConfigPath], wranglerEnv),
+      );
+const secretsPath = join(WORK, "secrets.json");
+// The key never outlives the run that ships it, whether the deploy succeeds or dies.
+process.on("exit", () => rmSync(secretsPath, { force: true }));
+if (secrets !== null) writeFileSync(secretsPath, JSON.stringify(secrets), { mode: 0o600 });
+wrangler(["deploy", "-c", deployConfigPath, ...(secrets === null ? [] : ["--secrets-file", secretsPath])]);
