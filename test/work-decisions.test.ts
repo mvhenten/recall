@@ -98,6 +98,10 @@ describe("decision queue", () => {
       item: { kind: "Task", title: "Under story", definitionOfDone: "Done", parentItemId: story.itemId },
       sessionId: "worker-session",
     });
+    const underEpic = await create({
+      item: { kind: "Task", title: "Under epic", definitionOfDone: "Done", parentItemId: epic.itemId },
+      sessionId: "worker-session",
+    });
     const underYours = await create({
       item: { kind: "Task", title: "Under yours", definitionOfDone: "Done", parentItemId: yours.itemId },
       sessionId: "worker-session",
@@ -106,9 +110,10 @@ describe("decision queue", () => {
     expect(story).toMatchObject({ direction: { sessionId } });
     expect(epic).toMatchObject({ owner: { kind: "Owned", owner: { kind: "Session", sessionId } } });
     expect(underStory).toMatchObject({ owner: { kind: "Unowned" } });
+    expect(underEpic).toMatchObject({ owner: { kind: "Unowned" } });
     expect(underYours).toMatchObject({
       owner: { kind: "Owned", owner: { kind: "Session", sessionId: "worker-session" } },
     });
-    expect(await queued()).toEqual([]);
+    expect(await queued()).toEqual(["AssignOwner Under epic"]);
   });
 });

@@ -183,11 +183,11 @@ D5: You own the portfolio: you assign owners and foremen, may transition and tra
 
 D6: The decision queue holds three kinds of entry:
 
-| Entry            | Enters when                                                                                  | Leaves when                                 | Answered by      |
-| ---------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------- | ---------------- |
-| Question         | A question to you about an item                                                              | Its answer and its decision note both exist | Decide           |
-| Assign an owner  | A task or epic is Open with no owner, and a task's parent has no session as foreman or owner | It has an owner, or is Done                 | Assign an owner  |
-| Assign a foreman | A story is Open or Blocked with no foreman                                                   | It has a foreman, or is Done                | Assign a foreman |
+| Entry            | Enters when                                                                    | Leaves when                                 | Answered by      |
+| ---------------- | ------------------------------------------------------------------------------ | ------------------------------------------- | ---------------- |
+| Question         | A question to you about an item                                                | Its answer and its decision note both exist | Decide           |
+| Assign an owner  | A task or epic is Open with no owner, and a task's parent story has no foreman | It has an owner, or is Done                 | Assign an owner  |
+| Assign a foreman | A story is Open or Blocked with no foreman                                     | It has a foreman, or is Done                | Assign a foreman |
 
 An assign entry also leaves while its item belongs to one or more projects, directly or through an ancestor, and none of them is Open. It returns when one of them opens again. A question entry stays. An item shows needs an owner or needs a director exactly while it has an assign entry.
 

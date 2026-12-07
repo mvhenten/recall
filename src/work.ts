@@ -238,10 +238,6 @@ export const needsAssignment = (userId: string, itemId: SQL) => sql`EXISTS (
       ) AND NOT EXISTS (
         SELECT 1 FROM ${workForemen} AS foreman
         WHERE foreman.user_id = pending.user_id AND foreman.item_id = task_parent.parent_item_id
-        UNION ALL
-        SELECT 1 FROM ${workOwners} AS owner
-        WHERE owner.user_id = pending.user_id AND owner.item_id = task_parent.parent_item_id
-          AND owner.party_kind = 'session'
       )
     END
     AND NOT EXISTS (
