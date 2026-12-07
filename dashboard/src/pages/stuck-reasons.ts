@@ -3,6 +3,7 @@ import { age } from "../format";
 
 type Card = Schemas["ItemCard"];
 type Reason = {
+  kind: "blocked" | "dependency" | "question" | "movement";
   why: string;
   clearsShort: string;
   clears: string;
@@ -11,11 +12,20 @@ type Reason = {
 };
 type Step = { kind: "answer"; question: Schemas["ItemQuestionPreview"] } | { kind: "assign" | "unblock"; text: string };
 
+export const questionLink = (itemId: string, questionId?: number) => ({
+  to: "/items/$id" as const,
+  params: { id: itemId },
+  search: true as const,
+  hash: questionId === undefined ? undefined : `question-${questionId}`,
+  hashScrollIntoView: false,
+  resetScroll: false,
+});
+
 // Upcoming stalls outrank the server's stall and are ordered by priority.
 export const shownStall = ({ stall, upcoming }: Card, now = Date.now()) =>
   upcoming.find(({ at }) => Date.parse(at) <= now)?.stall ?? (stall.reason === "None" ? undefined : stall);
 
-const movementReason = (item: Card["item"], elapsed: string): Omit<Reason, "color"> => {
+const movementReason = (item: Card["item"], elapsed: string): Omit<Reason, "kind" | "color"> => {
   const role = item.kind === "Story" ? "foreman" : "owner";
   if (item.kind === "Story" ? item.direction.kind === "None" : item.owner.kind === "Unowned") {
     return {
@@ -52,6 +62,7 @@ export const stuckReasons = (card: Card, now: number) => {
 
   if (state.state === "Blocked") {
     why.push({
+      kind: "blocked",
       why: `Blocked: ${state.reason}`,
       clearsShort: "Clears only when it is unblocked",
       clears: "Only unblocking it clears this. Answering its questions or finishing what it waits on does not.",
@@ -60,6 +71,7 @@ export const stuckReasons = (card: Card, now: number) => {
   }
   if (first) {
     why.push({
+      kind: "dependency",
       why: `Waiting on ${first.title}${count > 1 ? ` and ${count - 1} more` : ""}`,
       clearsShort: count === 1 ? "Clears when it is met or dropped" : `Clears when all ${count} are met or dropped`,
       clears: "Clears when every blocking item is met or dropped, or its Blocks link is removed.",
@@ -70,6 +82,7 @@ export const stuckReasons = (card: Card, now: number) => {
     const waiting = `Waiting ${age(Date.parse(stall.since), now)}`;
     const role = story ? "foreman" : "owner";
     why.push({
+      kind: "question",
       why: stall.toYou
         ? `${waiting} on your answer`
         : youOwnIt
@@ -82,7 +95,11 @@ export const stuckReasons = (card: Card, now: number) => {
     });
   }
   if (stall?.reason === "NoMovement") {
-    why.push({ ...movementReason(item, age(Date.parse(stall.since), now)), color: "--pm-state-stalled" });
+    why.push({
+      kind: "movement",
+      ...movementReason(item, age(Date.parse(stall.since), now)),
+      color: "--pm-state-stalled",
+    });
   }
 
   if (question) onYou.push({ kind: "answer", question });

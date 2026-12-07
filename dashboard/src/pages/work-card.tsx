@@ -14,7 +14,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { age, plural } from "../format";
 import { cn } from "../lib";
-import { shownStall, stuckReasons } from "./stuck-reasons";
+import { questionLink, shownStall, stuckReasons } from "./stuck-reasons";
 import { MembershipChip, removeProjectItem } from "./work-membership";
 
 export type WorkCardData = Schemas["ItemCard"];
@@ -22,11 +22,6 @@ export type WorkColumn = Schemas["BoardColumn"];
 export type MoveCard = (card: WorkCardData, column: WorkColumn) => void;
 
 const kindColors = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
-export const stallReasons = {
-  WaitingOnQuestion: "Waiting on a question",
-  NoMovement: "No movement",
-};
-
 export const states = {
   Open: { label: "Open", color: "--pm-state-open" },
   Blocked: { label: "Blocked", color: "--pm-state-blocked" },
@@ -188,19 +183,17 @@ export const WorkCard = ({
       onOpen(face.current);
     }
   };
-  const itemLink = {
-    to: "/items/$id" as const,
-    params: { id: item.itemId },
+  const cardLink = {
     search: (current: Search) => ({ ...current, project: projectId ?? current.project }),
-    resetScroll: false,
     onClick: open,
     draggable: false,
   };
-  const questionLink = (questionId?: number) => ({
-    ...itemLink,
-    hash: questionId === undefined ? undefined : `question-${questionId}`,
-    hashScrollIntoView: false,
-  });
+  const itemLink = {
+    to: "/items/$id" as const,
+    params: { id: item.itemId },
+    resetScroll: false,
+    ...cardLink,
+  };
 
   return (
     <article
@@ -237,8 +230,9 @@ export const WorkCard = ({
       </Link>
       {reason && (
         <Link
-          {...questionLink(reason.questionId)}
-          className="work-card-why mx-3 mb-2.5 gap-y-0.5 text-xs hover:[&>span:first-child]:underline"
+          {...questionLink(item.itemId, reason.questionId)}
+          {...cardLink}
+          className="work-why mx-3 mb-2.5 gap-y-0.5 text-xs hover:[&>span:first-child]:underline"
           style={{ "--work-color": `var(${reason.color})` } as CSSProperties}
         >
           <span className="line-clamp-2 wrap-anywhere font-pm-label text-foreground underline-offset-2">
@@ -254,7 +248,8 @@ export const WorkCard = ({
         step.kind === "answer" ? (
           <Link
             key={step.kind}
-            {...questionLink(step.question.questionId)}
+            {...questionLink(item.itemId, step.question.questionId)}
+            {...cardLink}
             className="tint mx-2 mb-2 grid gap-1 rounded-md px-2.5 py-2 text-xs [--c:var(--pm-state-open)] hover:opacity-90"
           >
             <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-pm-label">

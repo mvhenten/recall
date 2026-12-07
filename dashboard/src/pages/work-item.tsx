@@ -1,21 +1,22 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
-import { type ReactNode, type Ref, useState } from "react";
+import { type CSSProperties, type ReactNode, type Ref, type RefObject, useRef, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { ItemQuestions } from "../components/item-questions";
 import { Eyebrow, Loading, Note, Problem } from "../components/parts";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { age, moment } from "../format";
+import { moment } from "../format";
+import { cn } from "../lib";
 import { itemQuery } from "../work-queries";
+import { questionLink, stuckReasons } from "./stuck-reasons";
 import { cardsQuery } from "./work";
 import {
   canMoveTo,
   referenceBadge,
   rollupText,
   StuckTags,
-  stallReasons,
   states,
   type WorkColumn,
   WorkKind,
@@ -41,6 +42,93 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
     {children}
   </section>
 );
+
+const StuckSection = ({
+  detail,
+  assign,
+  unblock,
+}: {
+  detail: Schemas["ItemDetail"];
+  assign: RefObject<HTMLButtonElement | null>;
+  unblock: RefObject<HTMLButtonElement | null>;
+}) => {
+  const { why, onYou } = stuckReasons(detail, Date.now());
+  if (why.length === 0 && onYou.length === 0) return null;
+  const { item, waitingOn, blockedBy } = detail;
+  const more = blockedBy.count - waitingOn.length;
+  const role = item.kind === "Story" ? "Foreman" : "Owner";
+  return (
+    <section
+      aria-labelledby={why.length > 0 ? "why-title" : undefined}
+      aria-label={why.length === 0 ? "On you" : undefined}
+      className="grid gap-4 rounded-pm-sm border border-border bg-card p-4 shadow-soft sm:p-5"
+    >
+      {why.length > 0 && (
+        <div className="grid gap-3">
+          <h2 id="why-title" className="font-pm-heading leading-pm-title tracking-pm-title">
+            Why it's stuck
+          </h2>
+          <ul className="grid gap-3.5">
+            {why.map((reason) => (
+              <li
+                key={reason.kind}
+                className="work-why gap-y-1"
+                style={{ "--work-color": `var(${reason.color})` } as CSSProperties}
+              >
+                <span className="wrap-anywhere font-pm-label">{reason.why}</span>
+                <span className="text-sm text-muted-foreground">{reason.clears}</span>
+                {reason.questionId !== undefined && (
+                  <Link {...questionLink(item.itemId, reason.questionId)} className={cn(linkClass, "w-fit text-sm")}>
+                    Open the question
+                  </Link>
+                )}
+                {reason.kind === "dependency" && (
+                  <ul aria-label="Blocking items" className="mt-1 grid gap-1 text-sm">
+                    {waitingOn.map((blocker) => (
+                      <li key={blocker.itemId} className="flex flex-wrap items-baseline gap-x-2">
+                        <ItemLink id={blocker.itemId}>{blocker.title}</ItemLink>
+                        <span className="text-xs text-muted-foreground">{blocker.kind}</span>
+                      </li>
+                    ))}
+                    {more > 0 && <li className="text-muted-foreground">and {more} more</li>}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {onYou.length > 0 && (
+        <div className={cn("grid gap-2", why.length > 0 && "border-t pt-3")}>
+          <Eyebrow>On you</Eyebrow>
+          <ul className="grid gap-1.5 text-sm">
+            {onYou.map((step) => (
+              <li key={step.kind}>
+                {step.kind === "answer" ? (
+                  <Link {...questionLink(item.itemId, step.question.questionId)} className={linkClass}>
+                    Answer: {step.question.text}
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    className={cn(linkClass, "cursor-pointer text-left")}
+                    onClick={() => {
+                      const button = (step.kind === "assign" ? assign : unblock).current;
+                      button?.scrollIntoView({ block: "center" });
+                      button?.focus({ preventScroll: true });
+                    }}
+                  >
+                    {step.text} {step.kind === "assign" ? `(Assign, in the ${role} row)` : "(Unblock, at the top)"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+};
 
 const SessionLink = ({ id, children }: { id: string; children: ReactNode }) => (
   <Link to="/sessions/$sessionId" params={{ sessionId: id }} className={linkClass}>
@@ -279,6 +367,7 @@ const ItemContent = ({
   titleOf,
   editing,
   editable,
+  unblock,
 }: {
   editing: ItemEditing;
   editable: boolean;
@@ -287,12 +376,14 @@ const ItemContent = ({
   projectId: string;
   projects: ProjectsRead;
   titleOf: (id: string) => string | undefined;
+  unblock: RefObject<HTMLButtonElement | null>;
 }) => {
+  const assign = useRef<HTMLButtonElement>(null);
   const remove = useMutation({
     mutationFn: removeProjectItem,
     onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
   });
-  const { item, sessions, memberships, ancestors, links, waitingOn, openQuestions, questions, rollup, stall } = detail;
+  const { item, sessions, memberships, ancestors, links, waitingOn, openQuestions, questions, rollup } = detail;
   const statement =
     item.kind === "Task" ? item.definitionOfDone : item.kind === "Story" ? item.outcome : item.endCondition;
   const sessionId =
@@ -352,25 +443,10 @@ const ItemContent = ({
             }
           />
         </div>
-        {"reason" in item.state && (
+        {item.state.state === "DoneDropped" && (
           <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">
             {states[item.state.state].label} · {item.state.reason}
           </p>
-        )}
-        {stall.reason !== "None" && (
-          <p className="text-sm text-muted-foreground">
-            {stallReasons[stall.reason]} · {age(Date.parse(stall.since), Date.now())}
-          </p>
-        )}
-        {waitingOn.length > 0 && (
-          <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-            <span className="text-muted-foreground">Waiting on</span>
-            {waitingOn.map((target) => (
-              <ItemLink key={target.itemId} id={target.itemId}>
-                {target.title}
-              </ItemLink>
-            ))}
-          </div>
         )}
         {detail.references.implements && (
           <p className="text-sm text-muted-foreground">
@@ -378,6 +454,7 @@ const ItemContent = ({
           </p>
         )}
       </div>
+      <StuckSection detail={detail} assign={assign} unblock={unblock} />
       <dl className="grid gap-3 border-t pt-4 text-sm">
         {column && (
           <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-2">
@@ -414,7 +491,7 @@ const ItemContent = ({
               "Unassigned"
             )}
             {item.kind === "Story" && item.direction.kind === "Inactive" && " · Inactive"}
-            <AssignItemButton item={item} />
+            <AssignItemButton item={item} buttonRef={assign} />
           </dd>
         </div>
       </dl>
@@ -498,6 +575,7 @@ export const WorkItemPanel = ({
     detail = { ...detail, questions: [...detail.questions, linkedQuestion] };
   }
   const [field, setField] = useState<ItemEditing["field"]>(null);
+  const unblock = useRef<HTMLButtonElement>(null);
   const editing = { field, setField };
   const itemState = detail?.item.state.state;
   const state = itemState && states[itemState];
@@ -519,11 +597,6 @@ export const WorkItemPanel = ({
                 {itemState !== "Blocked" && <WorkTag color={state.color}>{state.label}</WorkTag>}
                 <StuckTags card={detail} />
                 {detail.references.implements?.readyToClose && <WorkTag color="--pm-state-met">Ready to close</WorkTag>}
-                {detail.needsAssignment && (
-                  <WorkTag color="--pm-state-stalled">
-                    {detail.item.kind === "Story" ? "Needs a foreman" : "Needs an owner"}
-                  </WorkTag>
-                )}
               </>
             )}
           </div>
@@ -558,7 +631,7 @@ export const WorkItemPanel = ({
             </div>
             {detail && <AskItemButton item={detail.item} />}
           </div>
-          {detail && <ItemTransitions item={detail.item} editing={editing} />}
+          {detail && <ItemTransitions item={detail.item} editing={editing} unblockRef={unblock} />}
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-7 sm:py-5">
@@ -574,6 +647,7 @@ export const WorkItemPanel = ({
               titleOf={titleOf}
               editing={editing}
               editable={editable}
+              unblock={unblock}
             />
           )}
         </div>
