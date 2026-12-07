@@ -634,6 +634,30 @@ describe("unpublish", () => {
     expect(await keysUnder(owner.userId, name)).toEqual([]);
   });
 
+  it("finishes a partial unpublish before touching a newer artifact republished under the name", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# v1");
+    await publishDoc(owner, name, "# v2");
+    vi.spyOn(env.ARTIFACTS, "list").mockRejectedValueOnce(new Error("R2 answered 503"));
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
+    vi.restoreAllMocks();
+    await publishDoc(owner, name, "# newer");
+    const { artifactVersion } = await viewOf(owner, name);
+
+    const retried = await call(owner, "DELETE", `/v2/artifacts/${name}`);
+    expect(retried.status).toBe(409);
+    expect(retried.body.error).toBe(
+      `recall finished deleting the earlier ${name}; ${name} now holds a newer artifact, which is still published; run unpublish again to remove it`,
+    );
+    expect((await fileText(owner, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# newer");
+    expect(await keysUnder(owner.userId, name)).toEqual([`${owner.userId}/${name}/${artifactVersion}/notes.md`]);
+
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect(await keysUnder(owner.userId, name)).toEqual([]);
+  });
+
   it("journals revision numbers and deletes every revision's prefix", async () => {
     const { account } = await world();
     const owner = await account("owner");
@@ -771,7 +795,7 @@ describe("unpublish", () => {
       await publishDoc(owner, name, "# recreated", { read: "account" });
       await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" });
     });
-    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(409);
     vi.restoreAllMocks();
     expect((await fileText(owner, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# recreated");
     expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# recreated");

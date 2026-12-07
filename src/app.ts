@@ -1846,15 +1846,23 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     name: string,
     ownOnly: boolean,
   ): Promise<Response> => {
-    // A caller with no row of its own finishes its own pending deletion before anything else, so
-    // a retry never reaches another account's writable artifact that took the name since. A caller
-    // with a row unpublishes that row and no other: the compare-and-delete below is conditioned on
-    // it, so a row that vanished in between answers 409 rather than resolving the name again.
-    const own = await store.artifact(caller.userId, name);
-    if (own === null) {
-      const pending = await store.pendingDeletion(caller.userId, name);
-      if (pending !== null) return finishUnpublish(account, store, bucket, caller.userId, name, pending);
+    // A pending deletion of the caller's own goes first, whatever the name holds now, so a retry
+    // finishes the artifact the owner already unpublished and never takes a newer one republished
+    // since, or another account's writable artifact that took the name. A newer row of the caller's
+    // own is left published and named in the answer.
+    const pending = await store.pendingDeletion(caller.userId, name);
+    if (pending !== null) {
+      const finished = await finishUnpublish(account, store, bucket, caller.userId, name, pending);
+      if (finished.status !== 204 || (await store.artifact(caller.userId, name)) === null) return finished;
+      return error(
+        409,
+        `recall finished deleting the earlier ${name}; ${name} now holds a newer artifact, which is still published; run unpublish again to remove it`,
+      );
     }
+    // A caller with a row unpublishes that row and no other: the compare-and-delete below is
+    // conditioned on it, so a row that vanished in between answers 409 rather than resolving the
+    // name again.
+    const own = await store.artifact(caller.userId, name);
     // The connector unpublishes the caller's own row and nothing the name resolves to after it.
     if (own === null && ownOnly && (await resolveArtifact(account, store, caller.userId, name)) !== null) {
       return error(403, `${name} belongs to another account; recall_unpublish removes only your own artifacts`);
