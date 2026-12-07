@@ -496,7 +496,7 @@ describe("an answer.posted delivery", () => {
 });
 
 describe("/openapi.json", () => {
-  it("serves an OpenAPI 3.1 event catalog whose webhooks map and x-cde-webhooks a client follows", async () => {
+  it("serves an OpenAPI 3.1 event catalog whose webhooks map and x-webhook-subscription a client follows", async () => {
     const h = await harness();
     const served = await h.send("/openapi.json");
     expect(served.status).toBe(200);
@@ -504,6 +504,7 @@ describe("/openapi.json", () => {
     const document = (await served.json()) as {
       openapi: string;
       webhooks: Record<string, { post: { requestBody: { content: Record<string, { schema: { $ref: string } }> } } }>;
+      "x-webhook-subscription": { create: string; delete: string };
       "x-cde-webhooks": { register: string; deregister: string };
       paths: Record<string, Record<string, { operationId: string }>>;
       components: {
@@ -536,6 +537,8 @@ describe("/openapi.json", () => {
     const payload = schemaOf(ref);
     expect(payload?.required).toEqual(expect.arrayContaining(["type", "timestamp", "data"]));
     expect(schemaOf(payload?.properties.data?.$ref ?? "")?.required).toContain("sessionId");
+    expect(document.paths["/v2/webhooks"]?.post?.operationId).toBe(document["x-webhook-subscription"].create);
+    expect(document.paths["/v2/webhooks/{id}"]?.delete?.operationId).toBe(document["x-webhook-subscription"].delete);
     expect(document.paths["/v2/webhooks"]?.post?.operationId).toBe(document["x-cde-webhooks"].register);
     expect(document.paths["/v2/webhooks/{id}"]?.delete?.operationId).toBe(document["x-cde-webhooks"].deregister);
   });
