@@ -275,7 +275,15 @@ const ReasonAction = ({
   );
 };
 
-export const ItemTransitions = ({ item, editing }: { item: Schemas["Item"]; editing: ItemEditing }) => {
+export const ItemTransitions = ({
+  item,
+  editing,
+  unblockRef,
+}: {
+  item: Schemas["Item"];
+  editing: ItemEditing;
+  unblockRef: Ref<HTMLButtonElement>;
+}) => {
   const signedOut = useSignedOut();
   const send = (transition: Schemas["ItemTransition"]) =>
     settled(
@@ -297,10 +305,11 @@ export const ItemTransitions = ({ item, editing }: { item: Schemas["Item"]; edit
         <ReasonAction action="Block" to="Blocked" busy={busy} send={send} available={state === "Open"} />
         {(state === "Open" || state === "Blocked") && (
           <Button
+            ref={state === "Blocked" ? unblockRef : undefined}
             type="button"
             size="sm"
             variant="ghost"
-            className="max-sm:h-11"
+            className={cn("max-sm:h-11", state === "Blocked" && "work-control-target")}
             disabled={busy}
             onClick={() => write.mutate({ to: state === "Open" ? "DoneMet" : "Open" })}
           >

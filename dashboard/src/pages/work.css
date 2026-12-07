@@ -47,14 +47,14 @@
   padding: 0.2rem 0.45rem;
 }
 
-.work-card-why {
+.work-why {
   display: grid;
   grid-template-columns: 0.45rem minmax(0, 1fr);
   align-items: baseline;
   column-gap: 0.5rem;
 }
 
-.work-card-why::before {
+.work-why::before {
   content: "";
   width: 0.45rem;
   height: 0.45rem;
@@ -63,8 +63,13 @@
   transform: translateY(-0.05rem);
 }
 
-.work-card-why > * {
+.work-why > * {
   grid-column: 2;
+}
+
+.work-control-target:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 .work-card-detail {
