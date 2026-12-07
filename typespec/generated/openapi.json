@@ -944,19 +944,25 @@
             "name": "host",
             "in": "query",
             "required": false,
+            "description": "Sessions on any of these hosts.",
             "schema": {
-              "type": "string"
-            },
-            "explode": false
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           },
           {
             "name": "repo",
             "in": "query",
             "required": false,
+            "description": "Sessions in any of these repositories.",
             "schema": {
-              "type": "string"
-            },
-            "explode": false
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           },
           {
             "name": "q",
@@ -7365,19 +7371,25 @@
             "name": "host",
             "in": "query",
             "required": false,
+            "description": "Sessions on any of these hosts.",
             "schema": {
-              "type": "string"
-            },
-            "explode": false
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           },
           {
             "name": "repo",
             "in": "query",
             "required": false,
+            "description": "Sessions in any of these repositories.",
             "schema": {
-              "type": "string"
-            },
-            "explode": false
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           },
           {
             "name": "q",

@@ -87,7 +87,7 @@ const HISTORY_RANKING = `SELECT h.session_id FROM session_history h
    WHERE session_history_fts MATCH ?2 AND h.user_id = ?1
    ORDER BY bm25(session_history_fts) LIMIT 10`;
 
-const FILTER: HistoryInput = { host: "", repo: "", cursor: "", limit: 10, sort: "", query: "" };
+const FILTER: HistoryInput = { hosts: [], repos: [], cursor: "", limit: 10, sort: "", query: "" };
 
 const NOW = 1_700_000_120_000;
 

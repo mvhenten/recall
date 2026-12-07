@@ -4981,8 +4981,10 @@ export interface operations {
   dashboardListSessionHistory: {
     parameters: {
       query?: {
-        host?: string;
-        repo?: string;
+        /** @description Sessions on any of these hosts. */
+        host?: string[];
+        /** @description Sessions in any of these repositories. */
+        repo?: string[];
         q?: string;
         sort?: "newest" | "agent";
         cursor?: string;
@@ -9853,8 +9855,10 @@ export interface operations {
   listSessionHistory: {
     parameters: {
       query?: {
-        host?: string;
-        repo?: string;
+        /** @description Sessions on any of these hosts. */
+        host?: string[];
+        /** @description Sessions in any of these repositories. */
+        repo?: string[];
         q?: string;
         sort?: "newest" | "agent";
         cursor?: string;

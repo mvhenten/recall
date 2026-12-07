@@ -2,9 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
 import { HISTORY_SORTS, sortKey } from "../../../src/listing";
 import { api, type Schemas, settled } from "../api";
-import { one, type Search } from "../app";
+import { all, one, type Search } from "../app";
 import { ListEnd, SearchBox, SortPicker } from "../components/listing";
-import { EmptyState, Eyebrow, Loading, PageHeader, Problem, Toggles } from "../components/parts";
+import { EmptyState, Eyebrow, Loading, PageHeader, Problem } from "../components/parts";
+import { PillFilter } from "../components/pill-filter";
 import { Focus } from "../components/session-card";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
@@ -25,18 +26,18 @@ const byDay = (sessions: Schemas["PastSession"][]) => {
   return groups;
 };
 
-// Only the values the account holds get a toggle, plus the one in force, so a filter never offers
+// Only the values the account holds are offered, plus those in force, so a filter never offers
 // a row that cannot exist.
-const offered = (values: string[], active: string): string[] => {
+const offered = (values: string[], active: string[]): string[] => {
   const present = new Set(values.filter((value) => value !== ""));
-  if (active !== "") present.add(active);
+  for (const value of active) present.add(value);
   return [...present].sort();
 };
 
 const emptyOf = (search: Search) => {
   if ((search.q ?? "") !== "")
     return { headline: "No session matches this search.", hint: "Clear the search to read every session." };
-  if ((search.host ?? "") !== "" || (search.repo ?? "") !== "") {
+  if (all(search.host).length > 0 || all(search.repo).length > 0) {
     return { headline: "No session matches this filter.", hint: "Clear the filter to read every host and every repo." };
   }
   return {
@@ -48,22 +49,18 @@ const emptyOf = (search: Search) => {
 // Every session ever synced, by UTC day, narrowed by host and repo or searched by what it was about.
 export const HistoryPage = () => {
   const search: Search = useSearch({ strict: false });
-  const [q, host, repo, sort, cursor] = [
-    one(search.q),
-    one(search.host),
-    one(search.repo),
-    one(search.sort),
-    one(search.cursor),
-  ];
+  const [q, sort, cursor] = [one(search.q), one(search.sort), one(search.cursor)];
+  const [hosts, repos] = [all(search.host), all(search.repo)];
   const page = useQuery({
-    queryKey: ["history", q, host, repo, sort, cursor],
+    queryKey: ["history", q, hosts, repos, sort, cursor],
     queryFn: () =>
       settled(
         api.GET("/api/v2/history/sessions", {
-          params: { query: { q, host, repo, cursor, sort: sortKey(HISTORY_SORTS, sort) } },
+          params: { query: { q, host: hosts, repo: repos, cursor, sort: sortKey(HISTORY_SORTS, sort) } },
         }),
       ),
   });
+  const sessions = page.data?.sessions ?? [];
   const filters = useQuery({
     queryKey: ["history-filters"],
     queryFn: () => settled(api.GET("/api/v2/history/filters")),
@@ -86,38 +83,33 @@ export const HistoryPage = () => {
         </div>
         {filters.data !== undefined && (
           <div className="grid gap-2">
-            <Toggles
-              label="Filter by host"
-              active={host}
-              choices={[
-                { value: "", label: "All hosts" },
-                ...offered(filters.data.hosts, host).map((value) => ({
-                  value,
-                  label: labelled(labels.data?.hosts, value),
-                  tone: "s1" as const,
-                })),
-              ]}
-              to={(value) => ({ ...search, host: value, cursor: "" })}
+            <PillFilter
+              param="host"
+              noun="host"
+              tone="s1"
+              search={search}
+              choices={offered(filters.data.hosts, hosts).map((value) => ({
+                value,
+                label: labelled(labels.data?.hosts, value),
+              }))}
             />
-            <Toggles
-              label="Filter by repo"
-              active={repo}
-              choices={[
-                { value: "", label: "All repos" },
-                ...offered(filters.data.repos, repo).map((value) => ({ value, label: value, tone: "s3" as const })),
-              ]}
-              to={(value) => ({ ...search, repo: value, cursor: "" })}
+            <PillFilter
+              param="repo"
+              noun="repo"
+              tone="s3"
+              search={search}
+              choices={offered(filters.data.repos, repos).map((value) => ({ value, label: value }))}
             />
           </div>
         )}
         {page.data === undefined ? (
           <Loading />
-        ) : page.data.sessions.length === 0 ? (
+        ) : sessions.length === 0 ? (
           <Card>
             <EmptyState {...emptyOf(search)} />
           </Card>
         ) : (
-          byDay(page.data.sessions).map((group) => (
+          byDay(sessions).map((group) => (
             <section key={group.day} className="grid gap-3">
               <Eyebrow>
                 {WEEKDAYS[new Date(`${group.day}T00:00:00Z`).getUTCDay()]} · {group.day} ·{" "}
