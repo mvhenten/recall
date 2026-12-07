@@ -80,7 +80,7 @@ S2: A task and an epic each have at most one owner: you or a session. A story ha
 
 S3: Every item starts Open. Creating an item requires its statement. An item may be created without an owner, and a story without a foreman. D6 decides whether it needs an assignment.
 
-S4: A story whose foreman session has left recall's live sessions (it ended, or saw no activity for 24 hours) keeps naming that foreman, marked inactive. Foreman liveness never puts a story in the decision queue, because an ended foreman is not a decision for you. The NoMovement stall (T1) flags the story after 60 minutes without movement. An item that a session creates with no assignment names that session: the story's foreman, the epic's owner, and the task's owner unless its parent already has a session as foreman or owner.
+S4: Recall keeps the assigned foreman on the story. It marks the foreman inactive if Recall has no live record for the session or the last recorded activity is at least 24 hours old. Foreman liveness never puts a story in the decision queue. When a creation request supplies a session ID and omits an assignment, Recall assigns that session as story foreman or epic owner. For a task, Recall assigns that session as owner only if the parent has no session assignee.
 
 Any caller creates an item of any kind and assigns or transfers its owner or foreman (A2).
 
@@ -183,13 +183,13 @@ D5: You own the portfolio: you assign owners and foremen, may transition and tra
 
 D6: The decision queue holds three kinds of entry:
 
-| Entry            | Enters when                                                                    | Leaves when                                                             | Answered by      |
-| ---------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ---------------- |
-| Question         | A question to you about an item                                                | Its answer and its decision note both exist                             | Decide           |
-| Assign an owner  | A task or epic is Open with no owner, and a task's parent story has no foreman | It has an owner, is Blocked or Done, or its parent story gets a foreman | Assign an owner  |
-| Assign a foreman | A story is Open or Blocked with no foreman                                     | It has a foreman, or is Done                                            | Assign a foreman |
+| Entry            | Enters when                                                                                                     | Leaves when                                                             | Answered by      |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------- |
+| Question         | A question to you about an item                                                                                 | Its answer and its decision note both exist                             | Decide           |
+| Assign an owner  | An Open task or epic has no owner. A task qualifies only if its parent is an epic or a story without a foreman. | It has an owner, is Blocked or Done, or its parent story gets a foreman | Assign an owner  |
+| Assign a foreman | A story is Open or Blocked with no foreman                                                                      | It has a foreman or is Done                                             | Assign a foreman |
 
-An assign entry also leaves while its item belongs to one or more projects, directly or through an ancestor, and none of them is Open. It returns when one of them opens again. A question entry stays. An item shows needs an owner or needs a director exactly while it has an assign entry.
+The queue excludes assignment entries for items that belong to one or more projects, directly or through an ancestor, when all those projects are Inactive or Archived. An item shows needs an owner or needs a director exactly while it has an assign entry.
 
 D7: The queue lists entries oldest first by the time each entered. Entries with the same time keep the order recall received them in. An entry keeps its place until it leaves.
 
@@ -353,7 +353,7 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 1. As you, I create a task with no owner. Accept: it reads Open, shows needs an owner, and an Assign an owner entry joins the decision queue. Assigning an owner removes the badge and the entry.
 2. As a task owner, I mark my task Done, Met. Accept: it succeeds while its story and siblings stay Open, and the story's rollup rises by one.
 3. As a foreman, I close my story with two tasks Open. Accept: the story reads Done, Met. Both tasks stay Open with their owners, on the board and in the story's rollup.
-4. As you, I let a story's foreman session go quiet for a day. Accept: the story shows needs a director and an Assign a foreman entry joins the queue. A prompt in that session removes both.
+4. A story has a foreman whose session has been idle for more than 24 hours. Accept: the card shows the same foreman as inactive. The story has no Assign a foreman entry.
 5. As you, I create an epic. Accept: recall refuses it with no end condition.
 
 ### Binding

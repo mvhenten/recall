@@ -13710,7 +13710,7 @@
           },
           "assignment": {
             "$ref": "#/components/schemas/ItemAssignment",
-            "description": "Who takes the new item. When absent and `sessionId` is set, that session becomes the story's\nforeman or the epic's owner, and the task's owner unless its parent already has a session as\nforeman or owner. When absent without `sessionId`, the item starts unassigned."
+            "description": "When the caller omits `assignment` and supplies `sessionId`, Recall assigns that session as story\nforeman or epic owner. For a task, Recall assigns that session as owner only if the parent has no\nsession assignee. If the caller omits both fields, Recall creates the item without an assignee."
           },
           "sessionId": {
             "type": "string"
