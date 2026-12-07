@@ -67,6 +67,11 @@
   grid-column: 2;
 }
 
+.work-control-target:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .work-card-detail {
   display: none;
   padding: 0 0.75rem 0.75rem;

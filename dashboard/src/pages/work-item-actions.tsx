@@ -77,7 +77,7 @@ export const AssignItemButton = ({ item, buttonRef }: { item: Schemas["Item"]; b
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button ref={buttonRef} size="sm" variant="outline" className="ml-2 h-11 sm:h-8">
+        <Button ref={buttonRef} size="sm" variant="outline" className="work-control-target ml-2 h-11 sm:h-8">
           Assign
         </Button>
       </SheetTrigger>

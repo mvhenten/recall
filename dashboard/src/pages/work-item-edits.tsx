@@ -309,7 +309,7 @@ export const ItemTransitions = ({
             type="button"
             size="sm"
             variant="ghost"
-            className="max-sm:h-11"
+            className={cn("max-sm:h-11", state === "Blocked" && "work-control-target")}
             disabled={busy}
             onClick={() => write.mutate({ to: state === "Open" ? "DoneMet" : "Open" })}
           >
