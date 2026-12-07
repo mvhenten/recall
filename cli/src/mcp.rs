@@ -18,7 +18,7 @@ const ORDER_TOOL: &str = "recall_order";
 const PEEK_TOOL: &str = "recall_peek";
 
 const INSTRUCTIONS: &str = "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. Where the deployment hosts artifacts, recall_publish puts one at a URL the user can open. Publish prose, notes, specs and reports as a document, markdown recall renders and readers comment on. Publish a designed or interactive page as a site, HTML with its stylesheets, scripts, fonts and images as separate files in one directory. Publish recorded tracks as audio. Write the files to disk and pass the file or the directory.
- At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, ask it on the work item it is about with recall_work_ask: the item's id, the question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. If no item fits, create one first. Never ask in your chat or any other channel. Report results and blockers as a note on the item with recall_work_note. When the question is answered, recall records one answer.posted event carrying the asking session's id. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists the event in its webhooks map. A receiver can keep its last event seq and recover missed events of its subscribed types with GET /v2/webhooks/{id}/events?after=<seq>. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before you post the question. Then end your turn and read the answer with recall_work_item, passing the item and the questionId, when the delivery arrives. Otherwise read it there later.";
+ At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, ask it on the work item it is about with recall_work_ask: the item's id, the question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. If no item fits, create one first. Never ask in your chat or any other channel. Report results as a Supervisor note on the item (recall_work_note with kind Supervisor); ask the user about a blocker with recall_work_ask. When the question is answered, recall records one answer.posted event carrying the asking session's id. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists the event in its webhooks map. A receiver can keep its last event seq and recover missed events of its subscribed types with GET /v2/webhooks/{id}/events?after=<seq>. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and before you ask the question. Then end your turn and read the answer with recall_work_item, passing the item and the questionId, when the delivery arrives. Otherwise read it there later.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -775,70 +775,6 @@ impl Recall {
     }
 
     #[tool(
-        name = "recall_inbox_post",
-        description = "Post a retained message to this user's inbox. Sender is a caller-supplied label, never authorization. Messages expire after 30 days. Works with messaging disabled. Every question for the user always goes here, never in chat: post kind question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. To answer a question, post with reply_to set to its id and as answer; recall attempts one answer.posted delivery to each webhook registered at that moment. A client that can subscribe checks GET /v2/webhooks for an existing answer.posted webhook for its receiver and reuses it. It registers one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before it posts the question. It then ends its turn and reads the answer with recall_inbox_thread when notified. A client without a subscription reads the answer later with recall_inbox_thread."
-    )]
-    async fn inbox_post(&self, Parameters(params): Parameters<api::InboxPost>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.inbox_post(&params)?)).await
-    }
-
-    #[tool(
-        name = "recall_inbox_unread",
-        description = "Read this user's unread inbox messages in ascending id order. Returns {messages,nextCursor}, at most 96 KiB. Reading or advancing the cursor never acknowledges or claims messages. Reconnect from after=0 to recover unread backlog."
-    )]
-    async fn inbox_unread(&self, Parameters(params): Parameters<api::InboxQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.inbox_unread(&params)?)).await
-    }
-
-    #[tool(
-        name = "recall_inbox_thread",
-        description = "Read one retained inbox message and its replies, oldest first. Returns {message,replies}; reading acknowledges nothing. An asking agent reads its question's answers here by the question's id. An absent or expired id is an error."
-    )]
-    async fn inbox_thread(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.inbox_thread(&params)?)).await
-    }
-
-    #[tool(
-        name = "recall_inbox_mark_read",
-        description = "Explicitly acknowledge exactly one id or all retained unread ids through up_to. Returns {updated}; repeated acknowledgement updates zero messages. Shared user read state; concurrent higher ids stay unread. An absent or expired id is an error."
-    )]
-    async fn inbox_mark_read(&self, Parameters(params): Parameters<api::InboxRead>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.inbox_mark_read(&params)?)).await
-    }
-
-    #[tool(
-        name = "recall_inbox_archive",
-        description = "Dismiss inbox threads by archiving them for yourself and marking them read. Set archived to false to restore threads to your inbox."
-    )]
-    async fn inbox_archive(&self, Parameters(params): Parameters<api::ThreadArchive>) -> Result<String, String> {
-        blocking(move || {
-            client()?.inbox_archive(&params)?;
-            Ok(r#"{"done":true}"#.to_owned())
-        })
-        .await
-    }
-
-    #[tool(
-        name = "recall_inbox_delete",
-        description = "Delete inbox threads for everyone. Only closed threads can be deleted."
-    )]
-    async fn inbox_delete(&self, Parameters(params): Parameters<api::ThreadDelete>) -> Result<String, String> {
-        blocking(move || {
-            client()?.inbox_delete(&params)?;
-            Ok(r#"{"done":true}"#.to_owned())
-        })
-        .await
-    }
-
-    #[tool(
-        name = "recall_inbox_threads",
-        description = "List inbox threads you take part in. Filter by box, subject item, target, unread status or text in the question, replies and subject item's title."
-    )]
-    async fn inbox_threads(&self, Parameters(params): Parameters<api::ThreadListQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.inbox_threads(&params)?)).await
-    }
-
-    #[tool(
         name = "recall_work_projects",
         description = "List projects with rollups and counters. Every party can read them."
     )]
@@ -1009,23 +945,6 @@ impl Recall {
     #[tool(name = "recall_work_place", description = "Move a card to a column.")]
     async fn work_place(&self, Parameters(params): Parameters<api::ItemPlacement>) -> Result<String, String> {
         blocking(move || to_json(&client()?.place_item(&params)?)).await
-    }
-
-    #[tool(
-        name = "recall_inbox_withdraw",
-        description = "Withdraw an unanswered question. A repeat succeeds."
-    )]
-    async fn inbox_withdraw(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.inbox_withdraw(&params)?)).await
-    }
-
-    #[tool(name = "recall_inbox_thread_read", description = "Mark a thread read for yourself.")]
-    async fn inbox_thread_read(&self, Parameters(params): Parameters<api::InboxThreadQuery>) -> Result<String, String> {
-        blocking(move || {
-            client()?.inbox_thread_read(&params)?;
-            Ok(r#"{"done":true}"#.to_owned())
-        })
-        .await
     }
 
     #[tool(
@@ -1469,74 +1388,9 @@ mod tests {
     fn serves_work_item_question_instructions() {
         let instructions = Recall::new(false).get_info().instructions.unwrap();
         assert!(instructions.contains("ask it on the work item it is about with recall_work_ask"));
-        assert!(instructions.contains("Report results and blockers as a note on the item with recall_work_note."));
+        assert!(instructions.contains("Report results as a Supervisor note on the item (recall_work_note with kind Supervisor); ask the user about a blocker with recall_work_ask."));
         assert!(instructions.contains("read the answer with recall_work_item, passing the item and the questionId"));
         assert!(!instructions.contains("inbox"));
-    }
-
-    #[test]
-    fn inbox_tools_are_registered_independently_of_messaging_and_publish_closed_schemas() {
-        for enabled in [false, true] {
-            let tools = names(enabled);
-            for name in [
-                "recall_inbox_post",
-                "recall_inbox_unread",
-                "recall_inbox_mark_read",
-                "recall_inbox_thread",
-            ] {
-                assert!(tools.contains(&name.to_string()));
-            }
-            assert!(!tools.contains(&"recall_inbox_wait".to_string()));
-        }
-        assert_eq!(required("recall_inbox_post"), ["body", "sender", "subject"]);
-        assert_eq!(schema("recall_inbox_post")["additionalProperties"], false);
-        assert_eq!(schema("recall_inbox_unread")["additionalProperties"], false);
-        assert_eq!(schema("recall_inbox_post")["properties"]["sender"]["maxLength"], 64);
-        assert_eq!(schema("recall_inbox_post")["properties"]["body"]["maxLength"], 4096);
-        assert_eq!(schema("recall_inbox_post")["properties"]["link"]["type"], "string");
-        assert_eq!(schema("recall_inbox_post")["properties"]["session_id"]["maxLength"], 64);
-        assert_eq!(required("recall_inbox_thread"), ["id"]);
-        assert_eq!(
-            schema("recall_inbox_unread")["properties"]["after"]["maximum"],
-            9_007_199_254_740_991_u64
-        );
-        let read = schema("recall_inbox_mark_read");
-        assert_eq!(read["type"], "object");
-        for branch in read["anyOf"].as_array().unwrap() {
-            assert_eq!(branch["additionalProperties"], false);
-        }
-    }
-
-    #[test]
-    fn inbox_parameters_and_results_preserve_exact_acknowledgements_and_nullable_fields() {
-        let query: api::InboxQuery = serde_json::from_value(json!({})).unwrap();
-        assert_eq!((query.after, query.limit), (0, 10));
-        for value in [
-            json!({}),
-            json!({ "id": 1, "up_to": 2 }),
-            json!({ "id": 1, "extra": true }),
-            json!({ "id": null }),
-        ] {
-            assert!(serde_json::from_value::<api::InboxRead>(value).is_err());
-        }
-        let read: api::InboxRead = serde_json::from_value(json!({ "id": 1 })).unwrap();
-        assert_eq!(serde_json::to_value(read).unwrap(), json!({ "id": 1 }));
-        assert!(
-            serde_json::from_value::<api::InboxPost>(
-                json!({ "sender": "agent", "subject": "Ready", "body": "done", "link": null })
-            )
-            .is_err()
-        );
-        let posted: api::InboxPosted = serde_json::from_value(json!({ "message": {
-            "id": 9007199254740991_u64, "sender": "agent", "subject": "Ready", "body": "done",
-            "link": null, "createdAt": 1700000000000_i64, "expiresAt": 1702592000000_i64, "readAt": null
-        }}))
-        .unwrap();
-        let result: Value = serde_json::from_str(&to_json(&posted).unwrap()).unwrap();
-        assert_eq!(result["message"]["id"], 9007199254740991_u64);
-        assert_eq!(result["message"]["createdAt"], 1700000000000_i64);
-        assert_eq!(result["message"]["readAt"], Value::Null);
-        assert_eq!(result["message"]["link"], Value::Null);
     }
 
     #[test]
@@ -1553,15 +1407,6 @@ mod tests {
                 "recall_delete",
                 "recall_edit",
                 "recall_get",
-                "recall_inbox_archive",
-                "recall_inbox_delete",
-                "recall_inbox_mark_read",
-                "recall_inbox_post",
-                "recall_inbox_thread",
-                "recall_inbox_thread_read",
-                "recall_inbox_threads",
-                "recall_inbox_unread",
-                "recall_inbox_withdraw",
                 "recall_list",
                 "recall_publish",
                 "recall_read",
