@@ -1474,7 +1474,7 @@ mod tests {
             if let Some(id) = properties.get("questionId") {
                 assert_eq!(id["type"], "integer");
                 assert_eq!(id["minimum"], 1);
-                assert_eq!(id["maximum"], api::MAX_INBOX_ID);
+                assert_eq!(id["maximum"], 9_007_199_254_740_991_u64);
             }
         }
         let ask = schema("recall_work_ask");
