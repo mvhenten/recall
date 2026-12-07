@@ -5,7 +5,7 @@ import { DAY_MS } from "./model";
 import { partiesOf } from "./oauth";
 import { workDecisions } from "./schema/work";
 import { openInboxQuestion } from "./store";
-import { needsAssignment, resolveTargets } from "./work";
+import { needsAssignment, resolveTargets, workAncestry } from "./work";
 
 type Decision = components["schemas"]["Decision"];
 type DecisionRow = typeof workDecisions.$inferSelect;
@@ -33,6 +33,7 @@ export const readDecisionQueue = async (
 ): Promise<components["schemas"]["DecisionQueue"]> => {
   // Both assignment kinds share the item sequence. Inbox ids have their own sequence.
   const rows = db.all<QueueRow>(sql`
+    WITH RECURSIVE ${workAncestry(userId, sql`(SELECT item_id FROM work_items WHERE user_id = ${userId} AND state IN ('Open', 'Blocked'))`)}
     SELECT q.id AS questionId, q.created_at AS enteredAt, q.party_kind AS partyKind, q.party_id AS partyId,
       i.item_id AS itemId, i.kind, i.title, 0 AS source, q.id AS seq
     FROM (
@@ -55,13 +56,7 @@ export const readDecisionQueue = async (
 
     UNION ALL
 
-    SELECT NULL, COALESCE((
-        SELECT t.at FROM work_timeline t
-        WHERE t.user_id = i.user_id AND t.item_id = i.item_id
-          AND (t.entry = 'Assignment' OR (t.entry = 'Bind' AND json_extract(t.detail, '$.became') = 'Foreman'))
-        ORDER BY t.seq DESC LIMIT 1
-      ), i.created_at),
-      NULL, NULL, i.item_id, i.kind, i.title, 1, i.item_seq
+    SELECT NULL, i.created_at, NULL, NULL, i.item_id, i.kind, i.title, 1, i.item_seq
     FROM work_items i
     WHERE i.user_id = ${userId} AND i.kind = 'Story' AND ${needsAssignment(userId, sql`i.item_id`)}
     ORDER BY enteredAt, source, seq

@@ -221,11 +221,9 @@ export const workContent = (userId: string, roots: SQL) => sql`
   )
 `;
 
-// Under S1 an item has at most two ancestors, so the project test lists them without recursion.
+// Reads the `ancestors` CTE of workAncestry, which must cover itemId.
 export const needsAssignment = (userId: string, itemId: SQL) => sql`EXISTS (
   SELECT 1 FROM ${workItems} AS pending
-  LEFT JOIN ${workTaskParents} AS task_parent
-    ON task_parent.user_id = pending.user_id AND task_parent.item_id = pending.item_id
   WHERE pending.user_id = ${userId} AND pending.item_id = ${itemId}
     AND CASE pending.kind
       WHEN 'Story' THEN pending.state IN ('Open', 'Blocked') AND NOT EXISTS (
@@ -236,21 +234,17 @@ export const needsAssignment = (userId: string, itemId: SQL) => sql`EXISTS (
         SELECT 1 FROM ${workOwners} AS owner
         WHERE owner.user_id = pending.user_id AND owner.item_id = pending.item_id
       ) AND NOT EXISTS (
-        SELECT 1 FROM ${workForemen} AS foreman
-        WHERE foreman.user_id = pending.user_id AND foreman.item_id = task_parent.parent_item_id
+        SELECT 1 FROM ancestors JOIN ${workForemen} AS foreman
+          ON foreman.user_id = pending.user_id AND foreman.item_id = ancestors.ancestor_id
+        WHERE ancestors.item_id = pending.item_id AND ancestors.depth = 1
       )
     END
     AND NOT EXISTS (
-      SELECT 1 FROM ${workProjectItems} AS member
+      SELECT 1 FROM ancestors
+      JOIN ${workProjectItems} AS member ON member.user_id = pending.user_id AND member.item_id = ancestors.ancestor_id
       JOIN ${workProjects} AS project USING (user_id, project_id)
-      WHERE member.user_id = pending.user_id AND member.item_id IN (
-          pending.item_id,
-          task_parent.parent_item_id,
-          (SELECT epic.epic_item_id FROM ${workStoryEpics} AS epic
-           WHERE epic.user_id = pending.user_id
-             AND epic.item_id = COALESCE(task_parent.parent_item_id, pending.item_id))
-        )
-      GROUP BY member.user_id
+      WHERE ancestors.item_id = pending.item_id
+      GROUP BY ancestors.item_id
       HAVING COUNT(*) FILTER (WHERE project.state = 'Open') = 0
     )
 )`;

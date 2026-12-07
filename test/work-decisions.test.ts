@@ -5,10 +5,8 @@ import { harness } from "./harness";
 type Item = components["schemas"]["Item"];
 type CreateItemRequest = components["schemas"]["CreateItemRequest"];
 
-const signedIn = async (userId: string) => {
-  const h = await harness();
-  const email = await h.invite(`${userId}@example.com`, userId);
-  const client = h.clientWithToken(await h.login(email), userId);
+const signedIn = async (label: string) => {
+  const client = await (await harness()).user(label);
   const create = async (input: CreateItemRequest): Promise<Item> => {
     const response = await client.request("POST", "/v2/work/items", input);
     expect(response.status).toBe(201);

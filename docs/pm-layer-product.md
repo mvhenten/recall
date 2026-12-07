@@ -78,7 +78,7 @@ S1: A task's parent is a story or an epic. A story's parent is an epic or nothin
 
 S2: A task and an epic each have at most one owner: you or a session. A story has at most one foreman, a session. Foremen direct stories, and nobody else directs one.
 
-S3: Every item starts Open. Creating an item requires its statement. An item created without an owner, or a story created without a foreman, is Open and shows needs an owner or needs a director. It enters the decision queue (D6).
+S3: Every item starts Open. Creating an item requires its statement. An item may be created without an owner, and a story without a foreman. D6 decides whether it needs an assignment.
 
 S4: A story whose foreman session has left recall's live sessions (it ended, or saw no activity for 24 hours) keeps naming that foreman, marked inactive. Foreman liveness never puts a story in the decision queue, because an ended foreman is not a decision for you. The NoMovement stall (T1) flags the story after 60 minutes without movement. An item that a session creates with no assignment names that session: the story's foreman, the epic's owner, and the task's owner unless its parent already has a session as foreman or owner.
 
@@ -183,11 +183,11 @@ D5: You own the portfolio: you assign owners and foremen, may transition and tra
 
 D6: The decision queue holds three kinds of entry:
 
-| Entry            | Enters when                                                                    | Leaves when                                 | Answered by      |
-| ---------------- | ------------------------------------------------------------------------------ | ------------------------------------------- | ---------------- |
-| Question         | A question to you about an item                                                | Its answer and its decision note both exist | Decide           |
-| Assign an owner  | A task or epic is Open with no owner, and a task's parent story has no foreman | It has an owner, or is Done                 | Assign an owner  |
-| Assign a foreman | A story is Open or Blocked with no foreman                                     | It has a foreman, or is Done                | Assign a foreman |
+| Entry            | Enters when                                                                    | Leaves when                                                             | Answered by      |
+| ---------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ---------------- |
+| Question         | A question to you about an item                                                | Its answer and its decision note both exist                             | Decide           |
+| Assign an owner  | A task or epic is Open with no owner, and a task's parent story has no foreman | It has an owner, is Blocked or Done, or its parent story gets a foreman | Assign an owner  |
+| Assign a foreman | A story is Open or Blocked with no foreman                                     | It has a foreman, or is Done                                            | Assign a foreman |
 
 An assign entry also leaves while its item belongs to one or more projects, directly or through an ancestor, and none of them is Open. It returns when one of them opens again. A question entry stays. An item shows needs an owner or needs a director exactly while it has an assign entry.
 
