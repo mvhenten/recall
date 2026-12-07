@@ -242,7 +242,7 @@ export const WorkCard = ({
             </time>
           </span>
           <span className="line-clamp-2 wrap-anywhere text-foreground">{question.text}</span>
-          {openQuestions > 1 && <span className="opacity-80">{openQuestions - 1} more open on this item</span>}
+          {openQuestions > 1 && <span className="opacity-80">{openQuestions - 1} more open</span>}
         </Link>
       )}
       <DropdownMenu>

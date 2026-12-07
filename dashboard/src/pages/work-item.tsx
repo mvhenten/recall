@@ -8,6 +8,7 @@ import { Eyebrow, Loading, Note, Problem } from "../components/parts";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { age, moment } from "../format";
+import { itemQuery } from "../work-queries";
 import { cardsQuery } from "./work";
 import {
   canMoveTo,
@@ -483,10 +484,7 @@ export const WorkItemPanel = ({
   headingRef: Ref<HTMLHeadingElement>;
   close: () => void;
 }) => {
-  const item = useQuery({
-    queryKey: ["pm", "item", itemId],
-    queryFn: ({ signal }) => settled(api.GET("/api/v2/work/items/{itemId}", { params: { path: { itemId } }, signal })),
-  });
+  const item = useQuery(itemQuery(itemId));
   const detail = item.data;
   const [field, setField] = useState<ItemEditing["field"]>(null);
   const editing = { field, setField };

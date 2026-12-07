@@ -11,6 +11,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
 type Question = Schemas["ItemQuestion"];
+type Answered = Question & { answer: Schemas["ItemAnswer"] };
 type NameOf = (party: Schemas["Party"]) => string;
 
 const QuestionAge = ({ at }: { at: number }) => (
@@ -152,22 +153,46 @@ const WaitingCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
   );
 };
 
+const AnsweredQuestion = ({ question, nameOf }: { question: Answered; nameOf: NameOf }) => {
+  const { asker, target, text, askedAt, answer } = question;
+  return (
+    <li className="grid gap-1.5 py-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+        <span className="wrap-anywhere">{nameOf(asker)} asked</span>
+        <QuestionAge at={askedAt} />
+      </div>
+      <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">{text}</p>
+      <div className="tint grid gap-1 rounded-md px-3.5 py-2.5 [--c:var(--good)]">
+        <span className="text-xs wrap-anywhere">
+          {nameOf(answer.by)} answered {age(answer.at, Date.now())} ago
+          {target.kind === "You" && " · recorded as a decision"}
+        </span>
+        <p className="whitespace-pre-wrap wrap-anywhere text-foreground">{answer.text}</p>
+      </div>
+    </li>
+  );
+};
+
 export const ItemQuestions = ({
   itemId,
   questions,
   openCount,
   sessionName,
+  preview,
 }: {
   itemId: string;
   questions: Question[];
   openCount: number;
   sessionName: (id: string) => string;
+  preview?: { waiting: boolean };
 }) => {
   const focus = useLocation({ select: ({ hash }) => hash === "questions" });
   const open = questions.filter(({ answer }) => answer === null);
   const addressedToYou = open.filter(({ target }) => target.kind === "You");
   const waiting = open.filter(({ target }) => target.kind !== "You");
-  const answered = questions.flatMap((question) => (question.answer ? [{ ...question, answer: question.answer }] : []));
+  const answered: Answered[] = questions.flatMap((question) =>
+    question.answer ? [{ ...question, answer: question.answer }] : [],
+  );
   const history = useRef<HTMLDetailsElement>(null);
   const previous = useRef(answered.length);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -186,6 +211,17 @@ export const ItemQuestions = ({
     heading.current?.scrollIntoView({ block: "start" });
   }, [focus]);
 
+  if (preview) {
+    const [closed] = answered;
+    if (closed)
+      return (
+        <ul>
+          <AnsweredQuestion question={closed} nameOf={nameOf} />
+        </ul>
+      );
+    const [question] = addressedToYou;
+    return preview.waiting && question ? <AnswerCard itemId={itemId} question={question} nameOf={nameOf} /> : null;
+  }
   if (!visible) return null;
   return (
     <section id="questions" aria-labelledby="questions-title" className="grid min-w-0 gap-3 border-t pt-4">
@@ -219,21 +255,8 @@ export const ItemQuestions = ({
             Answered <span className="text-muted-foreground">· {answered.length}</span>
           </summary>
           <ul className="divide-y divide-border border-t border-border px-4">
-            {answered.map(({ questionId, asker, target, text, askedAt, answer }) => (
-              <li key={questionId} className="grid gap-1.5 py-3">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                  <span className="wrap-anywhere">{nameOf(asker)} asked</span>
-                  <QuestionAge at={askedAt} />
-                </div>
-                <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">{text}</p>
-                <div className="tint grid gap-1 rounded-md px-3.5 py-2.5 [--c:var(--good)]">
-                  <span className="text-xs wrap-anywhere">
-                    {nameOf(answer.by)} answered {age(answer.at, Date.now())} ago
-                    {target.kind === "You" && " · recorded as a decision"}
-                  </span>
-                  <p className="whitespace-pre-wrap wrap-anywhere text-foreground">{answer.text}</p>
-                </div>
-              </li>
+            {answered.map((question) => (
+              <AnsweredQuestion key={question.questionId} question={question} nameOf={nameOf} />
             ))}
           </ul>
         </details>
