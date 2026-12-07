@@ -189,7 +189,7 @@ D6: The decision queue holds three kinds of entry:
 | Assign an owner  | An Open task or epic has no owner. A task qualifies only if its parent is an epic or a story without a foreman. | It has an owner, is Blocked or Done, or its parent story gets a foreman | Assign an owner  |
 | Assign a foreman | A story is Open or Blocked with no foreman                                                                      | It has a foreman or is Done                                             | Assign a foreman |
 
-The queue excludes assignment entries for items that belong to one or more projects, directly or through an ancestor, when all those projects are Inactive or Archived. An item shows needs an owner or needs a director exactly while it has an assign entry.
+The queue excludes assignment entries for items that belong to one or more projects, directly or through an ancestor, when all those projects are Inactive or Archived. An item shows needs an owner or needs a director exactly while it is eligible for an assign entry.
 
 D7: The queue lists entries oldest first by the time each entered. Entries with the same time keep the order recall received them in. An entry keeps its place until it leaves.
 
