@@ -440,8 +440,8 @@ const REVIEW_TOOLS: ToolDefinition[] = [
 ];
 
 const workSession = text("Your session ID.");
-const itemId = text("The item's ID.");
 const itemIdSchema = z.string().describe("The item's ID.");
+const itemId = z.toJSONSchema(itemIdSchema);
 const questionIdSchema = ItemQuestionSchema.shape.questionId.describe("The question's ID.");
 const questionId = z.toJSONSchema(questionIdSchema);
 const projectId = text("The project's ID.");
