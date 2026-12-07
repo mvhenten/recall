@@ -1,10 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { age, partyName } from "../format";
-import { cn } from "../lib";
-import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
+import { MAX_QUESTION_TEXT_BYTES } from "../limits";
 import { AnswerOptions } from "./answer-options";
 import { Composer } from "./composer";
 import { Note } from "./parts";
@@ -20,21 +19,44 @@ const QuestionAge = ({ at }: { at: number }) => (
   </time>
 );
 
-const OpenQuestion = ({ itemId, question, nameOf }: { itemId: string; question: Question; nameOf: NameOf }) => {
-  const { questionId, asker, target, text, options, askedAt } = question;
-  const canAnswer = target.kind === "You";
+type QuestionCardProps = { itemId: string; question: Question; nameOf: NameOf };
+
+const QuestionHeader = ({
+  question: { asker, target, askedAt },
+  nameOf,
+}: Pick<QuestionCardProps, "question" | "nameOf">) => (
+  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+    {asker.kind === "Session" ? (
+      <Link
+        to="/sessions/$sessionId"
+        params={{ sessionId: asker.sessionId }}
+        className="font-pm-label text-link wrap-anywhere hover:underline"
+      >
+        {nameOf(asker)}
+      </Link>
+    ) : (
+      <span className="font-pm-label wrap-anywhere">{nameOf(asker)}</span>
+    )}
+    <span className="text-muted-foreground wrap-anywhere">to {nameOf(target)}</span>
+    <QuestionAge at={askedAt} />
+  </div>
+);
+
+const AnswerCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
+  const { questionId, asker, text, options } = question;
   const [writing, setWriting] = useState(false);
   const field = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   const signedOut = useSignedOut();
-  const write = useMutation({
-    mutationFn: async (text?: string) => {
-      const params = { path: { itemId, questionId } };
-      return text === undefined
-        ? settled(api.POST("/api/v2/work/items/{itemId}/questions/{questionId}/withdraw", { params, body: {} }))
-        : settled(api.PUT("/api/v2/work/items/{itemId}/questions/{questionId}/answer", { params, body: { text } }));
-    },
+  const answer = useMutation({
+    mutationFn: (text: string) =>
+      settled(
+        api.PUT("/api/v2/work/items/{itemId}/questions/{questionId}/answer", {
+          params: { path: { itemId, questionId } },
+          body: { text },
+        }),
+      ),
   });
-  const disabled = signedOut || write.isPending || write.isSuccess;
+  const disabled = signedOut || answer.isPending || answer.isSuccess;
   useEffect(() => {
     if (writing) field.current?.focus();
   }, [writing]);
@@ -43,81 +65,89 @@ const OpenQuestion = ({ itemId, question, nameOf }: { itemId: string; question: 
     <article
       id={`question-${questionId}`}
       aria-label={`Question from ${nameOf(asker)}`}
-      className={cn(
-        "grid min-w-0 rounded-pm-sm border border-border px-4 py-3 sm:px-5",
-        canAnswer ? "gap-3 bg-card shadow-soft sm:py-5" : "gap-2 border-dashed",
-      )}
+      className="grid min-w-0 gap-3 rounded-pm-sm border border-border bg-card px-4 py-3 shadow-soft sm:px-5 sm:py-5"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        {asker.kind === "Session" ? (
-          <Link
-            to="/sessions/$sessionId"
-            params={{ sessionId: asker.sessionId }}
-            className="font-pm-label text-link wrap-anywhere hover:underline"
-          >
-            {nameOf(asker)}
-          </Link>
-        ) : (
-          <span className="font-pm-label wrap-anywhere">{nameOf(asker)}</span>
-        )}
-        <span className="text-muted-foreground wrap-anywhere">to {nameOf(target)}</span>
-        <QuestionAge at={askedAt} />
-      </div>
-      <p className={cn("whitespace-pre-wrap wrap-anywhere", !canAnswer && "text-muted-foreground")}>{text}</p>
-      {write.error && (
+      <QuestionHeader question={question} nameOf={nameOf} />
+      <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+      {answer.error && (
         <div role="alert" className="wrap-anywhere">
-          <Note tone="bad">{write.error.message}</Note>
+          <Note tone="bad">{answer.error.message}</Note>
         </div>
       )}
-      {canAnswer ? (
-        <>
-          {options.length > 0 && (
-            <fieldset className="grid min-w-0 gap-1.5" aria-label="Options">
-              <AnswerOptions options={options} numbered disabled={disabled} send={(choice) => write.mutate(choice)} />
-            </fieldset>
-          )}
-          {writing || options.length === 0 ? (
-            <Composer
-              label={`Answer ${nameOf(asker)}`}
-              placeholder={options.length ? "Answer in your own words…" : "Write your answer…"}
-              limit={MAX_INBOX_MESSAGE_BYTES}
-              memory={`answer:${questionId}`}
-              busy={write.isPending}
-              disabled={write.isSuccess}
-              fieldRef={field}
-              send={write.mutateAsync}
-              submitLabel="Answer"
-            />
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="w-fit max-sm:h-11"
-              disabled={disabled}
-              onClick={() => setWriting(true)}
-            >
-              Answer in your own words
-            </Button>
-          )}
-        </>
+      {options.length > 0 && (
+        <fieldset className="grid min-w-0 gap-1.5" aria-label="Options">
+          <AnswerOptions options={options} numbered disabled={disabled} send={(choice) => answer.mutate(choice)} />
+        </fieldset>
+      )}
+      {writing || options.length === 0 ? (
+        <Composer
+          label={`Answer ${nameOf(asker)}`}
+          placeholder={options.length ? "Answer in your own words…" : "Write your answer…"}
+          limit={MAX_QUESTION_TEXT_BYTES}
+          memory={`answer:${questionId}`}
+          busy={answer.isPending}
+          disabled={answer.isSuccess}
+          fieldRef={field}
+          send={answer.mutateAsync}
+          submitLabel="Answer"
+        />
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge className="whitespace-normal wrap-anywhere">Waiting for {nameOf(target)}</Badge>
-          {asker.kind === "You" && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="ml-auto max-sm:h-11"
-              disabled={disabled}
-              onClick={() => write.mutate(undefined)}
-            >
-              Withdraw
-            </Button>
-          )}
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="w-fit max-sm:h-11"
+          disabled={disabled}
+          onClick={() => setWriting(true)}
+        >
+          Answer in your own words
+        </Button>
+      )}
+    </article>
+  );
+};
+
+const WaitingCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
+  const { asker, target, text, questionId } = question;
+  const signedOut = useSignedOut();
+  const withdraw = useMutation({
+    mutationFn: () =>
+      settled(
+        api.POST("/api/v2/work/items/{itemId}/questions/{questionId}/withdraw", {
+          params: { path: { itemId, questionId } },
+          body: {},
+        }),
+      ),
+  });
+
+  return (
+    <article
+      id={`question-${questionId}`}
+      aria-label={`Question from ${nameOf(asker)}`}
+      className="grid min-w-0 gap-2 rounded-pm-sm border border-dashed border-border px-4 py-3 sm:px-5"
+    >
+      <QuestionHeader question={question} nameOf={nameOf} />
+      <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">{text}</p>
+      {withdraw.error && (
+        <div role="alert" className="wrap-anywhere">
+          <Note tone="bad">{withdraw.error.message}</Note>
         </div>
       )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge className="whitespace-normal wrap-anywhere">Waiting for {nameOf(target)}</Badge>
+        {asker.kind === "You" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="ml-auto max-sm:h-11"
+            disabled={signedOut || withdraw.isPending || withdraw.isSuccess}
+            onClick={() => withdraw.mutate()}
+          >
+            Withdraw
+          </Button>
+        )}
+      </div>
     </article>
   );
 };
@@ -127,14 +157,13 @@ export const ItemQuestions = ({
   questions,
   openCount,
   sessionName,
-  focus,
 }: {
   itemId: string;
   questions: Question[];
   openCount: number;
   sessionName: (id: string) => string;
-  focus: boolean;
 }) => {
+  const focus = useLocation({ select: ({ hash }) => hash === "questions" });
   const open = questions.filter(({ answer }) => answer === null);
   const addressedToYou = open.filter(({ target }) => target.kind === "You");
   const waiting = open.filter(({ target }) => target.kind !== "You");
@@ -150,11 +179,12 @@ export const ItemQuestions = ({
     previous.current = answered.length;
   }, [answered.length]);
 
-  useLayoutEffect(() => {
-    if (!focus || !visible) return;
+  useEffect(() => {
+    if (!focus) return;
+    // Opening the panel takes focus once. A later work event may show Questions without moving focus.
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView({ block: "start" });
-  }, [focus, visible]);
+  }, [focus]);
 
   if (!visible) return null;
   return (
@@ -177,8 +207,11 @@ export const ItemQuestions = ({
             : "Nothing is waiting on an answer."}
         </p>
       )}
-      {[...addressedToYou, ...waiting].map((question) => (
-        <OpenQuestion key={question.questionId} itemId={itemId} question={question} nameOf={nameOf} />
+      {addressedToYou.map((question) => (
+        <AnswerCard key={question.questionId} itemId={itemId} question={question} nameOf={nameOf} />
+      ))}
+      {waiting.map((question) => (
+        <WaitingCard key={question.questionId} itemId={itemId} question={question} nameOf={nameOf} />
       ))}
       {answered.length > 0 && (
         <details ref={history} className="rounded-pm-sm border border-border">

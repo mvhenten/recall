@@ -3353,6 +3353,8 @@ export interface components {
     };
     ItemQuestionPreview: {
       questionId: components["schemas"]["InboxId"];
+      /** Format: int64 */
+      askedAt: number;
       text: string;
     };
     ItemReason: string;

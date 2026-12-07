@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { moment } from "../format";
-import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
+import { MAX_QUESTION_TEXT_BYTES } from "../limits";
 import { AnswerOptions } from "./answer-options";
 import { Composer } from "./composer";
 import { Note } from "./parts";
@@ -225,7 +225,7 @@ export const ThreadActions = ({ message, active }: { message: Message; active: b
           label={actionLabel[mode]}
           placeholder={mode === "decide" ? "Write a decision" : "Write a message"}
           memory={`recall-thread-${message.id}`}
-          limit={MAX_INBOX_MESSAGE_BYTES}
+          limit={MAX_QUESTION_TEXT_BYTES}
           busy={write.isPending}
           disabled={!canPost}
           send={(body) => write.mutateAsync({ action: mode, body })}

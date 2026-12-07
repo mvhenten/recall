@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueries, useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { type CSSProperties, type DragEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type Schemas, settled } from "../api";
@@ -109,7 +109,6 @@ const FilterLink = ({ filter, search, children }: { filter: Filter; search: Sear
 export const WorkPage = () => {
   const search = useSearch({ from: "/_work" });
   const itemId = useMatch({ from: "/_work/items/$id", shouldThrow: false, select: (match) => match.params.id });
-  const focusQuestions = useLocation({ select: ({ hash }) => hash === "questions" });
   const navigate = useNavigate();
   const boardHeading = useRef<HTMLHeadingElement>(null);
   const boardScroll = useRef<HTMLDivElement>(null);
@@ -198,14 +197,13 @@ export const WorkPage = () => {
     (opener.current?.isConnected ? opener.current : boardHeading.current)?.focus();
   }, []);
   useLayoutEffect(() => {
-    if (itemId) {
-      if (!focusQuestions) panelHeading.current?.focus({ preventScroll: true });
-    } else if (panelWasOpen.current) {
+    if (itemId) panelHeading.current?.focus({ preventScroll: true });
+    else if (panelWasOpen.current) {
       focusBoard();
       opener.current = null;
     }
     panelWasOpen.current = Boolean(itemId);
-  }, [focusBoard, focusQuestions, itemId]);
+  }, [focusBoard, itemId]);
 
   useEffect(() => {
     if (!itemId || sheet) return;
@@ -538,7 +536,6 @@ export const WorkPage = () => {
           projects={projects}
           titleOf={titleOf}
           headingRef={panelHeading}
-          focusQuestions={focusQuestions}
           close={closeItem}
         />
       )}

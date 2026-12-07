@@ -1543,6 +1543,7 @@ export const BoundSessionSchema = z.strictObject({
 
 export const ItemQuestionPreviewSchema = z.strictObject({
   questionId: z.int().min(1).max(9007199254740991),
+  askedAt: z.int(),
   text: z.string().max(200),
 });
 

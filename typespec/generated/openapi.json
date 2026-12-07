@@ -17095,10 +17095,14 @@
       },
       "ItemQuestionPreview": {
         "type": "object",
-        "required": ["questionId", "text"],
+        "required": ["questionId", "askedAt", "text"],
         "properties": {
           "questionId": {
             "$ref": "#/components/schemas/InboxId"
+          },
+          "askedAt": {
+            "type": "integer",
+            "format": "int64"
           },
           "text": {
             "type": "string",

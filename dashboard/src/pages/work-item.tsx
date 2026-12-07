@@ -275,11 +275,9 @@ const ItemContent = ({
   titleOf,
   editing,
   editable,
-  focusQuestions,
 }: {
   editing: ItemEditing;
   editable: boolean;
-  focusQuestions: boolean;
   detail: Schemas["ItemDetail"];
   columns: WorkColumn[] | undefined;
   projectId: string;
@@ -416,13 +414,7 @@ const ItemContent = ({
           </dd>
         </div>
       </dl>
-      <ItemQuestions
-        itemId={itemId}
-        questions={questions}
-        openCount={openQuestions}
-        sessionName={sessionName}
-        focus={focusQuestions}
-      />
+      <ItemQuestions itemId={itemId} questions={questions} openCount={openQuestions} sessionName={sessionName} />
       {sessions.length > 0 && (
         <Section title="Bound sessions">
           <ul className="grid gap-2">
@@ -481,7 +473,6 @@ export const WorkItemPanel = ({
   columns,
   titleOf,
   headingRef,
-  focusQuestions,
   close,
 }: {
   itemId: string;
@@ -490,7 +481,6 @@ export const WorkItemPanel = ({
   columns: WorkColumn[] | undefined;
   titleOf: (id: string) => string | undefined;
   headingRef: Ref<HTMLHeadingElement>;
-  focusQuestions: boolean;
   close: () => void;
 }) => {
   const item = useQuery({
@@ -575,7 +565,6 @@ export const WorkItemPanel = ({
               titleOf={titleOf}
               editing={editing}
               editable={editable}
-              focusQuestions={focusQuestions}
             />
           )}
         </div>

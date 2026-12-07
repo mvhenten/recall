@@ -237,9 +237,12 @@ export const WorkCard = ({
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-pm-label">
             <MessageCircleQuestionMarkIcon className="size-3.5 shrink-0" aria-hidden="true" />
             Question for you
-            <span className="ml-auto font-pm-body">{questionCount}</span>
+            <time className="ml-auto font-pm-body opacity-80" dateTime={new Date(question.askedAt).toISOString()}>
+              {age(question.askedAt, Date.now())}
+            </time>
           </span>
           <span className="line-clamp-2 wrap-anywhere text-foreground">{question.text}</span>
+          {openQuestions > 1 && <span className="opacity-80">{openQuestions - 1} more open on this item</span>}
         </Link>
       )}
       <DropdownMenu>

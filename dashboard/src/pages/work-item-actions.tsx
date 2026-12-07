@@ -6,7 +6,7 @@ import { Composer } from "../components/composer";
 import { Button } from "../components/ui/button";
 import { NativeSelect } from "../components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
-import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
+import { MAX_QUESTION_TEXT_BYTES } from "../limits";
 
 const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) => {
   const signedOut = useSignedOut();
@@ -57,7 +57,7 @@ const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) 
             <Composer
               label="Question"
               placeholder="Write your question…"
-              limit={MAX_INBOX_MESSAGE_BYTES}
+              limit={MAX_QUESTION_TEXT_BYTES}
               busy={write.isPending}
               disabled={!target}
               memory={`ask:${itemId}`}
