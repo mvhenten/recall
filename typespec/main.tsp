@@ -2698,6 +2698,7 @@ scalar ColumnId extends string;
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ItemQuestionPreview {
   questionId: InboxId;
+  askedAt: safeint;
   @maxLength(200)
   text: string;
 }

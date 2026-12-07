@@ -5671,12 +5671,15 @@
         "questionId": {
           "$ref": "InboxId.json"
         },
+        "askedAt": {
+          "type": "integer"
+        },
         "text": {
           "type": "string",
           "maxLength": 200
         }
       },
-      "required": ["questionId", "text"],
+      "required": ["questionId", "askedAt", "text"],
       "additionalProperties": false
     },
     "BlockedBy": {

@@ -6,41 +6,30 @@ import { Composer } from "../components/composer";
 import { Button } from "../components/ui/button";
 import { NativeSelect } from "../components/ui/input";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
-import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
-
-const questionSubject = (title: string) => {
-  // The inbox subject limit is 160 UTF-8 bytes, shorter than a work item title.
-  const bytes = new Uint8Array(160);
-  const { written } = new TextEncoder().encodeInto(title.trim(), bytes);
-  return new TextDecoder().decode(bytes.subarray(0, written));
-};
+import { MAX_QUESTION_TEXT_BYTES } from "../limits";
 
 const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) => {
   const signedOut = useSignedOut();
   const id = useId();
   const [picked, setPicked] = useState("you");
-  const { itemId, title } = item;
+  const { itemId } = item;
   const write = useMutation({
-    mutationFn: ({ body, target }: Pick<Schemas["InboxQuestionPost"], "body" | "target">) =>
+    mutationFn: (body: Schemas["AskInput"]) =>
       settled(
-        api.POST("/api/v2/inbox", {
-          body: { kind: "question", sender: "You", subject: questionSubject(title), about: itemId, target, body },
+        api.POST("/api/v2/work/items/{itemId}/questions", {
+          params: { path: { itemId } },
+          body,
         }),
       ),
-    onSuccess: (_data, _variables, _result, { client }) =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: ["pm", "inbox"] }),
-        client.invalidateQueries({ queryKey: ["pm", "decisions"] }),
-      ]),
   });
 
   return (
     <SessionOptions picked={picked} error={write.error}>
       {(options, sessionId) => {
-        const target: Schemas["QuestionTarget"] | undefined = sessionId
+        const target: Schemas["AskInput"]["target"] = sessionId
           ? { kind: "Session", sessionId }
           : picked === "owner"
-            ? { kind: "ItemOwner", itemId }
+            ? { kind: "ItemOwner" }
             : picked === "you"
               ? { kind: "You" }
               : undefined;
@@ -68,11 +57,11 @@ const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) 
             <Composer
               label="Question"
               placeholder="Write your question…"
-              limit={MAX_INBOX_MESSAGE_BYTES}
+              limit={MAX_QUESTION_TEXT_BYTES}
               busy={write.isPending}
               disabled={!target}
               memory={`ask:${itemId}`}
-              send={(body) => write.mutateAsync({ body, target }, { onSuccess: close })}
+              send={(text) => write.mutateAsync({ text, target }, { onSuccess: close })}
               submitLabel="Send question"
             />
           </div>

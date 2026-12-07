@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { EllipsisIcon } from "lucide-react";
+import { EllipsisIcon, MessageCircleQuestionMarkIcon } from "lucide-react";
 import { type CSSProperties, type MouseEvent, useId, useRef, useState } from "react";
 import type { Schemas } from "../api";
 import { Note } from "../components/parts";
@@ -76,7 +76,7 @@ const CardDetail = ({
   titleOf: (itemId: string) => string | undefined;
   onOpen: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => {
-  const { item, references, openQuestions, memberships, lastMovementAt } = card;
+  const { item, references, memberships, lastMovementAt } = card;
   const parent =
     item.kind === "Task"
       ? item.parentItemId
@@ -126,11 +126,6 @@ const CardDetail = ({
         </p>
       )}
       {references.review && <p>Review · {references.review}</p>}
-      {openQuestions > 0 && (
-        <p>
-          {openQuestions} open {openQuestions === 1 ? "question" : "questions"}
-        </p>
-      )}
       <p>Last movement {age(Date.parse(lastMovementAt), now)} ago</p>
     </div>
   );
@@ -161,7 +156,8 @@ export const WorkCard = ({
   error?: string;
   move: MoveCard;
 }) => {
-  const { item, rollup } = card;
+  const { item, rollup, question, openQuestions } = card;
+  const questionCount = plural(openQuestions, "open question", "open questions");
   const owner =
     item.kind === "Story"
       ? item.direction.kind === "None"
@@ -219,7 +215,36 @@ export const WorkCard = ({
           <span className="wrap-anywhere">{owner}</span>
           {item.kind !== "Task" && <span>{rollupText(rollup)}</span>}
         </div>
+        {!question && openQuestions > 0 && (
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <MessageCircleQuestionMarkIcon className="size-3.5 shrink-0" aria-hidden="true" />
+            {questionCount}
+          </p>
+        )}
       </Link>
+      {question && (
+        <Link
+          to="/items/$id"
+          params={{ id: item.itemId }}
+          search={(current) => ({ ...current, project: projectId ?? current.project })}
+          hash="questions"
+          hashScrollIntoView={false}
+          resetScroll={false}
+          onClick={open}
+          draggable={false}
+          className="tint mx-2 mb-2 grid gap-1 rounded-md px-2.5 py-2 text-xs [--c:var(--pm-state-open)] hover:opacity-90"
+        >
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-pm-label">
+            <MessageCircleQuestionMarkIcon className="size-3.5 shrink-0" aria-hidden="true" />
+            Question for you
+            <time className="ml-auto font-pm-body opacity-80" dateTime={new Date(question.askedAt).toISOString()}>
+              {age(question.askedAt, Date.now())}
+            </time>
+          </span>
+          <span className="line-clamp-2 wrap-anywhere text-foreground">{question.text}</span>
+          {openQuestions > 1 && <span className="opacity-80">{openQuestions - 1} more open on this item</span>}
+        </Link>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button

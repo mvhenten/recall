@@ -231,7 +231,7 @@ const readCards = <Row extends ReadCard>(
     SELECT page.*,
       ${column.id} AS column,
       ${blockers(userId, detail === undefined ? 1 : BLOCKER_LIMIT)} AS blockers,
-      (SELECT json_object('questionId', id, 'text', body)
+      (SELECT json_object('questionId', id, 'askedAt', created_at, 'text', body)
        FROM inbox_messages
        WHERE user_id = ${userId} AND id = (
          SELECT id FROM open_questions WHERE about_item_id = page.itemId AND target_kind = 'you'

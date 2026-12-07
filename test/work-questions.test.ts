@@ -331,7 +331,7 @@ describe("item questions", () => {
     expect(initial.get(parentItemId)).toMatchObject({ openQuestions: 3, question: null });
     expect(initial.get(taskId)).toMatchObject({
       openQuestions: 3,
-      question: { questionId: oldestToYou.questionId, text: "Ready to publish?" },
+      question: { questionId: oldestToYou.questionId, askedAt: oldestToYou.askedAt, text: "Ready to publish?" },
       stall: {
         reason: "WaitingOnQuestion",
         since: new Date(addressedToSession.askedAt).toISOString(),
@@ -345,6 +345,7 @@ describe("item questions", () => {
     ).toBe(200);
     expect((await cards()).get(taskId)?.question).toEqual({
       questionId: newestToYou.questionId,
+      askedAt: newestToYou.askedAt,
       text: longLine.slice(0, 200),
     });
   });

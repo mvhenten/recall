@@ -2,7 +2,8 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { moment } from "../format";
-import { MAX_INBOX_MESSAGE_BYTES } from "../limits";
+import { MAX_QUESTION_TEXT_BYTES } from "../limits";
+import { AnswerOptions } from "./answer-options";
 import { Composer } from "./composer";
 import { Note } from "./parts";
 import { type TriageCommand, useTriageCommands } from "./triage";
@@ -101,31 +102,6 @@ const WriteProblem = ({ error }: { error: Error }) => (
 
 const choicesOf = (options: Message["options"]) => (options?.length ? [...new Set(options)] : defaultOptions);
 
-const OptionButtons = ({
-  options,
-  action,
-  disabled,
-  send,
-}: {
-  options: Message["options"];
-  action: "answer" | "decide";
-  disabled: boolean;
-  send: (body: string) => void;
-}) =>
-  choicesOf(options).map((body) => (
-    <Button
-      key={body}
-      size="sm"
-      variant="outline"
-      className="h-auto min-h-11 max-w-full whitespace-normal text-left wrap-anywhere sm:min-h-7 sm:px-2"
-      disabled={disabled}
-      aria-label={`${actionLabel[action]}: ${body}`}
-      onClick={() => send(body)}
-    >
-      {body}
-    </Button>
-  ));
-
 export const ThreadOptions = ({
   message,
   action,
@@ -177,7 +153,7 @@ export const ThreadOptions = ({
     <div className="grid gap-2 pb-1.5 pl-9">
       {write.isError && <WriteProblem error={write.error} />}
       <div className="flex flex-wrap gap-1">
-        <OptionButtons options={message.options} action={action} disabled={disabled} send={send} />
+        <AnswerOptions options={choices} label={actionLabel[action]} disabled={disabled} send={send} />
       </div>
     </div>
   );
@@ -212,9 +188,9 @@ export const ThreadActions = ({ message, active }: { message: Message; active: b
       {message.withdrawnAt && <p className="text-muted-foreground">Withdrawn. This thread is closed.</p>}
       {primary && (
         <div className="flex flex-wrap items-center gap-1">
-          <OptionButtons
-            options={message.options}
-            action={primary}
+          <AnswerOptions
+            options={choicesOf(message.options)}
+            label={actionLabel[primary]}
             disabled={disabled}
             send={(body) => write.mutate({ action: primary, body })}
           />
@@ -249,7 +225,7 @@ export const ThreadActions = ({ message, active }: { message: Message; active: b
           label={actionLabel[mode]}
           placeholder={mode === "decide" ? "Write a decision" : "Write a message"}
           memory={`recall-thread-${message.id}`}
-          limit={MAX_INBOX_MESSAGE_BYTES}
+          limit={MAX_QUESTION_TEXT_BYTES}
           busy={write.isPending}
           disabled={!canPost}
           send={(body) => write.mutateAsync({ action: mode, body })}

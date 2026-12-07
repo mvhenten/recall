@@ -11,7 +11,7 @@ import { useTriageCommands, useTriageRows } from "../components/triage";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
-import { age, moment, plural } from "../format";
+import { age, moment, partyName, plural } from "../format";
 import { decisionQueue, inboxThread } from "../inbox-queries";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
@@ -23,17 +23,6 @@ const itemOf = (entry: Entry) => (entry.kind === "Question" ? entry.about : entr
 const entryKey = (entry: Entry) => (entry.kind === "Question" ? `question-${entry.questionId}` : entry.item.itemId);
 const entryLabel = { Question: "Question", AssignOwner: "Needs an owner", AssignForeman: "Needs a director" };
 const kindColor = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
-
-const partyName = (party: Schemas["Party"]) => {
-  switch (party.kind) {
-    case "You":
-      return "You";
-    case "Session":
-      return party.sessionId;
-    case "ChatAgent":
-      return party.clientName;
-  }
-};
 
 const QuestionPreview = ({ entry, active }: { entry: Schemas["QuestionEntry"]; active: boolean }) => {
   const thread = useQuery(inboxThread(entry.questionId));

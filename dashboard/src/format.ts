@@ -20,6 +20,17 @@ export const age = (since: number, now: number): string => {
   return `${seconds}s`;
 };
 
+export const partyName = (party: Schemas["Party"]): string => {
+  switch (party.kind) {
+    case "You":
+      return "You";
+    case "Session":
+      return party.sessionId;
+    case "ChatAgent":
+      return party.clientName;
+  }
+};
+
 export const focusLine = (focus: Schemas["SessionFocus"]): { first: string; latest: string } => {
   if (focus.first === "" || focus.latest === "" || focus.latest === focus.first) {
     return { first: "", latest: focus.latest === "" ? focus.first : focus.latest };
