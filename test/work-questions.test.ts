@@ -1,6 +1,5 @@
 import { ok } from "node:assert/strict";
 import { describe, expect, it } from "vitest";
-import { INBOX_RETENTION_MS } from "../src/inbox";
 import type { components } from "../typespec/generated/paths";
 import { type Client, harness, ORIGIN, tenantRows } from "./harness";
 
@@ -296,12 +295,11 @@ describe("item questions", () => {
     await tenantRows(
       userId,
       `INSERT INTO inbox_messages
-       (user_id,id,sender,subject,body,kind,party_kind,about_item_id,created_at,expires_at)
-       SELECT ?1,value,'You','Release','Release question','question','you',?2,?3,?4 FROM json_each(?5)`,
+       (user_id,id,body,kind,party_kind,about_item_id,created_at)
+       SELECT ?1,value,'Release question','question','you',?2,?3 FROM json_each(?4)`,
       userId,
       itemId,
       h.now(),
-      h.now() + INBOX_RETENTION_MS,
       JSON.stringify(extraOpenIds),
     );
 

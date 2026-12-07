@@ -415,7 +415,7 @@ export const boardPickups = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.messageId] })],
 );
 
-// Kept independently of retained rows so expiry and eviction never reuse an id.
+// Keeps question and answer ids from being reused.
 export const inboxCounters = sqliteTable("inbox_counters", {
   userId: text("user_id").primaryKey(),
   highWater: integer("high_water").notNull(),
@@ -426,21 +426,15 @@ export const inboxMessages = sqliteTable(
   {
     userId: text("user_id").notNull(),
     id: integer("id").notNull(),
-    sender: text("sender").notNull(),
-    subject: text("subject").notNull(),
     body: text("body").notNull(),
-    link: text("link"),
     kind: text("kind", { enum: ["message", "question"] })
       .notNull()
       .default("message"),
-    // The retained parent at posting time. Replies in a question thread follow its root's
-    // retention deadline and eviction.
+    // The question an answer belongs to.
     replyTo: integer("reply_to"),
-    // The asking session, a caller-supplied label like `sender` and never checked.
+    // The session to wake when the question is answered.
     sessionId: text("session_id"),
     createdAt: integer("created_at").notNull(),
-    expiresAt: integer("expires_at").notNull(),
-    readAt: integer("read_at"),
     answerId: integer("answer_id").notNull().default(0),
     partyKind: text("party_kind").notNull().default(""),
     partyId: text("party_id").notNull().default(""),
@@ -455,31 +449,7 @@ export const inboxMessages = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.id] })],
 );
 
-export const inboxThreadReads = sqliteTable(
-  "inbox_thread_reads",
-  {
-    userId: text("user_id").notNull(),
-    questionId: integer("question_id").notNull(),
-    readerKind: text("reader_kind").notNull(),
-    readerId: text("reader_id").notNull(),
-    readThrough: integer("read_through").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.questionId, table.readerKind, table.readerId] })],
-);
-
-export const inboxThreadArchives = sqliteTable(
-  "inbox_thread_archives",
-  {
-    userId: text("user_id").notNull(),
-    questionId: integer("question_id").notNull(),
-    readerKind: text("reader_kind").notNull(),
-    readerId: text("reader_id").notNull(),
-    archivedAt: integer("archived_at").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.questionId, table.readerKind, table.readerId] })],
-);
-
-// Where an inbox event is POSTed. The secret signs every delivery, so it is kept as it was handed
+// Where a work event is POSTed. The secret signs every delivery, so it is kept as it was handed
 // out rather than as the digest a device or OAuth token is kept as: a digest can check a secret,
 // not sign with one. `events` is a JSON array of event types.
 export const webhooks = sqliteTable(
@@ -499,7 +469,7 @@ type WebhookDelivery = components["schemas"]["WebhookDelivery"];
 
 // Every delivery recall made, with the outcome of its latest attempt. The id is the `webhook-id`
 // it went out with, and the body is kept byte for byte, so a redelivery is the same message a
-// receiver's duplicate guard recognises. Rows go after the inbox's retention, with the answer.
+// receiver's duplicate guard recognises.
 export const webhookDeliveries = sqliteTable(
   "webhook_deliveries",
   {

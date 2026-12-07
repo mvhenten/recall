@@ -1744,23 +1744,11 @@
         },
         {
           "type": "string",
-          "const": "reply.posted"
-        },
-        {
-          "type": "string",
           "const": "item.decided"
         },
         {
           "type": "string",
           "const": "thread.withdrawn"
-        },
-        {
-          "type": "string",
-          "const": "thread.archived"
-        },
-        {
-          "type": "string",
-          "const": "thread.deleted"
         }
       ]
     },

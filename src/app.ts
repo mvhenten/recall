@@ -104,7 +104,6 @@ import {
   userForEmail,
 } from "./device";
 import { CSRF_HEADER, EDIT_VIEW, type EditorPlan } from "./editor-plan";
-import { boundedText, INBOX_BODY_BYTES } from "./inbox";
 import { ARTIFACT_SORTS, HISTORY_SORTS, MAX_SEARCH_MATCHES, MEMORY_SORTS, sortInForce } from "./listing";
 import {
   DEVICE_HEADER,
@@ -972,6 +971,13 @@ const transcriptRecords = async (
   });
 };
 
+const MAX_QUESTION_TEXT_BYTES = 4096;
+
+const boundedText = (key: string, value: string, max: number): string | null =>
+  value.trim() === "" || new TextEncoder().encode(value).length > max
+    ? `${key} must be nonblank and at most ${max} UTF-8 bytes`
+    : null;
+
 // One attempt at one delivery, and its outcome in the log the redeliver route reads.
 const attemptDelivery = async (
   env: TenantEnv,
@@ -980,19 +986,12 @@ const attemptDelivery = async (
   delivery: Omit<DeliveryAttempt, "webhookId" | "responseCode" | "attemptedAt">,
   now: number,
 ): Promise<WebhookDelivery | null> => {
-  const recorded = await recordDelivery(env.DB, userId, {
+  return recordDelivery(env.DB, userId, {
     ...delivery,
     webhookId: target.id,
     responseCode: await sendDelivery(target, delivery.id, delivery.body, now),
     attemptedAt: now,
   });
-  if (recorded === null) return null;
-  await publishInboxChange(env, userId, recorded.change);
-  return recorded.delivery;
-};
-
-const publishInboxChange = async (env: TenantEnv, userId: string, change: WorkChange | undefined): Promise<void> => {
-  if (change) await mailboxFor(env, userId).publishWorkChanged(change);
 };
 
 // A recorded work event, told to the open dashboards and sent to every webhook that takes it.
@@ -1003,7 +1002,7 @@ export const announceWorkChange = async (
   now: number,
   waitUntil: (promise: Promise<unknown>) => void,
 ): Promise<void> => {
-  await publishInboxChange(env, userId, change);
+  await mailboxFor(env, userId).publishWorkChanged(change);
   const pending = pendingWorkDeliveries(env.DB, userId, change.seq);
   if (pending.length === 0) return;
   waitUntil(
@@ -3441,18 +3440,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const input = DecideInputSchema.safeParse(await readJson(request));
     if (!input.success) return error(400, firstIssue(input.error.issues));
     const { text } = input.data;
-    const issue = boundedText("text", text, INBOX_BODY_BYTES);
+    const issue = boundedText("text", text, MAX_QUESTION_TEXT_BYTES);
     if (issue !== null) return error(400, issue);
 
-    const { via } = caller;
-    const clientName =
-      via.kind === "connector" ? ((await clientFor(env.ACCOUNT, via.clientId))?.clientName ?? via.clientId) : "";
     const { itemId, questionId } = scope;
-    const result = decideInboxQuestion(env.DB, caller, {
-      ...scope,
-      ...input.data,
-      clientName,
-    });
+    const result = decideInboxQuestion(env.DB, caller, { ...scope, ...input.data });
     if (!result.ok) return error(result.status, result.error);
     const { answer } = result.value;
     if (answer.body !== text) {
@@ -3685,7 +3677,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (!input.success) return error(400, firstIssue(input.error.issues));
       const { text, sessionId } = input.data;
       const issue =
-        boundedText("text", text, INBOX_BODY_BYTES) ??
+        boundedText("text", text, MAX_QUESTION_TEXT_BYTES) ??
         (sessionId === undefined ? null : boundedText("sessionId", sessionId, 64));
       if (issue !== null) return error(400, issue);
       const write = askItem(db, caller, itemId.data, input.data, deps.now());

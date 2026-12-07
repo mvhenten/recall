@@ -54,7 +54,6 @@ import {
 import type { OpenChunk } from "./chunks";
 import type { AccountDb, TenantDb, TenantTx } from "./db";
 import type { Caller } from "./device";
-import { INBOX_RETENTION_MS } from "./inbox";
 import {
   DAY_MS,
   type DayBounds,
@@ -122,8 +121,6 @@ import {
   countedFiles as countedFilesTable,
   inboxCounters,
   inboxMessages,
-  inboxThreadArchives,
-  inboxThreadReads,
   labels as labelsTable,
   memories,
   memoryTags,
@@ -142,9 +139,14 @@ import {
 import { workDecisions, workEvents, workForemen, workOwners } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
-import type { AnswerPosted, Webhook, WebhookCreate, WebhookDelivery, WebhookTarget } from "./webhooks";
 import {
-  bumpWorkChangeSeq,
+  WEBHOOK_DELIVERY_RETENTION_MS,
+  type Webhook,
+  type WebhookCreate,
+  type WebhookDelivery,
+  type WebhookTarget,
+} from "./webhooks";
+import {
   editableItem,
   newId,
   recordWorkEvent,
@@ -3817,47 +3819,9 @@ type InboxRow = typeof inboxMessages.$inferSelect;
 const inboxHighWater = (tx: TenantTx, userId: string): number =>
   tx.select().from(inboxCounters).where(eq(inboxCounters.userId, userId)).get()?.highWater ?? 0;
 
-type InboxThreadChange = Pick<InboxRow, "id" | "aboutItemId">;
-
 export const openInboxQuestion = sql`kind = 'question' AND answer_id = 0 AND withdrawn_at = 0`;
 
-// Find each question's root, then collect all its descendants. Ordinary messages
-// outside those threads keep their individual deadlines and eviction order.
-const inboxThreadMembers = (userId: string): SQL => sql`
-  WITH RECURSIVE ancestors(id, reply_to) AS (
-    SELECT id, reply_to FROM inbox_messages WHERE user_id = ${userId} AND kind = 'question'
-    UNION
-    SELECT parent.id, parent.reply_to FROM ancestors
-    JOIN inbox_messages AS parent ON parent.user_id = ${userId} AND parent.id = ancestors.reply_to
-  ),
-  tree(root_id, id) AS (
-    SELECT id, id FROM ancestors WHERE NOT EXISTS (
-      SELECT 1 FROM inbox_messages AS parent WHERE parent.user_id = ${userId} AND parent.id = ancestors.reply_to
-    )
-    UNION ALL
-    SELECT tree.root_id, reply.id FROM tree
-    JOIN inbox_messages AS reply ON reply.user_id = ${userId} AND reply.reply_to = tree.id
-  )
-  SELECT root_id, id FROM tree
-  UNION ALL
-  SELECT message.id AS root_id, message.id FROM inbox_messages AS message
-  WHERE message.user_id = ${userId} AND NOT EXISTS (SELECT 1 FROM tree WHERE tree.id = message.id)`;
-
-const inboxThreads = (userId: string): SQL => sql`WITH thread_members AS (${inboxThreadMembers(userId)})`;
-
-const threadMembers = (tx: TenantTx, userId: string) => tx.$with("thread_members", {}).as(inboxThreadMembers(userId));
-
-const inboxRootId = (id: number): SQL => sql`(SELECT root_id FROM thread_members WHERE id = ${id})`;
-
-const extendInboxThread = (tx: TenantTx, userId: string, questionId: number, now: number): void => {
-  tx.run(sql`
-    ${inboxThreads(userId)}
-    UPDATE inbox_messages SET expires_at = max(expires_at, ${now + INBOX_RETENTION_MS})
-    WHERE user_id = ${userId} AND id = ${inboxRootId(questionId)}
-  `);
-};
-
-const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxRow | undefined =>
+const inboxMessage = (tx: TenantTx, userId: string, id: number): InboxRow | undefined =>
   tx
     .select()
     .from(inboxMessages)
@@ -3889,16 +3853,6 @@ const resolveInboxTarget = (
   if (target?.kind === "ChatAgent") return { ok: true, value: { targetKind: "chat_agent", targetId: target.clientId } };
   return { ok: true, value: { targetKind: "you", targetId: "" } };
 };
-
-const inboxChangeFields = (threads: InboxThreadChange[]) => ({
-  items: [...new Set(threads.map((thread) => thread.aboutItemId).filter(Boolean))],
-  threads: [...new Set(threads.map((thread) => thread.id))],
-});
-
-const inboxChange = (tx: TenantTx, userId: string, threads: InboxThreadChange[]): WorkChange => ({
-  seq: bumpWorkChangeSeq(tx, userId),
-  ...inboxChangeFields(threads),
-});
 
 type QuestionRoute = Pick<InboxRow, "sessionId" | "targetKind" | "targetId">;
 
@@ -3932,8 +3886,6 @@ export const askItem = (
         userId,
         ...address.value,
         aboutItemId: itemId,
-        sender: party.partyKind === "you" ? "You" : party.partyId,
-        subject: editable.item.title,
         body: text,
         kind: "question",
         options,
@@ -3946,7 +3898,7 @@ export const askItem = (
 
 const writeInboxPost = (
   tx: TenantTx,
-  row: Omit<typeof inboxMessages.$inferInsert, "id" | "expiresAt" | "partyKind" | "partyId">,
+  row: Omit<typeof inboxMessages.$inferInsert, "id" | "partyKind" | "partyId">,
   actor: ReturnType<typeof resolveParty>,
   question?: InboxRow,
 ): InboxWorkWrite<InboxRow> => {
@@ -3960,36 +3912,17 @@ const writeInboxPost = (
     .run();
   const message = tx
     .insert(inboxMessages)
-    .values({ ...row, ...actor, id, expiresAt: createdAt + INBOX_RETENTION_MS })
+    .values({ ...row, ...actor, id })
     .returning()
     .get();
   if (question) {
-    extendInboxThread(tx, userId, question.id, createdAt);
     tx.update(inboxMessages)
       .set({ answerId: id })
       .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, question.id)))
       .run();
   }
-  const root =
-    question === undefined
-      ? undefined
-      : tx
-          .with(threadMembers(tx, userId))
-          .select({ id: inboxMessages.id, aboutItemId: inboxMessages.aboutItemId })
-          .from(inboxMessages)
-          .where(
-            and(
-              eq(inboxMessages.userId, userId),
-              eq(inboxMessages.kind, "question"),
-              eq(inboxMessages.id, inboxRootId(question.id)),
-            ),
-          )
-          .get();
-  if (root) {
-    tx.delete(inboxThreadArchives)
-      .where(and(eq(inboxThreadArchives.userId, userId), eq(inboxThreadArchives.questionId, root.id)))
-      .run();
-  }
+
+  const subject = question ?? message;
   const event =
     question === undefined
       ? { type: "question.asked" as const }
@@ -3999,14 +3932,13 @@ const writeInboxPost = (
             type: "answer.posted" as const,
             data: { sessionId: question.sessionId, questionId: question.id, answerId: id },
           };
-  const threads = root && question ? [root, question] : [question ?? message];
   const change = recordWorkEvent(
     tx,
     userId,
     {
       ...event,
       actor,
-      change: inboxChangeFields(threads),
+      change: { items: [subject.aboutItemId], threads: [subject.id] },
       sessions: question === undefined ? targetSessions(message) : questionSessions(question),
     },
     createdAt,
@@ -4020,25 +3952,18 @@ export type QuestionScope = { questionId: number; itemId: string; now: number };
 export const decideInboxQuestion = (
   db: TenantDb,
   caller: Caller,
-  {
-    questionId,
-    itemId,
-    now,
-    text,
-    sessionId,
-    clientName,
-  }: QuestionScope & components["schemas"]["DecideInput"] & { clientName: string },
+  { questionId, itemId, now, text, sessionId }: QuestionScope & components["schemas"]["DecideInput"],
 ): DecisionWrite =>
   db.transaction((tx): DecisionWrite => {
     const { userId } = caller;
-    const question = retainedInboxMessage(tx, userId, questionId);
+    const question = inboxMessage(tx, userId, questionId);
     if (question?.kind !== "question" || question.aboutItemId !== itemId) {
       return refusal(404, "no such inbox question");
     }
     if (question.withdrawnAt) return refusal(409, "this question was withdrawn");
     if (question.answerId) {
       // The answer is written atomically with answerId and retained with its question.
-      const answer = retainedInboxMessage(tx, userId, question.answerId) as InboxRow;
+      const answer = inboxMessage(tx, userId, question.answerId) as InboxRow;
       return { ok: true, value: { answer }, change: null };
     }
 
@@ -4048,8 +3973,6 @@ export const decideInboxQuestion = (
       tx,
       {
         userId,
-        sender: authorKind === "session" ? authorId : authorKind === "chat_agent" ? clientName : "You",
-        subject: question.subject,
         body: text,
         replyTo: questionId,
         createdAt: now,
@@ -4085,12 +4008,11 @@ export const withdrawInboxQuestion = (
 ): WorkWrite<null> =>
   db.transaction((tx) => {
     const { userId } = caller;
-    const question = retainedInboxMessage(tx, userId, id);
+    const question = inboxMessage(tx, userId, id);
     if (question?.kind !== "question" || question.aboutItemId !== itemId) return refusal(404, "no such inbox question");
     if (question.answerId) return refusal(409, "this question already has an answer");
     if (question.withdrawnAt) return { ok: true, value: null, change: null };
 
-    extendInboxThread(tx, userId, id, now);
     tx.update(inboxMessages)
       .set({ withdrawnAt: now })
       .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, id)))
@@ -4108,28 +4030,6 @@ export const withdrawInboxQuestion = (
     );
     return { ok: true, value: null, change };
   });
-
-const writeThreadReceipt = (
-  tx: TenantTx,
-  userId: string,
-  questionId: number,
-  { partyKind: readerKind, partyId: readerId }: ReturnType<typeof resolveParty>,
-  readThrough: number,
-): boolean => {
-  const receipt = inboxThreadReads;
-  return (
-    tx
-      .insert(receipt)
-      .values({ userId, questionId, readerKind, readerId, readThrough })
-      .onConflictDoUpdate({
-        target: [receipt.userId, receipt.questionId, receipt.readerKind, receipt.readerId],
-        set: { readThrough },
-        setWhere: lt(receipt.readThrough, readThrough),
-      })
-      .returning({ questionId: receipt.questionId })
-      .get() !== undefined
-  );
-};
 
 const webhookOf = (row: typeof webhooksTable.$inferSelect): Webhook => ({
   id: row.id,
@@ -4243,10 +4143,11 @@ export interface DeliveryAttempt {
   attemptedAt: number;
 }
 
-// Deliveries past the inbox's retention go, as their answers have.
 const purgeDeliveries = (tx: TenantTx, userId: string, now: number): void => {
   tx.delete(webhookDeliveries)
-    .where(and(eq(webhookDeliveries.userId, userId), lte(webhookDeliveries.createdAt, now - INBOX_RETENTION_MS)))
+    .where(
+      and(eq(webhookDeliveries.userId, userId), lte(webhookDeliveries.createdAt, now - WEBHOOK_DELIVERY_RETENTION_MS)),
+    )
     .run();
 };
 
@@ -4255,7 +4156,7 @@ export const recordDelivery = async (
   db: TenantDb,
   userId: string,
   attempt: DeliveryAttempt,
-): Promise<{ delivery: WebhookDelivery; change?: WorkChange } | null> =>
+): Promise<WebhookDelivery | null> =>
   db.transaction((tx) => {
     purgeDeliveries(tx, userId, attempt.attemptedAt);
     const { responseCode, attemptedAt } = attempt;
@@ -4275,27 +4176,7 @@ export const recordDelivery = async (
       })
       .returning(deliveryColumns)
       .all();
-    if (row === undefined) return null;
-    if (status !== "delivered" || attempt.event !== "answer.posted") return { delivery: row };
-
-    const { data } = JSON.parse(attempt.body) as AnswerPosted;
-    const root = tx.get<InboxThreadChange>(sql`
-      ${inboxThreads(userId)}
-      SELECT root.id, root.about_item_id AS aboutItemId
-      FROM inbox_messages AS question
-      JOIN inbox_messages AS root ON root.user_id = question.user_id AND root.id = ${inboxRootId(data.questionId)}
-      WHERE question.user_id = ${userId} AND question.id = ${data.questionId} AND question.kind = 'question'
-        AND question.party_kind = 'session' AND question.party_id = ${data.sessionId}
-    `);
-    if (!root) return { delivery: row };
-    const changed = writeThreadReceipt(
-      tx,
-      userId,
-      root.id,
-      { partyKind: "session", partyId: data.sessionId },
-      data.answerId,
-    );
-    return { delivery: row, change: changed ? inboxChange(tx, userId, [root]) : undefined };
+    return row ?? null;
   });
 
 // The newest deliveries of one webhook, or null where the account has no such webhook.

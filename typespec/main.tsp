@@ -663,11 +663,8 @@ union WorkEventBellType {
   "project.changed",
   "session.bound",
   "question.asked",
-  "reply.posted",
   "item.decided",
   "thread.withdrawn",
-  "thread.archived",
-  "thread.deleted",
 }
 
 @doc("What a webhook is told of.")
