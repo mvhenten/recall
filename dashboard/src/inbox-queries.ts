@@ -23,8 +23,3 @@ export const inboxThread = (id: number) =>
     queryKey: ["pm", "thread", id],
     queryFn: ({ signal }) => settled(api.GET("/api/v2/inbox/{id}", { params: { path: { id } }, signal })),
   });
-
-export const decisionQueue = queryOptions({
-  queryKey: ["pm", "decisions"],
-  queryFn: ({ signal }) => settled(api.GET("/api/v2/work/decisions", { signal })),
-});

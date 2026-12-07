@@ -4,17 +4,16 @@ import { ChevronRightIcon } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import type { Schemas } from "../api";
 import { AssignPicker } from "../components/assign-picker";
+import { ItemQuestions } from "../components/item-questions";
 import { Loading, PageHeader, Problem } from "../components/parts";
-import { ThreadActions, ThreadConversation } from "../components/thread";
-import { ThreadBatch } from "../components/thread-batch";
 import { useTriageCommands, useTriageRows } from "../components/triage";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
 import { age, moment, partyName, plural } from "../format";
-import { decisionQueue, inboxThread } from "../inbox-queries";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
+import { decisionQueue, itemQuery } from "../work-queries";
 import { referenceBadge } from "./work-card";
 
 type Entry = Schemas["QueueEntry"];
@@ -24,22 +23,22 @@ const entryKey = (entry: Entry) => (entry.kind === "Question" ? `question-${entr
 const entryLabel = { Question: "Question", AssignOwner: "Needs an owner", AssignForeman: "Needs a director" };
 const kindColor = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
 
-const QuestionPreview = ({ entry, active }: { entry: Schemas["QuestionEntry"]; active: boolean }) => {
-  const thread = useQuery(inboxThread(entry.questionId));
-  if (thread.isPending) return <Loading />;
-  if (!thread.data) return <Problem error={thread.error} />;
+const QuestionPreview = ({ entry, waiting }: { entry: Schemas["QuestionEntry"]; waiting: boolean }) => {
+  const { itemId } = entry.about;
+  const item = useQuery(itemQuery(itemId, entry.questionId));
+  if (item.isPending) return <Loading />;
+  if (!item.data) return <Problem error={item.error} />;
+  const { questions, openQuestions, sessions } = item.data;
   return (
     <>
-      {thread.isError && <Problem error={thread.error} />}
-      <div className="flex flex-wrap items-center justify-between gap-x-3">
-        <h3 className="font-pm-label wrap-anywhere">{thread.data.message.subject}</h3>
-        <Button size="sm" variant="link" className="h-11 sm:h-8" asChild>
-          <Link to="/inbox/$id" params={{ id: String(entry.questionId) }}>
-            Open thread
-          </Link>
-        </Button>
-      </div>
-      <ThreadConversation {...thread.data} />
+      {item.isError && <Problem error={item.error} />}
+      <ItemQuestions
+        itemId={itemId}
+        questions={questions}
+        openCount={openQuestions}
+        sessionName={(id) => sessions.find(({ sessionId }) => sessionId === id)?.label ?? id}
+        preview={{ waiting }}
+      />
       {entry.links.length > 0 && (
         <section aria-label="References" className="grid gap-1.5">
           <h3 className="font-pm-label">References</h3>
@@ -70,12 +69,11 @@ const QuestionPreview = ({ entry, active }: { entry: Schemas["QuestionEntry"]; a
           </ul>
         </section>
       )}
-      <ThreadActions message={thread.data.message} active={active} />
     </>
   );
 };
 
-const EntryPreview = ({ entry, waiting, active }: { entry: Entry; waiting: boolean; active: boolean }) => {
+const EntryPreview = ({ entry, waiting }: { entry: Entry; waiting: boolean }) => {
   const [assigning, setAssigning] = useState(false);
   const item = itemOf(entry);
   return (
@@ -96,12 +94,9 @@ const EntryPreview = ({ entry, waiting, active }: { entry: Entry; waiting: boole
             {item.title}
           </Link>
         </h2>
-        {entry.kind === "Question" && (
-          <p className="text-muted-foreground wrap-anywhere">Asked by {partyName(entry.asker)}</p>
-        )}
       </header>
       {entry.kind === "Question" ? (
-        <QuestionPreview entry={entry} active={active} />
+        <QuestionPreview entry={entry} waiting={waiting} />
       ) : (
         <Sheet open={assigning} onOpenChange={setAssigning}>
           {waiting && (
@@ -128,146 +123,47 @@ const EntryPreview = ({ entry, waiting, active }: { entry: Entry; waiting: boole
   );
 };
 
-type QueueRow = string | number;
-
-const History = ({
-  history,
-  triage,
-  expanded,
-  setExpanded,
-  picked,
-  open,
-}: {
-  history: Schemas["Decision"][];
-  triage: ReturnType<typeof useTriageRows<QueueRow>>;
-  expanded: boolean;
-  setExpanded: (open: boolean) => void;
-  picked?: number;
-  open: (id?: number) => void;
-}) => {
-  const focused = typeof triage.focused === "number" ? triage.focused : undefined;
-  const checked = triage.checked.filter((id) => typeof id === "number");
-  const ids = expanded ? (checked.length ? checked : picked !== undefined && picked === focused ? [picked] : []) : [];
-  const thread = useQuery({ ...inboxThread(picked ?? 0), enabled: picked !== undefined });
-  const archiveLabel = ids.length === 1 && ids[0] === picked && thread.data?.message.archived ? "Unarchive" : "Archive";
-  useTriageCommands(
-    history.length
-      ? [{ label: expanded ? "Hide decision history" : "Show decision history", run: () => setExpanded(!expanded) }]
-      : [],
-  );
-
-  return (
-    <details
-      open={expanded}
-      onToggle={(event) => setExpanded(event.currentTarget.open)}
-      className="rounded-pm-sm border border-border bg-card lg:col-start-1 lg:mt-3"
-    >
-      <summary className="min-h-11 cursor-pointer px-3 py-3 font-pm-label sm:min-h-9 sm:py-2">
-        History, last 7 days <span className="text-muted-foreground">· {history.length}</span>
-      </summary>
-      {history.length === 0 ? (
-        <p className="px-3 pb-3 text-muted-foreground">No decisions in the last 7 days.</p>
-      ) : (
-        <>
-          <div className="px-2 has-[button]:border-t has-[button]:border-border">
-            <ThreadBatch ids={ids} archiveLabel={archiveLabel} canDelete onDone={triage.remove} />
-          </div>
-          <ul className="divide-y divide-border border-t border-border">
-            {history.map((decision) => (
-              <li key={decision.answerId} className="px-2" onFocus={triage.onRowFocus(decision.questionId)}>
-                <div className="flex items-center gap-1">
-                  <label className="grid h-11 w-8 shrink-0 cursor-pointer place-items-center sm:h-9">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      aria-label={`Select decision: ${decision.text}`}
-                      checked={triage.checked.includes(decision.questionId)}
-                      onChange={() => {
-                        triage.setPicked(decision.questionId);
-                        triage.select(decision.questionId);
-                      }}
-                    />
-                  </label>
-                  <button
-                    {...triage.row(decision.questionId)}
-                    type="button"
-                    aria-expanded={picked === decision.questionId}
-                    className={cn(
-                      "grid min-h-11 min-w-0 flex-1 cursor-pointer content-center rounded-pm-sm px-1 text-left hover:bg-muted sm:min-h-9",
-                      triage.focused === decision.questionId && "tint [--c:var(--pm-state-open)]",
-                    )}
-                    onClick={() => {
-                      triage.setPicked(decision.questionId);
-                      open(picked === decision.questionId ? undefined : decision.questionId);
-                    }}
-                  >
-                    <span className="truncate">{decision.text}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {partyName(decision.decidedBy)} ·{" "}
-                      <time dateTime={new Date(decision.decidedAt).toISOString()}>{moment(decision.decidedAt)}</time>
-                    </span>
-                  </button>
-                </div>
-                {picked === decision.questionId && (
-                  <div className="grid gap-2 p-2">
-                    <p className="whitespace-pre-wrap wrap-anywhere">{decision.text}</p>
-                    {thread.isPending ? (
-                      <Loading />
-                    ) : thread.isError ? (
-                      <Problem error={thread.error} />
-                    ) : (
-                      <>
-                        <ThreadConversation {...thread.data} />
-                        <ThreadActions message={thread.data.message} active={triage.focused === decision.questionId} />
-                      </>
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </details>
-  );
-};
+const History = ({ history }: { history: Schemas["Decision"][] }) => (
+  <details className="rounded-pm-sm border border-border bg-card lg:col-start-1 lg:mt-3">
+    <summary className="min-h-11 cursor-pointer px-3 py-3 font-pm-label sm:min-h-9 sm:py-2">
+      History, last 7 days <span className="text-muted-foreground">· {history.length}</span>
+    </summary>
+    {history.length === 0 ? (
+      <p className="px-3 pb-3 text-muted-foreground">No decisions in the last 7 days.</p>
+    ) : (
+      <ul className="divide-y divide-border border-t border-border">
+        {history.map(({ answerId, text, decidedBy, decidedAt }) => (
+          <li key={answerId} className="grid gap-1 px-3 py-2">
+            <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+            <p className="text-xs text-muted-foreground wrap-anywhere">
+              {partyName(decidedBy)} · <time dateTime={new Date(decidedAt).toISOString()}>{moment(decidedAt)}</time>
+            </p>
+          </li>
+        ))}
+      </ul>
+    )}
+  </details>
+);
 
 const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
   const [picked, setPicked] = useState<Entry | null | undefined>();
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyPicked, setHistoryPicked] = useState<number>();
   if (picked === undefined && entries[0]) setPicked(entries[0]);
   // Keep the preview mounted if an event removes its row while a write is in flight.
   const selected = picked && (entries.find((entry) => entryKey(entry) === entryKey(picked)) ?? picked);
   const selectedKey = selected && entryKey(selected);
   const waiting = entries.some((entry) => entryKey(entry) === selectedKey);
-  const historyIds = historyOpen ? history.map(({ questionId }) => questionId) : [];
-  const open = (id: QueueRow) => {
-    if (typeof id === "number") setHistoryPicked(id);
-    else setPicked(entries.find((entry) => entryKey(entry) === id));
-  };
-  const triage = useTriageRows<QueueRow>(
-    [...entries.map(entryKey), ...historyIds],
-    selectedKey ?? undefined,
-    open,
-    historyIds,
-  );
+  const open = (id: string) => setPicked(entries.find((entry) => entryKey(entry) === id));
+  const triage = useTriageRows(entries.map(entryKey), selectedKey ?? undefined, open, []);
   const focused = triage.focused;
   useTriageCommands([
     ...(focused === undefined ? [] : [{ label: "Open entry preview", keys: ["Enter", "o"], run: () => open(focused) }]),
     {
-      label: "Close preview and clear selection",
+      label: "Close preview",
       keys: ["Escape"],
-      run: () => {
-        setPicked(null);
-        setHistoryPicked(undefined);
-        triage.clear();
-      },
+      run: () => setPicked(null),
     },
   ]);
-  const preview = selected && (
-    <EntryPreview key={`preview-${selectedKey}`} entry={selected} waiting={waiting} active={selectedKey === focused} />
-  );
+  const preview = selected && <EntryPreview key={`preview-${selectedKey}`} entry={selected} waiting={waiting} />;
 
   return (
     <div
@@ -323,14 +219,7 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
         }),
         !waiting && preview,
       ]}
-      <History
-        history={history}
-        triage={triage}
-        expanded={historyOpen}
-        setExpanded={setHistoryOpen}
-        picked={historyPicked}
-        open={setHistoryPicked}
-      />
+      <History history={history} />
     </div>
   );
 };

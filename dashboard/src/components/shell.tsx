@@ -14,12 +14,13 @@ import {
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
-import { decisionQueue, inboxList } from "../inbox-queries";
+import { inboxList } from "../inbox-queries";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
 import { PAGES, PM_TABS, WORK_ROUTE_ID } from "../pages-list";
 import { type ThemeChoice, useTheme } from "../theme";
 import { useWorkEvents } from "../use-work-events";
+import { decisionQueue } from "../work-queries";
 import { CommandMenu } from "./command-menu";
 import { Logo } from "./logo";
 import { Problem } from "./parts";
