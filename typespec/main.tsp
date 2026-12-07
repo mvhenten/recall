@@ -6,9 +6,14 @@ import "@kattebak/typespec-zod-emitter";
 using TypeSpec.Http;
 using TypeSpec.JsonSchema;
 
-// `x-cde-webhooks` names the operations a client registers and deregisters a webhook with. The
-// top-level `webhooks` map, which TypeSpec cannot write, is added by `npm-scripts/webhooks-map.mjs`.
+// `x-webhook-subscription` names the operations a client creates and deletes a webhook with.
+// `x-cde-webhooks` is its older name, kept for clients that still read it. The top-level `webhooks`
+// map, which TypeSpec cannot write, is added by `npm-scripts/webhooks-map.mjs`.
 @service(#{ title: "recall" })
+@TypeSpec.OpenAPI.extension(
+  "x-webhook-subscription",
+  #{ create: "registerWebhook", delete: "deregisterWebhook" }
+)
 @TypeSpec.OpenAPI.extension(
   "x-cde-webhooks",
   #{ register: "registerWebhook", deregister: "deregisterWebhook" }

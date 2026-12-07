@@ -226,7 +226,7 @@ Keep the last event sequence processed. On a delivery, read `GET /v2/webhooks/{i
 
 The event and its pending delivery rows commit together. Recall attempts each delivery once in the background. `GET /v2/webhooks/{id}/deliveries` lists the newest hundred entries in the 30-day delivery log. `POST /v2/webhooks/{id}/deliveries/{deliveryId}/redeliver` reuses the original ID and body. After log expiry, recall can rebuild the delivery from the stored event if the webhook subscribes to its type and was registered by the event's timestamp.
 
-Recall serves its OpenAPI 3.1 document, generated from `typespec/`, at `/openapi.json`. Its top-level `webhooks` map lists every event and its payload schema. The root `x-cde-webhooks: {register, deregister}` names the registration and removal operations. The RFC 9728 metadata for `/mcp` points at the document as `cde_webhooks_document`.
+Recall serves its OpenAPI 3.1 document, generated from `typespec/`, at `/openapi.json`. Its top-level `webhooks` map lists every event and its payload schema. The root `x-webhook-subscription: {create, delete}` names the operations that create and delete a webhook. The RFC 9728 metadata for `/mcp` points at the document as `webhooks_document`. The older names, `x-cde-webhooks: {register, deregister}` and `cde_webhooks_document`, are still served beside them.
 
 ## Messaging between hosts
 

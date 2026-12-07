@@ -18930,6 +18930,10 @@
     "register": "registerWebhook",
     "deregister": "deregisterWebhook"
   },
+  "x-webhook-subscription": {
+    "create": "registerWebhook",
+    "delete": "deregisterWebhook"
+  },
   "webhooks": {
     "item.created": {
       "post": {

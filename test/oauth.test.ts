@@ -139,12 +139,14 @@ describe("what a web MCP client discovers", () => {
         resource: string;
         authorization_servers: string[];
         scopes_supported: string[];
+        webhooks_document: string;
         cde_webhooks_document: string;
       }>(served);
       // claude.ai compares this to the URL the user typed, so it is the endpoint's address exactly.
       expect(document.resource).toBe(RESOURCE);
       expect(document.authorization_servers[0]).toBe(ORIGIN);
       expect(document.scopes_supported).toEqual(["recall"]);
+      expect(document.webhooks_document).toBe(`${ORIGIN}/openapi.json`);
       expect(document.cde_webhooks_document).toBe(`${ORIGIN}/openapi.json`);
     }
   });
