@@ -853,10 +853,10 @@ impl Recall {
 
     #[tool(
         name = "recall_work_item",
-        description = "Read an item with its memberships, references and sessions. Every party can read it."
+        description = "Read an item with its memberships, references, sessions and questions. Pass questionId to read just that question on the item, including its answer. Every party can read it."
     )]
-    async fn work_item(&self, Parameters(params): Parameters<api::ItemQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.work_item(&params.item_id)?)).await
+    async fn work_item(&self, Parameters(params): Parameters<api::ItemDetailQuery>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.work_item(&params)?)).await
     }
 
     #[tool(
@@ -1034,11 +1034,28 @@ impl Recall {
     }
 
     #[tool(
-        name = "recall_work_decide",
-        description = "Answer a question to You about an item and record the decision."
+        name = "recall_work_ask",
+        description = "Ask a question on an item. Include enough context to answer it and put the recommended option first. The target defaults to You. Pass your session_id to receive the answer event for your session."
     )]
-    async fn work_decide(&self, Parameters(params): Parameters<api::Decide>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.decide(&params)?)).await
+    async fn work_ask(&self, Parameters(params): Parameters<api::AskQuestion>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.ask_question(&params)?)).await
+    }
+
+    #[tool(name = "recall_work_answer", description = "Answer a question on an item.")]
+    async fn work_answer(&self, Parameters(params): Parameters<api::AnswerQuestion>) -> Result<String, String> {
+        blocking(move || to_json(&client()?.answer_question(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_withdraw",
+        description = "Withdraw an unanswered question on an item."
+    )]
+    async fn work_withdraw(&self, Parameters(params): Parameters<api::WithdrawQuestion>) -> Result<String, String> {
+        blocking(move || {
+            client()?.withdraw_question(&params)?;
+            Ok(r#"{"done":true}"#.to_owned())
+        })
+        .await
     }
 
     #[tool(
@@ -1541,6 +1558,8 @@ mod tests {
                 "recall_search",
                 "recall_unpublish",
                 "recall_versions",
+                "recall_work_answer",
+                "recall_work_ask",
                 "recall_work_assign",
                 "recall_work_brief",
                 "recall_work_column_create",
@@ -1548,7 +1567,6 @@ mod tests {
                 "recall_work_column_rename",
                 "recall_work_columns",
                 "recall_work_columns_reorder",
-                "recall_work_decide",
                 "recall_work_decisions",
                 "recall_work_item",
                 "recall_work_item_create",
@@ -1566,8 +1584,47 @@ mod tests {
                 "recall_work_targets",
                 "recall_work_timeline",
                 "recall_work_transition",
+                "recall_work_withdraw",
             ]
         );
+    }
+
+    #[test]
+    fn work_question_tools_publish_the_connector_argument_shapes() {
+        for (name, fields, mandatory) in [
+            (
+                "recall_work_ask",
+                &["itemId", "options", "session_id", "target", "text"][..],
+                &["itemId", "text"][..],
+            ),
+            (
+                "recall_work_answer",
+                &["itemId", "questionId", "session_id", "text"],
+                &["itemId", "questionId", "text"],
+            ),
+            (
+                "recall_work_withdraw",
+                &["itemId", "questionId", "session_id"],
+                &["itemId", "questionId"],
+            ),
+            ("recall_work_item", &["itemId", "questionId", "session_id"], &["itemId"]),
+        ] {
+            let input = schema(name);
+            let properties = input["properties"].as_object().unwrap();
+            assert_eq!(properties.keys().map(String::as_str).collect::<Vec<_>>(), fields);
+            assert_eq!(required(name), mandatory);
+            assert_eq!(input["additionalProperties"], false);
+            if let Some(id) = properties.get("questionId") {
+                assert_eq!(id["type"], "integer");
+                assert_eq!(id["minimum"], 1);
+                assert_eq!(id["maximum"], api::MAX_INBOX_ID);
+            }
+        }
+        let ask = schema("recall_work_ask");
+        let options = &ask["properties"]["options"];
+        assert_eq!(options["maxItems"], 6);
+        assert_eq!(options["items"]["minLength"], 1);
+        assert_eq!(options["items"]["maxLength"], 200);
     }
 
     // Sharing and inviting stay on the CLI, the dashboard and the connector. A tool that minted a

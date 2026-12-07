@@ -421,6 +421,7 @@ const REVIEW_TOOLS: ToolDefinition[] = [
 
 const workSession = text("Your session ID.");
 const itemId = text("The item's ID.");
+const itemIdSchema = z.string().describe("The item's ID.");
 const questionIdSchema = ItemQuestionSchema.shape.questionId.describe("The question's ID.");
 const questionId = z.toJSONSchema(questionIdSchema);
 const projectId = text("The project's ID.");
@@ -442,7 +443,7 @@ const contractWrite = (body: z.ZodObject) => {
   return trackerWrite(properties, required);
 };
 const itemWrite = (variants: z.ZodObject[], discriminator: Record<string, unknown>, required: string[]): ToolSchema => {
-  const anyOf = variants.map((body) => contractWrite(body.extend({ itemId: z.string().describe("The item's ID.") })));
+  const anyOf = variants.map((body) => contractWrite(body.extend({ itemId: itemIdSchema })));
   const properties = Object.assign({}, ...anyOf.map((variant) => variant.properties), discriminator);
   return { ...schema(properties, ["itemId", ...required]), anyOf };
 };
@@ -554,14 +555,12 @@ const TRACKER_TOOLS: ToolDefinition[] = [
     name: "recall_work_ask",
     description:
       "Ask a question on an item. Include enough context to answer it and put the recommended option first. The target defaults to You. Pass your session_id to receive the answer event for your session.",
-    inputSchema: contractWrite(AskInputSchema.extend({ itemId: z.string().describe("The item's ID.") })),
+    inputSchema: contractWrite(AskInputSchema.extend({ itemId: itemIdSchema })),
   },
   {
     name: "recall_work_answer",
     description: "Answer a question on an item.",
-    inputSchema: contractWrite(
-      DecideInputSchema.extend({ itemId: z.string().describe("The item's ID."), questionId: questionIdSchema }),
-    ),
+    inputSchema: contractWrite(DecideInputSchema.extend({ itemId: itemIdSchema, questionId: questionIdSchema })),
   },
   {
     name: "recall_work_withdraw",

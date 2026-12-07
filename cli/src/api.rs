@@ -865,6 +865,25 @@ pub struct ItemQuery {
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ItemDetailQuery {
+    /// The item's ID.
+    #[arg(value_name = "ITEM")]
+    #[serde(skip_serializing)]
+    item_id: String,
+    /// The question's ID.
+    #[arg(long = "question", value_name = "ID")]
+    #[serde(rename(serialize = "question"), default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "u64", range(min = 1, max = 9_007_199_254_740_991_u64))]
+    question_id: Option<u64>,
+    /// Your session ID.
+    #[arg(skip)]
+    #[serde(rename = "session_id", default, skip_serializing)]
+    #[schemars(with = "String")]
+    _session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TimelineQuery {
     #[arg(value_name = "ITEM")]
     #[serde(skip_serializing)]
@@ -1084,21 +1103,71 @@ pub struct ColumnsReorder {
     column_ids: Vec<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AskQuestion {
+    /// The item's ID.
+    #[arg(value_name = "ITEM")]
+    #[serde(skip_serializing)]
+    item_id: String,
+    #[arg(skip)]
+    #[schemars(length(min = 1, max = 4096))]
+    pub text: String,
+    #[arg(long = "option")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<String>", length(max = 6), inner(length(min = 1, max = 200)))]
+    options: Option<Vec<String>>,
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "AskTarget")]
+    target: Option<AskTarget>,
+    /// Your session ID.
+    #[arg(long)]
+    #[serde(rename(deserialize = "session_id"), default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    session_id: Option<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Decide {
-    /// The question id.
+#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
+enum AskTarget {
+    You,
+    Session { session_id: String },
+    ChatAgent { client_id: String, client_name: String },
+    ItemOwner,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnswerQuestion {
+    /// The item's ID.
+    #[serde(skip_serializing)]
+    item_id: String,
+    /// The question's ID.
     #[serde(skip_serializing)]
     #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
-    id: u64,
-    /// The decision text, at most 4,096 UTF-8 bytes.
+    question_id: u64,
     #[schemars(length(min = 1, max = 4096))]
     text: String,
     /// Your session ID.
-    #[serde(
-        rename(serialize = "sessionId", deserialize = "session_id"),
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename(deserialize = "session_id"), default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WithdrawQuestion {
+    /// The item's ID.
+    #[serde(skip_serializing)]
+    item_id: String,
+    /// The question's ID.
+    #[serde(skip_serializing)]
+    #[schemars(range(min = 1, max = 9_007_199_254_740_991_u64))]
+    question_id: u64,
+    /// Your session ID.
+    #[serde(rename(deserialize = "session_id"), default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
     session_id: Option<String>,
 }
 
@@ -2218,9 +2287,10 @@ impl Client {
         format!("/v2/work/items/{}", encode(id))
     }
 
-    pub fn work_item(&self, item: &str) -> Result<serde_json::Value> {
+    pub fn work_item(&self, query: &ItemDetailQuery) -> Result<serde_json::Value> {
+        let path = Self::work_item_path(&query.item_id);
         let response = self
-            .authed(self.agent.get(self.url(&Self::work_item_path(item))))
+            .authed(self.agent.get(self.url(&path)).query_pairs(work_query(query)?))
             .call()?;
         Ok(check(response, "reading a work item")?.body_mut().read_json()?)
     }
@@ -2465,10 +2535,31 @@ impl Client {
         Ok(check(response, "reading the decision queue")?.body_mut().read_json()?)
     }
 
-    pub fn decide(&self, input: &Decide) -> Result<serde_json::Value> {
-        let path = format!("/v2/inbox/{}/decision", input.id);
+    pub fn ask_question(&self, input: &AskQuestion) -> Result<serde_json::Value> {
+        self.post_to_item(&input.item_id, "questions", input, "asking a work item question")
+    }
+
+    pub fn answer_question(&self, input: &AnswerQuestion) -> Result<serde_json::Value> {
+        let path = format!(
+            "{}/questions/{}/answer",
+            Self::work_item_path(&input.item_id),
+            input.question_id
+        );
         let response = self.authed(self.agent.put(self.url(&path))).send_json(input)?;
-        Ok(check(response, "deciding a question")?.body_mut().read_json()?)
+        Ok(check(response, "answering a work item question")?
+            .body_mut()
+            .read_json()?)
+    }
+
+    pub fn withdraw_question(&self, input: &WithdrawQuestion) -> Result<()> {
+        let path = format!(
+            "{}/questions/{}/withdraw",
+            Self::work_item_path(&input.item_id),
+            input.question_id
+        );
+        let response = self.authed(self.agent.post(self.url(&path))).send_json(input)?;
+        check(response, "withdrawing a work item question")?;
+        Ok(())
     }
 
     pub fn inbox_mark_read(&self, read: &InboxRead) -> Result<InboxReadResult> {
