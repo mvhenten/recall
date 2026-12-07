@@ -2560,6 +2560,11 @@ export interface components {
         | components["schemas"]["TaskCreate"]
         | components["schemas"]["StoryCreate"]
         | components["schemas"]["EpicCreate"];
+      /**
+       * @description When the caller omits `assignment` and supplies `sessionId`, Recall assigns that session as story
+       *     foreman or epic owner. For a task, Recall assigns that session as owner only if the parent has no
+       *     session assignee. If the caller omits both fields, Recall creates the item without an assignee.
+       */
       assignment?: components["schemas"]["ItemAssignment"];
       sessionId?: string;
     };

@@ -2586,6 +2586,12 @@ model AssignItemRequest {
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model CreateItemRequest {
   item: TaskCreate | StoryCreate | EpicCreate;
+
+  @doc("""
+    When the caller omits `assignment` and supplies `sessionId`, Recall assigns that session as story
+    foreman or epic owner. For a task, Recall assigns that session as owner only if the parent has no
+    session assignee. If the caller omits both fields, Recall creates the item without an assignee.
+    """)
   assignment?: ItemAssignment;
   ...WorkWriteContext;
 }

@@ -15,6 +15,8 @@ import {
   workItemColumns,
   workItems,
   workOwners,
+  workProjectItems,
+  workProjects,
   workReferences,
   workReferenceTargets,
   workSessionBindings,
@@ -218,6 +220,34 @@ export const workContent = (userId: string, roots: SQL) => sql`
     WHERE stories.user_id = ${userId}
   )
 `;
+
+// Reads the `ancestors` CTE of workAncestry, which must cover itemId.
+export const needsAssignment = (userId: string, itemId: SQL) => sql`EXISTS (
+  SELECT 1 FROM ${workItems} AS pending
+  WHERE pending.user_id = ${userId} AND pending.item_id = ${itemId}
+    AND CASE pending.kind
+      WHEN 'Story' THEN pending.state IN ('Open', 'Blocked') AND NOT EXISTS (
+        SELECT 1 FROM ${workForemen} AS foreman
+        WHERE foreman.user_id = pending.user_id AND foreman.item_id = pending.item_id
+      )
+      ELSE pending.state = 'Open' AND NOT EXISTS (
+        SELECT 1 FROM ${workOwners} AS owner
+        WHERE owner.user_id = pending.user_id AND owner.item_id = pending.item_id
+      ) AND NOT EXISTS (
+        SELECT 1 FROM ancestors JOIN ${workForemen} AS foreman
+          ON foreman.user_id = pending.user_id AND foreman.item_id = ancestors.ancestor_id
+        WHERE ancestors.item_id = pending.item_id AND ancestors.depth = 1
+      )
+    END
+    AND NOT EXISTS (
+      SELECT 1 FROM ancestors
+      JOIN ${workProjectItems} AS member ON member.user_id = pending.user_id AND member.item_id = ancestors.ancestor_id
+      JOIN ${workProjects} AS project USING (user_id, project_id)
+      WHERE ancestors.item_id = pending.item_id
+      GROUP BY ancestors.item_id
+      HAVING COUNT(*) FILTER (WHERE project.state = 'Open') = 0
+    )
+)`;
 
 const forItem = (table: { userId: SQLiteColumn; itemId: SQLiteColumn }, key: ItemKey) =>
   and(eq(table.userId, key.userId), eq(table.itemId, key.itemId));
@@ -552,7 +582,15 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     appendTimeline(tx, key, actor, now, [
       { entry: "Edit", detail: { field: "title", oldValue: null, newValue: item.title } },
     ]);
-    if (assignment !== undefined) assign(tx, key, roles, actor, assignment, now);
+    const parentDirected = parent !== undefined && (parent.foremanId !== null || parent.owner?.kind === "session");
+    const creatorAssignment: ItemAssignment | undefined =
+      sessionId === undefined || (kind === "Task" && parentDirected)
+        ? undefined
+        : kind === "Story"
+          ? { kind: "Foreman", sessionId }
+          : { kind: "Owner", owner: { kind: "Session", sessionId } };
+    const chosen = assignment ?? creatorAssignment;
+    if (chosen !== undefined) assign(tx, key, roles, actor, chosen, now);
     return writtenItem(tx, key, "item.created", actor.party, now);
   });
 

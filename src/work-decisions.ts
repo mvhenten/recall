@@ -1,11 +1,11 @@
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import type { components } from "../typespec/generated/paths";
 import type { AccountDb, TenantDb } from "./db";
-import { DAY_MS, SESSION_TTL_MS } from "./model";
+import { DAY_MS } from "./model";
 import { partiesOf } from "./oauth";
 import { workDecisions } from "./schema/work";
 import { openInboxQuestion } from "./store";
-import { resolveTargets } from "./work";
+import { needsAssignment, resolveTargets, workAncestry } from "./work";
 
 type Decision = components["schemas"]["Decision"];
 type DecisionRow = typeof workDecisions.$inferSelect;
@@ -33,6 +33,7 @@ export const readDecisionQueue = async (
 ): Promise<components["schemas"]["DecisionQueue"]> => {
   // Both assignment kinds share the item sequence. Inbox ids have their own sequence.
   const rows = db.all<QueueRow>(sql`
+    WITH RECURSIVE ${workAncestry(userId, sql`(SELECT item_id FROM work_items WHERE user_id = ${userId} AND state IN ('Open', 'Blocked'))`)}
     SELECT q.id AS questionId, q.created_at AS enteredAt, q.party_kind AS partyKind, q.party_id AS partyId,
       i.item_id AS itemId, i.kind, i.title, 0 AS source, q.id AS seq
     FROM (
@@ -51,27 +52,13 @@ export const readDecisionQueue = async (
       ), i.created_at),
       NULL, NULL, i.item_id, i.kind, i.title, 1, i.item_seq
     FROM work_items i
-    LEFT JOIN work_owners o USING (user_id, item_id)
-    WHERE i.user_id = ${userId} AND i.kind IN ('Task', 'Epic') AND i.state = 'Open' AND o.item_id IS NULL
+    WHERE i.user_id = ${userId} AND i.kind IN ('Task', 'Epic') AND ${needsAssignment(userId, sql`i.item_id`)}
 
     UNION ALL
 
-    SELECT NULL, MAX(
-        COALESCE((
-          SELECT t.at FROM work_timeline t
-          WHERE t.user_id = i.user_id AND t.item_id = i.item_id
-            AND (t.entry = 'Assignment' OR (t.entry = 'Bind' AND json_extract(t.detail, '$.became') = 'Foreman'))
-          ORDER BY t.seq DESC LIMIT 1
-        ), i.created_at),
-        COALESCE(COALESCE(s.last_activity_at, h.last_activity_at) + ${SESSION_TTL_MS}, i.created_at)
-      ),
-      NULL, NULL, i.item_id, i.kind, i.title, 1, i.item_seq
+    SELECT NULL, i.created_at, NULL, NULL, i.item_id, i.kind, i.title, 1, i.item_seq
     FROM work_items i
-    LEFT JOIN work_foremen f USING (user_id, item_id)
-    LEFT JOIN sessions s ON s.user_id = i.user_id AND s.session_id = f.session_id
-    LEFT JOIN session_history h ON h.user_id = i.user_id AND h.session_id = f.session_id
-    WHERE i.user_id = ${userId} AND i.kind = 'Story' AND i.state IN ('Open', 'Blocked')
-      AND (s.last_activity_at IS NULL OR s.last_activity_at <= ${now - SESSION_TTL_MS})
+    WHERE i.user_id = ${userId} AND i.kind = 'Story' AND ${needsAssignment(userId, sql`i.item_id`)}
     ORDER BY enteredAt, source, seq
     LIMIT ${QUEUE_LIMIT}
   `);

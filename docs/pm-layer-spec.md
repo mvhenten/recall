@@ -175,7 +175,7 @@ union ItemPatch {
 
 Every model in `main.tsp` carries `@extension("additionalProperties", false)` and its OpenAPI twin, as the existing models do; the sketches leave them out. Instants a person sets are `offsetDateTime`, as the session document's are, and row times are epoch milliseconds as `safeint`, as the inbox's are.
 
-K10: `createItem` takes `{ item: TaskCreate | StoryCreate | EpicCreate; assignment?: ItemAssignment; sessionId? }`. An empty statement or a parent that breaks S1 answers 400. `patchItem` follows the inbox's absent-field rule: an absent field keeps its value. A stale `itemVersion` answers 409. A patch whose `kind` is not the item's answers 400.
+K10: `createItem` takes `{ item: TaskCreate | StoryCreate | EpicCreate; assignment?: ItemAssignment; sessionId? }`. An empty statement or a parent that breaks S1 answers 400. When the request supplies `sessionId` and omits `assignment`, `createItem` applies the default assignment in S4. `patchItem` follows the inbox's absent-field rule: an absent field keeps its value. A stale `itemVersion` answers 409. A patch whose `kind` is not the item's answers 400.
 
 K11: `transitionItem` takes one `ItemTransition`. A transition the state table does not list answers 409 naming the current state. Any write but a note or a reference on a Done item answers 409 `item is done (S7)`.
 
@@ -231,7 +231,7 @@ K14: Providers supply the optional spine reference and their session ID in the h
 - **Tumpel.** `Sessions_start` (`tumpel_session_start`, `tumpel session start`) gains `spineItem?: string`, an `https` URI, and the guest sets it as `RECALL_SPINE_ITEM` in the harness environment of that session's turns. Tumpel stores nothing of it and validates only that it is an `https` URI of at most 2,048 bytes. The guest sets `RECALL_PROVIDER_SESSION_ID` to the Tumpel session ID on every turn.
 - **CDE.** Its session start request gains the same optional `spineItem`, set the same way as `RECALL_SPINE_ITEM` beside the `CDE_CONNECTOR_RECALL` token it already sets. CDE supplies its own session ID as `RECALL_PROVIDER_SESSION_ID`.
 
-K15: A bound session's last activity counts as movement (B4, T1): the movement query takes the newest of the item's own `last_movement_at` and the `last_activity_at` of the sessions bound to it and its descendants, read from `sessions` and `session_history`. A foreman is Active while its session is live by the cutoff `listSessions` applies, a `sessions` row whose `last_activity_at` is within `SESSION_TTL_MS` of now, evaluated at read time, so a quiet account shows needs a director on time with no expiry job and no PUT (S4). Both are reads of the session tables, which the tracker writes only through K13's settle.
+K15: A bound session's last activity counts as movement (B4, T1): the movement query takes the newest of the item's own `last_movement_at` and the `last_activity_at` of the sessions bound to it and its descendants, read from `sessions` and `session_history`. Recall marks a foreman Active at read time when its `sessions` row has `last_activity_at` later than the current time minus `SESSION_TTL_MS`. Otherwise, Recall marks the foreman Inactive. Active or Inactive is display only for every foreman. Liveness never decides needs a director or the queue (S4). Both are reads of the session tables, which the tracker writes only through K13's settle.
 
 ## The decision queue
 
@@ -246,7 +246,7 @@ model DecisionQueue { entries: QueueEntry[]; history: Decision[]; }
 model DecideInput { text: InboxBody; } // the inbox's 4,096-byte bound, so the answer and the note hold the same text
 ```
 
-K18: `getDecisionQueue` answers the open entries in D7 order: open questions to You about an item, from `inbox_messages`; tasks and epics Open with no owner; stories that need a director. History lists `work_decisions` of the last 7 days, newest first (D13). Every party reads it.
+K18: `getDecisionQueue` answers the open entries in D7 order: open questions to You about an item, from `inbox_messages`, and the assign entries. A story qualifies for `AssignForeman` when it is Open or Blocked and has no `work_foremen` row. An Open task or epic qualifies for `AssignOwner` when it has no `work_owners` row. A task whose parent story has a `work_foremen` row is ineligible. The queue derives project membership from `work_project_items` rows for the item and its ancestors. It excludes assignment entries when the item belongs to at least one project and all its projects are Inactive or Archived. Recall uses the same assignment eligibility rule to set `needsAssignment` on the item card. History lists `work_decisions` of the last 7 days, newest first (D13). Every party reads it.
 
 K20: `decide` is one `PUT /v2/inbox/{id}/decision`, one idempotent operation that any caller on the account may make (K7). The Worker parses `DecideInput` first, so a text over the inbox body bound of 4,096 UTF-8 bytes is a 400 before anything runs. One Durable Object transaction then does the rest, in this order:
 
@@ -462,7 +462,7 @@ K29: Derived on read (S13). The tracker stores no rollup, stall, badge or count.
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rollup (S11, W5)             | `work_items.state` over descendant or content tasks                                                                                                                                                            |
 | Last movement (T1, K15)      | `MAX` of `last_movement_at` over the item and its descendants, and `last_activity_at` of their bound sessions                                                                                                  |
-| Needs an owner or a director | `work_owners`, `work_foremen`, and K15's live-session predicate for the foreman, the same one the drill-down and the queue use                                                                                 |
+| Needs an owner or a director | K18's assignment eligibility rule                                                                                                                                                                              |
 | Open questions, waiting      | `inbox_messages` with `about_item_id` in the set, a question, unanswered and not withdrawn                                                                                                                     |
 | Reference rollup, waiting on | `work_references` joined to `work_reference_targets` and `work_items`                                                                                                                                          |
 | `nextStall`                  | The oldest open owner question plus 60 minutes, last movement plus 60 minutes, and the moment an Active foreman's session leaves the live sessions (K15)                                                       |
