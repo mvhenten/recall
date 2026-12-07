@@ -12,6 +12,15 @@ type Reason = {
 };
 type Step = { kind: "answer"; question: Schemas["ItemQuestionPreview"] } | { kind: "assign" | "unblock"; text: string };
 
+export const questionLink = (itemId: string, questionId?: number) => ({
+  to: "/items/$id" as const,
+  params: { id: itemId },
+  search: true as const,
+  hash: questionId === undefined ? undefined : `question-${questionId}`,
+  hashScrollIntoView: false,
+  resetScroll: false,
+});
+
 // Upcoming stalls outrank the server's stall and are ordered by priority.
 export const shownStall = ({ stall, upcoming }: Card, now = Date.now()) =>
   upcoming.find(({ at }) => Date.parse(at) <= now)?.stall ?? (stall.reason === "None" ? undefined : stall);

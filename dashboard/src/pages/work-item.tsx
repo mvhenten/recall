@@ -10,7 +10,7 @@ import { Button } from "../components/ui/button";
 import { moment } from "../format";
 import { cn } from "../lib";
 import { itemQuery } from "../work-queries";
-import { stuckReasons } from "./stuck-reasons";
+import { questionLink, stuckReasons } from "./stuck-reasons";
 import { cardsQuery } from "./work";
 import {
   canMoveTo,
@@ -57,18 +57,8 @@ const StuckSection = ({
   const { item, waitingOn, blockedBy } = detail;
   const more = blockedBy.count - waitingOn.length;
   const role = item.kind === "Story" ? "Foreman" : "Owner";
-  const questionLink = (questionId: number) => ({
-    to: "/items/$id" as const,
-    params: { id: item.itemId },
-    search: true as const,
-    hash: `question-${questionId}`,
-    hashScrollIntoView: false,
-    resetScroll: false,
-  });
-
   return (
     <section
-      id="why"
       aria-labelledby={why.length > 0 ? "why-title" : undefined}
       aria-label={why.length === 0 ? "On you" : undefined}
       className="grid gap-4 rounded-pm-sm border border-border bg-card p-4 shadow-soft sm:p-5"
@@ -88,7 +78,7 @@ const StuckSection = ({
                 <span className="wrap-anywhere font-pm-label">{reason.why}</span>
                 <span className="text-sm text-muted-foreground">{reason.clears}</span>
                 {reason.questionId !== undefined && (
-                  <Link {...questionLink(reason.questionId)} className={cn(linkClass, "w-fit text-sm")}>
+                  <Link {...questionLink(item.itemId, reason.questionId)} className={cn(linkClass, "w-fit text-sm")}>
                     Open the question
                   </Link>
                 )}
@@ -115,7 +105,7 @@ const StuckSection = ({
             {onYou.map((step) => (
               <li key={step.kind}>
                 {step.kind === "answer" ? (
-                  <Link {...questionLink(step.question.questionId)} className={linkClass}>
+                  <Link {...questionLink(item.itemId, step.question.questionId)} className={linkClass}>
                     Answer: {step.question.text}
                   </Link>
                 ) : (
