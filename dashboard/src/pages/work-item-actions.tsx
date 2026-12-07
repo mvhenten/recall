@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { type Ref, useId, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { AssignPicker, SessionOptions } from "../components/assign-picker";
 import { Composer } from "../components/composer";
@@ -71,13 +71,13 @@ const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) 
   );
 };
 
-export const AssignItemButton = ({ item }: { item: Schemas["Item"] }) => {
+export const AssignItemButton = ({ item, buttonRef }: { item: Schemas["Item"]; buttonRef: Ref<HTMLButtonElement> }) => {
   const [open, setOpen] = useState(false);
   const foreman = item.kind === "Story";
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button size="sm" variant="outline" className="ml-2 h-11 sm:h-8">
+        <Button ref={buttonRef} size="sm" variant="outline" className="ml-2 h-11 sm:h-8">
           Assign
         </Button>
       </SheetTrigger>

@@ -22,11 +22,6 @@ export type WorkColumn = Schemas["BoardColumn"];
 export type MoveCard = (card: WorkCardData, column: WorkColumn) => void;
 
 const kindColors = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
-export const stallReasons = {
-  WaitingOnQuestion: "Waiting on a question",
-  NoMovement: "No movement",
-};
-
 export const states = {
   Open: { label: "Open", color: "--pm-state-open" },
   Blocked: { label: "Blocked", color: "--pm-state-blocked" },
@@ -238,7 +233,7 @@ export const WorkCard = ({
       {reason && (
         <Link
           {...questionLink(reason.questionId)}
-          className="work-card-why mx-3 mb-2.5 gap-y-0.5 text-xs hover:[&>span:first-child]:underline"
+          className="work-why mx-3 mb-2.5 gap-y-0.5 text-xs hover:[&>span:first-child]:underline"
           style={{ "--work-color": `var(${reason.color})` } as CSSProperties}
         >
           <span className="line-clamp-2 wrap-anywhere font-pm-label text-foreground underline-offset-2">
