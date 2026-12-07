@@ -47,6 +47,26 @@
   padding: 0.2rem 0.45rem;
 }
 
+.work-card-why {
+  display: grid;
+  grid-template-columns: 0.45rem minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 0.5rem;
+}
+
+.work-card-why::before {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--work-color);
+  transform: translateY(-0.05rem);
+}
+
+.work-card-why > * {
+  grid-column: 2;
+}
+
 .work-card-detail {
   display: none;
   padding: 0 0.75rem 0.75rem;

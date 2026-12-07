@@ -15,7 +15,8 @@ import {
 import { Sheet, SheetContent } from "../components/ui/sheet";
 import { plural } from "../format";
 import { cn } from "../lib";
-import { canMoveTo, rollupText, shownStall, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
+import { shownStall } from "./stuck-reasons";
+import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
 import { ColumnsSheet } from "./work-columns";
 import { WorkItemPanel } from "./work-item";
 import { AddWorkSheet } from "./work-membership";
