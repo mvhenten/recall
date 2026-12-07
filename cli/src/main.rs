@@ -150,7 +150,7 @@ enum WorkCommand {
     Transition(api::ItemTransition),
     /// Append a note. Read text from stdin when omitted or -.
     Note(api::NoteCreate),
-    /// Ask a question on an item, reading the text from stdin.
+    /// Ask a question on an item. Read text from stdin when omitted or -.
     Ask(api::AskQuestion),
     /// Add a typed reference to an item.
     Link(api::ReferenceAdd),
@@ -1233,7 +1233,7 @@ fn run_work(client: &Client, json: bool, action: WorkCommand) -> Result<()> {
             client.append_note(&input)?
         }
         WorkCommand::Ask(mut input) => {
-            input.text = message_body(&[])?;
+            input.text = message_body(&input.words)?;
             client.ask_question(&input)?
         }
         WorkCommand::Link(input) => client.add_reference(&input)?,
@@ -2030,6 +2030,18 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
         Cli::try_parse_from(std::iter::once("recall").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn work_ask_accepts_question_text_as_arguments() {
+        let cli = parse(&["work", "ask", "item", "--option", "A", "Which", "option?"]).unwrap();
+        let Command::Work {
+            action: WorkCommand::Ask(input),
+        } = cli.command
+        else {
+            panic!("expected work ask");
+        };
+        assert_eq!(message_body(&input.words).unwrap(), "Which option?");
     }
 
     #[test]

@@ -1113,6 +1113,9 @@ pub struct AskQuestion {
     #[arg(skip)]
     #[schemars(length(min = 1, max = 4096))]
     pub text: String,
+    #[arg(value_name = "TEXT", num_args = 1..)]
+    #[serde(skip)]
+    pub words: Vec<String>,
     #[arg(long = "option")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Vec<String>", length(max = 6), inner(length(min = 1, max = 200)))]
