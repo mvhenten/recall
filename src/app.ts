@@ -994,6 +994,27 @@ const attemptDelivery = async (
   });
 };
 
+// Standard Webhooks: a delivery that fails or gets no 2xx is retried under its own `webhook-id`,
+// at most ten times, waiting twice as long each time, from one second to about eight and a half
+// minutes. Each wait holds the object for less than the fifteen minutes a timer may.
+const RETRY_DELAYS_MS = Array.from({ length: 10 }, (_, retry) => 1000 * 2 ** retry);
+
+const deliverWithRetries = async (
+  env: TenantEnv,
+  userId: string,
+  target: WebhookTarget,
+  delivery: Omit<DeliveryAttempt, "webhookId" | "responseCode" | "attemptedAt">,
+  now: number,
+): Promise<void> => {
+  let recorded = await attemptDelivery(env, userId, target, delivery, now);
+  for (const delay of RETRY_DELAYS_MS) {
+    // Null where the webhook is gone.
+    if (recorded === null || recorded.status === "delivered") return;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    recorded = await attemptDelivery(env, userId, target, delivery, Date.now());
+  }
+};
+
 // A recorded work event, told to the open dashboards and sent to every webhook that takes it.
 export const announceWorkChange = async (
   env: TenantEnv,
@@ -1008,7 +1029,7 @@ export const announceWorkChange = async (
   waitUntil(
     Promise.all(
       pending.map(({ target, delivery: { id, event, body, createdAt } }) =>
-        attemptDelivery(env, userId, target, { id, event, body, createdAt }, now),
+        deliverWithRetries(env, userId, target, { id, event, body, createdAt }, now),
       ),
     ),
   );
