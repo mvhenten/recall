@@ -73,7 +73,6 @@ export const SessionsPage = () => {
     shown.map(({ sessionId }) => sessionId),
     undefined,
     () => {},
-    [],
   );
   const focused = triage.focused;
   const blur = () => {

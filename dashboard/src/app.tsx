@@ -5,7 +5,6 @@ import { ArtifactsPage } from "./pages/artifacts";
 import { BoardPage } from "./pages/board";
 import { DecisionsPage } from "./pages/decisions";
 import { HistoryPage } from "./pages/history";
-import { InboxPage } from "./pages/inbox";
 import { InsightsPage } from "./pages/insights";
 import { LabelsPage } from "./pages/labels";
 import { MemoryPage } from "./pages/memory";
@@ -96,17 +95,6 @@ const workItemRoute = createRoute({
   getParentRoute: () => workRoute,
   path: "items/$id",
 });
-const inboxRoute = createRoute({
-  getParentRoute: () => root,
-  path: "/inbox",
-  component: InboxPage,
-  validateSearch: searchOf,
-});
-const inboxThreadRoute = createRoute({
-  getParentRoute: () => inboxRoute,
-  path: "$id",
-  component: () => null,
-});
 const decisionsRoute = createRoute({
   getParentRoute: () => root,
   path: "/decisions",
@@ -173,7 +161,6 @@ const router = createRouter({
     sessionsRoute,
     sessionRoute,
     workRoute.addChildren([workIndexRoute, workItemRoute]),
-    inboxRoute.addChildren([inboxThreadRoute]),
     decisionsRoute,
     boardRoute,
     historyRoute,

@@ -4,7 +4,6 @@ import {
   ClockIcon,
   DiscIcon,
   FileTextIcon,
-  InboxIcon,
   KanbanIcon,
   ListChecksIcon,
   MessageSquareIcon,
@@ -16,7 +15,6 @@ export const WORK_ROUTE_ID = "/_work";
 
 export const PM_TABS = [
   { to: "/", label: "Work", icon: KanbanIcon },
-  { to: "/inbox", label: "Inbox", icon: InboxIcon },
   { to: "/decisions", label: "Decisions", icon: ListChecksIcon },
 ] as const;
 
