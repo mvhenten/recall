@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "../typespec/generated/paths";
-import { harness, tenantRows } from "./harness";
+import { harness, ORIGIN, tenantRows } from "./harness";
 
 type Project = components["schemas"]["Project"];
 type ProjectList = components["schemas"]["ProjectList"];
@@ -44,7 +44,24 @@ const signedIn = async (userId: string) => {
     const page: components["schemas"]["ItemPage"] = await response.json();
     return page.items.map((card) => card.item.itemId);
   };
-  return { client, createProject, createEpic, members, setState, listed, projectEvents };
+  const fromDashboard = async (method: string, path: string, body: unknown): Promise<Response> => {
+    const assertion = await h.assertionFor(email);
+    const page = await h.send("/", { headers: { "cf-access-jwt-assertion": assertion } });
+    expect(page.status).toBe(200);
+    const token = /<meta name="recall-csrf" content="([^"]+)">/.exec(await page.text())?.[1] ?? "";
+    return h.send(`/api/v2${path}`, {
+      method,
+      headers: {
+        origin: ORIGIN,
+        "cf-access-jwt-assertion": assertion,
+        cookie: page.headers.get("set-cookie")?.split(";")[0] ?? "",
+        "x-recall-csrf": token,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  };
+  return { client, fromDashboard, createProject, createEpic, members, setState, listed, projectEvents };
 };
 
 describe("project state", () => {
@@ -69,6 +86,16 @@ describe("project state", () => {
     expect(await listed("Inactive")).toEqual([]);
     expect((await listed("Open")).toSorted()).toEqual(["Parked", "Running"]);
     expect(await projectEvents(parked.projectId)).toHaveLength(3);
+  });
+
+  it("switches the state from the dashboard", async () => {
+    const { createProject, fromDashboard, listed } = await signedIn("project-state-dashboard");
+    const project = await createProject("Parked from the page");
+
+    const response = await fromDashboard("PUT", `/work/projects/${project.projectId}/state`, { state: "Inactive" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ projectId: project.projectId, state: "Inactive" });
+    expect(await listed("Inactive")).toEqual(["Parked from the page"]);
   });
 
   it("refuses an archived project, an unknown project and a state it cannot set", async () => {

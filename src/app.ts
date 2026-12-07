@@ -687,6 +687,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/work\/reference-targets$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
+  /^PUT \/v2\/work\/projects\/[^/]+\/state$/,
   /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,

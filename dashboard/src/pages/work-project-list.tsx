@@ -30,7 +30,7 @@ const ProjectRow = ({
   return (
     <li
       className={cn(
-        "work-lane-label grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 sm:grid-cols-[minmax(12rem,2fr)_minmax(10rem,3fr)_auto_auto_auto]",
+        "work-project-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 sm:grid-cols-[minmax(12rem,2fr)_minmax(10rem,3fr)_auto_auto_auto]",
         project.state !== "Open" && "opacity-80",
       )}
       style={{ "--work-color": `var(--pm-lane-${(index % 8) + 1})` } as CSSProperties}
