@@ -11,22 +11,13 @@ const KEYS: Array<{ keys: string[]; does: string }> = [
 ];
 
 const TRIAGE_KEYS = [
-  { keys: ["J / ↓", "K / ↑"], does: "Next or previous row", sessions: true },
-  { keys: ["Enter / O"], does: "Open the focused preview", sessions: true },
-  { keys: ["Y / N"], does: "Answer or decide Yes or No" },
-  { keys: ["1–6"], does: "Pick an option" },
-  { keys: ["R"], does: "Reply" },
-  { keys: ["E", "Shift+E"], does: "Archive or unarchive" },
-  { keys: ["#"], does: "Delete after confirmation" },
-  { keys: ["X"], does: "Select or deselect the row" },
-  { keys: ["Shift+J / K"], does: "Extend the selection" },
-  { keys: ["*"], does: "Select all visible rows" },
-  { keys: ["/"], does: "Focus search or filter", sessions: true },
-  { keys: ["W"], does: "Withdraw your question" },
-  { keys: ["G then I / D / W"], does: "Go to Inbox, Decisions or Work", sessions: true },
-  { keys: ["Ctrl / ⌘ + K"], does: "Open the command menu", sessions: true },
-  { keys: ["Esc"], does: "Close the preview and clear the selection" },
-  { keys: ["?"], does: "Show triage shortcuts", sessions: true },
+  { keys: ["J / ↓", "K / ↑"], does: "Next or previous row" },
+  { keys: ["Enter / O"], does: "Open the focused preview" },
+  { keys: ["/"], does: "Focus session filter", sessionsOnly: true },
+  { keys: ["G then D / W"], does: "Go to Decisions or Work" },
+  { keys: ["Ctrl / ⌘ + K"], does: "Open the command menu" },
+  { keys: ["Esc"], does: "Close the preview" },
+  { keys: ["?"], does: "Show triage shortcuts" },
 ];
 
 // Ctrl stands in for ⌘ on every system that is not a Mac.
@@ -44,7 +35,7 @@ export const Shortcuts = ({
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent title={triage ? "Triage shortcuts" : "Keyboard shortcuts"} className="max-h-[80dvh] overflow-y-auto">
       <dl className="grid gap-1">
-        {(triage ? TRIAGE_KEYS.filter((key) => !sessions || key.sessions) : KEYS).map((key) => (
+        {(triage ? TRIAGE_KEYS.filter((key) => sessions || !key.sessionsOnly) : KEYS).map((key) => (
           <div key={key.does} className="flex items-center justify-between gap-6 border-b py-2.5 text-sm last:border-0">
             <dt className="text-muted-foreground">{key.does}</dt>
             <dd className="flex shrink-0 gap-1">

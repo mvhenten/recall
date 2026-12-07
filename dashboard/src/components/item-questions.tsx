@@ -3,15 +3,14 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { age, partyName } from "../format";
+import { cn } from "../lib";
 import { MAX_QUESTION_TEXT_BYTES } from "../limits";
-import { AnswerOptions } from "./answer-options";
 import { Composer } from "./composer";
 import { Note } from "./parts";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
 type Question = Schemas["ItemQuestion"];
-type Answered = Question & { answer: Schemas["ItemAnswer"] };
 type NameOf = (party: Schemas["Party"]) => string;
 
 const QuestionAge = ({ at }: { at: number }) => (
@@ -42,6 +41,47 @@ const QuestionHeader = ({
     <QuestionAge at={askedAt} />
   </div>
 );
+
+const AnswerOptions = ({
+  options,
+  disabled,
+  send,
+}: {
+  options: string[];
+  disabled: boolean;
+  send: (text: string) => void;
+}) =>
+  options.map((text, index) => (
+    <Button
+      // biome-ignore lint/suspicious/noArrayIndexKey: Offered positions are fixed and texts can repeat.
+      key={`${index}:${text}`}
+      type="button"
+      size="sm"
+      variant="outline"
+      className="grid h-auto min-h-11 w-full max-w-full grid-cols-[auto_minmax(0,1fr)] justify-start gap-3 rounded-pm-sm px-3 py-2 text-left whitespace-normal wrap-anywhere sm:min-h-9"
+      disabled={disabled}
+      aria-label={`Answer ${index + 1}: ${text}`}
+      onClick={() => send(text)}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "grid size-6 place-items-center rounded-full text-xs",
+          index === 0 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+        )}
+      >
+        {index + 1}
+      </span>
+      <span className="wrap-anywhere">
+        {text}
+        {index === 0 && (
+          <Badge className="ml-2 align-[1px]" tone="accent">
+            Recommended
+          </Badge>
+        )}
+      </span>
+    </Button>
+  ));
 
 const AnswerCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
   const { questionId, asker, text, options } = question;
@@ -77,7 +117,7 @@ const AnswerCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
       )}
       {options.length > 0 && (
         <fieldset className="grid min-w-0 gap-1.5" aria-label="Options">
-          <AnswerOptions options={options} numbered disabled={disabled} send={(choice) => answer.mutate(choice)} />
+          <AnswerOptions options={options} disabled={disabled} send={(choice) => answer.mutate(choice)} />
         </fieldset>
       )}
       {writing || options.length === 0 ? (
@@ -153,10 +193,18 @@ const WaitingCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
   );
 };
 
-const AnsweredQuestion = ({ question, nameOf }: { question: Answered; nameOf: NameOf }) => {
-  const { asker, target, text, askedAt, answer } = question;
+const AnsweredQuestion = ({
+  question,
+  answer,
+  nameOf,
+}: {
+  question: Question;
+  answer: Schemas["ItemAnswer"];
+  nameOf: NameOf;
+}) => {
+  const { asker, target, text, askedAt } = question;
   return (
-    <li className="grid gap-1.5 py-3">
+    <div className="grid gap-1.5 py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
         <span className="wrap-anywhere">{nameOf(asker)} asked</span>
         <QuestionAge at={askedAt} />
@@ -169,7 +217,25 @@ const AnsweredQuestion = ({ question, nameOf }: { question: Answered; nameOf: Na
         </span>
         <p className="whitespace-pre-wrap wrap-anywhere text-foreground">{answer.text}</p>
       </div>
-    </li>
+    </div>
+  );
+};
+
+export const ItemQuestion = ({
+  itemId,
+  question,
+  sessionName,
+}: {
+  itemId: string;
+  question: Question;
+  sessionName: (id: string) => string;
+}) => {
+  const nameOf: NameOf = (party) => (party.kind === "Session" ? sessionName(party.sessionId) : partyName(party));
+  if (question.answer) return <AnsweredQuestion question={question} answer={question.answer} nameOf={nameOf} />;
+  return question.target.kind === "You" ? (
+    <AnswerCard itemId={itemId} question={question} nameOf={nameOf} />
+  ) : (
+    <WaitingCard itemId={itemId} question={question} nameOf={nameOf} />
   );
 };
 
@@ -178,26 +244,21 @@ export const ItemQuestions = ({
   questions,
   openCount,
   sessionName,
-  preview,
 }: {
   itemId: string;
   questions: Question[];
   openCount: number;
   sessionName: (id: string) => string;
-  preview?: { waiting: boolean };
 }) => {
   const focus = useLocation({ select: ({ hash }) => hash === "questions" });
   const open = questions.filter(({ answer }) => answer === null);
   const addressedToYou = open.filter(({ target }) => target.kind === "You");
   const waiting = open.filter(({ target }) => target.kind !== "You");
-  const answered: Answered[] = questions.flatMap((question) =>
-    question.answer ? [{ ...question, answer: question.answer }] : [],
-  );
+  const answered = questions.filter(({ answer }) => answer !== null);
   const history = useRef<HTMLDetailsElement>(null);
   const previous = useRef(answered.length);
   const heading = useRef<HTMLHeadingElement>(null);
   const visible = questions.length > 0 || openCount > 0;
-  const nameOf: NameOf = (party) => (party.kind === "Session" ? sessionName(party.sessionId) : partyName(party));
 
   useEffect(() => {
     if (history.current && answered.length > previous.current) history.current.open = true;
@@ -211,17 +272,6 @@ export const ItemQuestions = ({
     heading.current?.scrollIntoView({ block: "start" });
   }, [focus]);
 
-  if (preview) {
-    const [closed] = answered;
-    if (closed)
-      return (
-        <ul>
-          <AnsweredQuestion question={closed} nameOf={nameOf} />
-        </ul>
-      );
-    const [question] = addressedToYou;
-    return preview.waiting && question ? <AnswerCard itemId={itemId} question={question} nameOf={nameOf} /> : null;
-  }
   if (!visible) return null;
   return (
     <section id="questions" aria-labelledby="questions-title" className="grid min-w-0 gap-3 border-t pt-4">
@@ -243,11 +293,8 @@ export const ItemQuestions = ({
             : "Nothing is waiting on an answer."}
         </p>
       )}
-      {addressedToYou.map((question) => (
-        <AnswerCard key={question.questionId} itemId={itemId} question={question} nameOf={nameOf} />
-      ))}
-      {waiting.map((question) => (
-        <WaitingCard key={question.questionId} itemId={itemId} question={question} nameOf={nameOf} />
+      {[...addressedToYou, ...waiting].map((question) => (
+        <ItemQuestion key={question.questionId} itemId={itemId} question={question} sessionName={sessionName} />
       ))}
       {answered.length > 0 && (
         <details ref={history} className="rounded-pm-sm border border-border">
@@ -256,7 +303,9 @@ export const ItemQuestions = ({
           </summary>
           <ul className="divide-y divide-border border-t border-border px-4">
             {answered.map((question) => (
-              <AnsweredQuestion key={question.questionId} question={question} nameOf={nameOf} />
+              <li key={question.questionId}>
+                <ItemQuestion itemId={itemId} question={question} sessionName={sessionName} />
+              </li>
             ))}
           </ul>
         </details>

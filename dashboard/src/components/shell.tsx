@@ -14,7 +14,6 @@ import {
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { money, plural } from "../format";
-import { inboxList } from "../inbox-queries";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
 import { PAGES, PM_TABS, WORK_ROUTE_ID } from "../pages-list";
@@ -123,7 +122,7 @@ const Nav = ({
       className={cn(
         "grid gap-1",
         bottom &&
-          "fixed inset-x-0 bottom-0 z-30 grid-cols-3 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:hidden",
+          "fixed inset-x-0 bottom-0 z-30 grid-cols-2 border-t bg-card pb-[env(safe-area-inset-bottom)] sm:hidden",
       )}
     >
       {pages.map((page) => (
@@ -219,11 +218,9 @@ export const Shell = () => {
   });
   const lapsed = useSignedOut();
   useWorkEvents(!lapsed);
-  const inbox = useQuery(inboxList({ box: "to-me" }));
   const decisions = useQuery(decisionQueue);
   const decisionsCount = decisions.data?.entries.length;
   const counts = {
-    "/inbox": inbox.data?.nextCursor ? `${inbox.data.threads.length}+` : inbox.data?.threads.length,
     "/decisions": decisionsCount === PM_COUNT_LIMIT ? `${decisionsCount}+` : decisionsCount,
   };
   const pmPage = useMatches({
@@ -234,9 +231,7 @@ export const Shell = () => {
   const [switching, setSwitching] = useState(false);
   const [keys, setKeys] = useState(false);
   const triageRoute = useMatches({
-    select: (matches) =>
-      matches.find(({ routeId }) => routeId === "/inbox" || routeId === "/decisions" || routeId === "/sessions")
-        ?.routeId,
+    select: (matches) => matches.find(({ routeId }) => routeId === "/decisions" || routeId === "/sessions")?.routeId,
   });
   const triage = triageRoute !== undefined;
   const navigate = useNavigate();
@@ -262,7 +257,7 @@ export const Shell = () => {
     localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
   };
   useEffect(() => {
-    const destinations = { i: "/inbox", d: "/decisions", w: "/" } as const;
+    const destinations = { d: "/decisions", w: "/" } as const;
     let prefix = 0;
     const key = (event: KeyboardEvent) => {
       if (mod(event) && event.key.toLowerCase() === "k") {
@@ -292,7 +287,7 @@ export const Shell = () => {
         event.preventDefault();
         return;
       }
-      if (pending && (pressed === "i" || pressed === "d" || pressed === "w")) {
+      if (pending && (pressed === "d" || pressed === "w")) {
         event.preventDefault();
         void navigate({ to: destinations[pressed] });
         return;

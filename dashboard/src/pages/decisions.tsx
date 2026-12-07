@@ -4,7 +4,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import type { Schemas } from "../api";
 import { AssignPicker } from "../components/assign-picker";
-import { ItemQuestions } from "../components/item-questions";
+import { ItemQuestion } from "../components/item-questions";
 import { Loading, PageHeader, Problem } from "../components/parts";
 import { useTriageCommands, useTriageRows } from "../components/triage";
 import { Badge } from "../components/ui/badge";
@@ -28,17 +28,20 @@ const QuestionPreview = ({ entry, waiting }: { entry: Schemas["QuestionEntry"]; 
   const item = useQuery(itemQuery(itemId, entry.questionId));
   if (item.isPending) return <Loading />;
   if (!item.data) return <Problem error={item.error} />;
-  const { questions, openQuestions, sessions } = item.data;
+  const {
+    questions: [question],
+    sessions,
+  } = item.data;
   return (
     <>
       {item.isError && <Problem error={item.error} />}
-      <ItemQuestions
-        itemId={itemId}
-        questions={questions}
-        openCount={openQuestions}
-        sessionName={(id) => sessions.find(({ sessionId }) => sessionId === id)?.label ?? id}
-        preview={{ waiting }}
-      />
+      {question && (question.answer || (waiting && question.target.kind === "You")) && (
+        <ItemQuestion
+          itemId={itemId}
+          question={question}
+          sessionName={(id) => sessions.find(({ sessionId }) => sessionId === id)?.label ?? id}
+        />
+      )}
       {entry.links.length > 0 && (
         <section aria-label="References" className="grid gap-1.5">
           <h3 className="font-pm-label">References</h3>
