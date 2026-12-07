@@ -228,13 +228,13 @@ Default keys, active whenever focus is not in a text field, and listed by `?`:
 
 Every view follows the dashboard refactor's loading and error states, and Report an issue links to the deployment's issue tracker. The Tumpel state mockups are not copied; the first dashboard pull request draws the loading, empty, error and stalled states at both widths.
 
-| View         | Empty                                 | Try again reads                  |
-| ------------ | ------------------------------------- | -------------------------------- |
-| Work board   | What a project is, and New project    | The page, same level and filter  |
-| Drill-down   | No notes yet; the composer works      | The same item                    |
-| Inbox list   | No open questions for you             | The same list                    |
-| Inbox thread | Not reachable                         | The same thread                  |
-| Decisions    | No decisions waiting, and the history | The queue                        |
+| View         | Empty                                 | Try again reads                 |
+| ------------ | ------------------------------------- | ------------------------------- |
+| Work board   | What a project is, and New project    | The page, same level and filter |
+| Drill-down   | No notes yet; the composer works      | The same item                   |
+| Inbox list   | No open questions for you             | The same list                   |
+| Inbox thread | Not reachable                         | The same thread                 |
+| Decisions    | No decisions waiting, and the history | The queue                       |
 
 Stalled only keeps the level and the rows, oldest stall first. Every card names its last movement and carries Ask the owner and Add a supervisor note, which open the composers with the item and the target or kind set.
 
