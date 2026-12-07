@@ -12,6 +12,7 @@ import {
   ItemQuestionSchema,
   MeetSchema,
   NoteKindSchema,
+  ProjectStateRequestSchema,
   ProjectStateSchema,
   ReferenceAddSchema,
   ReferenceTypeSchema,
@@ -378,8 +379,17 @@ const TRACKER_TOOLS: ToolDefinition[] = [
     inputSchema: trackerWrite({ projectId }, ["projectId"]),
   },
   {
+    name: "recall_work_project_state",
+    description:
+      "Mark a project Open (active) or Inactive. Repeating the current state changes nothing. An archived project is refused.",
+    inputSchema: trackerWrite({ projectId, state: z.toJSONSchema(ProjectStateRequestSchema.shape.state) }, [
+      "projectId",
+      "state",
+    ]),
+  },
+  {
     name: "recall_work_project_add",
-    description: "Add items to an open project.",
+    description: "Add items to an open or inactive project.",
     inputSchema: trackerWrite({ projectId, itemIds: strings("The IDs of the items to add.") }, [
       "projectId",
       "itemIds",
@@ -387,7 +397,7 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_project_remove",
-    description: "Remove a direct member from an open project.",
+    description: "Remove a direct member from an open or inactive project.",
     inputSchema: trackerWrite({ projectId, itemId }, ["projectId", "itemId"]),
   },
   {

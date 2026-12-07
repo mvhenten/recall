@@ -16,7 +16,7 @@ export const ArtifactTypeSchema = z.enum(["site", "document", "audio"]);
 
 export const ItemLevelSchema = z.enum(["Epic", "Story", "Task"]);
 
-export const ProjectStateSchema = z.enum(["Open", "Archived"]);
+export const ProjectStateSchema = z.enum(["Open", "Inactive", "Archived"]);
 
 export const ReferenceTypeSchema = z.enum(["Implements", "Blocks", "Reviews", "Mentions"]);
 
@@ -1752,6 +1752,11 @@ export const ProjectListSchema = z.strictObject({
 
 export const CreateProjectRequestSchema = z.strictObject({
   name: z.string().max(500),
+  sessionId: z.string().optional(),
+});
+
+export const ProjectStateRequestSchema = z.strictObject({
+  state: z.union([z.literal("Open"), z.literal("Inactive")]),
   sessionId: z.string().optional(),
 });
 

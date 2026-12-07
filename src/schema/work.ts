@@ -91,7 +91,7 @@ export const workProjects = sqliteTable(
     userId: text("user_id").notNull(),
     projectId: text("project_id").notNull(),
     name: text("name").notNull(),
-    state: text("state", { enum: ["Open", "Archived"] }).notNull(),
+    state: text("state", { enum: ["Open", "Inactive", "Archived"] }).notNull(),
     createdAt: integer("created_at").notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.projectId] })],

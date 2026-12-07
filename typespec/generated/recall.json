@@ -4998,7 +4998,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "ProjectState.json",
       "type": "string",
-      "enum": ["Open", "Archived"]
+      "enum": ["Open", "Inactive", "Archived"]
     },
     "InheritedMembership": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6257,6 +6257,30 @@
         }
       },
       "required": ["name"],
+      "additionalProperties": false
+    },
+    "ProjectStateRequest": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "ProjectStateRequest.json",
+      "type": "object",
+      "properties": {
+        "state": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "Open"
+            },
+            {
+              "type": "string",
+              "const": "Inactive"
+            }
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": ["state"],
       "additionalProperties": false
     },
     "AddProjectItemsRequest": {

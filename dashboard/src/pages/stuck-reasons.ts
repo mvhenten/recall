@@ -1,5 +1,6 @@
 import type { Schemas } from "../api";
 import { age } from "../format";
+import { itemRoute } from "../work-queries";
 
 type Card = Schemas["ItemCard"];
 type Reason = {
@@ -12,9 +13,8 @@ type Reason = {
 };
 type Step = { kind: "answer"; question: Schemas["ItemQuestionPreview"] } | { kind: "assign" | "unblock"; text: string };
 
-export const questionLink = (itemId: string, questionId?: number) => ({
-  to: "/items/$id" as const,
-  params: { id: itemId },
+export const questionLink = (projectId: string | undefined, itemId: string, questionId?: number) => ({
+  ...itemRoute(projectId, itemId),
   search: true as const,
   hash: questionId === undefined ? undefined : `question-${questionId}`,
   hashScrollIntoView: false,

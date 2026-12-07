@@ -1,26 +1,28 @@
 import { queryOptions, useMutation, useQueries, useQuery } from "@tanstack/react-query";
-import { Link, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
-import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, PlusIcon } from "lucide-react";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { type CSSProperties, type DragEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { one, type Search } from "../app";
 import { EmptyState, Loading, PageHeader, Problem, Toggles } from "../components/parts";
 import { Button } from "../components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu";
 import { Sheet, SheetContent } from "../components/ui/sheet";
-import { plural } from "../format";
 import { cn } from "../lib";
+import { itemRoute, useBoardProject } from "../work-queries";
 import { shownStall } from "./stuck-reasons";
-import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn } from "./work-card";
+import { canMoveTo, rollupText, WorkCard, type WorkCardData, type WorkColumn, WorkTag } from "./work-card";
 import { ColumnsSheet } from "./work-columns";
 import { WorkItemPanel } from "./work-item";
-import { AddWorkSheet } from "./work-membership";
-import { ArchiveProjectSheet, NewProjectSheet } from "./work-project";
+import { AddWorkSheet, type ProjectsRead } from "./work-membership";
+import {
+  ArchiveProjectSheet,
+  NewProjectSheet,
+  ProjectMenu,
+  type ProjectSheet,
+  projectsQuery,
+  stateLabel,
+} from "./work-project";
+import { ProjectList } from "./work-project-list";
 import "./work.css";
 
 const boardKey = ["pm", "work-board"] as const;
@@ -28,13 +30,15 @@ const doneKey = "recall-work-done-open";
 const itemLevels = { Epic: "Epics", Story: "Stories", Task: "Tasks" };
 type Level = keyof typeof itemLevels;
 type Filter = "stalled" | "questions";
+const noEpic = "no-epic";
 type Lane = {
   id: string;
   title: string;
-  rollup: Schemas["Rollup"];
-  project?: Schemas["ProjectLane"];
+  rollup?: Schemas["Rollup"];
+  epicId?: string;
+  scope: { project: string; parent?: string };
 };
-type SheetAction = "new" | { archive: Schemas["Project"] } | { add: Schemas["Project"] } | { hidden: string };
+type SheetAction = "new" | ProjectSheet | { hidden: string };
 
 export const cardsQuery = (kind: Level, scope: { project?: string; parent?: string }) =>
   queryOptions({
@@ -54,12 +58,6 @@ export const cardsQuery = (kind: Level, scope: { project?: string; parent?: stri
       } while (cursor);
       return cards;
     },
-  });
-
-const projectsQuery = (level: Level) =>
-  queryOptions({
-    queryKey: [...boardKey, "projects", level],
-    queryFn: ({ signal }) => settled(api.GET("/api/v2/work/projects", { params: { query: { level } }, signal })),
   });
 
 const openColumnColors = ["todo", "planned", "progress", "review"];
@@ -109,18 +107,17 @@ const FilterLink = ({ filter, search, children }: { filter: Filter; search: Sear
 
 export const WorkPage = () => {
   const search = useSearch({ from: "/_work" });
-  const itemId = useMatch({ from: "/_work/items/$id", shouldThrow: false, select: (match) => match.params.id });
+  const projectId = useBoardProject();
+  const itemId = useParams({ strict: false, select: (params) => params.id });
   const navigate = useNavigate();
   const boardHeading = useRef<HTMLHeadingElement>(null);
   const boardScroll = useRef<HTMLDivElement>(null);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLAnchorElement>(null);
   const panelWasOpen = useRef(false);
-  const byEpic = one(search.group) === "epics";
   const chosenLevel = one(search.level);
-  const level = chosenLevel === "Task" ? "Task" : chosenLevel === "Epic" && !byEpic ? "Epic" : "Story";
+  const level: Level = chosenLevel === "Task" || chosenLevel === "Epic" ? chosenLevel : "Story";
   const filter = one(search.filter);
-  const projectId = one(search.project);
   const [sheet, setSheet] = useState<SheetAction>();
   const [expanded, setExpanded] = useState(() => new Set(localStorage.getItem(doneKey)?.split(",").filter(Boolean)));
   const collapsed = ({ holds, columnId }: WorkColumn) => holds === "Done" && !expanded.has(columnId);
@@ -128,21 +125,53 @@ export const WorkPage = () => {
     queryKey: [...boardKey, "columns"],
     queryFn: ({ signal }) => settled(api.GET("/api/v2/work/columns", { signal })),
   });
-  const projects = useQuery(projectsQuery(level));
-  const epics = useQuery({ ...cardsQuery("Epic", {}), enabled: byEpic });
-  const lanes: Lane[] = byEpic
-    ? (epics.data ?? []).map(({ item, rollup }) => ({ id: item.itemId, title: item.title, rollup }))
-    : (projects.data?.projects ?? []).map((lane) => ({
-        id: lane.project.projectId,
-        title: lane.project.name,
-        rollup: lane.rollup,
-        project: lane,
-      }));
-  const rows = useQueries({
-    queries: lanes.map(({ id }) => cardsQuery(level, byEpic ? { parent: id } : { project: id })),
+  const lists = {
+    Open: useQuery(projectsQuery("Open")),
+    Inactive: useQuery(projectsQuery("Inactive")),
+    Archived: useQuery(projectsQuery("Archived")),
+  };
+  const pickable: ProjectsRead = {
+    data:
+      lists.Open.data && lists.Inactive.data
+        ? { projects: [...lists.Open.data.projects, ...lists.Inactive.data.projects] }
+        : undefined,
+    error: lists.Open.error ?? lists.Inactive.error,
+    isPending: lists.Open.isPending || lists.Inactive.isPending,
+  };
+  const listsError = lists.Open.error ?? lists.Inactive.error ?? lists.Archived.error;
+  const listsPending = lists.Open.isPending || lists.Inactive.isPending || lists.Archived.isPending;
+  const current = Object.values(lists)
+    .flatMap((list) => list.data?.projects ?? [])
+    .find((lane) => lane.project.projectId === projectId);
+  const epics = useQuery({
+    ...cardsQuery("Epic", { project: projectId }),
+    enabled: projectId !== undefined && level !== "Epic",
+  });
+  const lanes: Lane[] =
+    projectId === undefined || current === undefined
+      ? []
+      : level === "Epic"
+        ? [{ id: projectId, title: current.project.name, rollup: current.rollup, scope: { project: projectId } }]
+        : [
+            ...(epics.data ?? []).map(({ item, rollup }) => ({
+              id: item.itemId,
+              title: item.title,
+              rollup,
+              epicId: item.itemId,
+              scope: { project: projectId, parent: item.itemId },
+            })),
+            { id: noEpic, title: "No epic", scope: { project: projectId } },
+          ];
+  const rows = useQueries({ queries: lanes.map(({ scope }) => cardsQuery(level, scope)) });
+  const epicRows = rows.filter((_row, index) => lanes[index]?.epicId !== undefined);
+  const claimed = new Set(epicRows.flatMap((row) => (row.data ?? []).map((card) => card.item.itemId)));
+  const laneCards = lanes.map((lane, index) => {
+    const data = rows[index]?.data;
+    if (lane.id !== noEpic) return data;
+    return epicRows.every((row) => row.data) ? data?.filter((card) => !claimed.has(card.item.itemId)) : undefined;
   });
 
-  const cardsById = new Map<string, WorkCardData>(byEpic ? epics.data?.map((card) => [card.item.itemId, card]) : []);
+  const cardsById = new Map<string, WorkCardData>(epics.data?.map((card) => [card.item.itemId, card]));
   const now = Date.now();
   let nextDeadline = Infinity;
   for (const row of rows) {
@@ -180,9 +209,8 @@ export const WorkPage = () => {
   const visible = columns.data?.columns.filter((column) => !column.hidden) ?? [];
   const hidden = columns.data?.columns.filter((column) => column.hidden) ?? [];
   const hiddenIds = new Set(hidden.map(({ columnId }) => columnId));
-  const hiddenByLane = rows.map((row) => (row.data ?? []).filter(({ column }) => hiddenIds.has(column)));
+  const hiddenByLane = laneCards.map((cards) => (cards ?? []).filter(({ column }) => hiddenIds.has(column)));
   const styles = columnStyles(columns.data?.columns ?? []);
-  const laneSource = byEpic ? epics : projects;
   const toggleDone = (columnId: string) => {
     const next = new Set(expanded);
     if (!next.delete(columnId)) next.add(columnId);
@@ -191,8 +219,14 @@ export const WorkPage = () => {
   };
   const closeSheet = () => setSheet((current) => (current === sheet ? undefined : current));
   const closeItem = useCallback(
-    () => void navigate({ to: "/", search: true, replace: true, resetScroll: false }),
-    [navigate],
+    () =>
+      void navigate({
+        ...(projectId === undefined ? { to: "/" } : { to: "/projects/$projectId", params: { projectId } }),
+        search: true,
+        replace: true,
+        resetScroll: false,
+      }),
+    [navigate, projectId],
   );
   const focusBoard = useCallback(() => {
     (opener.current?.isConnected ? opener.current : boardHeading.current)?.focus();
@@ -234,9 +268,7 @@ export const WorkPage = () => {
         // Use the rendered card order, including its filters, collapsed columns and lane links.
         const cards = [...(boardScroll.current?.querySelectorAll<HTMLAnchorElement>("[data-work-item]") ?? [])];
         if (event.key === "k") cards.reverse();
-        const current = cards.findIndex(
-          (card) => card.dataset.workItem === itemId && (!projectId || card.dataset.workProject === projectId),
-        );
+        const current = cards.findIndex((card) => card.dataset.workItem === itemId);
         const next = cards.slice(current + 1).find((card) => card.dataset.workItem !== itemId);
         if (next) {
           event.preventDefault();
@@ -246,7 +278,7 @@ export const WorkPage = () => {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeItem, focusBoard, itemId, projectId, sheet]);
+  }, [closeItem, focusBoard, itemId, sheet]);
 
   const drop = (event: DragEvent, column: WorkColumn) => {
     event.preventDefault();
@@ -255,7 +287,7 @@ export const WorkPage = () => {
   };
 
   const titleOf = (itemId: string) => cardsById.get(itemId)?.item.title;
-  const renderCard = (card: WorkCardData, lane: Lane, onOpen?: () => void) => (
+  const renderCard = (card: WorkCardData, onOpen?: () => void) => (
     <WorkCard
       key={card.item.itemId}
       card={card}
@@ -264,7 +296,7 @@ export const WorkPage = () => {
         onOpen?.();
       }}
       columns={visible}
-      projectId={lane.project?.project.projectId}
+      projectId={projectId}
       titleOf={titleOf}
       moving={move.isPending}
       error={move.variables?.item.itemId === card.item.itemId ? move.error?.message : undefined}
@@ -275,40 +307,18 @@ export const WorkPage = () => {
     typeof sheet === "object" && "hidden" in sheet ? lanes.findIndex(({ id }) => id === sheet.hidden) : -1;
   const hiddenLane = lanes[hiddenLaneIndex];
   const hiddenCards = hiddenByLane[hiddenLaneIndex] ?? [];
+  const laneSource = level === "Epic" ? { error: null, isPending: false } : epics;
   const boardError = columns.error ?? laneSource.error;
+  const levelName = itemLevels[level].toLowerCase();
 
-  return (
+  const board = current && (
     <>
-      <PageHeader
-        title="Work"
-        headingRef={boardHeading}
-        className={cn(itemId && "work-board-tools")}
-        actions={
-          <>
-            <ColumnsSheet columns={columns.data?.columns} />
-            <Button size="sm" className="max-sm:h-11" onClick={() => setSheet("new")}>
-              <PlusIcon /> New project
-            </Button>
-          </>
-        }
-      />
       <div className={cn("mb-5 flex flex-wrap items-center gap-x-4 gap-y-2", itemId && "work-board-tools")}>
         <Toggles
           label="Card level"
           active={level}
-          choices={Object.entries(itemLevels)
-            .filter(([value]) => !byEpic || value !== "Epic")
-            .map(([value, label]) => ({ value, label }))}
-          to={(level) => ({ ...search, group: byEpic ? "epics" : "", filter, level })}
-        />
-        <Toggles
-          label="Group by"
-          active={byEpic ? "epics" : "projects"}
-          choices={[
-            { value: "projects", label: "By project" },
-            { value: "epics", label: "By epic" },
-          ]}
-          to={(group) => ({ ...search, group, level: group === "epics" && level === "Epic" ? "Story" : level, filter })}
+          choices={Object.entries(itemLevels).map(([value, label]) => ({ value, label }))}
+          to={(level) => ({ ...search, filter, level })}
         />
         <div className="flex flex-wrap gap-1">
           <FilterLink filter="stalled" search={search}>
@@ -322,11 +332,15 @@ export const WorkPage = () => {
       {boardError && <Problem error={boardError} />}
       {(columns.isPending || laneSource.isPending) && <Loading />}
       {columns.data &&
-        laneSource.data &&
-        (lanes.length === 0 ? (
+        !laneSource.isPending &&
+        (laneCards.every((cards) => cards?.length === 0) ? (
           <EmptyState
-            headline={byEpic ? "No epics" : "No open projects"}
-            hint={byEpic ? "Epic lanes appear here when epics are created." : "Create a project to group work."}
+            headline={`No ${levelName} in ${current.project.name} yet`}
+            hint={
+              current.project.state === "Archived"
+                ? "An archived project takes no new work."
+                : "Use Add work in the project menu to bring items in."
+            }
           />
         ) : (
           <div className={cn("work-scroll", itemId && "work-scroll-with-item")} ref={boardScroll}>
@@ -342,10 +356,10 @@ export const WorkPage = () => {
             >
               <div className="work-column-headings">
                 {visible.map((column) => {
-                  const count = rows.reduce(
-                    (total, row) =>
+                  const count = laneCards.reduce(
+                    (total, cards) =>
                       total +
-                      (row.data ?? []).filter((card) => card.column === column.columnId && matchesFilter(card, filter))
+                      (cards ?? []).filter((card) => card.column === column.columnId && matchesFilter(card, filter))
                         .length,
                     0,
                   );
@@ -372,80 +386,46 @@ export const WorkPage = () => {
               </div>
               {lanes.map((lane, index) => {
                 const row = rows[index];
-                const cards = row?.data ?? [];
-                const newlyStalled = cards.filter((card) => card.stall.reason === "None" && shownStall(card)).length;
+                const cards = laneCards[index];
+                const stalled = (cards ?? []).filter((card) => shownStall(card) !== undefined).length;
                 const orderedCards =
-                  filter === "stalled" ? cards.toSorted((a, b) => stallTime(a) - stallTime(b)) : cards;
+                  filter === "stalled" ? (cards ?? []).toSorted((a, b) => stallTime(a) - stallTime(b)) : (cards ?? []);
                 return (
                   <section key={lane.id} className="work-lane" aria-labelledby={`lane-${lane.id}`}>
                     <div
                       className="work-lane-label"
                       style={{ "--work-color": `var(--pm-lane-${(index % 8) + 1})` } as CSSProperties}
                     >
-                      <div className="flex items-start justify-between gap-1">
-                        <h2
-                          id={`lane-${lane.id}`}
-                          className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere"
-                        >
-                          {lane.project ? (
-                            lane.title
-                          ) : (
-                            <Link to="/items/$id" params={{ id: lane.id }} search className="hover:underline">
-                              {lane.title}
-                            </Link>
-                          )}
-                        </h2>
-                        {lane.project && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                className="-mt-1 shrink-0 max-sm:size-11"
-                                aria-label={`Actions for ${lane.title}`}
-                              >
-                                <EllipsisIcon />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem
-                                onSelect={() => {
-                                  if (lane.project) setSheet({ add: lane.project.project });
-                                }}
-                              >
-                                Add work
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onSelect={() => {
-                                  if (lane.project) setSheet({ archive: lane.project.project });
-                                }}
-                              >
-                                Archive project
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                      <h2
+                        id={`lane-${lane.id}`}
+                        className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere"
+                      >
+                        {lane.epicId ? (
+                          <Link
+                            {...itemRoute(projectId, lane.epicId)}
+                            search
+                            resetScroll={false}
+                            data-work-item={lane.epicId}
+                            className="hover:underline"
+                          >
+                            {lane.title}
+                          </Link>
+                        ) : (
+                          lane.title
                         )}
-                      </div>
-                      <div className="work-progress">
-                        <progress
-                          aria-label={`${lane.title} progress`}
-                          max={lane.rollup.allTasks || 1}
-                          value={lane.rollup.metTasks}
-                        />
-                        <span className="text-xs text-muted-foreground">{rollupText(lane.rollup)}</span>
-                      </div>
+                      </h2>
+                      {lane.rollup && (
+                        <div className="work-progress">
+                          <progress
+                            aria-label={`${lane.title} progress`}
+                            max={lane.rollup.allTasks || 1}
+                            value={lane.rollup.metTasks}
+                          />
+                          <span className="text-xs text-muted-foreground">{rollupText(lane.rollup)}</span>
+                        </div>
+                      )}
                       <div className="work-counters">
-                        {lane.project && (
-                          <>
-                            <FilterLink
-                              filter="stalled"
-                              search={search}
-                            >{`${lane.project.stalledCards + newlyStalled} stalled`}</FilterLink>
-                            <FilterLink filter="questions" search={search}>
-                              {plural(lane.project.openQuestions, "question", "questions")}
-                            </FilterLink>
-                          </>
-                        )}
+                        <span className="px-1.5 py-1 text-xs text-muted-foreground">{stalled} stalled</span>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -461,7 +441,7 @@ export const WorkPage = () => {
                         <Problem error={row.error} />
                       </div>
                     )}
-                    {row?.isPending && (
+                    {!row?.error && cards === undefined && (
                       <p className="work-row-message text-muted-foreground" role="status">
                         Loading cards…
                       </p>
@@ -487,7 +467,7 @@ export const WorkPage = () => {
                               {column.name} · {here.length}
                             </span>
                           </p>
-                          {!folded && here.map((card) => renderCard(card, lane))}
+                          {!folded && here.map((card) => renderCard(card))}
                         </fieldset>
                       );
                     })}
@@ -497,6 +477,76 @@ export const WorkPage = () => {
             </div>
           </div>
         ))}
+    </>
+  );
+
+  return (
+    <>
+      {projectId === undefined ? (
+        <>
+          <PageHeader
+            title="Work"
+            headingRef={boardHeading}
+            className={cn(itemId && "work-board-tools")}
+            actions={
+              <Button size="sm" className="max-sm:h-11" onClick={() => setSheet("new")}>
+                <PlusIcon /> New project
+              </Button>
+            }
+          />
+          <div className={cn(itemId && "work-board-tools")}>
+            <ProjectList lists={lists} open={setSheet} />
+          </div>
+        </>
+      ) : (
+        <>
+          <nav
+            aria-label="Breadcrumb"
+            className={cn("mb-1 text-sm text-muted-foreground", itemId && "work-board-tools")}
+          >
+            <Link to="/" className="hover:underline">
+              Work
+            </Link>
+            {current && ` › ${stateLabel(current.project.state)}`}
+          </nav>
+          <PageHeader
+            title={
+              <>
+                {current?.project.name ?? "Project"}{" "}
+                {current && (
+                  <WorkTag color={current.project.state === "Open" ? "--pm-state-met" : "--pm-state-dropped"}>
+                    {stateLabel(current.project.state)}
+                  </WorkTag>
+                )}
+              </>
+            }
+            headingRef={boardHeading}
+            className={cn(itemId && "work-board-tools")}
+            actions={
+              current && (
+                <>
+                  <ColumnsSheet columns={columns.data?.columns} />
+                  <ProjectMenu project={current.project} open={setSheet} />
+                </>
+              )
+            }
+          />
+          {listsError && <Problem error={listsError} />}
+          {listsPending && <Loading />}
+          {!listsPending && !listsError && !current && (
+            <EmptyState
+              headline="No such project"
+              hint="This account has no project at this address."
+              action={
+                <Link to="/" className="text-link hover:underline">
+                  Back to Work
+                </Link>
+              }
+            />
+          )}
+          {board}
+        </>
+      )}
       {sheet === "new" && <NewProjectSheet close={closeSheet} />}
       {typeof sheet === "object" && "add" in sheet && (
         <AddWorkSheet project={sheet.add} titleOf={titleOf} close={closeSheet} />
@@ -519,7 +569,7 @@ export const WorkPage = () => {
                       <p className="mb-2">
                         <span className="work-pill">{column.name}</span>
                       </p>
-                      {cards.map((card) => renderCard(card, hiddenLane, closeSheet))}
+                      {cards.map((card) => renderCard(card, closeSheet))}
                     </div>
                   );
                 })
@@ -534,7 +584,7 @@ export const WorkPage = () => {
           itemId={itemId}
           projectId={projectId}
           columns={columns.data?.columns}
-          projects={projects}
+          projects={pickable}
           titleOf={titleOf}
           headingRef={panelHeading}
           close={closeItem}

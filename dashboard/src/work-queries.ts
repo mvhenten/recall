@@ -1,5 +1,15 @@
 import { queryOptions } from "@tanstack/react-query";
+import { useParams } from "@tanstack/react-router";
 import { api, settled } from "./api";
+
+// An item opens over the board it was opened from: a project's board, or the project list.
+export const itemRoute = (projectId: string | undefined, id: string) =>
+  projectId === undefined
+    ? { to: "/items/$id" as const, params: { id } }
+    : { to: "/projects/$projectId/items/$id" as const, params: { projectId, id } };
+
+export const useBoardProject = (): string | undefined =>
+  useParams({ strict: false, select: (params) => params.projectId });
 
 export const itemQuery = (itemId: string, question?: number) =>
   queryOptions({

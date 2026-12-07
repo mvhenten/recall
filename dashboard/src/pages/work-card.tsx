@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { EllipsisIcon, MessageCircleQuestionMarkIcon, UserRoundIcon } from "lucide-react";
 import { type CSSProperties, type MouseEvent, useId, useRef, useState } from "react";
 import type { Schemas } from "../api";
-import type { Search } from "../app";
 import { Note } from "../components/parts";
 import { Button } from "../components/ui/button";
 import {
@@ -14,6 +13,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { age, plural } from "../format";
 import { cn } from "../lib";
+import { itemRoute } from "../work-queries";
 import { questionLink, shownStall, stuckReasons } from "./stuck-reasons";
 import { MembershipChip, removeProjectItem } from "./work-membership";
 
@@ -93,11 +93,10 @@ const CardDetail = ({
       {item.state.state === "DoneDropped" && <p>{item.state.reason}</p>}
       {parent && (
         <Link
-          to="/items/$id"
-          params={{ id: parent }}
+          {...itemRoute(projectId, parent)}
           resetScroll={false}
           onClick={onOpen}
-          search={(current) => ({ ...current, project: projectId ?? current.project })}
+          search
           className="w-fit underline underline-offset-2"
         >
           {titleOf(parent) ?? "Parent item"}
@@ -183,17 +182,8 @@ export const WorkCard = ({
       onOpen(face.current);
     }
   };
-  const cardLink = {
-    search: (current: Search) => ({ ...current, project: projectId ?? current.project }),
-    onClick: open,
-    draggable: false,
-  };
-  const itemLink = {
-    to: "/items/$id" as const,
-    params: { id: item.itemId },
-    resetScroll: false,
-    ...cardLink,
-  };
+  const cardLink = { onClick: open, draggable: false };
+  const itemLink = { ...itemRoute(projectId, item.itemId), search: true as const, resetScroll: false, ...cardLink };
 
   return (
     <article
@@ -208,7 +198,6 @@ export const WorkCard = ({
         {...itemLink}
         ref={face}
         data-work-item={item.itemId}
-        data-work-project={projectId}
         aria-describedby={detailId}
         className="work-card-face"
       >
@@ -230,7 +219,7 @@ export const WorkCard = ({
       </Link>
       {reason && (
         <Link
-          {...questionLink(item.itemId, reason.questionId)}
+          {...questionLink(projectId, item.itemId, reason.questionId)}
           {...cardLink}
           className="work-why mx-3 mb-2.5 gap-y-0.5 text-xs hover:[&>span:first-child]:underline"
           style={{ "--work-color": `var(${reason.color})` } as CSSProperties}
@@ -248,7 +237,7 @@ export const WorkCard = ({
         step.kind === "answer" ? (
           <Link
             key={step.kind}
-            {...questionLink(item.itemId, step.question.questionId)}
+            {...questionLink(projectId, item.itemId, step.question.questionId)}
             {...cardLink}
             className="tint mx-2 mb-2 grid gap-1 rounded-md px-2.5 py-2 text-xs [--c:var(--pm-state-open)] hover:opacity-90"
           >
@@ -294,7 +283,7 @@ export const WorkCard = ({
           <DropdownMenuItem onSelect={() => setDetail(!detail)}>
             {detail ? "Hide details" : "Show details"}
           </DropdownMenuItem>
-          {membership?.kind === "Direct" && membership.state === "Open" && (
+          {membership?.kind === "Direct" && membership.state !== "Archived" && (
             <DropdownMenuItem
               disabled={remove.isPending}
               onSelect={() => remove.mutate({ projectId: membership.projectId, itemId: item.itemId })}

@@ -8,7 +8,7 @@
 
 ## Summary
 
-The Work board is the main view of the dashboard's project-management layer. It is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards for epics, stories or tasks by project or by epic. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on you. Each control's intent is listed in the appendix.
+The Work board is the main view of the dashboard's project-management layer. It lists the projects, and each project opens its own board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by epic. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on you. Each control's intent is listed in the appendix.
 
 The views are pages of recall's existing dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The dashboard already has a Board tab, for [the session message board](../README.md#the-board), which this layer leaves alone. So the project board is called Work everywhere: in the tab, the URL and the operation names.
 
@@ -56,7 +56,9 @@ The views are laid out for a wide screen and fill its width (V1). There, the das
 
 ![Work board, wide screen](pm-layer/pm-board-desktop.svg)
 
-The board is a left-to-right Kanban overview of where things stand. Its columns carry the flow: To do, Planned, In progress, Review and Done by default, or the set configured for the account (F2). Its rows group the cards, by project or by epic, chosen by a Group by control (F1). A level control picks the card kind: epics, stories or tasks. Stalled only and Open questions filter every row. A project row shows the project's name, a progress bar of its rollup and its counters, and an epic row shows its title and rollup; each counter sets the same filter, and a hidden count opens the cards in hidden columns (F6). The columns fill the width, and the board scrolls horizontally when they do not fit (V2). A card moves by drag, or by Move to in its menu, which the keyboard reaches (F5). Each card shows the face of V3, and the rest appears on hover, on focus or when it is opened (V4). Done starts collapsed (V2). On a phone the rows stack, each row's header sticks while its cards scroll, and each column shows as a labelled group of cards. New project and Columns, which names how many columns are hidden, sit in the header at both widths.
+Work opens on the project list, with no cards. It groups the projects under Active, Not active and Archived; Archived starts collapsed and shows its count. A project row shows the name, a progress bar of the rollup, the stalled and open question counters and the project menu. The menu holds Add work, Mark not active or Mark active, and Archive project. An archived project's menu says that archiving is final. New project sits in the header.
+
+The name opens the project's board. Its header shows the breadcrumb back to Work, the project's name with its state, Columns and the same project menu. The board's columns carry the flow: To do, Planned, In progress, Review and Done by default, or the set configured for the account (F2). A level control picks the card kind: epics, stories or tasks. At the Epics level the board has one row with the project's epics. At the Stories and Tasks levels it has one row per epic of the project, then a No epic row (F1). Stalled only and Open questions filter every row. An epic row shows its title, which opens the epic, its rollup, its stalled count and a hidden count that opens the cards in hidden columns (F6). The columns fill the width, and the board scrolls horizontally when they do not fit (V2). A card moves by drag, or by Move to in its menu, which the keyboard reaches (F5). Each card shows the face of V3, and the rest appears on hover, on focus or when it is opened (V4). Done starts collapsed (V2). On a phone the rows stack, each row's header sticks while its cards scroll, and each column shows as a labelled group of cards. Columns, which names how many columns are hidden, sits in the board's header at both widths.
 
 Changed on the phone: the Tumpel mockup opened the card menu with a long press. Here each card has a menu cell at its top right, which opens the same menu; on a wide screen it appears on hover or focus, and on a phone it is always shown. The phone mockup is redrawn with that cell in the first dashboard pull request.
 
@@ -130,14 +132,14 @@ The base size stays the shared 15 px. No text on these pages is heavier than 500
 
 ![Add to project and the inherited membership refusal, phone](pm-layer/pm-membership-phone.svg)
 
-The lane menu holds Add work and Archive. Add work searches items for that lane. Add to project on the drill-down fixes the item and asks for the destination among the open projects. A project that already holds the item reads In and names the ancestor. A chip names the ancestor that brings the item in. Its x, and Remove from this project on a card menu, can hit the refusal for an item held through an ancestor. That refusal names the ancestor and links to it, and the chip stays.
+Add work, in the project menu, searches items for that project. Add to project on the drill-down fixes the item and asks for the destination among the active and inactive projects. A project that already holds the item reads In and names the ancestor. A chip names the ancestor that brings the item in. Its x, and Remove from this project on a card menu, can hit the refusal for an item held through an ancestor. That refusal names the ancestor and links to it, and the chip stays.
 
 ## Item panel (drill-down)
 
 The drill-down is a side panel, never a full page (V7). Opening an item, from a card, a child row, a breadcrumb, a reference, Open item in the inbox or a link, shows it in a right-hand panel over the board. The panel is 40% of the window wide, between 480 and 720 px. The board stays usable behind it: it scrolls, filters, moves cards and opens other items, and nothing dims it.
 
-- **Link.** The panel's URL is the item's address, `/items/<itemId>`, with the board's `?level=`, `?filter=` and `?project=` kept. A deep link opens the board with that panel open.
-- **Closing.** Close (x) at the panel's top right, `Esc` or the browser's Back closes it and returns to `/` with the same query. `Esc` first cancels an open inline edit; the next `Esc` closes the panel. A click on the board does not close it.
+- **Link.** Opened from a project's board, the panel's URL is `/projects/<projectId>/items/<itemId>`, with the board's `?level=` and `?filter=` kept. The item's own address, `/items/<itemId>`, opens the panel over the project list. A deep link opens the page with that panel open.
+- **Closing.** Close (x) at the panel's top right, `Esc` or the browser's Back closes it and returns to the board or the project list under it, with the same query. `Esc` first cancels an open inline edit; the next `Esc` closes the panel. A click on the board does not close it.
 - **Focus.** Opening moves focus to the panel's title. The panel is a labelled region, not a modal, so focus is never trapped: `F6` moves focus between the board and the panel. Closing returns focus to the card that opened the panel, or to the board's heading when that card is no longer shown.
 - **Moving between items.** With the panel open, clicking another card, a child row or a breadcrumb shows that item in the same panel. With focus in the panel, `j` and `k` show the next and previous card of the board in its order. Each item shown pushes one history entry, so Back steps to the item before and then closes the panel. An inline edit in progress saves on blur, as any inline edit does, before the panel moves on.
 - **Phone.** Under 640 px the panel is a sheet over the board, rising to 90% of the screen height and leaving the top of the board in view. It is never a full-page form: every field still edits inline in the sheet. Swiping it down, Close or Back closes it, and the same link opens the board with the sheet up.
@@ -160,7 +162,7 @@ The drill mockups below were drawn as full pages. They still hold for the panel'
 
 Added since the Tumpel mockups: under the owner or foreman row, one row per bound session (B3) names the session as recall lists it (its label, its agent name or its handle), its host and its state, and opens `/sessions/<sessionId>`. An owner or foreman that is a session links there too. The mockups do not draw this row.
 
-From a lane, the first breadcrumb is that project, kept in `?project=`, and it lists the others. Opened from Inbox or a link, the trail starts at the top ancestor. A breadcrumb shows that ancestor in the same panel, and Back steps through the items shown, then closes the panel.
+On a project's board, the first breadcrumb is that project, and it links to its board. Opened from Inbox or a link, the trail starts at the top ancestor. A breadcrumb shows that ancestor in the same panel, and Back steps through the items shown, then closes the panel.
 
 The timeline lists notes and transitions, newest first, with kind chips. Each composer opens on the author's default kind and shows it beside Add (N3). Under References, each link sits below its type, with its live state and Remove. Add reference asks for the type, then the target: a search field that finds items and artifacts, and, below it, a kind control (Issue, Pull request, Doc or File) beside a URL field. The phone mockup draws them at both widths with the keyboard open on the URL field, and the desktop mockup draws the same row. The picked row or the URL field sets the target kind and id that Add reference sends (K27).
 
@@ -228,17 +230,17 @@ Every view follows the dashboard refactor's loading and error states, and Report
 
 | View         | Empty                                 | Try again reads                  |
 | ------------ | ------------------------------------- | -------------------------------- |
-| Work board   | What a project is, and New project    | The board, same level and filter |
+| Work board   | What a project is, and New project    | The page, same level and filter  |
 | Drill-down   | No notes yet; the composer works      | The same item                    |
 | Inbox list   | No open questions for you             | The same list                    |
 | Inbox thread | Not reachable                         | The same thread                  |
 | Decisions    | No decisions waiting, and the history | The queue                        |
 
-Stalled only keeps the level and the lanes, oldest stall first. Every card names its last movement and carries Ask the owner and Add a supervisor note, which open the composers with the item and the target or kind set.
+Stalled only keeps the level and the rows, oldest stall first. Every card names its last movement and carries Ask the owner and Add a supervisor note, which open the composers with the item and the target or kind set.
 
 ## URL
 
-Every view is a route of the single-page app, and the account is the one signed in, so no URL names it. The board sits at `/`, with `?level=` and `?filter=`. An item sits at `/items/<itemId>`, which renders the board with that item's panel open (Item panel), with `?project=` when opened from a lane; that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/inbox?box=to-me`, `from-me`, `answered` or `archived`, and a thread at `/inbox/<questionId>`. The queue sits at `/decisions`.
+Every view is a route of the single-page app, and the account is the one signed in, so no URL names it. The project list sits at `/`. A project's board sits at `/projects/<projectId>`, with `?level=` and `?filter=`, and an item opened from it at `/projects/<projectId>/items/<itemId>`. An item sits at `/items/<itemId>`, which renders the project list with that item's panel open (Item panel); that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/inbox?box=to-me`, `from-me`, `answered` or `archived`, and a thread at `/inbox/<questionId>`. The queue sits at `/decisions`.
 
 ## Mockups
 
@@ -261,7 +263,7 @@ The phone mockups no longer drive the layout. They stay only as the phone sanity
 
 **Why are states the columns and projects the rows?** A row per project keeps each working set together. State columns put stalled and blocked work side by side across projects.
 
-**Why does Stalled only keep the lanes?** The reader keeps the project context and the level while acting on a stall.
+**Why does Stalled only keep the rows?** The reader keeps the project context and the level while acting on a stall.
 
 ## Appendix of controls and operations
 
@@ -269,7 +271,8 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 
 | Controls                                                                          | Intent                                                                                         |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Lanes, lane rollups, lane counters                                                | List projects with rollups and counters                                                        |
+| Project list, project rollups, project counters                                   | List projects with rollups and counters                                                        |
+| Mark not active, Mark active                                                      | Mark a project active or inactive                                                              |
 | Board columns, column editor list                                                 | List the board's columns                                                                       |
 | Add column, Rename, Move left, Move right, Hide, Show                             | Add, rename, reorder, hide or show a column                                                    |
 | Drag a card, Move to                                                              | Move a card to a column                                                                        |
@@ -303,7 +306,7 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 
 ## Appendix of terms
 
-| Term       | Meaning                                                              |
-| ---------- | -------------------------------------------------------------------- |
-| Row (lane) | One row of the Work board, holding one project's or one epic's cards |
-| Composer   | The text field and buttons under a thread or a timeline              |
+| Term       | Meaning                                                                            |
+| ---------- | ---------------------------------------------------------------------------------- |
+| Row (lane) | One row of a project's board, holding one epic's cards, or the cards under no epic |
+| Composer   | The text field and buttons under a thread or a timeline                            |

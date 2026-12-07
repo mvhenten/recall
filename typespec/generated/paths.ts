@@ -762,7 +762,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions. */
+    /** @description Add items to an open or inactive project. Items already in its content are unchanged. Archived projects refuse additions. */
     post: operations["dashboardAddProjectItems"];
     delete?: never;
     options?: never;
@@ -780,8 +780,25 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    /** @description Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals. */
+    /** @description Remove a directly held item from an open or inactive project. An inherited item's refusal names its ancestor. Archived projects refuse removals. */
     delete: operations["dashboardRemoveProjectItem"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/work/projects/{projectId}/state": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Switch a project between Open and Inactive. Repeating the current state writes nothing. Archived projects refuse the change. */
+    put: operations["dashboardSetProjectState"];
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1749,7 +1766,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions. */
+    /** @description Add items to an open or inactive project. Items already in its content are unchanged. Archived projects refuse additions. */
     post: operations["addProjectItems"];
     delete?: never;
     options?: never;
@@ -1767,8 +1784,25 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    /** @description Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals. */
+    /** @description Remove a directly held item from an open or inactive project. An inherited item's refusal names its ancestor. Archived projects refuse removals. */
     delete: operations["removeProjectItem"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/work/projects/{projectId}/state": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Switch a project between Open and Inactive. Repeating the current state writes nothing. Archived projects refuse the change. */
+    put: operations["setProjectState"];
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -3407,7 +3441,11 @@ export interface components {
     };
     ProjectMembership: components["schemas"]["DirectMembership"] | components["schemas"]["InheritedMembership"];
     /** @enum {string} */
-    ProjectState: "Open" | "Archived";
+    ProjectState: "Open" | "Inactive" | "Archived";
+    ProjectStateRequest: {
+      state: "Open" | "Inactive";
+      sessionId?: string;
+    };
     /** Format: int32 */
     PromptCount: number;
     PullRequestTarget: {
@@ -8662,6 +8700,86 @@ export interface operations {
       };
     };
   };
+  dashboardSetProjectState: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projectId: components["schemas"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectStateRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Project"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   dashboardSearchReferenceTargets: {
     parameters: {
       query: {
@@ -13745,6 +13863,86 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ProjectLane"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  setProjectState: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        projectId: components["schemas"]["ProjectId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectStateRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Project"];
         };
       };
       /** @description The server could not understand the request due to invalid syntax. */
