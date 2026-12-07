@@ -231,9 +231,21 @@ IDs are positive JSON safe integers, monotonically allocated across expiry, evic
 
 Local MCP and the remote connector expose `recall_inbox_post`, `recall_inbox_unread`, `recall_inbox_thread` and `recall_inbox_mark_read`, even with messaging disabled. Their arguments match the HTTP operations: post takes `{sender,subject,body,link?,kind?,session_id?,reply_to?}`, unread takes `{after?,limit?}`, thread takes `{id}`, and mark-read takes exactly one of `{id}` or `{up_to}`. The remote connector additionally exposes `recall_inbox_wait` with `{after?,limit?,timeout_seconds?}`. Timeout is an integer from 0 to 120 seconds, default 60; 0 reads immediately. It returns the same page as unread, or an empty page on timeout. The wait reads immediately, then polls every second for the first 10 seconds and every two seconds thereafter until messages or its live deadline. Client cancellation stops polling. JSON and SSE clients receive the same single final response.
 
-### Questions and answer webhooks
+## Questions on work items
 
-Q&A is how an agent asks the user for a decision or an answer, and the MCP instructions tell every connected agent to use it instead of asking in its chat or a plain message. The agent posts `kind: "question"` with enough context to be answered cold, numbered options with its recommendation first, and its own `session_id`. Recall keeps the session id as an unchecked label, like `sender`, and supplies it in the answer's webhook delivery, which the receiver can use to resume the session. Whoever answers posts a reply with `reply_to` set to the question's id; a reply to a missing or expired message is a 404, and a reply never evicts the message it answers to make room for itself. Recall attempts delivery once, to the webhooks registered when it processes the reply. So a client with a webhook receiver checks `GET /v2/webhooks` for an existing `answer.posted` webhook for that receiver and reuses it. It registers one with `POST /v2/webhooks` only when none exists, once per receiver and never per question, and always before it posts the question. It then ends its turn and reads the thread when the delivery arrives. A client without a receiver reads the question and its replies later with `recall_inbox_thread` or `GET /v2/inbox/{id}`.
+Ask for a decision on the work item it concerns. If no item fits, create one first. In either MCP server, call `recall_work_ask` with `itemId`, the question text with enough context to answer it, options in numbered order with your recommendation first, and your `session_id`. The user answers in the item's **Questions** section on the dashboard. Report results and blockers on the card with `recall_work_note`.
+
+```sh
+printf '%s\n' 'Which backend should this task use for local development?' |
+  recall work ask "$ITEM" --option SQLite --option Postgres --session-id "$SESSION"
+recall work item "$ITEM" --question "$QUESTION_ID"
+```
+
+Read the answer with `recall_work_item` and pass the item ID and the returned `questionId`. With a webhook receiver, end your turn and read the answer when the delivery arrives. Otherwise, read it there later.
+
+### Answer webhooks
+
+Before asking, check `GET /v2/webhooks` for an existing `answer.posted` subscription for your receiver. If there is none, register it once for that receiver. Recall attempts delivery to the webhooks registered when it processes the answer.
 
 A client registers with `POST /v2/webhooks` and supplies an absolute HTTPS `url` and an `events` array, for example `["answer.posted", "item.noted"]`. Use a device token or the connector's OAuth access token. Registration returns `{id, secret}`, with a `whsec_` signing secret returned once. `GET /v2/webhooks` lists registrations without secrets. `DELETE /v2/webhooks/{id}` removes the registration and its delivery log.
 
