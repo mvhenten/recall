@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
 import { type ReactNode, type Ref, useState } from "react";
 import { api, type Schemas, settled } from "../api";
@@ -14,6 +14,7 @@ import {
   canMoveTo,
   referenceBadge,
   rollupText,
+  StuckTags,
   stallReasons,
   states,
   type WorkColumn,
@@ -242,26 +243,28 @@ const Children = ({
       {children.error && <Problem error={children.error} />}
       {cards.length > 0 && (
         <ul className="divide-y">
-          {cards.map(({ item: child, column, rollup, stall }) => (
-            <li key={child.itemId}>
-              <Link
-                to="/items/$id"
-                params={{ id: child.itemId }}
-                search
-                resetScroll={false}
-                className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 py-2 hover:underline underline-offset-2"
-              >
-                <span className="min-w-0 flex-1 wrap-anywhere">{child.title}</span>
-                {stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
-                {child.state.state === "Blocked" && <WorkTag color="--pm-state-blocked">Blocked</WorkTag>}
-                <span className="text-sm text-muted-foreground">
-                  {child.kind === "Task"
-                    ? columns?.find(({ columnId }) => columnId === column)?.name
-                    : rollupText(rollup)}
-                </span>
-              </Link>
-            </li>
-          ))}
+          {cards.map((card) => {
+            const { item: child, column, rollup } = card;
+            return (
+              <li key={child.itemId}>
+                <Link
+                  to="/items/$id"
+                  params={{ id: child.itemId }}
+                  search
+                  resetScroll={false}
+                  className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 py-2 hover:underline underline-offset-2"
+                >
+                  <span className="min-w-0 flex-1 wrap-anywhere">{child.title}</span>
+                  <StuckTags card={card} />
+                  <span className="text-sm text-muted-foreground">
+                    {child.kind === "Task"
+                      ? columns?.find(({ columnId }) => columnId === column)?.name
+                      : rollupText(rollup)}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </Section>
@@ -484,8 +487,16 @@ export const WorkItemPanel = ({
   headingRef: Ref<HTMLHeadingElement>;
   close: () => void;
 }) => {
+  const hash = useLocation({ select: ({ hash }) => hash });
+  const selected = Number(/^question-([1-9]\d*)$/.exec(hash)?.[1]);
+  const questionId = Number.isSafeInteger(selected) ? selected : undefined;
   const item = useQuery(itemQuery(itemId));
-  const detail = item.data;
+  const linked = useQuery({ ...itemQuery(itemId, questionId), enabled: questionId !== undefined });
+  const linkedQuestion = linked.data?.questions.find((question) => question.questionId === questionId);
+  let detail = item.data;
+  if (detail && linkedQuestion && !detail.questions.some((question) => question.questionId === questionId)) {
+    detail = { ...detail, questions: [...detail.questions, linkedQuestion] };
+  }
   const [field, setField] = useState<ItemEditing["field"]>(null);
   const editing = { field, setField };
   const itemState = detail?.item.state.state;
@@ -505,8 +516,8 @@ export const WorkItemPanel = ({
             {detail && state && (
               <>
                 <WorkKind kind={detail.item.kind} />
-                <WorkTag color={state.color}>{state.label}</WorkTag>
-                {detail.stall.reason !== "None" && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
+                {itemState !== "Blocked" && <WorkTag color={state.color}>{state.label}</WorkTag>}
+                <StuckTags card={detail} />
                 {detail.references.implements?.readyToClose && <WorkTag color="--pm-state-met">Ready to close</WorkTag>}
                 {detail.needsAssignment && (
                   <WorkTag color="--pm-state-stalled">

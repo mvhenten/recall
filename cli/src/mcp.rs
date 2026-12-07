@@ -18,7 +18,7 @@ const ORDER_TOOL: &str = "recall_order";
 const PEEK_TOOL: &str = "recall_peek";
 
 const INSTRUCTIONS: &str = "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. Where the deployment hosts artifacts, recall_publish puts one at a URL the user can open. Publish prose, notes, specs and reports as a document, markdown recall renders and readers comment on. Publish a designed or interactive page as a site, HTML with its stylesheets, scripts, fonts and images as separate files in one directory. Publish recorded tracks as audio. Write the files to disk and pass the file or the directory.
- At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, always call recall_inbox_post with kind \"question\", enough context to be answered cold, numbered options with your recommendation first, and your session_id. Never ask in your chat, a plain message or any other channel instead. An answer is a post with reply_to set to the question's id. When recall processes an answer, it attempts one answer.posted delivery, carrying the asking session's id, to each webhook registered for that event at that moment, so a webhook registered later never receives it. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists the event in its webhooks map. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before you post the question. Then end your turn and read the answer with recall_inbox_thread when the delivery arrives. Otherwise read the answer later with recall_inbox_thread.";
+ At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, ask it on the work item it is about with recall_work_ask: the item's id, the question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. If no item fits, create one first. Never ask in your chat or any other channel. Report results and blockers as a note on the item with recall_work_note. When the question is answered, recall records one answer.posted event carrying the asking session's id. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists the event in its webhooks map. A receiver can keep its last event seq and recover missed events of its subscribed types with GET /v2/webhooks/{id}/events?after=<seq>. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and always before you post the question. Then end your turn and read the answer with recall_work_item, passing the item and the questionId, when the delivery arrives. Otherwise read it there later.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -1463,6 +1463,15 @@ mod tests {
             updated_at: 1,
             recall_count: 0,
         }
+    }
+
+    #[test]
+    fn serves_work_item_question_instructions() {
+        let instructions = Recall::new(false).get_info().instructions.unwrap();
+        assert!(instructions.contains("ask it on the work item it is about with recall_work_ask"));
+        assert!(instructions.contains("Report results and blockers as a note on the item with recall_work_note."));
+        assert!(instructions.contains("read the answer with recall_work_item, passing the item and the questionId"));
+        assert!(!instructions.contains("inbox"));
     }
 
     #[test]
