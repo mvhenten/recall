@@ -469,7 +469,7 @@ type WebhookDelivery = components["schemas"]["WebhookDelivery"];
 
 // Every delivery recall made, with the outcome of its latest attempt. The id is the `webhook-id`
 // it went out with, and the body is kept byte for byte, so a redelivery is the same message a
-// receiver's duplicate guard recognises. Delivery attempts are retained for 30 days.
+// receiver's duplicate guard recognises.
 export const webhookDeliveries = sqliteTable(
   "webhook_deliveries",
   {

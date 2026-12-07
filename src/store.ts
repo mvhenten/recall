@@ -3821,7 +3821,7 @@ const inboxHighWater = (tx: TenantTx, userId: string): number =>
 
 export const openInboxQuestion = sql`kind = 'question' AND answer_id = 0 AND withdrawn_at = 0`;
 
-const retainedInboxMessage = (tx: TenantTx, userId: string, id: number): InboxRow | undefined =>
+const inboxMessage = (tx: TenantTx, userId: string, id: number): InboxRow | undefined =>
   tx
     .select()
     .from(inboxMessages)
@@ -3956,14 +3956,14 @@ export const decideInboxQuestion = (
 ): DecisionWrite =>
   db.transaction((tx): DecisionWrite => {
     const { userId } = caller;
-    const question = retainedInboxMessage(tx, userId, questionId);
+    const question = inboxMessage(tx, userId, questionId);
     if (question?.kind !== "question" || question.aboutItemId !== itemId) {
       return refusal(404, "no such inbox question");
     }
     if (question.withdrawnAt) return refusal(409, "this question was withdrawn");
     if (question.answerId) {
       // The answer is written atomically with answerId and retained with its question.
-      const answer = retainedInboxMessage(tx, userId, question.answerId) as InboxRow;
+      const answer = inboxMessage(tx, userId, question.answerId) as InboxRow;
       return { ok: true, value: { answer }, change: null };
     }
 
@@ -4008,7 +4008,7 @@ export const withdrawInboxQuestion = (
 ): WorkWrite<null> =>
   db.transaction((tx) => {
     const { userId } = caller;
-    const question = retainedInboxMessage(tx, userId, id);
+    const question = inboxMessage(tx, userId, id);
     if (question?.kind !== "question" || question.aboutItemId !== itemId) return refusal(404, "no such inbox question");
     if (question.answerId) return refusal(409, "this question already has an answer");
     if (question.withdrawnAt) return { ok: true, value: null, change: null };
@@ -4143,7 +4143,6 @@ export interface DeliveryAttempt {
   attemptedAt: number;
 }
 
-// Keep delivery attempts for 30 days.
 const purgeDeliveries = (tx: TenantTx, userId: string, now: number): void => {
   tx.delete(webhookDeliveries)
     .where(

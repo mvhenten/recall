@@ -206,7 +206,9 @@ describe("an answer.posted delivery", () => {
     await runInDurableObject(tenant, async (_instance, { storage }) => {
       // Re-create the legacy schema in this test's tenant, then upgrade through the registered list.
       await storage.deleteAll();
-      migrateDurableObject(storage, TENANT_MIGRATIONS.slice(0, -1));
+      const cutover = TENANT_MIGRATIONS.findIndex(({ name }) => name === "0019_retire_inbox");
+      expect(cutover).toBeGreaterThanOrEqual(0);
+      migrateDurableObject(storage, TENANT_MIGRATIONS.slice(0, cutover));
       const read = (query: string) => storage.sql.exec(query).toArray();
       storage.sql.exec(
         `
