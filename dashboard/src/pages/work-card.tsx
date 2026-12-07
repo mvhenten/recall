@@ -1,8 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { EllipsisIcon, MessageCircleQuestionMarkIcon } from "lucide-react";
+import { EllipsisIcon, MessageCircleQuestionMarkIcon, UserRoundIcon } from "lucide-react";
 import { type CSSProperties, type MouseEvent, useId, useRef, useState } from "react";
 import type { Schemas } from "../api";
+import type { Search } from "../app";
 import { Note } from "../components/parts";
 import { Button } from "../components/ui/button";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { age, plural } from "../format";
 import { cn } from "../lib";
+import { shownStall, stuckReasons } from "./stuck-reasons";
 import { MembershipChip, removeProjectItem } from "./work-membership";
 
 export type WorkCardData = Schemas["ItemCard"];
@@ -24,10 +26,6 @@ export const stallReasons = {
   WaitingOnQuestion: "Waiting on a question",
   NoMovement: "No movement",
 };
-
-// Upcoming stalls outrank the server's stall and are ordered by priority.
-export const shownStall = ({ stall, upcoming }: WorkCardData, now = Date.now()) =>
-  upcoming.find(({ at }) => Date.parse(at) <= now)?.stall ?? (stall.reason === "None" ? undefined : stall);
 
 export const states = {
   Open: { label: "Open", color: "--pm-state-open" },
@@ -65,6 +63,16 @@ export const WorkKind = ({ kind }: { kind: Schemas["ItemLevel"] }) => (
   <WorkTag color={kindColors[kind]}>{kind}</WorkTag>
 );
 
+export const StuckTags = ({ card, now }: { card: WorkCardData; now?: number }) => (
+  <>
+    {card.item.state.state === "Blocked" && <WorkTag color="--pm-state-blocked">Blocked</WorkTag>}
+    {card.item.state.state === "Open" && card.blockedBy.count > 0 && (
+      <WorkTag color="--pm-state-blocked">Waiting</WorkTag>
+    )}
+    {shownStall(card, now) && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
+  </>
+);
+
 const CardDetail = ({
   card,
   projectId,
@@ -84,16 +92,10 @@ const CardDetail = ({
         ? item.parent.epicItemId
         : undefined;
   const now = Date.now();
-  const stall = shownStall(card, now);
 
   return (
     <div className="grid gap-1 border-t pt-2 text-xs text-muted-foreground wrap-anywhere">
-      {stall && (
-        <p>
-          {stallReasons[stall.reason]} · {age(Date.parse(stall.since), now)}
-        </p>
-      )}
-      {"reason" in item.state && <p>{item.state.reason}</p>}
+      {item.state.state === "DoneDropped" && <p>{item.state.reason}</p>}
       {parent && (
         <Link
           to="/items/$id"
@@ -157,6 +159,10 @@ export const WorkCard = ({
   move: MoveCard;
 }) => {
   const { item, rollup, question, openQuestions } = card;
+  const now = Date.now();
+  const { why, onYou } = stuckReasons(card, now);
+  const [reason] = why;
+  const otherReasons = why.length - 1;
   const questionCount = plural(openQuestions, "open question", "open questions");
   const owner =
     item.kind === "Story"
@@ -182,6 +188,19 @@ export const WorkCard = ({
       onOpen(face.current);
     }
   };
+  const itemLink = {
+    to: "/items/$id" as const,
+    params: { id: item.itemId },
+    search: (current: Search) => ({ ...current, project: projectId ?? current.project }),
+    resetScroll: false,
+    onClick: open,
+    draggable: false,
+  };
+  const questionLink = (questionId?: number) => ({
+    ...itemLink,
+    hash: questionId === undefined ? undefined : `question-${questionId}`,
+    hashScrollIntoView: false,
+  });
 
   return (
     <article
@@ -193,22 +212,16 @@ export const WorkCard = ({
       }}
     >
       <Link
+        {...itemLink}
         ref={face}
         data-work-item={item.itemId}
         data-work-project={projectId}
-        to="/items/$id"
-        params={{ id: item.itemId }}
-        resetScroll={false}
-        onClick={open}
-        search={(current) => ({ ...current, project: projectId ?? current.project })}
-        draggable={false}
         aria-describedby={detailId}
         className="work-card-face"
       >
         <div className="flex flex-wrap gap-1.5 pr-8">
           <WorkKind kind={item.kind} />
-          {shownStall(card) && <WorkTag color="--pm-state-stalled">Stalled</WorkTag>}
-          {item.state.state === "Blocked" && <WorkTag color="--pm-state-blocked">Blocked</WorkTag>}
+          <StuckTags card={card} now={now} />
         </div>
         <h3 className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">{item.title}</h3>
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -222,28 +235,54 @@ export const WorkCard = ({
           </p>
         )}
       </Link>
-      {question && (
+      {reason && (
         <Link
-          to="/items/$id"
-          params={{ id: item.itemId }}
-          search={(current) => ({ ...current, project: projectId ?? current.project })}
-          hash="questions"
-          hashScrollIntoView={false}
-          resetScroll={false}
-          onClick={open}
-          draggable={false}
-          className="tint mx-2 mb-2 grid gap-1 rounded-md px-2.5 py-2 text-xs [--c:var(--pm-state-open)] hover:opacity-90"
+          {...questionLink(reason.questionId)}
+          className="work-card-why mx-3 mb-2.5 gap-y-0.5 text-xs hover:[&>span:first-child]:underline"
+          style={{ "--work-color": `var(${reason.color})` } as CSSProperties}
         >
-          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-pm-label">
-            <MessageCircleQuestionMarkIcon className="size-3.5 shrink-0" aria-hidden="true" />
-            Question for you
-            <time className="ml-auto font-pm-body opacity-80" dateTime={new Date(question.askedAt).toISOString()}>
-              {age(question.askedAt, Date.now())}
-            </time>
+          <span className="line-clamp-2 wrap-anywhere font-pm-label text-foreground underline-offset-2">
+            {reason.why}
           </span>
-          <span className="line-clamp-2 wrap-anywhere text-foreground">{question.text}</span>
-          {openQuestions > 1 && <span className="opacity-80">{openQuestions - 1} more open</span>}
+          <span className="wrap-anywhere text-muted-foreground">
+            {reason.clearsShort}
+            {otherReasons > 0 && ` · ${plural(otherReasons, "more reason", "more reasons")}`}
+          </span>
         </Link>
+      )}
+      {onYou.map((step) =>
+        step.kind === "answer" ? (
+          <Link
+            key={step.kind}
+            {...questionLink(step.question.questionId)}
+            className="tint mx-2 mb-2 grid gap-1 rounded-md px-2.5 py-2 text-xs [--c:var(--pm-state-open)] hover:opacity-90"
+          >
+            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-pm-label">
+              <MessageCircleQuestionMarkIcon className="size-3.5 shrink-0" aria-hidden="true" />
+              Question for you
+              <time
+                className="ml-auto font-pm-body opacity-80"
+                dateTime={new Date(step.question.askedAt).toISOString()}
+              >
+                {age(step.question.askedAt, now)}
+              </time>
+            </span>
+            <span className="line-clamp-2 wrap-anywhere text-foreground">{step.question.text}</span>
+            {openQuestions > 1 && <span className="opacity-80">{openQuestions - 1} more open</span>}
+          </Link>
+        ) : (
+          <Link
+            key={step.kind}
+            {...itemLink}
+            className="tint mx-2 mb-2 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 rounded-md px-2.5 py-2 text-xs [--c:var(--pm-state-open)] hover:opacity-90"
+          >
+            <UserRoundIcon className="size-3.5 shrink-0 translate-y-0.5" aria-hidden="true" />
+            <span className="wrap-anywhere">
+              <span className="font-pm-label">On you</span>
+              <span className="text-foreground"> · {step.text}</span>
+            </span>
+          </Link>
+        ),
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useRef, useState } from "react";
 import { api, type Schemas, settled, useSignedOut } from "../api";
 import { age, partyName } from "../format";
 import { MAX_QUESTION_TEXT_BYTES } from "../limits";
@@ -20,7 +20,7 @@ const QuestionAge = ({ at }: { at: number }) => (
   </time>
 );
 
-type QuestionCardProps = { itemId: string; question: Question; nameOf: NameOf };
+type QuestionCardProps = { itemId: string; question: Question; nameOf: NameOf; ref?: Ref<HTMLElement> };
 
 const QuestionHeader = ({
   question: { asker, target, askedAt },
@@ -43,7 +43,7 @@ const QuestionHeader = ({
   </div>
 );
 
-const AnswerCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
+const AnswerCard = ({ itemId, question, nameOf, ref }: QuestionCardProps) => {
   const { questionId, asker, text, options } = question;
   const [writing, setWriting] = useState(false);
   const field = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
@@ -65,6 +65,8 @@ const AnswerCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
   return (
     <article
       id={`question-${questionId}`}
+      ref={ref}
+      tabIndex={-1}
       aria-label={`Question from ${nameOf(asker)}`}
       className="grid min-w-0 gap-3 rounded-pm-sm border border-border bg-card px-4 py-3 shadow-soft sm:px-5 sm:py-5"
     >
@@ -108,7 +110,7 @@ const AnswerCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
   );
 };
 
-const WaitingCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
+const WaitingCard = ({ itemId, question, nameOf, ref }: QuestionCardProps) => {
   const { asker, target, text, questionId } = question;
   const signedOut = useSignedOut();
   const withdraw = useMutation({
@@ -124,6 +126,8 @@ const WaitingCard = ({ itemId, question, nameOf }: QuestionCardProps) => {
   return (
     <article
       id={`question-${questionId}`}
+      ref={ref}
+      tabIndex={-1}
       aria-label={`Question from ${nameOf(asker)}`}
       className="grid min-w-0 gap-2 rounded-pm-sm border border-dashed border-border px-4 py-3 sm:px-5"
     >
@@ -186,8 +190,9 @@ export const ItemQuestions = ({
   sessionName: (id: string) => string;
   preview?: { waiting: boolean };
 }) => {
-  const focus = useLocation({ select: ({ hash }) => hash === "questions" });
+  const hash = useLocation({ select: ({ hash }) => hash });
   const open = questions.filter(({ answer }) => answer === null);
+  const focusedQuestionId = open.find(({ questionId }) => hash === `question-${questionId}`)?.questionId;
   const addressedToYou = open.filter(({ target }) => target.kind === "You");
   const waiting = open.filter(({ target }) => target.kind !== "You");
   const answered: Answered[] = questions.flatMap((question) =>
@@ -195,7 +200,7 @@ export const ItemQuestions = ({
   );
   const history = useRef<HTMLDetailsElement>(null);
   const previous = useRef(answered.length);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const focusedQuestion = useRef<HTMLElement>(null);
   const visible = questions.length > 0 || openCount > 0;
   const nameOf: NameOf = (party) => (party.kind === "Session" ? sessionName(party.sessionId) : partyName(party));
 
@@ -205,11 +210,10 @@ export const ItemQuestions = ({
   }, [answered.length]);
 
   useEffect(() => {
-    if (!focus) return;
-    // Opening the panel takes focus once. A later work event may show Questions without moving focus.
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView({ block: "start" });
-  }, [focus]);
+    if (focusedQuestionId === undefined) return;
+    focusedQuestion.current?.focus({ preventScroll: true });
+    focusedQuestion.current?.scrollIntoView({ block: "start" });
+  }, [focusedQuestionId]);
 
   if (preview) {
     const [closed] = answered;
@@ -226,12 +230,7 @@ export const ItemQuestions = ({
   return (
     <section id="questions" aria-labelledby="questions-title" className="grid min-w-0 gap-3 border-t pt-4">
       <div className="flex flex-wrap items-baseline gap-2">
-        <h2
-          id="questions-title"
-          tabIndex={-1}
-          ref={heading}
-          className="scroll-mt-4 font-pm-heading leading-pm-title tracking-pm-title"
-        >
+        <h2 id="questions-title" className="font-pm-heading leading-pm-title tracking-pm-title">
           Questions
         </h2>
         {addressedToYou.length > 0 && <Badge tone="accent">{addressedToYou.length} for you</Badge>}
@@ -244,10 +243,22 @@ export const ItemQuestions = ({
         </p>
       )}
       {addressedToYou.map((question) => (
-        <AnswerCard key={question.questionId} itemId={itemId} question={question} nameOf={nameOf} />
+        <AnswerCard
+          key={question.questionId}
+          itemId={itemId}
+          question={question}
+          nameOf={nameOf}
+          ref={question.questionId === focusedQuestionId ? focusedQuestion : undefined}
+        />
       ))}
       {waiting.map((question) => (
-        <WaitingCard key={question.questionId} itemId={itemId} question={question} nameOf={nameOf} />
+        <WaitingCard
+          key={question.questionId}
+          itemId={itemId}
+          question={question}
+          nameOf={nameOf}
+          ref={question.questionId === focusedQuestionId ? focusedQuestion : undefined}
+        />
       ))}
       {answered.length > 0 && (
         <details ref={history} className="rounded-pm-sm border border-border">
