@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { api, type Schemas, settled } from "../api";
 import { ItemQuestions } from "../components/item-questions";
 import { Eyebrow, Loading, Note, Problem } from "../components/parts";
@@ -492,14 +492,6 @@ export const WorkItemPanel = ({
   const questionId = Number.isSafeInteger(selected) ? selected : undefined;
   const item = useQuery(itemQuery(itemId, questionId));
   const detail = item.data;
-  useEffect(() => {
-    if (questionId === undefined || !item.isSuccess) return;
-    const question = document.getElementById(hash);
-    if (!question) return;
-    question.tabIndex = -1;
-    question.focus({ preventScroll: true });
-    question.scrollIntoView({ block: "start" });
-  }, [hash, item.isSuccess, questionId]);
   const [field, setField] = useState<ItemEditing["field"]>(null);
   const editing = { field, setField };
   const itemState = detail?.item.state.state;
