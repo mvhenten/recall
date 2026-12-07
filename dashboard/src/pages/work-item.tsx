@@ -490,8 +490,13 @@ export const WorkItemPanel = ({
   const hash = useLocation({ select: ({ hash }) => hash });
   const selected = Number(/^question-([1-9]\d*)$/.exec(hash)?.[1]);
   const questionId = Number.isSafeInteger(selected) ? selected : undefined;
-  const item = useQuery(itemQuery(itemId, questionId));
-  const detail = item.data;
+  const item = useQuery(itemQuery(itemId));
+  const linked = useQuery({ ...itemQuery(itemId, questionId), enabled: questionId !== undefined });
+  const linkedQuestion = linked.data?.questions.find((question) => question.questionId === questionId);
+  let detail = item.data;
+  if (detail && linkedQuestion && !detail.questions.some((question) => question.questionId === questionId)) {
+    detail = { ...detail, questions: [...detail.questions, linkedQuestion] };
+  }
   const [field, setField] = useState<ItemEditing["field"]>(null);
   const editing = { field, setField };
   const itemState = detail?.item.state.state;
