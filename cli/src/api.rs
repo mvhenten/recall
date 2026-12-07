@@ -694,7 +694,15 @@ enum ReferencePick {
 #[value(rename_all = "PascalCase")]
 enum ProjectState {
     Open,
+    Inactive,
     Archived,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
+#[value(rename_all = "PascalCase")]
+enum SettableProjectState {
+    Open,
+    Inactive,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum)]
@@ -807,6 +815,20 @@ pub struct ArchiveProjectRequest {
     #[arg(value_name = "PROJECT")]
     #[serde(skip_serializing)]
     project_id: String,
+    /// Your session ID.
+    #[arg(long)]
+    #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Args)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectStateRequest {
+    #[arg(value_name = "PROJECT")]
+    #[serde(skip_serializing)]
+    project_id: String,
+    #[arg(value_enum)]
+    state: SettableProjectState,
     /// Your session ID.
     #[arg(long)]
     #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
@@ -2100,6 +2122,14 @@ impl Client {
         let path = format!("/v2/work/projects/{}/archive", encode(&input.project_id));
         let response = self.authed(self.agent.post(self.url(&path))).send_json(input)?;
         Ok(check(response, "archiving a work project")?.body_mut().read_json()?)
+    }
+
+    pub fn set_project_state(&self, input: &ProjectStateRequest) -> Result<serde_json::Value> {
+        let path = format!("/v2/work/projects/{}/state", encode(&input.project_id));
+        let response = self.authed(self.agent.put(self.url(&path))).send_json(input)?;
+        Ok(check(response, "changing a work project's state")?
+            .body_mut()
+            .read_json()?)
     }
 
     pub fn add_project_items(&self, input: &AddProjectItemsRequest) -> Result<serde_json::Value> {

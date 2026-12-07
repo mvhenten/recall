@@ -90,10 +90,18 @@ const workIndexRoute = createRoute({
   getParentRoute: () => workRoute,
   path: "/",
 });
-// Work renders its matched item route over the board.
+// Work renders its matched item route over the project list or a project's board.
 const workItemRoute = createRoute({
   getParentRoute: () => workRoute,
   path: "items/$id",
+});
+const projectBoardRoute = createRoute({
+  getParentRoute: () => workRoute,
+  path: "projects/$projectId",
+});
+const projectItemRoute = createRoute({
+  getParentRoute: () => workRoute,
+  path: "projects/$projectId/items/$id",
 });
 const decisionsRoute = createRoute({
   getParentRoute: () => root,
@@ -160,7 +168,7 @@ const router = createRouter({
   routeTree: root.addChildren([
     sessionsRoute,
     sessionRoute,
-    workRoute.addChildren([workIndexRoute, workItemRoute]),
+    workRoute.addChildren([workIndexRoute, workItemRoute, projectBoardRoute, projectItemRoute]),
     decisionsRoute,
     boardRoute,
     historyRoute,

@@ -25,6 +25,7 @@ import {
   NoteCreateSchema,
   NoteKindSchema,
   ProjectSchema,
+  ProjectStateRequestSchema,
   ProjectStateSchema,
   ReferenceAddSchema,
   ReferenceTypeSchema,
@@ -452,7 +453,7 @@ import {
   type WorkChange,
 } from "./work";
 import { readDecisionQueue } from "./work-decisions";
-import { archiveProject, createProject, editProjectItems, listProjects } from "./work-projects";
+import { archiveProject, createProject, editProjectItems, listProjects, setProjectState } from "./work-projects";
 import { getItem, itemQuestions, listItems } from "./work-reads";
 import { searchReferenceTargets } from "./work-reference-targets";
 
@@ -686,6 +687,7 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^GET \/v2\/work\/reference-targets$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
   /^DELETE \/v2\/work\/projects\/[^/]+\/items\/[^/]+$/,
+  /^PUT \/v2\/work\/projects\/[^/]+\/state$/,
   /^GET \/v2\/work\/items\/[^/]+\/(timeline|brief)$/,
   /^POST \/v2\/(messages|board|memories\/search)$/,
   /^POST \/v2\/artifacts\/[^/]+\/shares$/,
@@ -2642,6 +2644,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
             return routed("POST", "/v2/work/projects", body);
           case "recall_work_project_archive":
             return routed("POST", `${project}/archive`, body);
+          case "recall_work_project_state":
+            return routed("PUT", `${project}/state`, body);
           case "recall_work_project_add":
             return routed("POST", `${project}/items`, body);
           case "recall_work_project_remove":
@@ -3767,7 +3771,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (rest.length === 0) {
       if (request.method === "GET") {
         const state = ProjectStateSchema.safeParse(url.searchParams.get("state") ?? "Open");
-        if (!state.success) return error(400, "state must be Open or Archived");
+        if (!state.success) return error(400, "state must be Open, Inactive or Archived");
         const level = ItemLevelSchema.optional().safeParse(url.searchParams.get("level") ?? undefined);
         if (!level.success) {
           return error(400, "level must be Epic, Story or Task");
@@ -3781,11 +3785,17 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
 
     const [rawProjectId, action, rawItemId] = rest;
-    const validAction = action === "items" || (action === "archive" && rawItemId === undefined);
+    const validAction = action === "items" || ((action === "archive" || action === "state") && rawItemId === undefined);
     if (rawProjectId === undefined || rest.length > 3 || !validAction) return error(404, "not found");
-    if (request.method !== (rawItemId === undefined ? "POST" : "DELETE")) return error(405, "method not allowed");
+    const expectedMethod = action === "state" ? "PUT" : rawItemId === undefined ? "POST" : "DELETE";
+    if (request.method !== expectedMethod) return error(405, "method not allowed");
     const projectId = ProjectSchema.shape.projectId.safeParse(decodeSegment(rawProjectId));
     if (!projectId.success) return error(400, "projectId must be a project id");
+    if (action === "state") {
+      const input = ProjectStateRequestSchema.safeParse(await readJson(request));
+      if (!input.success) return error(400, firstIssue(input.error.issues));
+      return answerWork(env, caller, setProjectState(db, caller, projectId.data, input.data, deps.now()));
+    }
     if (action === "items" && rawItemId === undefined) {
       const input = AddProjectItemsRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));

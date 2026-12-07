@@ -179,6 +179,40 @@ export const archiveProject = (
     };
   });
 
+export const setProjectState = (
+  db: TenantDb,
+  caller: Caller,
+  projectId: string,
+  input: components["schemas"]["ProjectStateRequest"],
+  now: number,
+): WorkWrite<Project> =>
+  db.transaction((tx) => {
+    const { userId } = caller;
+    const key = projectKey(userId, projectId);
+    const project = tx.select().from(workProjects).where(key).get();
+    if (project === undefined) return refusal(404, `no project ${projectId}`);
+    if (project.state === "Archived") return refusal(409, "project is archived");
+    if (project.state === input.state) return { ok: true, value: projectView(project), change: null };
+
+    const changed = tx.update(workProjects).set({ state: input.state }).where(key).returning().get();
+    return {
+      ok: true,
+      value: projectView(changed),
+      change: recordWorkEvent(
+        tx,
+        userId,
+        {
+          type: "project.changed",
+          actor: resolveParty(tx, caller, input.sessionId),
+          projectId,
+          change: { items: [], threads: [] },
+          sessions: [],
+        },
+        now,
+      ),
+    };
+  });
+
 const ancestryOf = (db: TenantTx, { userId, projectId }: ProjectRow, itemIds: string[]) =>
   db.all<{ itemId: string; ancestorId: string; title: string; direct: 0 | 1 }>(sql`
     WITH RECURSIVE ${workAncestry(userId, itemIds)}

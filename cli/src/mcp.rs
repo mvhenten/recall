@@ -838,7 +838,21 @@ impl Recall {
         blocking(move || to_json(&client()?.archive_project(&params)?)).await
     }
 
-    #[tool(name = "recall_work_project_add", description = "Add items to an open project.")]
+    #[tool(
+        name = "recall_work_project_state",
+        description = "Mark a project Open (active) or Inactive. Repeating the current state changes nothing. An archived project is refused."
+    )]
+    async fn work_project_state(
+        &self,
+        Parameters(params): Parameters<api::ProjectStateRequest>,
+    ) -> Result<String, String> {
+        blocking(move || to_json(&client()?.set_project_state(&params)?)).await
+    }
+
+    #[tool(
+        name = "recall_work_project_add",
+        description = "Add items to an open or inactive project."
+    )]
     async fn work_project_add(
         &self,
         Parameters(params): Parameters<api::AddProjectItemsRequest>,
@@ -848,7 +862,7 @@ impl Recall {
 
     #[tool(
         name = "recall_work_project_remove",
-        description = "Remove a direct member from an open project."
+        description = "Remove a direct member from an open or inactive project."
     )]
     async fn work_project_remove(
         &self,
@@ -1435,6 +1449,7 @@ mod tests {
                 "recall_work_project_archive",
                 "recall_work_project_create",
                 "recall_work_project_remove",
+                "recall_work_project_state",
                 "recall_work_projects",
                 "recall_work_reference_add",
                 "recall_work_reference_remove",

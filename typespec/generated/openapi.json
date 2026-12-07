@@ -5431,7 +5431,7 @@
     "/api/v2/work/projects/{projectId}/items": {
       "post": {
         "operationId": "dashboardAddProjectItems",
-        "description": "Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.",
+        "description": "Add items to an open or inactive project. Items already in its content are unchanged. Archived projects refuse additions.",
         "parameters": [
           {
             "name": "projectId",
@@ -5535,7 +5535,7 @@
     "/api/v2/work/projects/{projectId}/items/{itemId}": {
       "delete": {
         "operationId": "dashboardRemoveProjectItem",
-        "description": "Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals.",
+        "description": "Remove a directly held item from an open or inactive project. An inherited item's refusal names its ancestor. Archived projects refuse removals.",
         "parameters": [
           {
             "name": "projectId",
@@ -5632,6 +5632,110 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
+    "/api/v2/work/projects/{projectId}/state": {
+      "put": {
+        "operationId": "dashboardSetProjectState",
+        "description": "Switch a project between Open and Inactive. Repeating the current state writes nothing. Archived projects refuse the change.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectStateRequest"
               }
             }
           }
@@ -12170,7 +12274,7 @@
     "/v2/work/projects/{projectId}/items": {
       "post": {
         "operationId": "addProjectItems",
-        "description": "Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.",
+        "description": "Add items to an open or inactive project. Items already in its content are unchanged. Archived projects refuse additions.",
         "parameters": [
           {
             "name": "projectId",
@@ -12273,7 +12377,7 @@
     "/v2/work/projects/{projectId}/items/{itemId}": {
       "delete": {
         "operationId": "removeProjectItem",
-        "description": "Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals.",
+        "description": "Remove a directly held item from an open or inactive project. An inherited item's refusal names its ancestor. Archived projects refuse removals.",
         "parameters": [
           {
             "name": "projectId",
@@ -12370,6 +12474,109 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/WorkWriteContext"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/projects/{projectId}/state": {
+      "put": {
+        "operationId": "setProjectState",
+        "description": "Switch a project between Open and Inactive. Repeating the current state writes nothing. Archived projects refuse the change.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectStateRequest"
               }
             }
           }
@@ -16432,7 +16639,29 @@
       },
       "ProjectState": {
         "type": "string",
-        "enum": ["Open", "Archived"]
+        "enum": ["Open", "Inactive", "Archived"]
+      },
+      "ProjectStateRequest": {
+        "type": "object",
+        "required": ["state"],
+        "properties": {
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["Open"]
+              },
+              {
+                "type": "string",
+                "enum": ["Inactive"]
+              }
+            ]
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "PromptCount": {
         "type": "integer",

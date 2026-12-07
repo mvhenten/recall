@@ -2430,6 +2430,7 @@ scalar ProjectId extends string;
 
 enum ProjectState {
   Open,
+  Inactive,
   Archived,
 }
 
@@ -2754,6 +2755,14 @@ model ProjectList {
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model CreateProjectRequest {
   ...ProjectCreate;
+  ...WorkWriteContext;
+}
+
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model ProjectStateRequest {
+  state: ProjectState.Open | ProjectState.Inactive;
+
   ...WorkWriteContext;
 }
 
@@ -3256,12 +3265,17 @@ interface WorkOperations<Mount = void> {
   @route("/work/projects/{projectId}/archive")
   op archiveProject(@path projectId: ProjectId, @body context?: WorkWriteContext): Project | Refusal;
 
-  @doc("Add items to an open project. Items already in its content are unchanged. Archived projects refuse additions.")
+  @doc("Switch a project between Open and Inactive. Repeating the current state writes nothing. Archived projects refuse the change.")
+  @put
+  @route("/work/projects/{projectId}/state")
+  op setProjectState(@path projectId: ProjectId, @body input: ProjectStateRequest): Project | Refusal;
+
+  @doc("Add items to an open or inactive project. Items already in its content are unchanged. Archived projects refuse additions.")
   @post
   @route("/work/projects/{projectId}/items")
   op addProjectItems(@path projectId: ProjectId, @body input: AddProjectItemsRequest): ProjectLane | Refusal;
 
-  @doc("Remove a directly held item from an open project. An inherited item's refusal names its ancestor. Archived projects refuse removals.")
+  @doc("Remove a directly held item from an open or inactive project. An inherited item's refusal names its ancestor. Archived projects refuse removals.")
   @delete
   @route("/work/projects/{projectId}/items/{itemId}")
   op removeProjectItem(
@@ -3440,6 +3454,8 @@ interface DashboardWork extends WorkOperations {
 @@TypeSpec.OpenAPI.operationId(DashboardWork.createProject, "dashboardCreateProject");
 @@TypeSpec.OpenAPI.operationId(Work.archiveProject, "archiveProject");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.archiveProject, "dashboardArchiveProject");
+@@TypeSpec.OpenAPI.operationId(Work.setProjectState, "setProjectState");
+@@TypeSpec.OpenAPI.operationId(DashboardWork.setProjectState, "dashboardSetProjectState");
 @@TypeSpec.OpenAPI.operationId(Work.addProjectItems, "addProjectItems");
 @@TypeSpec.OpenAPI.operationId(DashboardWork.addProjectItems, "dashboardAddProjectItems");
 @@TypeSpec.OpenAPI.operationId(Work.removeProjectItem, "removeProjectItem");

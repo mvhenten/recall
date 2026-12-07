@@ -9,7 +9,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { moment } from "../format";
 import { cn } from "../lib";
-import { itemQuery } from "../work-queries";
+import { itemQuery, itemRoute, useBoardProject } from "../work-queries";
 import { questionLink, stuckReasons } from "./stuck-reasons";
 import { cardsQuery } from "./work";
 import {
@@ -30,11 +30,14 @@ import { ReferencePicker, referenceTypes } from "./work-reference-picker";
 const statements = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" };
 const linkClass = "text-link wrap-anywhere hover:underline underline-offset-2 max-sm:py-2";
 
-const ItemLink = ({ id, children }: { id: string; children: ReactNode }) => (
-  <Link to="/items/$id" params={{ id }} search resetScroll={false} className={linkClass}>
-    {children}
-  </Link>
-);
+const ItemLink = ({ id, children }: { id: string; children: ReactNode }) => {
+  const projectId = useBoardProject();
+  return (
+    <Link {...itemRoute(projectId, id)} search resetScroll={false} className={linkClass}>
+      {children}
+    </Link>
+  );
+};
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="grid gap-2 border-t pt-4">
@@ -52,6 +55,7 @@ const StuckSection = ({
   assign: RefObject<HTMLButtonElement | null>;
   unblock: RefObject<HTMLButtonElement | null>;
 }) => {
+  const projectId = useBoardProject();
   const { why, onYou } = stuckReasons(detail, Date.now());
   if (why.length === 0 && onYou.length === 0) return null;
   const { item, waitingOn, blockedBy } = detail;
@@ -78,7 +82,10 @@ const StuckSection = ({
                 <span className="wrap-anywhere font-pm-label">{reason.why}</span>
                 <span className="text-sm text-muted-foreground">{reason.clears}</span>
                 {reason.questionId !== undefined && (
-                  <Link {...questionLink(item.itemId, reason.questionId)} className={cn(linkClass, "w-fit text-sm")}>
+                  <Link
+                    {...questionLink(projectId, item.itemId, reason.questionId)}
+                    className={cn(linkClass, "w-fit text-sm")}
+                  >
                     Open the question
                   </Link>
                 )}
@@ -105,7 +112,7 @@ const StuckSection = ({
             {onYou.map((step) => (
               <li key={step.kind}>
                 {step.kind === "answer" ? (
-                  <Link {...questionLink(item.itemId, step.question.questionId)} className={linkClass}>
+                  <Link {...questionLink(projectId, item.itemId, step.question.questionId)} className={linkClass}>
                     Answer: {step.question.text}
                   </Link>
                 ) : (
@@ -317,6 +324,7 @@ const Children = ({
   rollup: Schemas["Rollup"];
   columns: WorkColumn[] | undefined;
 }) => {
+  const projectId = useBoardProject();
   const children = useQuery(cardsQuery(item.kind === "Epic" ? "Story" : "Task", { parent: item.itemId }));
   const cards = children.data ?? [];
   if (children.isSuccess && cards.length === 0) return null;
@@ -336,8 +344,7 @@ const Children = ({
             return (
               <li key={child.itemId}>
                 <Link
-                  to="/items/$id"
-                  params={{ id: child.itemId }}
+                  {...itemRoute(projectId, child.itemId)}
                   search
                   resetScroll={false}
                   className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 py-2 hover:underline underline-offset-2"
@@ -373,7 +380,7 @@ const ItemContent = ({
   editable: boolean;
   detail: Schemas["ItemDetail"];
   columns: WorkColumn[] | undefined;
-  projectId: string;
+  projectId: string | undefined;
   projects: ProjectsRead;
   titleOf: (id: string) => string | undefined;
   unblock: RefObject<HTMLButtonElement | null>;
@@ -410,7 +417,11 @@ const ItemContent = ({
     <>
       {(project || ancestors.length > 0) && (
         <nav aria-label="Breadcrumb" className="flex flex-wrap items-baseline gap-2 text-sm text-muted-foreground">
-          {project && <span>{project.name}</span>}
+          {project && (
+            <Link to="/projects/$projectId" params={{ projectId: project.projectId }} search className={linkClass}>
+              {project.name}
+            </Link>
+          )}
           {ancestors.toReversed().map((ancestor, index) => (
             <span key={ancestor.itemId} className="flex min-w-0 items-baseline gap-2">
               {(index > 0 || project) && <span aria-hidden="true">/</span>}
@@ -516,7 +527,7 @@ const ItemContent = ({
               <li key={membership.projectId} className="grid gap-1">
                 <div className="flex items-center gap-1 text-sm">
                   <MembershipChip membership={membership} titleOf={referenceTitle} />
-                  {membership.kind === "Direct" && membership.state === "Open" && (
+                  {membership.kind === "Direct" && membership.state !== "Archived" && (
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -557,7 +568,7 @@ export const WorkItemPanel = ({
   close,
 }: {
   itemId: string;
-  projectId: string;
+  projectId: string | undefined;
   projects: ProjectsRead;
   columns: WorkColumn[] | undefined;
   titleOf: (id: string) => string | undefined;

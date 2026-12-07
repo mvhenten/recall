@@ -8,7 +8,7 @@
 
 ## Summary
 
-Recall tracks work in four kinds of item. A task is one owner's work with one definition of done. A story is an outcome that a foreman directs, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a working set, such as "my week's work", that groups items and owns none of them. The Work board is a left-to-right Kanban overview: configurable columns carry the flow, and rows group the cards by project or by epic.
+Recall tracks work in four kinds of item. A task is one owner's work with one definition of done. A story is an outcome that a foreman directs, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a working set, such as "my week's work", that groups items and owns none of them. Each project has its own Work board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by epic.
 
 The decision queue gathers what waits on you: questions to you about an item and items that need an owner or a director. You answer it, or the chat agent you talk to answers it for you. Agents ask questions through recall's own question and answer threads, and a waiting question shows as a stall. Every item carries append-only notes with a kind, and typed references to issues, pull requests, docs, artifacts, files and other items. The dashboard and the MCP tools call the same operations of one TypeSpec API.
 
@@ -145,23 +145,25 @@ T3: The board shows a badge within one minute of the moment its rule starts to h
 
 Any caller creates a project with a name. The name is fixed at creation.
 
-Any caller adds items to an open project and removes them. An added item brings all its descendants, now and later. That set is the project's content.
+A project is Open, Inactive or Archived. The dashboard calls Open "Active" and Inactive "Not active". Any caller marks an open project inactive and an inactive project open again. Marking a project with the state it already has changes nothing. An inactive project is parked: it keeps its board, and it still takes additions and removals.
+
+Any caller adds items to an open or inactive project and removes them. An added item brings all its descendants, now and later. That set is the project's content.
 
 Adding an item already in the content succeeds and changes nothing. Removing an item that is in the content only through an added ancestor fails, and the refusal names that ancestor.
 
-Any caller archives a project. Archiving removes its lane from the board and leaves every item as it was. An archived project refuses additions and removals. Its content and rollup stay derived on read, so they show later changes to its items and new descendants.
+Any caller archives an open or inactive project. Archiving moves the project to the Archived group of the project list and leaves every item as it was. Archiving is final: an archived project refuses additions, removals and a change of state. Its content and rollup stay derived on read, so they show later changes to its items and new descendants.
 
 W5: A project's rollup is "Met tasks of all tasks" over its content, with each task counted once.
 
-W6: An item can sit in many projects. These follow the item and read the same in every lane: state, owner or foreman, badges, open questions, notes, references and the item's rollup. These belong to one lane: the lane's rollup, its counters, and the card's list of the other projects that hold the item.
+W6: An item can sit in many projects. These follow the item and read the same on every board: state, owner or foreman, badges, open questions, notes, references and the item's rollup. These belong to one project: the project's rollup, its counters, and the card's list of the other projects that hold the item. An item that belongs to no project appears on no board.
 
-W7: A lane's stalled counter counts the cards at the board's current level that carry a stall badge, so every stalled card counts in its lane. The open question counter counts distinct open questions on any item in the content.
+W7: A project's stalled counter counts the items in its content that carry a stall badge. A board row's stalled counter counts the row's cards at the board's current level that carry one. The open question counter counts distinct open questions on any item in the content.
 
 ## Board columns
 
-F1: The board is a left-to-right Kanban overview of where things stand. Its rows are grouped by project or by epic, the reader's choice, and its columns carry the flow. A card sits in exactly one column, the same one in every row that shows it (W6).
+F1: The Work page lists the projects under Active, Not active and Archived, with no cards. Each project has a board, a left-to-right Kanban overview of where its work stands, and its columns carry the flow. At the Epics level the board has one row with the project's epics. At the Stories and Tasks levels it has one row per epic in the project and a No epic row for the cards under no epic of the project. A card sits in exactly one column, the same one on every board that shows it (W6).
 
-F2: The account has one column set, shared by every row of the board, so the columns line up across projects and epics. The default set is To do, Planned, In progress, Review and Done. Until the set is first edited, the board shows the defaults.
+F2: The account has one column set, shared by every board and every row, so the columns line up across projects and epics. The default set is To do, Planned, In progress, Review and Done. Until the set is first edited, the board shows the defaults.
 
 F3: Each column holds one class of state. An Open column holds Open and Blocked items, and a Done column holds Done, Met and Done, Dropped items. Among the defaults, To do, Planned, In progress and Review hold Open, and Done holds Done. A column's class never changes; a new column is added instead.
 
@@ -318,6 +320,7 @@ Any caller on the account may make every one of them (A2, G3).
 | Get the decision queue                                      | Read  |
 | Create a project                                            | Write |
 | Archive a project                                           | Write |
+| Mark a project active or inactive                           | Write |
 | Add items to a project                                      | Write |
 | Remove an item from a project                               | Write |
 | List the board's columns                                    | Read  |
@@ -363,9 +366,9 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 
 ### Projects
 
-10. As you, I make "my week" and add two stories and an epic. Accept: the lane shows them and every descendant. Adding a task already under the epic changes nothing. Removing that task is refused and names the epic.
-11. As you, I see a stalled epic in two lanes. Accept: its state, badge and questions match in both lanes, and each lane's stalled counter includes it at the epic level.
-12. As you, I archive a project, then a task joins one of its stories. Accept: the lane leaves the board, every item keeps its state, and the archived project's rollup includes the new task.
+10. As you, I make "my week" and add two stories and an epic. Accept: its board shows them and every descendant. Adding a task already under the epic changes nothing. Removing that task is refused and names the epic.
+11. As you, I see a stalled epic on two project boards. Accept: its state, badge and questions match on both boards, and each project's stalled counter includes it.
+12. As you, I archive a project, then a task joins one of its stories. Accept: the project moves to Archived, every item keeps its state, and the archived project's rollup includes the new task.
 
 ### Decisions
 

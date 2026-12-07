@@ -85,11 +85,15 @@
 .work-lane-label {
   position: sticky;
   z-index: 1;
+  align-self: start;
+}
+
+.work-lane-label,
+.work-project-row {
   background: color-mix(in srgb, var(--work-color) var(--pm-tint-soft), var(--surface));
   border: 1px solid var(--line);
   border-radius: var(--pm-radius-sm);
   padding: 0.8rem;
-  align-self: start;
   min-width: 0;
 }
 

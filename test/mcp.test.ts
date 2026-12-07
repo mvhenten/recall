@@ -221,6 +221,7 @@ describe("the connector handshake", () => {
       "recall_work_project_archive",
       "recall_work_project_create",
       "recall_work_project_remove",
+      "recall_work_project_state",
       "recall_work_projects",
       "recall_work_reference_add",
       "recall_work_reference_remove",

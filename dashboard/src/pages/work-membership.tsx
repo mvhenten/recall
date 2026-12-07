@@ -7,7 +7,9 @@ import { Note, Problem } from "../components/parts";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Sheet, SheetContent } from "../components/ui/sheet";
+import { itemRoute } from "../work-queries";
 import { WorkKind } from "./work-card";
+import { stateLabel } from "./work-project";
 
 export type ProjectsRead = Pick<UseQueryResult<Schemas["ProjectList"]>, "data" | "error" | "isPending">;
 
@@ -39,9 +41,8 @@ const AncestorLink = ({
   onOpen?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) => (
   <Link
-    to="/items/$id"
-    params={{ id: membership.ancestorItemId }}
-    search={(current) => ({ ...current, project: membership.projectId })}
+    {...itemRoute(membership.projectId, membership.ancestorItemId)}
+    search
     resetScroll={false}
     onClick={onOpen}
     className="underline underline-offset-2"
@@ -67,7 +68,7 @@ export const MembershipChip = ({
         via <AncestorLink membership={membership} titleOf={titleOf} onOpen={onOpen} />
       </>
     )}
-    {membership.state === "Archived" && " · Archived"}
+    {membership.state !== "Open" && ` · ${stateLabel(membership.state)}`}
   </span>
 );
 
@@ -210,8 +211,8 @@ const AddToProjectSheet = ({
     <Sheet open onOpenChange={close}>
       <SheetContent title="Add to project" description={item.title}>
         <Input
-          aria-label="Search open projects"
-          placeholder="Search open projects"
+          aria-label="Search projects"
+          placeholder="Search projects"
           value={search}
           onChange={(event) => setSearch(event.currentTarget.value)}
         />
@@ -223,7 +224,7 @@ const AddToProjectSheet = ({
         {projects.error && <Problem error={projects.error} />}
         {projects.isPending && <p role="status">Loading projects…</p>}
         {projects.data && matches.length === 0 && (
-          <p className="text-sm text-muted-foreground">No matching open projects.</p>
+          <p className="text-sm text-muted-foreground">No matching active or inactive projects.</p>
         )}
         <ul className="grid gap-2">
           {matches.map(({ project }) => {
@@ -233,6 +234,7 @@ const AddToProjectSheet = ({
               <li key={projectId} className="flex items-center justify-between gap-3 border-b pb-2">
                 <div className="grid min-w-0 flex-1 text-sm wrap-anywhere">
                   {name}
+                  {project.state === "Inactive" && <span className="text-xs text-muted-foreground">Not active</span>}
                   {membership?.kind === "Inherited" && (
                     <span className="text-xs text-muted-foreground">
                       Holds it through <AncestorLink membership={membership} titleOf={titleOf} onOpen={close} />
