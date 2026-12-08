@@ -1,7 +1,13 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
-import { type ArtifactView, deleteKeys, MAX_ARTIFACT_BYTES, RAW_INLINE_BYTES } from "../src/artifacts";
+import {
+  type ArtifactView,
+  deleteKeys,
+  MAX_ARTIFACT_BYTES,
+  MAX_EPISODE_BYTES,
+  RAW_INLINE_BYTES,
+} from "../src/artifacts";
 import { tenantStoreOf } from "../src/db";
 import { signUploadToken } from "../src/site-tokens";
 import { claimRevision } from "../src/store";
@@ -960,5 +966,114 @@ describe("the markdown editor", () => {
     );
     expect(editor.status).toBe(200);
     expect(editor.headers.get("content-security-policy")).toContain("easymde");
+  });
+});
+
+describe("a podcast", () => {
+  const episode = (path: string, body: string | Uint8Array = `${path}-bytes`) => ({ path, body });
+
+  const errorOf = async (response: Response): Promise<string> => ((await response.json()) as { error: string }).error;
+
+  it("appends episodes after the ones it holds, in one new version", async () => {
+    const { h, alice, assertion } = await publisher();
+    const created = await alice.publishArtifact("show", {
+      type: "podcast",
+      files: [episode("01.mp3"), episode("02.mp3")],
+    });
+    expect(created.status).toBe(200);
+    const appended = await alice.publishArtifact("show", {
+      type: "podcast",
+      append: true,
+      files: [episode("03.mp3"), episode("04.mp3")],
+    });
+    expect(appended.status).toBe(200);
+    const { artifact }: { artifact: ArtifactView } = await appended.json();
+    expect(artifact).toMatchObject({ type: "podcast", fileCount: 4, artifactVersion: 2 });
+    const html = await (await h.openArtifact("/a/show", assertion)).text();
+    const order = ["01.mp3", "02.mp3", "03.mp3", "04.mp3"].map((path) => html.indexOf(`<span class="nm">${path}`));
+    expect(order.every((at, index) => at > 0 && (index === 0 || at > (order[index - 1] ?? 0)))).toBe(true);
+    expect(await (await h.openArtifact("/a/show/f/01.mp3", assertion)).text()).toBe("01.mp3-bytes");
+    expect(await (await h.openArtifact("/a/show/f/04.mp3", assertion)).text()).toBe("04.mp3-bytes");
+  });
+
+  it("refuses each append it cannot take with its own status", async () => {
+    const { alice } = await publisher();
+    await alice.publishArtifact("show", { type: "podcast", files: [episode("01.mp3")] });
+    await alice.publishArtifact("album", { type: "audio", files: [episode("01.mp3")] });
+    const append = { type: "podcast", append: true, files: [episode("02.mp3")] };
+    const missing = await alice.publishArtifact("nothing", append);
+    expect(missing.status).toBe(404);
+    const album = await alice.publishArtifact("album", append);
+    expect(album.status).toBe(409);
+    expect(await errorOf(album)).toBe("append adds episodes to a podcast only, and album holds the type audio");
+    const taken = await alice.publishArtifact("show", { ...append, files: [episode("01.mp3")] });
+    expect(taken.status).toBe(409);
+    expect(await errorOf(taken)).toBe("show already holds an episode at 01.mp3; send it under a new path");
+    expect((await alice.publishArtifact("show", { ...append, replace: true })).status).toBe(400);
+    expect((await alice.publishArtifact("show", { ...append, kept: ["01.mp3"] })).status).toBe(400);
+    const listing = await listed(alice);
+    expect(listing.artifacts.find((one) => one.name === "show")).toMatchObject({ fileCount: 1, artifactVersion: 1 });
+  });
+
+  it("refuses the losing one of two racing appends, which lands when sent again", async () => {
+    const { h, alice, assertion } = await publisher();
+    await alice.publishArtifact("show", { type: "podcast", files: [episode("01.mp3")] });
+    const second = { type: "podcast", append: true, files: [episode("02.mp3")] };
+    const third = { type: "podcast", append: true, files: [episode("03.mp3")] };
+    const [left, right] = await Promise.all([
+      alice.publishArtifact("show", second),
+      alice.publishArtifact("show", third),
+    ]);
+    expect([left.status, right.status].sort()).toEqual([200, 409]);
+    const lost = left.status === 409 ? left : right;
+    expect(await errorOf(lost)).toBe(
+      "show was written by another request while this one was publishing; send the request again",
+    );
+    const again = await alice.publishArtifact("show", left.status === 409 ? second : third);
+    expect(again.status).toBe(200);
+    const { artifact }: { artifact: ArtifactView } = await again.json();
+    expect(artifact.fileCount).toBe(3);
+    const html = await (await h.openArtifact("/a/show", assertion)).text();
+    expect(html.indexOf('<span class="nm">01.mp3')).toBeLessThan(html.indexOf('<span class="nm">02.mp3'));
+    expect(html.indexOf('<span class="nm">01.mp3')).toBeLessThan(html.indexOf('<span class="nm">03.mp3'));
+  });
+
+  it("commits past the 64 MB artifact total and refuses an episode over 32 MB", async () => {
+    const { alice } = await publisher();
+    const half = new Uint8Array(MAX_EPISODE_BYTES);
+    const full = await alice.publishArtifact("show", {
+      type: "podcast",
+      files: [episode("01.mp3", half), episode("02.mp3", half)],
+    });
+    expect(full.status).toBe(200);
+    const past = await alice.publishArtifact("show", { type: "podcast", append: true, files: [episode("03.mp3")] });
+    expect(past.status).toBe(200);
+    const { artifact }: { artifact: ArtifactView } = await past.json();
+    expect(artifact.bytes).toBeGreaterThan(MAX_ARTIFACT_BYTES);
+    const over = await alice.publishArtifact("show", {
+      type: "podcast",
+      append: true,
+      files: [episode("04.mp3", new Uint8Array(MAX_EPISODE_BYTES + 1))],
+    });
+    expect(over.status).toBe(413);
+    expect(await errorOf(over)).toBe(`a podcast episode holds at most ${MAX_EPISODE_BYTES} bytes`);
+  });
+
+  it("refuses the 201st episode", async () => {
+    const { alice } = await publisher();
+    const files = Array.from({ length: 200 }, (_, at) => episode(`${String(at).padStart(3, "0")}.mp3`, "x"));
+    expect((await alice.publishArtifact("show", { type: "podcast", files })).status).toBe(200);
+    const full = await alice.publishArtifact("show", { type: "podcast", append: true, files: [episode("200.mp3")] });
+    expect(full.status).toBe(413);
+  });
+
+  it("keeps the 64 MB total on an audio artifact", async () => {
+    const { alice } = await publisher();
+    const half = new Uint8Array(MAX_EPISODE_BYTES);
+    const refused = await alice.publishArtifact("album", {
+      type: "audio",
+      files: [episode("01.mp3", half), episode("02.mp3", half), episode("03.mp3", "x")],
+    });
+    expect(refused.status).toBe(413);
   });
 });

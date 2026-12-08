@@ -3,12 +3,24 @@
 // one audio element around it, and holds no state machine of its own.
 //
 // The bytes are the browser's to fetch. Each track's src is the file's own address, so the
-// element issues its own range requests and a drag of the scrubber continues from that point
-// without the whole file being fetched first. Nothing here fetches audio.
+// element issues its own range requests and a seek continues from that point without the whole
+// file being fetched first. Nothing here fetches audio. The scrubber seeks once, on release, so a
+// drag costs one range request rather than one per step.
+//
+// Each track's position is kept in this browser's localStorage, so a reload, a closed tab or a
+// sleep resumes where the reader left off.
 //
 // npm-scripts/build-browser.mjs bundles this to the script the player page names.
 
-import { type PlayerEvent, type PlayerPlan, type PlayerState, step, type TrackState } from "../src/player";
+import {
+  type PlayerEvent,
+  type PlayerPlan,
+  type PlayerState,
+  positionKey,
+  resumeAt,
+  step,
+  type TrackState,
+} from "../src/player";
 
 const TAGS: Record<TrackState, string> = {
   idle: "",
@@ -18,6 +30,7 @@ const TAGS: Record<TrackState, string> = {
   ended: "ENDED",
   unavailable: "UNAVAILABLE",
   refused: "ERROR",
+  stalled: "STOPPED",
 };
 
 const REFUSED_WHY = "This browser cannot play this file. Republish it in a format the browser plays.";
@@ -52,6 +65,7 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
     current: null,
   };
   let loaded: number | null = null;
+  let metadata = false;
   let dragging = false;
 
   const firstPlayable = plan.tracks.findIndex((track) => !track.gone);
@@ -68,6 +82,20 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
   };
 
   const nameOf = (index: number): string => plan.tracks[index]?.path ?? "";
+
+  const keyOf = (index: number): string => positionKey(plan.artifactId, nameOf(index));
+
+  const savedAt = (index: number): number | null => {
+    const saved = localStorage.getItem(keyOf(index));
+    return saved === null ? null : Number(saved);
+  };
+
+  const save = (index: number, seconds: number): void => {
+    localStorage.setItem(keyOf(index), String(seconds));
+  };
+
+  const stalledWhy = (index: number): string =>
+    `${nameOf(index)} stopped loading. Reload this page to sign in again or reconnect; playback resumes at ${clock(savedAt(index) ?? 0)}.`;
 
   const anyEnded = (): boolean => state.tracks.some((track) => track === "ended");
 
@@ -95,7 +123,11 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
       return;
     }
     seek.max = String(Math.floor(total));
-    if (!dragging) seek.value = String(Math.floor(audio.currentTime));
+    if (dragging) {
+      at.textContent = `${clock(Number(seek.value))} / ${clock(total)}`;
+      return;
+    }
+    seek.value = String(Math.floor(audio.currentTime));
   };
 
   const draw = (): void => {
@@ -111,6 +143,8 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
       // what failed. An unavailable row's reason was drawn by the server and is never rewritten.
       const why = whys[index];
       if (why && track === "refused") why.textContent = REFUSED_WHY;
+      else if (why && track === "stalled") why.textContent = stalledWhy(index);
+      else if (why && track !== "unavailable") why.textContent = "";
       const control = controls[index];
       if (control && track !== "unavailable") {
         control.textContent = index === state.current && running(index) ? "Pause" : "Play";
@@ -124,6 +158,7 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
   };
 
   const apply = (event: PlayerEvent): void => {
+    const reload = event.kind === "resume" && state.current !== null && state.tracks[state.current] === "stalled";
     const after = step(state, event);
     if (after === state) return;
     state = after;
@@ -133,21 +168,24 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
       return;
     }
     // Buffering and playing are the element reporting what it is already doing.
-    if (event.kind === "buffering" || event.kind === "playing") return;
+    if (event.kind === "buffering" || event.kind === "playing" || event.kind === "stalled") return;
     const index = state.current;
     if (index === null) {
       audio.pause();
       loaded = null;
       return;
     }
-    if (index !== loaded) {
+    if (index !== loaded || reload) {
       loaded = index;
+      metadata = false;
       audio.src = addressOf(index);
     } else if (event.kind === "start") {
       audio.currentTime = 0;
     }
+    // A browser that refuses to start playback, such as one that asks for a tap first, leaves the
+    // track paused where it is, and the control starts it again.
     audio.play().catch(() => {
-      apply({ kind: "refused" });
+      apply({ kind: "pause" });
     });
   };
 
@@ -160,7 +198,7 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
       return;
     }
     if (running(index)) apply({ kind: "pause" });
-    else if (paused(index)) apply({ kind: "resume" });
+    else if (paused(index) || state.tracks[index] === "stalled") apply({ kind: "resume" });
     else apply({ kind: "start", track: index });
   };
 
@@ -188,10 +226,13 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
 
   seek.addEventListener("input", () => {
     dragging = true;
-    audio.currentTime = Number(seek.value);
+    times();
   });
   seek.addEventListener("change", () => {
     dragging = false;
+    if (loaded !== null) save(loaded, Number(seek.value));
+    audio.currentTime = Number(seek.value);
+    draw();
   });
 
   audio.addEventListener("waiting", () => {
@@ -203,12 +244,21 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
   audio.addEventListener("ended", () => {
     apply({ kind: "ended" });
   });
+  // Before its metadata loads, an error means the browser cannot decode the file. After it, the
+  // connection or the sign-in failed, and the track holds its place.
   audio.addEventListener("error", () => {
     if (state.current === null) return;
-    apply({ kind: "refused" });
+    apply({ kind: metadata ? "stalled" : "refused" });
   });
-  audio.addEventListener("loadedmetadata", times);
-  audio.addEventListener("timeupdate", times);
+  audio.addEventListener("loadedmetadata", () => {
+    metadata = true;
+    if (loaded !== null) audio.currentTime = resumeAt(savedAt(loaded), audio.duration);
+    times();
+  });
+  audio.addEventListener("timeupdate", () => {
+    if (loaded !== null && metadata && audio.currentTime > 0) save(loaded, audio.currentTime);
+    times();
+  });
   audio.addEventListener("durationchange", times);
 
   draw();

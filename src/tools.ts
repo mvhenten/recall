@@ -157,7 +157,7 @@ const ARTIFACT_NAME = { type: "string", minLength: 1, maxLength: 100, pattern: "
 
 // Which artifact type fits which content. The connector's instructions carry the same guidance.
 export const ARTIFACT_TYPES =
-  "Prose, notes, specs and reports are a document: markdown recall renders and readers comment on. A designed or interactive page is a site: HTML with its own stylesheets, scripts, fonts and images. Recorded tracks are audio, played as one artifact.";
+  "Prose, notes, specs and reports are a document: markdown recall renders and readers comment on. A designed or interactive page is a site: HTML with its own stylesheets, scripts, fonts and images. Recorded tracks are audio, played as one artifact. Episodes added over time are a podcast.";
 
 const SHARE_RULES =
   "A share is for the owner's own artifact, and another user's artifact is refused. A page someone called confidential stays private unless its owner says otherwise. A link share opens with no sign-in for anyone holding the URL.";
@@ -563,9 +563,9 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_publish_ticket",
-    description: `Mint a 15-minute upload token that publishes one artifact of several or binary files from a shell. ${ARTIFACT_TYPES} Use this for a site with its own stylesheets, scripts, fonts or images, a document with images, or audio. Entry rule: a site lists index.html first; a document lists its .md file first, with its images beside it; audio lists every track in play order, each ending .mp3, .m4a, .aac, .ogg, .opus, .wav or .flac. Write manifest.json as {"type", "title", "description", "read": "private" or "account", "write": "owner" or "account", "files": [{"path", "bytes", "contentType"}]}. A path is segments joined by /, case kept, at most 512 UTF-8 bytes, with no leading /, no empty, . or .. segment. Pages reference their other files by relative paths, such as css/site.css or img/photo-01.jpg. bytes is each file's exact size, as wc -c prints it. contentType is optional; without it the extension decides. Limits: 200 files and 64 MB in all. Send the manifest first, then one part per file in manifest order:
+    description: `Mint a 15-minute upload token that publishes one artifact of several or binary files from a shell. ${ARTIFACT_TYPES} Use this for a site with its own stylesheets, scripts, fonts or images, a document with images, audio or a podcast. Entry rule: a site lists index.html first; a document lists its .md file first, with its images beside it; audio and a podcast list every track in play order, each ending .mp3, .m4a, .aac, .ogg, .opus, .wav or .flac. Write manifest.json as {"type", "title", "description", "read": "private" or "account", "write": "owner" or "account", "files": [{"path", "bytes", "contentType"}]}. A path is segments joined by /, case kept, at most 512 UTF-8 bytes, with no leading /, no empty, . or .. segment. Pages reference their other files by relative paths, such as css/site.css or img/photo-01.jpg. bytes is each file's exact size, as wc -c prints it. contentType is optional; without it the extension decides. Limits: 200 files and 64 MB in all; a podcast takes 200 episodes of up to 32 MB each. Send the manifest first, then one part per file in manifest order:
 curl -X PUT "$UPLOAD_URL" -H "authorization: Bearer $UPLOAD_TOKEN" -F 'manifest=<manifest.json;type=application/json' -F 'f=@index.html' -F 'f=@css/site.css' -F 'f=@img/photo-01.jpg'
-The token publishes this one name. It creates the artifact or replaces your own artifact of the same type, keeps its permissions and shares, and takes title and description from the manifest. Returns {name, uploadUrl, uploadToken, expiresAt}; the PUT answers {artifact}.`,
+The token publishes this one name. It creates the artifact or replaces your own artifact of the same type, keeps its permissions and shares, and takes title and description from the manifest. To add episodes to your podcast, PUT to "$UPLOAD_URL?append=true" with a manifest of type podcast that names only the new episodes; they land after every episode it holds. Returns {name, uploadUrl, uploadToken, expiresAt}; the PUT answers {artifact}.`,
     inputSchema: schema(
       {
         name: ARTIFACT_NAME,
@@ -586,7 +586,7 @@ The token publishes this one name. It creates the artifact or replaces your own 
       "List your published artifacts. Returns {artifacts: ArtifactView[], nextCursor, total, cut}. Pass nextCursor for the next page; an empty cursor ends pagination. Pass shares true to list the live shares on each of your own artifacts, and session_id to list only the artifacts a session published.",
     inputSchema: schema({
       query: { type: "string", maxLength: 2_000, default: "" },
-      type: { type: "string", enum: ["site", "document", "audio"] },
+      type: { type: "string", enum: ["site", "document", "audio", "podcast"] },
       sort: { type: "string", enum: ["newest", "name", "largest"], default: "newest" },
       limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
       cursor: { type: "string", maxLength: 2_048, default: "" },

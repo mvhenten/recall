@@ -98,7 +98,9 @@ export interface PublishInput {
   read: string;
   write: string;
   files: PublishFile[];
+  kept: string[];
   replace: boolean;
+  append: boolean;
 }
 
 // What a host speaks to `/v2` with. It is its own handle rather than a second set of methods on
@@ -458,15 +460,21 @@ export const harness = async ({
           description: input.description ?? "",
           read: input.read ?? "private",
           write: input.write ?? "owner",
-          files: sized.map((file) => ({
-            path: file.path,
-            bytes: file.blob.size,
-            ...(file.contentType === undefined ? {} : { contentType: file.contentType }),
-          })),
+          files: [
+            ...(input.kept ?? []).map((path) => ({ path, keep: true })),
+            ...sized.map((file) => ({
+              path: file.path,
+              bytes: file.blob.size,
+              ...(file.contentType === undefined ? {} : { contentType: file.contentType }),
+            })),
+          ],
         }),
       );
       for (const file of sized) form.append("file", file.blob, file.path);
-      const replace = input.replace === true ? "?replace=true" : "";
+      const query = new URLSearchParams();
+      if (input.replace === true) query.set("replace", "true");
+      if (input.append === true) query.set("append", "true");
+      const replace = query.size === 0 ? "" : `?${query}`;
       // Sent with its whole length declared, the way curl and the CLI send a publish.
       const encoded = new Request("https://recall/encode", { method: "PUT", body: form });
       const body = await encoded.blob();

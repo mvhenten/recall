@@ -1,4 +1,4 @@
-export type TrackState = "idle" | "buffering" | "playing" | "paused" | "ended" | "unavailable" | "refused";
+export type TrackState = "idle" | "buffering" | "playing" | "paused" | "ended" | "unavailable" | "refused" | "stalled";
 
 // Nothing plays until a reader starts something, and nothing plays again once the list has run
 // out, so `current` is null in both and no row index stands in for the absence of one.
@@ -18,6 +18,7 @@ export interface PlannedTrack {
 
 export interface PlayerPlan {
   base: string;
+  artifactId: string;
   tracks: PlannedTrack[];
 }
 
@@ -29,6 +30,7 @@ export type PlayerEvent =
   | { kind: "playing" }
   | { kind: "ended" }
   | { kind: "refused" }
+  | { kind: "stalled" }
   | { kind: "next" }
   | { kind: "previous" };
 
@@ -90,13 +92,13 @@ export const step = (state: PlayerState, event: PlayerEvent): PlayerState => {
       if (track !== "playing" && track !== "buffering") return state;
       return marked(state, current, "paused");
     case "resume":
-      if (track !== "paused") return state;
+      if (track !== "paused" && track !== "stalled") return state;
       return marked(state, current, "playing");
     case "buffering":
       if (track !== "playing" && track !== "buffering") return state;
       return marked(state, current, "buffering");
     case "playing":
-      if (track !== "buffering" && track !== "playing" && track !== "paused") return state;
+      if (track !== "buffering" && track !== "playing" && track !== "paused" && track !== "stalled") return state;
       return marked(state, current, "playing");
     case "ended": {
       const tracks = [...state.tracks];
@@ -110,9 +112,27 @@ export const step = (state: PlayerState, event: PlayerEvent): PlayerState => {
       tracks[current] = "refused";
       return advanced(tracks, current);
     }
+    // A track that fails after its metadata loaded lost its connection or its sign-in, not its
+    // format, so it keeps its place and the player never moves past it.
+    case "stalled":
+      return marked(state, current, "stalled");
     case "next":
       return moved(state, current, 1);
     case "previous":
       return moved(state, current, -1);
   }
+};
+
+// Where a browser keeps one episode's position. artifactId survives a replace and an append and
+// changes on unpublish, so a name published afresh starts every episode over.
+export const positionKey = (artifactId: string, path: string): string => `recall.position:${artifactId}:${path}`;
+
+export const RESTART_WITHIN_SECONDS = 5;
+
+// A saved position resumes, unless it sits so close to the end that resuming would end the track
+// at once; then the track starts over.
+export const resumeAt = (saved: number | null, duration: number): number => {
+  if (saved === null || !Number.isFinite(saved) || saved <= 0) return 0;
+  if (saved >= duration - RESTART_WITHIN_SECONDS) return 0;
+  return saved;
 };

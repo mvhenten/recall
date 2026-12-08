@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type PlayerEvent, type PlayerState, step, type TrackState } from "../src/player";
+import { type PlayerEvent, type PlayerState, positionKey, resumeAt, step, type TrackState } from "../src/player";
 
 const player = (tracks: TrackState[], current: number | null = null): PlayerState => ({ tracks, current });
 
@@ -134,5 +134,56 @@ describe("the audio player's state machine", () => {
 
   it("refuses to step a track the player does not hold", () => {
     expect(() => step(player(["idle"]), { kind: "start", track: 3 })).toThrow(RangeError);
+  });
+});
+
+describe("a track that stops loading after its metadata", () => {
+  it("holds the only track current and never ends the list", () => {
+    const state = walk(player(["idle"]), [{ kind: "start", track: 0 }, { kind: "playing" }, { kind: "stalled" }]);
+    expect(state).toEqual({ tracks: ["stalled"], current: 0 });
+  });
+
+  it("holds the middle of three tracks current and never moves to the next", () => {
+    const state = walk(player(["idle", "idle", "idle"]), [
+      { kind: "start", track: 1 },
+      { kind: "playing" },
+      { kind: "stalled" },
+    ]);
+    expect(state).toEqual({ tracks: ["idle", "stalled", "idle"], current: 1 });
+  });
+
+  it("plays again from where it stopped when the reader resumes it", () => {
+    const stalled = player(["idle", "stalled"], 1);
+    expect(step(stalled, { kind: "resume" })).toEqual({ tracks: ["idle", "playing"], current: 1 });
+  });
+
+  it("leaves a track paused where the browser rejected play", () => {
+    const state = walk(player(["idle", "idle"]), [{ kind: "start", track: 0 }, { kind: "pause" }]);
+    expect(state).toEqual({ tracks: ["paused", "idle"], current: 0 });
+  });
+
+  it("is refused and skipped only when it fails before its metadata", () => {
+    const state = walk(player(["idle", "idle"]), [{ kind: "start", track: 0 }, { kind: "refused" }]);
+    expect(state).toEqual({ tracks: ["refused", "buffering"], current: 1 });
+  });
+});
+
+describe("where a track resumes", () => {
+  it("resumes at the saved position", () => {
+    expect(resumeAt(252, 522)).toBe(252);
+  });
+
+  it("starts over when the saved position sits within five seconds of the end", () => {
+    expect(resumeAt(517, 522)).toBe(0);
+    expect(resumeAt(516.9, 522)).toBe(516.9);
+  });
+
+  it("starts at zero with nothing saved", () => {
+    expect(resumeAt(null, 522)).toBe(0);
+  });
+
+  it("keys a position by artifact and episode path", () => {
+    expect(positionKey("a1", "ep/01.mp3")).not.toBe(positionKey("a2", "ep/01.mp3"));
+    expect(positionKey("a1", "ep/01.mp3")).not.toBe(positionKey("a1", "ep/02.mp3"));
   });
 });

@@ -1,6 +1,6 @@
 import { DEFAULT_PAGE_ROWS, fail, isInteger, isOneOf, isRecord, MAX_QUERY_CHARS, type Parsed } from "./model";
 
-export const artifactTypes = ["site", "document", "audio"] as const;
+export const artifactTypes = ["site", "document", "audio", "podcast"] as const;
 export type ArtifactType = (typeof artifactTypes)[number];
 
 export const readPermissions = ["private", "account"] as const;
@@ -76,6 +76,8 @@ export const MAX_CONNECTOR_HTML_BYTES = 16_777_216;
 export const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 export const MAX_FILE_BYTES = MAX_ARTIFACT_BYTES;
 export const MAX_FILES = 200;
+// A podcast is exempt from the artifact total and holds at most MAX_FILES episodes of this size.
+export const MAX_EPISODE_BYTES = 32 * 1024 * 1024;
 export const MAX_TITLE_CHARS = 200;
 export const MAX_DESCRIPTION_CHARS = 500;
 export const MAX_PATH_BYTES = 512;
@@ -201,7 +203,9 @@ export const askedPath = (path: string): string => (path === "" || path.endsWith
 export const parseAudioFiles = (paths: readonly string[]): Parsed<string[]> => {
   for (const path of paths) {
     if (!(AUDIO_EXTENSIONS as readonly string[]).includes(extensionOf(path))) {
-      return fail(`an audio artifact holds files ending ${AUDIO_EXTENSIONS.map((one) => `.${one}`).join(", ")}`);
+      return fail(
+        `an audio or podcast artifact holds files ending ${AUDIO_EXTENSIONS.map((one) => `.${one}`).join(", ")}`,
+      );
     }
   }
   return { ok: true, value: [...paths] };
@@ -251,7 +255,7 @@ export const parseManifest = (value: unknown): Parsed<Manifest> => {
   const files = parsed.value;
   const paths = files.map((file) => file.path);
   if (new Set(paths).size !== paths.length) return fail("files must name each path once");
-  if (type === "audio") {
+  if (type === "audio" || type === "podcast") {
     const audio = parseAudioFiles(paths);
     if (!audio.ok) return audio;
   }

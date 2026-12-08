@@ -947,6 +947,7 @@ enum ArtifactType {
   Site: "site",
   Document: "document",
   Audio: "audio",
+  Podcast: "podcast",
 }
 
 @extension("additionalProperties", false)
@@ -1911,7 +1912,7 @@ model ArtifactKeptFile {
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model ArtifactManifest {
-  @doc("site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order.")
+  @doc("site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order. podcast: episodes in publish order; takes append.")
   type: ArtifactType;
 
   title: string;
@@ -1999,12 +2000,16 @@ interface ArtifactsOperations<Mount = void> {
 @useAuth(BearerAuth)
 @route("/v2/artifacts")
 interface Artifacts extends ArtifactsOperations {
-  @doc("Publish an artifact: a manifest part, then one part per file in manifest order. Takes a device token, a connector access token or an upload token from recall_publish_ticket.")
+  @doc("Publish an artifact: a manifest part, then one part per file in manifest order. Takes a device token, a connector access token or an upload token from recall_publish_ticket. With append=true the manifest names only new episodes of an existing podcast, and they land after every episode it holds in one new version.")
   @put
   @route("/{name}")
   op publish(
     @path name: string,
     @query replace?: boolean,
+
+    @doc("Add the manifest's files after the podcast's current episodes. Only a podcast takes it; never together with replace; the manifest names no kept file.")
+    @query append?: boolean,
+
     @header contentType: "multipart/form-data",
     @multipartBody body: ArtifactPublishBody,
   ): ArtifactRecord | {

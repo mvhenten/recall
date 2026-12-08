@@ -2205,7 +2205,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "ArtifactType.json",
       "type": "string",
-      "enum": ["site", "document", "audio"]
+      "enum": ["site", "document", "audio", "podcast"]
     },
     "ArtifactVersionList": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4092,7 +4092,7 @@
       "properties": {
         "type": {
           "$ref": "ArtifactType.json",
-          "description": "site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order."
+          "description": "site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order. podcast: episodes in publish order; takes append."
         },
         "title": {
           "type": "string"

@@ -91,7 +91,7 @@ a{color:var(--accent)}
 .doc th{background:var(--surface2);font-weight:600}
 .src{margin:0;padding:1rem 1.1rem;background:var(--surface);border:1px solid var(--line);border-radius:8px;font:400 .82rem/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .tracks{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.trow{display:grid;grid-template-columns:2.4rem minmax(0,1fr) 5.5rem 5.5rem;gap:.4rem .7rem;align-items:center;padding:.6rem .9rem;border-bottom:1px solid var(--line)}
+.trow{display:grid;grid-template-columns:2.4rem minmax(0,1fr) 5.5rem 5.5rem 6.5rem;gap:.4rem .7rem;align-items:center;padding:.6rem .9rem;border-bottom:1px solid var(--line)}
 .tracks>:last-child{border-bottom:0}
 .trow[aria-current]{background:var(--surface2)}
 .trow .no{font:400 .78rem/1 var(--mono);color:var(--faint);font-variant-numeric:tabular-nums}
@@ -99,6 +99,8 @@ a{color:var(--accent)}
 .trow .sz{font:400 .76rem/1 var(--mono);color:var(--faint);font-variant-numeric:tabular-nums;text-align:right}
 .trow button{justify-self:end;font:600 .78rem/1 var(--sans);padding:.4rem .8rem;border:1px solid var(--line2);border-radius:6px;background:var(--surface2);color:var(--ink);cursor:pointer}
 .trow button[aria-disabled=true]{border-style:dashed;color:var(--faint);cursor:default}
+.trow .dl{justify-self:end;font:600 .78rem/1 var(--sans);text-decoration:none}
+.trow .dl:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .trow .tg{grid-column:2/-1;font:600 .62rem/1 var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--dim)}
 .trow .tg:empty{display:none}
 .trow .why{grid-column:1/-1;margin:0;font-size:.82rem;color:var(--bad)}
@@ -361,9 +363,18 @@ const SHARED_GONE_WHY =
 // An entry the manifest names and storage does not hold keeps a focusable control carrying
 // aria-disabled: a disabled control drops out of the tab order, which hides the broken track from
 // a reader who never sees the row.
-const trackRow = (file: ArtifactFile, index: number, gone: boolean, shared: boolean): string =>
+// A held track's Download link asks its file address for an attachment, so a phone saves the file
+// rather than opening it.
+const downloadLink = (file: ArtifactFile, base: string, gone: boolean): string => {
+  if (gone) return "<span></span>";
+  const address = `${base}/${FILE_SEGMENT}/${file.path.split("/").map(encodeURIComponent).join("/")}?download=1`;
+  const fileName = file.path.slice(file.path.lastIndexOf("/") + 1);
+  return `<a class="dl" href="${escapeHtml(address)}" download="${escapeHtml(fileName)}">Download</a>`;
+};
+
+const trackRow = (file: ArtifactFile, index: number, gone: boolean, shared: boolean, base: string): string =>
   `<li class="trow${gone ? " gone" : ""}" id="tr${index}">
-<span class="no">${String(index + 1).padStart(2, "0")}</span><span class="nm">${escapeHtml(file.path)}</span><span class="sz">${escapeHtml(sizeText(file.bytes))}</span><button type="button" data-track="${index}"${gone ? ' aria-disabled="true"' : ""}>Play</button>
+<span class="no">${String(index + 1).padStart(2, "0")}</span><span class="nm">${escapeHtml(file.path)}</span><span class="sz">${escapeHtml(sizeText(file.bytes))}</span><button type="button" data-track="${index}"${gone ? ' aria-disabled="true"' : ""}>Play</button>${downloadLink(file, base, gone)}
 <span class="tg" id="tg${index}">${gone ? GONE_TAG : ""}</span><p class="why" id="wy${index}">${gone ? escapeHtml(`${file.path}. ${shared ? SHARED_GONE_WHY : GONE_WHY}`) : ""}</p></li>`;
 
 // Always drawn, at rest as well as playing: a bar that appeared on the first play would shift the
@@ -393,10 +404,11 @@ export const playerPage = (record: ArtifactRecord, chrome: ArtifactChrome, missi
   );
   const plan: PlayerPlan = {
     base: chrome.base,
+    artifactId: record.artifactId,
     tracks: record.files.map((file) => ({ path: file.path, gone: gone.has(file.path) })),
   };
   const rows = record.files
-    .map((file, index) => trackRow(file, index, gone.has(file.path), audience.kind === "recipient"))
+    .map((file, index) => trackRow(file, index, gone.has(file.path), audience.kind === "recipient", chrome.base))
     .join("");
   return page({
     title: record.title,

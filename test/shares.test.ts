@@ -287,6 +287,37 @@ describe("a link share", () => {
     await document(o.alice, "quarterly-plan");
     expect((await o.h.sendToSharePrefix(base, null)).status).toBe(404);
   });
+
+  it("plays a podcast's new episode through the link after an append, with no Access assertion", async () => {
+    const o = await owner();
+    await o.alice.publishArtifact("show", { type: "podcast", files: [{ path: "01.mp3", body: "first-episode" }] });
+    const made = await share(o.alice, "show");
+    const base = pathOf(made.address);
+    const appended = await o.alice.publishArtifact("show", {
+      type: "podcast",
+      append: true,
+      files: [{ path: "02.mp3", body: "second-episode-bytes" }],
+    });
+    expect(appended.status).toBe(200);
+
+    const page = await o.h.sendToSharePrefix(base, null);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    const plan = JSON.parse(/<script type="application\/json" id="pplan">(.*?)<\/script>/s.exec(html)?.[1] ?? "null");
+    expect(plan.base).toBe(base);
+    expect(plan.tracks.map((track: { path: string }) => track.path)).toEqual(["01.mp3", "02.mp3"]);
+    expect(html).not.toContain("/a/");
+    expect(html).toContain(`href="${base}/f/02.mp3?download=1" download="02.mp3"`);
+
+    const part = await o.h.sendToSharePrefix(`${base}/f/02.mp3`, null, { headers: { range: "bytes=7-13" } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe("bytes 7-13/20");
+    expect(await part.text()).toBe("episode");
+
+    const saved = await o.h.sendToSharePrefix(`${base}/f/02.mp3?download=1`, null);
+    expect(saved.status).toBe(200);
+    expect(saved.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''02.mp3");
+  });
 });
 
 describe("an email share", () => {
