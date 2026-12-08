@@ -1,6 +1,6 @@
 import { DEFAULT_PAGE_ROWS, fail, isInteger, isOneOf, isRecord, MAX_QUERY_CHARS, type Parsed } from "./model";
 
-export const artifactTypes = ["site", "document", "audio"] as const;
+export const artifactTypes = ["site", "document", "audio", "podcast"] as const;
 export type ArtifactType = (typeof artifactTypes)[number];
 
 export const readPermissions = ["private", "account"] as const;
@@ -76,6 +76,8 @@ export const MAX_CONNECTOR_HTML_BYTES = 16_777_216;
 export const MAX_ARTIFACT_BYTES = 64 * 1024 * 1024;
 export const MAX_FILE_BYTES = MAX_ARTIFACT_BYTES;
 export const MAX_FILES = 200;
+// A podcast is exempt from the artifact total and holds at most MAX_FILES episodes of this size.
+export const MAX_EPISODE_BYTES = 32 * 1024 * 1024;
 export const MAX_TITLE_CHARS = 200;
 export const MAX_DESCRIPTION_CHARS = 500;
 export const MAX_PATH_BYTES = 512;
@@ -201,7 +203,9 @@ export const askedPath = (path: string): string => (path === "" || path.endsWith
 export const parseAudioFiles = (paths: readonly string[]): Parsed<string[]> => {
   for (const path of paths) {
     if (!(AUDIO_EXTENSIONS as readonly string[]).includes(extensionOf(path))) {
-      return fail(`an audio artifact holds files ending ${AUDIO_EXTENSIONS.map((one) => `.${one}`).join(", ")}`);
+      return fail(
+        `an audio or podcast artifact holds files ending ${AUDIO_EXTENSIONS.map((one) => `.${one}`).join(", ")}`,
+      );
     }
   }
   return { ok: true, value: [...paths] };
@@ -210,8 +214,10 @@ export const parseAudioFiles = (paths: readonly string[]): Parsed<string[]> => {
 // Each file's size is declared, because R2 takes a stream only where its length is known: the
 // publish hands the part to storage as it arrives rather than buffering it, and a part that does
 // not hold exactly what was declared is refused instead of stored short.
-const parseManifestFiles = (value: unknown): Parsed<ManifestFile[]> => {
-  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_FILES) return fail(FILES_MESSAGE);
+// An append's files are counted with the episodes the podcast already holds, so its own count is
+// checked there and answers as a full podcast rather than as a malformed manifest.
+const parseManifestFiles = (value: unknown, append: boolean): Parsed<ManifestFile[]> => {
+  if (!Array.isArray(value) || value.length < 1 || (!append && value.length > MAX_FILES)) return fail(FILES_MESSAGE);
   const named: ManifestFile[] = [];
   for (const file of value) {
     if (!isRecord(file)) return fail(FILES_MESSAGE);
@@ -238,7 +244,7 @@ const parseManifestFiles = (value: unknown): Parsed<ManifestFile[]> => {
 // The publish's first gate. A manifest that names a type, a permission, a title or a path the
 // service does not take is refused here, before a byte of the body is read and before storage is
 // touched at all.
-export const parseManifest = (value: unknown): Parsed<Manifest> => {
+export const parseManifest = (value: unknown, append: boolean): Parsed<Manifest> => {
   if (!isRecord(value)) return fail(MANIFEST_MESSAGE);
   const { type, title, description, read, write } = value;
   if (!isOneOf(artifactTypes, type)) return fail(TYPE_MESSAGE);
@@ -246,12 +252,12 @@ export const parseManifest = (value: unknown): Parsed<Manifest> => {
   if (typeof description !== "string" || description.length > MAX_DESCRIPTION_CHARS) return fail(META_MESSAGE);
   if (!isOneOf(readPermissions, read)) return fail(READ_MESSAGE);
   if (!isOneOf(writePermissions, write)) return fail(WRITE_MESSAGE);
-  const parsed = parseManifestFiles(value.files);
+  const parsed = parseManifestFiles(value.files, append);
   if (!parsed.ok) return parsed;
   const files = parsed.value;
   const paths = files.map((file) => file.path);
   if (new Set(paths).size !== paths.length) return fail("files must name each path once");
-  if (type === "audio") {
+  if (type === "audio" || type === "podcast") {
     const audio = parseAudioFiles(paths);
     if (!audio.ok) return audio;
   }

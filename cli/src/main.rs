@@ -226,24 +226,34 @@ enum Command {
             help = "Publish under this name, as a kebab-case slug; defaults to the first file's or the directory's own name"
         )]
         name: Option<String>,
-        #[arg(long = "type", default_value = "site", value_parser = ["site", "document", "audio"])]
-        kind: String,
+        #[arg(
+            long = "type",
+            value_parser = ["site", "document", "audio", "podcast"],
+            help = "The artifact type; defaults to site, or to the podcast's own type with --append"
+        )]
+        kind: Option<String>,
         #[arg(long, help = "The heading the artifact's page carries; defaults to its name")]
         title: Option<String>,
-        #[arg(long, default_value = "", help = "A line under the title")]
-        description: String,
-        #[arg(long, default_value = "private", value_parser = ["private", "account"])]
-        read: String,
-        #[arg(long, default_value = "owner", value_parser = ["owner", "account"])]
-        write: String,
+        #[arg(long, help = "A line under the title")]
+        description: Option<String>,
+        #[arg(long, value_parser = ["private", "account"], help = "Who reads it; defaults to private")]
+        read: Option<String>,
+        #[arg(long, value_parser = ["owner", "account"], help = "Who writes it; defaults to owner")]
+        write: Option<String>,
         #[arg(long, help = "Replace an artifact already published under this name")]
         replace: bool,
+        #[arg(
+            long,
+            conflicts_with = "replace",
+            help = "Add the files as new episodes after the ones the podcast under this name holds"
+        )]
+        append: bool,
     },
     #[command(about = "List the artifacts this account has published")]
     Artifacts {
         #[arg(value_name = "QUERY", help = "Match a name, a title or a description")]
         query: Option<String>,
-        #[arg(long = "type", value_parser = ["site", "document", "audio"])]
+        #[arg(long = "type", value_parser = ["site", "document", "audio", "podcast"])]
         kind: Option<String>,
         #[arg(long, value_parser = ["newest", "name", "largest"])]
         sort: Option<String>,
@@ -1520,17 +1530,22 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
             read,
             write,
             replace,
+            append,
         } => {
             let first = files.first().context("name at least one file to publish")?;
             let name = api::artifact_name(first, name.as_deref())?;
-            let published = client()?.publish(&api::PublishInput {
-                title: title.unwrap_or_else(|| name.clone()),
+            let client = client()?;
+            let current = if append { Some(client.artifact(&name)?) } else { None };
+            let defaults = api::PublishDefaults::new(current.as_ref(), &name);
+            let published = client.publish(&api::PublishInput {
+                kind: kind.unwrap_or(defaults.kind),
+                title: title.unwrap_or(defaults.title),
+                description: description.unwrap_or(defaults.description),
+                read: read.unwrap_or(defaults.read),
+                write: write.unwrap_or(defaults.write),
                 name: name.clone(),
-                kind,
-                description,
-                read,
-                write,
                 replace,
+                append,
                 files,
             })?;
             if cli.json {

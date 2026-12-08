@@ -12,7 +12,7 @@ export const SearchModeSchema = z.enum(["Hybrid", "Vector", "Text"]);
 
 export const ArtifactCommentStatusSchema = z.enum(["Open", "Resolved"]);
 
-export const ArtifactTypeSchema = z.enum(["site", "document", "audio"]);
+export const ArtifactTypeSchema = z.enum(["site", "document", "audio", "podcast"]);
 
 export const ItemLevelSchema = z.enum(["Epic", "Story", "Task"]);
 

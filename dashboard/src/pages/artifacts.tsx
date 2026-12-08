@@ -15,9 +15,14 @@ import type { Tone } from "../lib";
 
 type ArtifactType = Schemas["ArtifactType"];
 
-const TYPES: ArtifactType[] = ["site", "document", "audio"];
+const TYPES: ArtifactType[] = ["site", "document", "audio", "podcast"];
 
-export const TYPE_TONE: Record<ArtifactType, Tone> = { site: "s1", document: "t-reference", audio: "s2" };
+export const TYPE_TONE: Record<ArtifactType, Tone> = {
+  site: "s1",
+  document: "t-reference",
+  audio: "s2",
+  podcast: "s3",
+};
 
 const emptyOf = (q: string, type: string) => {
   if (q !== "")

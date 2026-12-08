@@ -62,6 +62,7 @@ import {
   type ArtifactRecord,
   type ArtifactVersionRecord,
   type ArtifactView,
+  artifactTypes,
   askedPath,
   contentTypeFor,
   deleteKeys,
@@ -69,8 +70,11 @@ import {
   fileKey,
   headArtifactFile,
   MAX_ARTIFACT_BYTES,
+  MAX_EPISODE_BYTES,
   MAX_FILE_BYTES,
+  MAX_FILES,
   type Manifest,
+  type ManifestFile,
   parseArtifactList,
   parseFilePath,
   parseManifest,
@@ -135,6 +139,7 @@ import {
   type HistoryInput,
   type InjectInput,
   isInteger,
+  isOneOf,
   isRecord,
   MAIN_FILE,
   type MemoryHit,
@@ -862,6 +867,10 @@ const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: s
 // `sandbox` binds the document a navigation makes, and a subresource the player or a rendered
 // document asks for is fetched under the asking page's policy, so a track still plays and a
 // range still answers.
+// RFC 8187 leaves only attr-chars unescaped, and encodeURIComponent passes four that are not.
+const attrChars = (value: string): string =>
+  encodeURIComponent(value).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+
 const artifactFile = async (
   request: Request,
   bucket: R2Bucket,
@@ -879,7 +888,10 @@ const artifactFile = async (
     onlyIf: request.headers,
   });
   if (object === null) return lost();
+  const saved = new URL(request.url).searchParams.get("download") === "1";
+  const fileName = entry.path.slice(entry.path.lastIndexOf("/") + 1);
   const headers: Record<string, string> = {
+    ...(saved ? { "content-disposition": `attachment; filename*=UTF-8''${attrChars(fileName)}` } : {}),
     "content-type": entry.contentType,
     "cache-control": "private, no-cache",
     "content-security-policy": ARTIFACT_CSP,
@@ -1389,26 +1401,87 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (head === null || head.name !== "manifest") return error(400, "the first part must be named manifest");
     const text = await parts.text(MANIFEST_BYTES);
     if (text === null) return error(400, `the manifest part holds at most ${MANIFEST_BYTES} bytes`);
-    const manifest = parseManifest(jsonOrNull(text));
+    const appending = url.searchParams.get("append") === "true";
+    const replacing = url.searchParams.get("replace") === "true";
+    if (appending && replacing) {
+      return error(400, "append adds episodes and replace swaps every file; send one of them");
+    }
+    const asked = jsonOrNull(text);
+    if (appending && isRecord(asked) && asked.type !== "podcast" && isOneOf(artifactTypes, asked.type)) {
+      return error(409, `append adds episodes to a podcast only, and this manifest names a ${asked.type}`);
+    }
+    const manifest = parseManifest(asked, appending);
     if (!manifest.ok) return error(400, manifest.error);
     const mode: PublishMode =
       upload !== null
         ? { kind: "own", title: manifest.value.title, description: manifest.value.description }
-        : { kind: url.searchParams.get("replace") === "true" ? "replace" : "create" };
+        : { kind: replacing ? "replace" : "create" };
+    const sent = async (
+      file: { path: string; bytes: number },
+      into: WritableStream<Uint8Array>,
+    ): Promise<{ ok: boolean; bytes: number } | null> => {
+      if ((await parts.nextPart()) === null) return null;
+      return parts.pipe(into, file.bytes);
+    };
+    const sessionId = upload?.sessionId ?? null;
+    if (!appending) {
+      return publishArtifact(account, store, host, caller, name, manifest.value, mode, sent, sessionId);
+    }
+    const appended = await appendTarget(account, store, caller, name, manifest.value, upload !== null);
+    if (appended instanceof Response) return appended;
     return publishArtifact(
       account,
       store,
       host,
       caller,
       name,
-      manifest.value,
-      mode,
-      async (file, into) => {
-        if ((await parts.nextPart()) === null) return null;
-        return parts.pipe(into, file.bytes);
-      },
-      upload?.sessionId ?? null,
+      appended.manifest,
+      upload !== null ? mode : { kind: "replace" },
+      sent,
+      sessionId,
+      appended.target,
     );
+  };
+
+  // An append names only the new episodes. The podcast it adds to is read here and pinned, so the
+  // commit keeps every episode it holds, in order, ahead of the new ones, and a write that lands in
+  // between fails the commit as a race rather than dropping an episode.
+  const appendTarget = async (
+    account: AccountDb,
+    store: ArtifactStore,
+    caller: Caller,
+    name: string,
+    manifest: Manifest,
+    own: boolean,
+  ): Promise<{ target: ArtifactRecord; manifest: Manifest } | Response> => {
+    const kept = manifest.files.find((file) => "keep" in file);
+    if (kept !== undefined) {
+      return error(400, `an append manifest names only new episodes, and ${kept.path} is marked keep; drop it`);
+    }
+    const target = own
+      ? ((await store.artifact(caller.userId, name)) ?? (await resolveArtifact(account, store, caller.userId, name)))
+      : await writeTarget(account, store, caller.userId, name, true);
+    if (target instanceof Response) return target;
+    if (target === null) return error(404, `no artifact named ${name}; publish the podcast without append first`);
+    if (target.type !== "podcast" || manifest.type !== "podcast") {
+      return error(409, `append adds episodes to a podcast only, and ${name} holds the type ${target.type}`);
+    }
+    const held = new Set(target.files.map((file) => file.path));
+    const taken = manifest.files.find((file) => held.has(file.path));
+    if (taken !== undefined) {
+      return error(409, `${name} already holds an episode at ${taken.path}; send it under a new path`);
+    }
+    if (target.files.length + manifest.files.length > MAX_FILES) {
+      return error(
+        413,
+        `a podcast holds at most ${MAX_FILES} episodes and ${name} holds ${target.files.length}; publish the next episodes under a new name`,
+      );
+    }
+    const files: ManifestFile[] = [
+      ...target.files.map((file) => ({ path: file.path, keep: true as const })),
+      ...manifest.files,
+    ];
+    return { target, manifest: { ...manifest, files } };
   };
 
   const publishArtifact = async (
@@ -1462,19 +1535,23 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     source: ArtifactVersionRecord | null,
     sessionId: string | null,
   ): Promise<ArtifactRecord | Response> => {
+    const podcast = manifest.type === "podcast";
     const tooLarge = (): Response =>
-      error(413, `a file holds at most ${MAX_FILE_BYTES} bytes and an artifact at most ${MAX_ARTIFACT_BYTES}`);
-    const raced = (): Response =>
       error(
-        409,
-        `${name} was written by another request while this one was publishing; read the artifact and try again`,
+        413,
+        podcast
+          ? `a podcast episode holds at most ${MAX_EPISODE_BYTES} bytes`
+          : `a file holds at most ${MAX_FILE_BYTES} bytes and an artifact at most ${MAX_ARTIFACT_BYTES}`,
       );
+    const raced = (): Response =>
+      error(409, `${name} was written by another request while this one was publishing; send the request again`);
     const declaredFiles = manifest.files;
     const own = mode.kind === "own";
     const target = own
       ? ((await store.artifact(caller.userId, name)) ?? (await resolveArtifact(account, store, caller.userId, name)))
       : await writeTarget(account, store, caller.userId, name, mode.kind !== "create");
-    if (target instanceof Response) return target;
+    // A caller that authorized one record and has lost its write since lost a race to that change.
+    if (target instanceof Response) return expected === undefined ? target : raced();
     // A caller that authorized one record writes over that record or nothing.
     if (
       expected !== undefined &&
@@ -1508,7 +1585,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return error(400, `${unheld.path} is marked keep and ${name} holds no such file to keep; send its bytes instead`);
     }
     const total = sizes.reduce((running: number, bytes) => running + (bytes ?? 0), 0);
-    if (total > MAX_ARTIFACT_BYTES || sizes.some((bytes) => (bytes ?? 0) > MAX_FILE_BYTES)) return tooLarge();
+    const fileCap = podcast ? MAX_EPISODE_BYTES : MAX_FILE_BYTES;
+    if ((!podcast && total > MAX_ARTIFACT_BYTES) || sizes.some((bytes) => (bytes ?? 0) > fileCap)) return tooLarge();
     if (manifest.read === "account" && (await accountReadableElsewhere(account, owner, name))) {
       return nameTaken(name);
     }
@@ -1576,7 +1654,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const lost = async (): Promise<Response> => {
       await collect(host.bucket, owner, name, rev);
       const held = await store.artifact(owner, name);
-      return held === null || own ? raced() : conflict(held);
+      return held === null || own || expected !== undefined ? raced() : conflict(held);
     };
     if (target === null) return (await store.createArtifact(commit)) ?? lost();
     const replaced = await store.replaceArtifact(commit, target);
@@ -3787,14 +3865,17 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const host = deps.artifacts;
       if (host === null) return noArtifacts();
       const { name, type, bytes, title, description, sessionId } = input;
-      const manifest = parseManifest({
-        type,
-        title: title ?? name,
-        description: description ?? "",
-        read: "private",
-        write: "owner",
-        files: [{ path: type === "document" ? "index.md" : "index.html", bytes: bytes.byteLength }],
-      });
+      const manifest = parseManifest(
+        {
+          type,
+          title: title ?? name,
+          description: description ?? "",
+          read: "private",
+          write: "owner",
+          files: [{ path: type === "document" ? "index.md" : "index.html", bytes: bytes.byteLength }],
+        },
+        false,
+      );
       if (!manifest.ok) return error(400, manifest.error);
       const mode: PublishMode = { kind: "own", title, description };
       const send = async (_file: unknown, into: WritableStream<Uint8Array>) => {
@@ -4109,9 +4190,11 @@ export const createApp = (deps: Deps): App => {
         lane,
       });
       const path = route.kind === "page" ? encodePath(record.entryPath) : route.path;
+      // A download asked for under the base stays one at the signed address that serves the bytes.
+      const saved = route.kind === "file" && url.searchParams.get("download") === "1" ? "?download=1" : "";
       return new Response(null, {
         status: 302,
-        headers: { location: `${VIEW_PREFIX}/${token}/${path}`, "cache-control": "no-store" },
+        headers: { location: `${VIEW_PREFIX}/${token}/${path}${saved}`, "cache-control": "no-store" },
       });
     }
     if (route.kind === "file") {
@@ -4119,7 +4202,7 @@ export const createApp = (deps: Deps): App => {
       return path === null ? lost() : artifactFile(request, host.bucket, record, path, lost);
     }
     if (record.type === "document") return documentView(request, url, host, record, chrome);
-    if (record.type === "audio") return playerView(host, record, chrome);
+    if (record.type === "audio" || record.type === "podcast") return playerView(host, record, chrome);
     return entryBody(host.bucket, record).then((object) => artifactPage(object.body));
   };
 
@@ -4196,8 +4279,8 @@ export const createApp = (deps: Deps): App => {
   };
 
   // Who the reader is, which is what the band draws and what decides whether the share count is
-  // read at all. The bar is the artifact's owner's, on recall's own page for a document or an
-  // audio artifact, in a deployment that has turned sharing on; everything else is an account
+  // read at all. The bar is the artifact's owner's, on recall's own page for any type but a site,
+  // in a deployment that has turned sharing on; everything else is an account
   // reading somebody's artifact and gets an empty slot.
   const audienceFor = async (
     db: AccountDb,
@@ -4207,7 +4290,7 @@ export const createApp = (deps: Deps): App => {
     now: number,
   ): Promise<Audience> => {
     const owned = host.sharing !== null && record.ownerUserId === userId;
-    if (!owned || (record.type !== "document" && record.type !== "audio")) {
+    if (!owned || record.type === "site") {
       return { kind: "account", dashboard: host.dashboard };
     }
     return {

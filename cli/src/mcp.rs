@@ -17,7 +17,7 @@ const SEND_TOOL: &str = "recall_send";
 const ORDER_TOOL: &str = "recall_order";
 const PEEK_TOOL: &str = "recall_peek";
 
-const INSTRUCTIONS: &str = "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. Where the deployment hosts artifacts, recall_publish puts one at a URL the user can open. Publish prose, notes, specs and reports as a document, markdown recall renders and readers comment on. Publish a designed or interactive page as a site, HTML with its stylesheets, scripts, fonts and images as separate files in one directory. Publish recorded tracks as audio. Write the files to disk and pass the file or the directory.
+const INSTRUCTIONS: &str = "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. Where the deployment hosts artifacts, recall_publish puts one at a URL the user can open. Publish prose, notes, specs and reports as a document, markdown recall renders and readers comment on. Publish a designed or interactive page as a site, HTML with its stylesheets, scripts, fonts and images as separate files in one directory. Publish recorded tracks as audio, and episodes added over time as a podcast. Write the files to disk and pass the file or the directory.
  At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, ask it on the work item it is about with recall_work_ask: the item's id, the question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. If no item fits, create one first. Never ask in your chat or any other channel. Report results as a Supervisor note on the item (recall_work_note with kind Supervisor); ask the user about a blocker with recall_work_ask. When the question is answered, recall records one answer.posted event carrying the asking session's id. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists the event in its webhooks map. A receiver can keep its last event seq and recover missed events of its subscribed types with GET /v2/webhooks/{id}/events?after=<seq>. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and before you ask the question. Then end your turn and read the answer with recall_work_item, passing the item and the questionId, when the delivery arrives. Otherwise read it there later.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -167,8 +167,9 @@ pub struct PublishParams {
     /// Paths to every file of the artifact, in the order they are served. The first is what the
     /// artifact's own address answers with; for an audio artifact this is the track order.
     pub file_paths: Option<Vec<String>>,
-    /// What the artifact is: a site of self-contained HTML, a markdown document, or a set of audio
-    /// files that play as one artifact. Defaults to site.
+    /// What the artifact is: a site of self-contained HTML, a markdown document, a set of audio
+    /// files that play as one artifact, or a podcast whose episodes are added over time. Defaults
+    /// to site, or to the podcast's own type with append.
     #[serde(rename = "type")]
     pub kind: Option<ArtifactKind>,
     /// The heading the artifact's page carries. Defaults to the artifact's name.
@@ -184,6 +185,10 @@ pub struct PublishParams {
     /// Replace an artifact already published under this name. Without it a name that is taken is
     /// refused, and the refusal says what is there.
     pub replace: Option<bool>,
+    /// Add the files as new episodes after the ones the podcast under this name holds, in one new
+    /// version. Type, title, description and permissions default to the podcast's own. Never
+    /// together with replace.
+    pub append: Option<bool>,
     /// Publish under this name, as a kebab-case slug, instead of the file's own name.
     pub name: Option<String>,
 }
@@ -194,6 +199,7 @@ pub enum ArtifactKind {
     Site,
     Document,
     Audio,
+    Podcast,
 }
 
 impl ArtifactKind {
@@ -202,6 +208,7 @@ impl ArtifactKind {
             ArtifactKind::Site => "site",
             ArtifactKind::Document => "document",
             ArtifactKind::Audio => "audio",
+            ArtifactKind::Podcast => "podcast",
         }
     }
 }
@@ -1043,7 +1050,7 @@ impl Recall {
 
     #[tool(
         name = "recall_publish",
-        description = "Publish an artifact and return the URL the user opens it on. Prose, notes, specs and reports are a document: markdown recall renders and readers comment on. A designed or interactive page is a site: HTML with its own stylesheets, scripts, fonts and images, each a separate file. Recorded tracks are audio, played as one artifact. Write the files to disk and pass their paths, never their content; a directory publishes every file under it at its relative path, up to 200 files. A name that already holds an artifact is refused unless replace is true, and the refusal says what is there."
+        description = "Publish an artifact and return the URL the user opens it on. Prose, notes, specs and reports are a document: markdown recall renders and readers comment on. A designed or interactive page is a site: HTML with its own stylesheets, scripts, fonts and images, each a separate file. Recorded tracks are audio, played as one artifact. Episodes added over time are a podcast; append adds new episodes after the ones it holds. Write the files to disk and pass their paths, never their content; a directory publishes every file under it at its relative path, up to 200 files. A name that already holds an artifact is refused unless replace is true, and the refusal says what is there."
     )]
     async fn publish(&self, Parameters(params): Parameters<PublishParams>) -> Result<String, String> {
         blocking(move || {
@@ -1052,20 +1059,25 @@ impl Recall {
                 .first()
                 .ok_or_else(|| anyhow::anyhow!("name at least one file to publish"))?;
             let name = api::artifact_name(first, params.name.as_deref())?;
-            let published = client()?.publish(&api::PublishInput {
-                title: params.title.unwrap_or_else(|| name.clone()),
+            let append = params.append.unwrap_or(false);
+            let client = client()?;
+            let current = if append { Some(client.artifact(&name)?) } else { None };
+            let defaults = api::PublishDefaults::new(current.as_ref(), &name);
+            let published = client.publish(&api::PublishInput {
+                title: params.title.unwrap_or(defaults.title),
                 name,
-                kind: params.kind.unwrap_or(ArtifactKind::Site).as_str().to_string(),
-                description: params.description.unwrap_or_default(),
-                read: match params.read.unwrap_or(ReadPermission::Private) {
+                kind: params.kind.map_or(defaults.kind, |kind| kind.as_str().to_string()),
+                description: params.description.unwrap_or(defaults.description),
+                read: params.read.map_or(defaults.read, |read| match read {
                     ReadPermission::Private => "private".to_string(),
                     ReadPermission::Account => "account".to_string(),
-                },
-                write: match params.write.unwrap_or(WritePermission::Owner) {
+                }),
+                write: params.write.map_or(defaults.write, |write| match write {
                     WritePermission::Owner => "owner".to_string(),
                     WritePermission::Account => "account".to_string(),
-                },
+                }),
                 replace: params.replace.unwrap_or(false),
+                append,
                 files: paths,
             })?;
             to_json(&published.artifact)
@@ -1545,7 +1557,7 @@ mod tests {
     #[test]
     fn the_publish_schema_names_the_types_and_the_permissions() {
         let text = schema("recall_publish").to_string();
-        for value in ["site", "document", "audio", "private", "account", "owner"] {
+        for value in ["site", "document", "audio", "podcast", "private", "account", "owner"] {
             assert!(text.contains(&format!("\"{value}\"")), "{value} in {text}");
         }
     }

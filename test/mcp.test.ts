@@ -48,7 +48,7 @@ const artifactToolSchemas = (tools: ToolDefinition[]): void => {
       additionalProperties: false,
       properties: {
         query: { type: "string", maxLength: 2_000, default: "" },
-        type: { enum: ["site", "document", "audio"] },
+        type: { enum: ["site", "document", "audio", "podcast"] },
         sort: { enum: ["newest", "name", "largest"], default: "newest" },
         limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
         cursor: { type: "string", maxLength: 2_048, default: "" },
@@ -1549,6 +1549,22 @@ describe("publishing every artifact type from the connector", () => {
       { path: "02-outro.mp3", body: new Uint8Array([73, 68, 51]) },
     ]);
     expect(((await tracks.json()) as { artifact: unknown }).artifact).toMatchObject({ type: "audio", fileCount: 2 });
+  });
+
+  it("appends a podcast's episodes through a ticket, after the ones it holds", async () => {
+    const { h, mcp } = await signedIn();
+    const ticket = await ticketFor(mcp, "weekly");
+    const path = new URL(ticket.uploadUrl).pathname;
+    expect((await send(h, ticket, "podcast", [{ path: "01.mp3", body: "one" }])).status).toBe(200);
+    const appended = await send(h, ticket, "podcast", [{ path: "02.mp3", body: "two" }], `${path}?append=true`);
+    expect(appended.status).toBe(200);
+    expect(((await appended.json()) as { artifact: unknown }).artifact).toMatchObject({
+      type: "podcast",
+      fileCount: 2,
+      artifactVersion: 2,
+    });
+    const versions = await mcp.json("recall_versions", { name: "weekly" });
+    expect(versions.versions[0]?.files.map((file: { path: string }) => file.path)).toEqual(["01.mp3", "02.mp3"]);
   });
 
   it("refuses another name with 403, another type with 409, and an expired or signed-out token with 401", async () => {

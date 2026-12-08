@@ -440,6 +440,41 @@ describe("the tenant store", () => {
     }
   });
 
+  it("keeps every artifact and its search across the podcast type rebuild", async () => {
+    const userId = `user-${crypto.randomUUID()}`;
+    const rebuild = TENANT_MIGRATIONS.find((migration) => migration.name === "0021_podcast_type")?.sql ?? "";
+    const commit = (name: string, type: "audio" | "podcast", title: string) => ({
+      userId,
+      name,
+      rev: 1,
+      type,
+      title,
+      description: "",
+      read: "private" as const,
+      write: "owner" as const,
+      files: [{ path: "01.mp3", bytes: 12, contentType: "audio/mpeg" }],
+      at: NOW,
+      writer: "someone@example.com",
+      sessionId: null,
+    });
+    const before = await runInDurableObject(storeOf(userId), async (_instance, state) => {
+      state.storage.sql.exec(rebuild.replace(", 'podcast'", ""));
+      const db = tenantStoreOf(state.storage);
+      const audio = await createArtifact(db, commit("album", "audio", "Harbour field recordings"));
+      await expect(createArtifact(db, commit("early", "podcast", "Too early"))).rejects.toThrow(/CHECK/);
+      return audio;
+    });
+    const after = await runInDurableObject(storeOf(userId), async (_instance, state) => {
+      state.storage.sql.exec(rebuild);
+      const db = tenantStoreOf(state.storage);
+      const found = await searchArtifacts(db, userId, "", "", "harbour", 50);
+      const podcast = await createArtifact(db, commit("show", "podcast", "Weekly show"));
+      return { found, podcast };
+    });
+    expect(after.found.artifacts).toEqual([before]);
+    expect(after.podcast?.type).toBe("podcast");
+  });
+
   it("ranks an artifact search the way bm25 weights it", async () => {
     const userId = `user-${crypto.randomUUID()}`;
     for (const [name, title, description] of ARTIFACTS) {

@@ -828,7 +828,7 @@ export interface paths {
       cookie?: never;
     };
     get: operations["readArtifact"];
-    /** @description Publish an artifact: a manifest part, then one part per file in manifest order. Takes a device token, a connector access token or an upload token from recall_publish_ticket. */
+    /** @description Publish an artifact: a manifest part, then one part per file in manifest order. Takes a device token, a connector access token or an upload token from recall_publish_ticket. With append=true the manifest names only new episodes of an existing podcast, and they land after every episode it holds in one new version. */
     put: operations["publishArtifact"];
     post?: never;
     delete?: never;
@@ -2234,7 +2234,7 @@ export interface components {
       byType: components["schemas"]["ArtifactTypeCount"][];
     };
     ArtifactManifest: {
-      /** @description site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order. */
+      /** @description site: HTML with its own files. document: markdown that recall renders, entry file .md. audio: tracks played as one artifact, in file order. podcast: episodes in publish order; takes append. */
       type: components["schemas"]["ArtifactType"];
       title: string;
       description: string;
@@ -2318,7 +2318,7 @@ export interface components {
       name: string;
     };
     /** @enum {string} */
-    ArtifactType: "site" | "document" | "audio";
+    ArtifactType: "site" | "document" | "audio" | "podcast";
     ArtifactTypeCount: {
       type: components["schemas"]["ArtifactType"];
       /** Format: int64 */
@@ -8778,6 +8778,8 @@ export interface operations {
     parameters: {
       query?: {
         replace?: boolean;
+        /** @description Add the manifest's files after the podcast's current episodes. Only a podcast takes it; never together with replace; the manifest names no kept file. */
+        append?: boolean;
       };
       header?: never;
       path: {

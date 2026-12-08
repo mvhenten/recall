@@ -382,7 +382,40 @@ pub struct PublishInput {
     pub read: String,
     pub write: String,
     pub replace: bool,
+    /// Adds the files after the episodes a podcast holds, in one new version.
+    pub append: bool,
     pub files: Vec<PathBuf>,
+}
+
+/// What a publish sends for a field the caller left out. A new publish takes the defaults; an
+/// append takes what the podcast already carries, so adding an episode changes nothing else.
+pub struct PublishDefaults {
+    pub kind: String,
+    pub title: String,
+    pub description: String,
+    pub read: String,
+    pub write: String,
+}
+
+impl PublishDefaults {
+    pub fn new(current: Option<&Artifact>, name: &str) -> Self {
+        match current {
+            Some(artifact) => PublishDefaults {
+                kind: artifact.kind.clone(),
+                title: artifact.title.clone(),
+                description: artifact.description.clone(),
+                read: artifact.read.clone(),
+                write: artifact.write.clone(),
+            },
+            None => PublishDefaults {
+                kind: "site".into(),
+                title: name.into(),
+                description: String::new(),
+                read: "private".into(),
+                write: "owner".into(),
+            },
+        }
+    }
 }
 
 /// What a listing is asked for. Each field passes straight to `GET /v2/artifacts`.
@@ -2697,24 +2730,12 @@ impl Client {
     /// refusal the service sends names what is there and is printed as it stands.
     pub fn publish(&self, input: &PublishInput) -> Result<Published> {
         let files = artifact_files(&input.files, &input.kind)?;
-        let manifest = serde_json::json!({
-            "type": input.kind,
-            "title": input.title,
-            "description": input.description,
-            "read": input.read,
-            "write": input.write,
-            "files": files
-                .iter()
-                .map(|file| serde_json::json!({ "path": file.path, "bytes": file.bytes }))
-                .collect::<Vec<_>>(),
-        });
-        let manifest = manifest.to_string();
+        let (path, manifest) = publish_request(input, &files);
         let boundary = boundary(&manifest, &files);
         let body = multipart(&boundary, &manifest, &files);
-        let replace = if input.replace { "?replace=true" } else { "" };
         let request = self
             .agent
-            .put(self.url(&format!("/v2/artifacts/{}{replace}", encode(&input.name))))
+            .put(self.url(&path))
             .header("content-type", &format!("multipart/form-data; boundary={boundary}"))
             .config()
             .timeout_global(Some(PUBLISH_TIMEOUT))
@@ -3190,6 +3211,39 @@ struct PublishFile {
     path: String,
     bytes: usize,
     body: Vec<u8>,
+}
+
+/// The address one publish goes to and the manifest it sends first. The manifest names only the
+/// files on disk, so an append names only the new episodes and the service keeps the ones it holds.
+/// Both flags reach the service as asked, which refuses append together with replace.
+fn publish_request(input: &PublishInput, files: &[PublishFile]) -> (String, String) {
+    let manifest = serde_json::json!({
+        "type": input.kind,
+        "title": input.title,
+        "description": input.description,
+        "read": input.read,
+        "write": input.write,
+        "files": files
+            .iter()
+            .map(|file| serde_json::json!({ "path": file.path, "bytes": file.bytes }))
+            .collect::<Vec<_>>(),
+    });
+    let mut params: Vec<&str> = Vec::new();
+    if input.replace {
+        params.push("replace=true");
+    }
+    if input.append {
+        params.push("append=true");
+    }
+    let query = if params.is_empty() {
+        String::new()
+    } else {
+        format!("?{}", params.join("&"))
+    };
+    (
+        format!("/v2/artifacts/{}{query}", encode(&input.name)),
+        manifest.to_string(),
+    )
 }
 
 /// The most files one artifact holds, which the service refuses past.
@@ -3862,6 +3916,39 @@ mod tests {
             "{refused}"
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_append_names_only_the_new_episodes_and_asks_for_append() {
+        let input = PublishInput {
+            name: "blueprint-podcast".into(),
+            kind: "podcast".into(),
+            title: "Blueprint".into(),
+            description: String::new(),
+            read: "private".into(),
+            write: "owner".into(),
+            replace: false,
+            append: true,
+            files: vec![PathBuf::from("episode-04.mp3")],
+        };
+        let files = vec![PublishFile {
+            path: "episode-04.mp3".into(),
+            bytes: 3,
+            body: b"ID3".to_vec(),
+        }];
+        let (path, manifest) = publish_request(&input, &files);
+        assert_eq!(path, "/v2/artifacts/blueprint-podcast?append=true");
+        let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(manifest["type"], "podcast");
+        assert_eq!(
+            manifest["files"],
+            serde_json::json!([{ "path": "episode-04.mp3", "bytes": 3 }])
+        );
+        let both = PublishInput { replace: true, ..input };
+        assert_eq!(
+            publish_request(&both, &files).0,
+            "/v2/artifacts/blueprint-podcast?replace=true&append=true"
+        );
     }
 
     #[test]
