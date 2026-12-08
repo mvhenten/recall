@@ -288,6 +288,24 @@ describe("a link share", () => {
     expect((await o.h.sendToSharePrefix(base, null)).status).toBe(404);
   });
 
+  it("keeps a download a download through a site's signed redirect", async () => {
+    const o = await owner();
+    await o.alice.publishArtifact("deck", {
+      files: [
+        { path: "index.html", body: "<p>deck</p>" },
+        { path: "slides.pdf", body: "%PDF-1.7" },
+      ],
+    });
+    const base = pathOf((await share(o.alice, "deck")).address);
+    const redirect = await o.h.sendToSharePrefix(`${base}/f/slides.pdf?download=1`, null);
+    expect(redirect.status).toBe(302);
+    const location = redirect.headers.get("location") ?? "";
+    expect(location.endsWith("/slides.pdf?download=1")).toBe(true);
+    const saved = await o.h.sendToArtifactHost(location, null);
+    expect(saved.status).toBe(200);
+    expect(saved.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''slides.pdf");
+  });
+
   it("plays a podcast's new episode through the link after an append, with no Access assertion", async () => {
     const o = await owner();
     await o.alice.publishArtifact("show", { type: "podcast", files: [{ path: "01.mp3", body: "first-episode" }] });

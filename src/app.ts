@@ -4189,9 +4189,11 @@ export const createApp = (deps: Deps): App => {
         lane,
       });
       const path = route.kind === "page" ? encodePath(record.entryPath) : route.path;
+      // A download asked for under the base stays one at the signed address that serves the bytes.
+      const saved = route.kind === "file" && url.searchParams.get("download") === "1" ? "?download=1" : "";
       return new Response(null, {
         status: 302,
-        headers: { location: `${VIEW_PREFIX}/${token}/${path}`, "cache-control": "no-store" },
+        headers: { location: `${VIEW_PREFIX}/${token}/${path}${saved}`, "cache-control": "no-store" },
       });
     }
     if (route.kind === "file") {

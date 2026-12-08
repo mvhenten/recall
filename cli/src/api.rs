@@ -3944,10 +3944,7 @@ mod tests {
             manifest["files"],
             serde_json::json!([{ "path": "episode-04.mp3", "bytes": 3 }])
         );
-        let both = PublishInput {
-            replace: true,
-            ..input
-        };
+        let both = PublishInput { replace: true, ..input };
         assert_eq!(
             publish_request(&both, &files).0,
             "/v2/artifacts/blueprint-podcast?replace=true&append=true"
