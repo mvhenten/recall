@@ -317,6 +317,34 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
     expect((await client.v2.records(session, "main", records.length, about(6, "retention"))).status).toBe(200);
   });
 
+  it("stores an append gzipped and reads it back beside an object stored plain", async () => {
+    const { user } = await harness();
+    const client = await user("gzipped");
+    const session = crypto.randomUUID();
+    await client.v2.sync(session);
+    const records = conversation();
+
+    await env.TRANSCRIPTS.put(
+      `${RECORDS_PREFIX}/${client.userId}/${session}/main/${"0".repeat(16)}`,
+      records.slice(0, 4).join("\n"),
+      { customMetadata: { records: "4", closes: "1" } },
+    );
+    expect((await client.v2.records(session, "main", 4, records.slice(4))).status).toBe(200);
+
+    const appended = await env.TRANSCRIPTS.get(`${RECORDS_PREFIX}/${client.userId}/${session}/main/${"0".repeat(15)}4`);
+    const stored = new Uint8Array((await appended?.arrayBuffer()) ?? new ArrayBuffer(0));
+    expect([...stored.slice(0, 2)]).toEqual([0x1f, 0x8b]);
+
+    const read = await client.v2.transcript(session, "main");
+    expect(await read.text()).toBe(`${records.join("\n")}\n`);
+
+    const listed = await client.v2.files(session);
+    const { files }: { files: Array<{ file: string; bytes: number }> } = await listed.json();
+    expect(files).toEqual([
+      { held: "records", file: "main", bytes: records.join("\n").length + 1, records: records.length },
+    ]);
+  });
+
   // A file ends on the record a session stopped writing part way through, and the archive holds no
   // place inside a record. An append behind that one would store its bytes under an ordinal of
   // their own and the two would read back as a single line, leaving the archive counting one
