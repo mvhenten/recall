@@ -1059,12 +1059,16 @@ describe("a podcast", () => {
     expect(await errorOf(over)).toBe(`a podcast episode holds at most ${MAX_EPISODE_BYTES} bytes`);
   });
 
-  it("refuses the 201st episode", async () => {
+  it("refuses the 201st episode, whether one append or many bring it", async () => {
     const { alice } = await publisher();
     const files = Array.from({ length: 200 }, (_, at) => episode(`${String(at).padStart(3, "0")}.mp3`, "x"));
     expect((await alice.publishArtifact("show", { type: "podcast", files })).status).toBe(200);
     const full = await alice.publishArtifact("show", { type: "podcast", append: true, files: [episode("200.mp3")] });
     expect(full.status).toBe(413);
+    expect((await alice.publishArtifact("small", { type: "podcast", files: [episode("01.mp3")] })).status).toBe(200);
+    const flood = Array.from({ length: 201 }, (_, at) => episode(`new-${at}.mp3`, "x"));
+    const past = await alice.publishArtifact("small", { type: "podcast", append: true, files: flood });
+    expect(past.status).toBe(413);
   });
 
   it("keeps the 64 MB total on an audio artifact", async () => {

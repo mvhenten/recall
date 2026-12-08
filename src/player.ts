@@ -2,9 +2,12 @@ export type TrackState = "idle" | "buffering" | "playing" | "paused" | "ended" |
 
 // Nothing plays until a reader starts something, and nothing plays again once the list has run
 // out, so `current` is null in both and no row index stands in for the absence of one.
+// `loaded` marks each track whose metadata loaded once in this page, which is what tells a lapsed
+// sign-in or a dropped connection apart from a file the browser cannot decode.
 export interface PlayerState {
   tracks: TrackState[];
   current: number | null;
+  loaded: boolean[];
 }
 
 // The manifest the player page carries into the browser: the base the page was served under, so a
@@ -29,8 +32,8 @@ export type PlayerEvent =
   | { kind: "buffering" }
   | { kind: "playing" }
   | { kind: "ended" }
-  | { kind: "refused" }
-  | { kind: "stalled" }
+  | { kind: "loaded" }
+  | { kind: "error" }
   | { kind: "next" }
   | { kind: "previous" };
 
@@ -56,21 +59,21 @@ const started = (state: PlayerState, track: number): PlayerState => {
   if (at(state.tracks, track) === "unavailable") return state;
   const tracks = state.tracks.map(released);
   tracks[track] = "buffering";
-  return { tracks, current: track };
+  return { ...state, tracks, current: track };
 };
 
 const marked = (state: PlayerState, current: number, track: TrackState): PlayerState => {
   const tracks = [...state.tracks];
   tracks[current] = track;
-  return { tracks, current };
+  return { ...state, tracks, current };
 };
 
-const advanced = (tracks: TrackState[], from: number): PlayerState => {
+const advanced = (state: PlayerState, tracks: TrackState[], from: number): PlayerState => {
   const next = reachable(tracks, from, 1);
-  if (next === null) return { tracks, current: null };
+  if (next === null) return { ...state, tracks, current: null };
   const playing = [...tracks];
   playing[next] = "buffering";
-  return { tracks: playing, current: next };
+  return { ...state, tracks: playing, current: next };
 };
 
 const moved = (state: PlayerState, current: number, by: 1 | -1): PlayerState => {
@@ -79,7 +82,7 @@ const moved = (state: PlayerState, current: number, by: 1 | -1): PlayerState => 
   const tracks = [...state.tracks];
   tracks[current] = released(at(state.tracks, current));
   tracks[to] = "buffering";
-  return { tracks, current: to };
+  return { ...state, tracks, current: to };
 };
 
 export const step = (state: PlayerState, event: PlayerEvent): PlayerState => {
@@ -103,19 +106,25 @@ export const step = (state: PlayerState, event: PlayerEvent): PlayerState => {
     case "ended": {
       const tracks = [...state.tracks];
       tracks[current] = "ended";
-      const after = advanced(tracks, current);
+      const after = advanced(state, tracks, current);
       if (after.current !== null) return after;
-      return { tracks: everyEnded(tracks), current: null };
+      return { ...state, tracks: everyEnded(tracks), current: null };
     }
-    case "refused": {
+    case "loaded": {
+      if (state.loaded[current] === true) return state;
+      const loaded = [...state.loaded];
+      loaded[current] = true;
+      return { ...state, loaded };
+    }
+    // A track whose metadata loaded once in this page failed on its connection or its sign-in,
+    // not its format, so it keeps its place and the player never moves past it, however many
+    // retries fail. Only a track that never loaded is refused and skipped.
+    case "error": {
+      if (state.loaded[current] === true) return marked(state, current, "stalled");
       const tracks = [...state.tracks];
       tracks[current] = "refused";
-      return advanced(tracks, current);
+      return advanced(state, tracks, current);
     }
-    // A track that fails after its metadata loaded lost its connection or its sign-in, not its
-    // format, so it keeps its place and the player never moves past it.
-    case "stalled":
-      return marked(state, current, "stalled");
     case "next":
       return moved(state, current, 1);
     case "previous":

@@ -214,8 +214,10 @@ export const parseAudioFiles = (paths: readonly string[]): Parsed<string[]> => {
 // Each file's size is declared, because R2 takes a stream only where its length is known: the
 // publish hands the part to storage as it arrives rather than buffering it, and a part that does
 // not hold exactly what was declared is refused instead of stored short.
-const parseManifestFiles = (value: unknown): Parsed<ManifestFile[]> => {
-  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_FILES) return fail(FILES_MESSAGE);
+// An append's files are counted with the episodes the podcast already holds, so its own count is
+// checked there and answers as a full podcast rather than as a malformed manifest.
+const parseManifestFiles = (value: unknown, append: boolean): Parsed<ManifestFile[]> => {
+  if (!Array.isArray(value) || value.length < 1 || (!append && value.length > MAX_FILES)) return fail(FILES_MESSAGE);
   const named: ManifestFile[] = [];
   for (const file of value) {
     if (!isRecord(file)) return fail(FILES_MESSAGE);
@@ -242,7 +244,7 @@ const parseManifestFiles = (value: unknown): Parsed<ManifestFile[]> => {
 // The publish's first gate. A manifest that names a type, a permission, a title or a path the
 // service does not take is refused here, before a byte of the body is read and before storage is
 // touched at all.
-export const parseManifest = (value: unknown): Parsed<Manifest> => {
+export const parseManifest = (value: unknown, append: boolean): Parsed<Manifest> => {
   if (!isRecord(value)) return fail(MANIFEST_MESSAGE);
   const { type, title, description, read, write } = value;
   if (!isOneOf(artifactTypes, type)) return fail(TYPE_MESSAGE);
@@ -250,7 +252,7 @@ export const parseManifest = (value: unknown): Parsed<Manifest> => {
   if (typeof description !== "string" || description.length > MAX_DESCRIPTION_CHARS) return fail(META_MESSAGE);
   if (!isOneOf(readPermissions, read)) return fail(READ_MESSAGE);
   if (!isOneOf(writePermissions, write)) return fail(WRITE_MESSAGE);
-  const parsed = parseManifestFiles(value.files);
+  const parsed = parseManifestFiles(value.files, append);
   if (!parsed.ok) return parsed;
   const files = parsed.value;
   const paths = files.map((file) => file.path);

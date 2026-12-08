@@ -63,9 +63,9 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
   let state: PlayerState = {
     tracks: plan.tracks.map((track) => (track.gone ? "unavailable" : "idle")),
     current: null,
+    loaded: plan.tracks.map(() => false),
   };
   let loaded: number | null = null;
-  let metadata = false;
   let dragging = false;
 
   const firstPlayable = plan.tracks.findIndex((track) => !track.gone);
@@ -168,7 +168,8 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
       return;
     }
     // Buffering and playing are the element reporting what it is already doing.
-    if (event.kind === "buffering" || event.kind === "playing" || event.kind === "stalled") return;
+    if (event.kind === "buffering" || event.kind === "playing" || event.kind === "loaded") return;
+    if (event.kind === "error" && state.current !== null && state.tracks[state.current] === "stalled") return;
     const index = state.current;
     if (index === null) {
       audio.pause();
@@ -177,7 +178,6 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
     }
     if (index !== loaded || reload) {
       loaded = index;
-      metadata = false;
       audio.src = addressOf(index);
     } else if (event.kind === "start") {
       audio.currentTime = 0;
@@ -244,19 +244,17 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
   audio.addEventListener("ended", () => {
     apply({ kind: "ended" });
   });
-  // Before its metadata loads, an error means the browser cannot decode the file. After it, the
-  // connection or the sign-in failed, and the track holds its place.
   audio.addEventListener("error", () => {
     if (state.current === null) return;
-    apply({ kind: metadata ? "stalled" : "refused" });
+    apply({ kind: "error" });
   });
   audio.addEventListener("loadedmetadata", () => {
-    metadata = true;
+    apply({ kind: "loaded" });
     if (loaded !== null) audio.currentTime = resumeAt(savedAt(loaded), audio.duration);
     times();
   });
   audio.addEventListener("timeupdate", () => {
-    if (loaded !== null && metadata && audio.currentTime > 0) save(loaded, audio.currentTime);
+    if (loaded !== null && state.loaded[loaded] === true && audio.currentTime > 0) save(loaded, audio.currentTime);
     times();
   });
   audio.addEventListener("durationchange", times);

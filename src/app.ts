@@ -1395,7 +1395,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (head === null || head.name !== "manifest") return error(400, "the first part must be named manifest");
     const text = await parts.text(MANIFEST_BYTES);
     if (text === null) return error(400, `the manifest part holds at most ${MANIFEST_BYTES} bytes`);
-    const manifest = parseManifest(jsonOrNull(text));
+    const appending = url.searchParams.get("append") === "true";
+    const manifest = parseManifest(jsonOrNull(text), appending);
     if (!manifest.ok) return error(400, manifest.error);
     const replacing = url.searchParams.get("replace") === "true";
     const mode: PublishMode =
@@ -1410,7 +1411,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return parts.pipe(into, file.bytes);
     };
     const sessionId = upload?.sessionId ?? null;
-    if (url.searchParams.get("append") !== "true") {
+    if (!appending) {
       return publishArtifact(account, store, host, caller, name, manifest.value, mode, sent, sessionId);
     }
     const appended = await appendTarget(account, store, caller, name, manifest.value, replacing, upload !== null);
@@ -3852,14 +3853,17 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const host = deps.artifacts;
       if (host === null) return noArtifacts();
       const { name, type, bytes, title, description, sessionId } = input;
-      const manifest = parseManifest({
-        type,
-        title: title ?? name,
-        description: description ?? "",
-        read: "private",
-        write: "owner",
-        files: [{ path: type === "document" ? "index.md" : "index.html", bytes: bytes.byteLength }],
-      });
+      const manifest = parseManifest(
+        {
+          type,
+          title: title ?? name,
+          description: description ?? "",
+          read: "private",
+          write: "owner",
+          files: [{ path: type === "document" ? "index.md" : "index.html", bytes: bytes.byteLength }],
+        },
+        false,
+      );
       if (!manifest.ok) return error(400, manifest.error);
       const mode: PublishMode = { kind: "own", title, description };
       const send = async (_file: unknown, into: WritableStream<Uint8Array>) => {

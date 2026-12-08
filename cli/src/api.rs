@@ -3215,6 +3215,7 @@ struct PublishFile {
 
 /// The address one publish goes to and the manifest it sends first. The manifest names only the
 /// files on disk, so an append names only the new episodes and the service keeps the ones it holds.
+/// Both flags reach the service as asked, which refuses append together with replace.
 fn publish_request(input: &PublishInput, files: &[PublishFile]) -> (String, String) {
     let manifest = serde_json::json!({
         "type": input.kind,
@@ -3227,12 +3228,17 @@ fn publish_request(input: &PublishInput, files: &[PublishFile]) -> (String, Stri
             .map(|file| serde_json::json!({ "path": file.path, "bytes": file.bytes }))
             .collect::<Vec<_>>(),
     });
-    let query = if input.append {
-        "?append=true"
-    } else if input.replace {
-        "?replace=true"
+    let mut params: Vec<&str> = Vec::new();
+    if input.replace {
+        params.push("replace=true");
+    }
+    if input.append {
+        params.push("append=true");
+    }
+    let query = if params.is_empty() {
+        String::new()
     } else {
-        ""
+        format!("?{}", params.join("&"))
     };
     (
         format!("/v2/artifacts/{}{query}", encode(&input.name)),
@@ -3937,6 +3943,14 @@ mod tests {
         assert_eq!(
             manifest["files"],
             serde_json::json!([{ "path": "episode-04.mp3", "bytes": 3 }])
+        );
+        let both = PublishInput {
+            replace: true,
+            ..input
+        };
+        assert_eq!(
+            publish_request(&both, &files).0,
+            "/v2/artifacts/blueprint-podcast?replace=true&append=true"
         );
     }
 
