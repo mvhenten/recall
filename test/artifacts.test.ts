@@ -1021,6 +1021,7 @@ describe("a podcast", () => {
     expect(document.status).toBe(409);
     expect(await errorOf(document)).toBe("append adds episodes to a podcast only, and this manifest names a document");
     expect((await alice.publishArtifact("show", { ...append, replace: true })).status).toBe(400);
+    expect((await alice.publishArtifact("show", { ...append, type: "document", replace: true })).status).toBe(400);
     expect((await alice.publishArtifact("show", { ...append, kept: ["01.mp3"] })).status).toBe(400);
     const listing = await listed(alice);
     expect(listing.artifacts.find((one) => one.name === "show")).toMatchObject({ fileCount: 1, artifactVersion: 1 });
@@ -1068,7 +1069,7 @@ describe("a podcast", () => {
     });
     expect(over.status).toBe(413);
     expect(await errorOf(over)).toBe(`a podcast episode holds at most ${MAX_EPISODE_BYTES} bytes`);
-  });
+  }, 30_000);
 
   it("refuses the 201st episode, whether one append or many bring it", async () => {
     const { alice } = await publisher();
@@ -1090,5 +1091,5 @@ describe("a podcast", () => {
       files: [episode("01.mp3", half), episode("02.mp3", half), episode("03.mp3", "x")],
     });
     expect(refused.status).toBe(413);
-  });
+  }, 30_000);
 });

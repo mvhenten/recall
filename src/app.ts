@@ -1402,13 +1402,16 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const text = await parts.text(MANIFEST_BYTES);
     if (text === null) return error(400, `the manifest part holds at most ${MANIFEST_BYTES} bytes`);
     const appending = url.searchParams.get("append") === "true";
+    const replacing = url.searchParams.get("replace") === "true";
+    if (appending && replacing) {
+      return error(400, "append adds episodes and replace swaps every file; send one of them");
+    }
     const asked = jsonOrNull(text);
     if (appending && isRecord(asked) && asked.type !== "podcast" && isOneOf(artifactTypes, asked.type)) {
       return error(409, `append adds episodes to a podcast only, and this manifest names a ${asked.type}`);
     }
     const manifest = parseManifest(asked, appending);
     if (!manifest.ok) return error(400, manifest.error);
-    const replacing = url.searchParams.get("replace") === "true";
     const mode: PublishMode =
       upload !== null
         ? { kind: "own", title: manifest.value.title, description: manifest.value.description }
@@ -1424,7 +1427,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!appending) {
       return publishArtifact(account, store, host, caller, name, manifest.value, mode, sent, sessionId);
     }
-    const appended = await appendTarget(account, store, caller, name, manifest.value, replacing, upload !== null);
+    const appended = await appendTarget(account, store, caller, name, manifest.value, upload !== null);
     if (appended instanceof Response) return appended;
     return publishArtifact(
       account,
@@ -1449,10 +1452,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     caller: Caller,
     name: string,
     manifest: Manifest,
-    replacing: boolean,
     own: boolean,
   ): Promise<{ target: ArtifactRecord; manifest: Manifest } | Response> => {
-    if (replacing) return error(400, "append adds episodes and replace swaps every file; send one of them");
     const kept = manifest.files.find((file) => "keep" in file);
     if (kept !== undefined) {
       return error(400, `an append manifest names only new episodes, and ${kept.path} is marked keep; drop it`);
