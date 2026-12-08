@@ -3234,7 +3234,10 @@ fn publish_request(input: &PublishInput, files: &[PublishFile]) -> (String, Stri
     } else {
         ""
     };
-    (format!("/v2/artifacts/{}{query}", encode(&input.name)), manifest.to_string())
+    (
+        format!("/v2/artifacts/{}{query}", encode(&input.name)),
+        manifest.to_string(),
+    )
 }
 
 /// The most files one artifact holds, which the service refuses past.
@@ -3931,7 +3934,10 @@ mod tests {
         assert_eq!(path, "/v2/artifacts/blueprint-podcast?append=true");
         let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
         assert_eq!(manifest["type"], "podcast");
-        assert_eq!(manifest["files"], serde_json::json!([{ "path": "episode-04.mp3", "bytes": 3 }]));
+        assert_eq!(
+            manifest["files"],
+            serde_json::json!([{ "path": "episode-04.mp3", "bytes": 3 }])
+        );
     }
 
     #[test]
