@@ -20,6 +20,8 @@
     "test": "vitest run && node --test --test-timeout=10000 hooks/*.test.mjs npm-scripts/*.test.mjs",
     "predeploy": "npm run build:browser && npm run build:dashboard",
     "deploy": "node npm-scripts/deploy.mjs",
+    "transcripts:delete-legacy": "node npm-scripts/delete-legacy-transcripts.mjs",
+    "transcripts:gzip": "node npm-scripts/gzip-transcripts.mjs",
     "presetup": "npm run build:browser && npm run build:dashboard",
     "setup": "node npm-scripts/setup.mjs",
     "release": "node npm-scripts/release.mjs",

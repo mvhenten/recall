@@ -58,7 +58,28 @@ const HELD = "records";
 // nothing else in the archive says where its last line stopped.
 const CLOSES = "closes";
 
+// How many bytes the records of an object come to before compression. A body is stored gzipped, so
+// the size R2 lists is no weight of the transcript; an object written before compression carries no
+// such value and its listed size is the weight.
+const RAW_BYTES = "bytes";
+
 const BREAK = 10;
+
+// A body that opens on the gzip magic bytes is stored compressed. A record is a line of JSON or
+// text, so a body written before compression opens on anything but these two bytes.
+const GZIP_MAGIC = [0x1f, 0x8b] as const;
+
+const gzipped = (body: Uint8Array): boolean => body[0] === GZIP_MAGIC[0] && body[1] === GZIP_MAGIC[1];
+
+const transformed = async (body: Uint8Array, through: CompressionStream | DecompressionStream): Promise<Uint8Array> =>
+  new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(through)).arrayBuffer());
+
+const compress = (body: Uint8Array): Promise<Uint8Array> => transformed(body, new CompressionStream("gzip"));
+
+const bodyOf = async (object: R2ObjectBody): Promise<Uint8Array> => {
+  const stored = new Uint8Array(await object.arrayBuffer());
+  return gzipped(stored) ? transformed(stored, new DecompressionStream("gzip")) : stored;
+};
 
 const ENCODER = new TextEncoder();
 
@@ -158,6 +179,7 @@ const readObject = (
   // ever stored whole lines then, and a reader that threw on the missing value would answer every
   // read of such a session with a fault it could never recover from.
   const closes = metadata?.[CLOSES] ?? "1";
+  const bytes = metadata?.[RAW_BYTES] === undefined ? size : Number(metadata[RAW_BYTES]);
   const wrote =
     file !== undefined &&
     file !== "" &&
@@ -167,9 +189,11 @@ const readObject = (
     name === ordinalName(from) &&
     Number.isSafeInteger(held) &&
     held > 0 &&
-    (closes === "0" || closes === "1");
+    (closes === "0" || closes === "1") &&
+    Number.isSafeInteger(bytes) &&
+    bytes >= 0;
   if (!wrote) return null;
-  return { key, file, from, held, bytes: size, closes: closes === "1" };
+  return { key, file, from, held, bytes, closes: closes === "1" };
 };
 
 // How many objects one beat of a following box is handed. A reader takes what its own step allows
@@ -353,7 +377,7 @@ const streamed = (bucket: R2Bucket, objects: readonly RecordObject[], file: stri
       next += 1;
       const body = await bucket.get(object.key);
       if (body === null) throw new Error(`the archive lost ${object.key} of ${file}`);
-      controller.enqueue(new Uint8Array(await body.arrayBuffer()));
+      controller.enqueue(await bodyOf(body));
       if (object.closes) controller.enqueue(new Uint8Array([BREAK]));
     },
   });
@@ -408,7 +432,7 @@ export const readRecordAppend = async (
 ): Promise<Uint8Array | null> => {
   const body = await bucket.get(recordKey(userId, sessionId, file, from));
   if (body === null) return null;
-  return new Uint8Array(await body.arrayBuffer());
+  return bodyOf(body);
 };
 
 // The records of one file between two ordinals. An append whose `from` runs ahead of the mark is
@@ -434,7 +458,7 @@ export const readRecordsBetween = async (
     if (object.from !== at) throw new Error(`${file} of ${sessionId} holds no records at ordinal ${at}`);
     const body = await bucket.get(object.key);
     if (body === null) throw new Error(`the archive lost ${object.key} of ${file}`);
-    records.push(...(await body.text()).split("\n"));
+    records.push(...new TextDecoder().decode(await bodyOf(body)).split("\n"));
     at = object.from + object.held;
   }
   if (at !== through) throw new Error(`${file} of ${sessionId} holds no records at ordinal ${at}`);
@@ -454,9 +478,10 @@ export const putRecords = async (
   records: readonly string[],
   closes: boolean,
 ): Promise<boolean> => {
-  const written = await bucket.put(recordKey(userId, sessionId, file, from), recordsBody(records), {
+  const body = recordsBody(records);
+  const written = await bucket.put(recordKey(userId, sessionId, file, from), await compress(body), {
     httpMetadata: { contentType: "application/x-ndjson" },
-    customMetadata: { [HELD]: String(records.length), [CLOSES]: closes ? "1" : "0" },
+    customMetadata: { [HELD]: String(records.length), [CLOSES]: closes ? "1" : "0", [RAW_BYTES]: String(body.length) },
     onlyIf: { etagDoesNotMatch: "*" },
   });
   return written !== null;
