@@ -996,6 +996,14 @@ describe("a podcast", () => {
     expect(await (await h.openArtifact("/a/show/f/04.mp3", assertion)).text()).toBe("04.mp3-bytes");
   });
 
+  it("names a downloaded episode in the header with every reserved character escaped", async () => {
+    const { h, alice, assertion } = await publisher();
+    await alice.publishArtifact("show", { type: "podcast", files: [episode("it's (1)*.mp3")] });
+    const saved = await h.openArtifact("/a/show/f/it's%20(1)*.mp3?download=1", assertion);
+    expect(saved.status).toBe(200);
+    expect(saved.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''it%27s%20%281%29%2A.mp3");
+  });
+
   it("refuses each append it cannot take with its own status", async () => {
     const { alice } = await publisher();
     await alice.publishArtifact("show", { type: "podcast", files: [episode("01.mp3")] });
@@ -1009,6 +1017,9 @@ describe("a podcast", () => {
     const taken = await alice.publishArtifact("show", { ...append, files: [episode("01.mp3")] });
     expect(taken.status).toBe(409);
     expect(await errorOf(taken)).toBe("show already holds an episode at 01.mp3; send it under a new path");
+    const document = await alice.publishArtifact("show", { ...append, type: "document" });
+    expect(document.status).toBe(409);
+    expect(await errorOf(document)).toBe("append adds episodes to a podcast only, and this manifest names a document");
     expect((await alice.publishArtifact("show", { ...append, replace: true })).status).toBe(400);
     expect((await alice.publishArtifact("show", { ...append, kept: ["01.mp3"] })).status).toBe(400);
     const listing = await listed(alice);

@@ -85,13 +85,25 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
 
   const keyOf = (index: number): string => positionKey(plan.artifactId, nameOf(index));
 
+  // A browser can refuse storage outright or run out of it. The player then keeps playing and
+  // seeking, and each episode starts at 00:00 because no position was kept.
   const savedAt = (index: number): number | null => {
-    const saved = localStorage.getItem(keyOf(index));
+    const saved = (() => {
+      try {
+        return localStorage.getItem(keyOf(index));
+      } catch {
+        return null;
+      }
+    })();
     return saved === null ? null : Number(saved);
   };
 
   const save = (index: number, seconds: number): void => {
-    localStorage.setItem(keyOf(index), String(seconds));
+    try {
+      localStorage.setItem(keyOf(index), String(seconds));
+    } catch {
+      return;
+    }
   };
 
   const stalledWhy = (index: number): string =>
@@ -230,8 +242,8 @@ const boot = (parts: Parts, plan: PlayerPlan): void => {
   });
   seek.addEventListener("change", () => {
     dragging = false;
-    if (loaded !== null) save(loaded, Number(seek.value));
     audio.currentTime = Number(seek.value);
+    if (loaded !== null) save(loaded, Number(seek.value));
     draw();
   });
 

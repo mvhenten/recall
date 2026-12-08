@@ -62,6 +62,7 @@ import {
   type ArtifactRecord,
   type ArtifactVersionRecord,
   type ArtifactView,
+  artifactTypes,
   askedPath,
   contentTypeFor,
   deleteKeys,
@@ -138,6 +139,7 @@ import {
   type HistoryInput,
   type InjectInput,
   isInteger,
+  isOneOf,
   isRecord,
   MAIN_FILE,
   type MemoryHit,
@@ -865,6 +867,10 @@ const mailboxFor = (env: { MAILBOX: DurableObjectNamespace<Mailbox> }, userId: s
 // `sandbox` binds the document a navigation makes, and a subresource the player or a rendered
 // document asks for is fetched under the asking page's policy, so a track still plays and a
 // range still answers.
+// RFC 8187 leaves only attr-chars unescaped, and encodeURIComponent passes four that are not.
+const attrChars = (value: string): string =>
+  encodeURIComponent(value).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+
 const artifactFile = async (
   request: Request,
   bucket: R2Bucket,
@@ -885,7 +891,7 @@ const artifactFile = async (
   const saved = new URL(request.url).searchParams.get("download") === "1";
   const fileName = entry.path.slice(entry.path.lastIndexOf("/") + 1);
   const headers: Record<string, string> = {
-    ...(saved ? { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}` } : {}),
+    ...(saved ? { "content-disposition": `attachment; filename*=UTF-8''${attrChars(fileName)}` } : {}),
     "content-type": entry.contentType,
     "cache-control": "private, no-cache",
     "content-security-policy": ARTIFACT_CSP,
@@ -1396,7 +1402,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const text = await parts.text(MANIFEST_BYTES);
     if (text === null) return error(400, `the manifest part holds at most ${MANIFEST_BYTES} bytes`);
     const appending = url.searchParams.get("append") === "true";
-    const manifest = parseManifest(jsonOrNull(text), appending);
+    const asked = jsonOrNull(text);
+    if (appending && isRecord(asked) && asked.type !== "podcast" && isOneOf(artifactTypes, asked.type)) {
+      return error(409, `append adds episodes to a podcast only, and this manifest names a ${asked.type}`);
+    }
+    const manifest = parseManifest(asked, appending);
     if (!manifest.ok) return error(400, manifest.error);
     const replacing = url.searchParams.get("replace") === "true";
     const mode: PublishMode =
@@ -1539,7 +1549,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const target = own
       ? ((await store.artifact(caller.userId, name)) ?? (await resolveArtifact(account, store, caller.userId, name)))
       : await writeTarget(account, store, caller.userId, name, mode.kind !== "create");
-    if (target instanceof Response) return target;
+    // A caller that authorized one record and has lost its write since lost a race to that change.
+    if (target instanceof Response) return expected === undefined ? target : raced();
     // A caller that authorized one record writes over that record or nothing.
     if (
       expected !== undefined &&
