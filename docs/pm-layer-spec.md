@@ -236,17 +236,13 @@ K15: A bound session's last activity counts as movement (B4, T1): the movement q
 ## The decision queue
 
 ```typespec
-union QueueEntry {
-  Question: QuestionEntry,           // { kind: "Question"; questionId: InboxId; enteredAt; asker: Party; about: ItemRef; links: ReferenceView[] }
-  AssignOwner: AssignOwnerEntry,     // { kind: "AssignOwner"; enteredAt; item: ItemRef }
-  AssignForeman: AssignForemanEntry, // { kind: "AssignForeman"; enteredAt; item: ItemRef }
-}
+model QuestionEntry { kind: "Question"; questionId: InboxId; enteredAt: safeint; asker: Party; about: ItemRef; links: ReferenceView[]; }
 model Decision { questionId: InboxId; answerId: InboxId; noteSeq: safeint; text: NoteText; decidedBy: Party; decidedAt: safeint; }
-model DecisionQueue { entries: QueueEntry[]; history: Decision[]; }
+model DecisionQueue { entries: QuestionEntry[]; history: Decision[]; }
 model DecideInput { text: InboxBody; } // the inbox's 4,096-byte bound, so the answer and the note hold the same text
 ```
 
-K18: `getDecisionQueue` answers the open entries in D7 order: open questions to You about an item, from `inbox_messages`, and the assign entries. A story qualifies for `AssignForeman` when it is Open or Blocked and has no `work_foremen` row. An Open task or epic qualifies for `AssignOwner` when it has no `work_owners` row. A task whose parent story has a `work_foremen` row is ineligible. The queue derives project membership from `work_project_items` rows for the item and its ancestors. It excludes assignment entries when the item belongs to at least one project and all its projects are Inactive or Archived. Recall uses the same assignment eligibility rule to set `needsAssignment` on the item card. History lists `work_decisions` of the last 7 days, newest first (D13). Every party reads it.
+K18: `getDecisionQueue` answers open questions to You about an item, from `inbox_messages`, ordered by `created_at` then `id`, at most 100. `needsAssignment` on the item card applies S3: a `work_foremen` row directs a story, a `work_owners` row owns a task or epic, and project membership comes from `work_project_items` rows for the item and its ancestors. History lists `work_decisions` of the last 7 days, newest first (D13). Every party reads it.
 
 K20: `decide` is one `PUT /v2/inbox/{id}/decision`, one idempotent operation that any caller on the account may make (K7). The Worker parses `DecideInput` first, so a text over the inbox body bound of 4,096 UTF-8 bytes is a 400 before anything runs. One Durable Object transaction then does the rest, in this order:
 
@@ -462,7 +458,7 @@ K29: Derived on read (S13). The tracker stores no rollup, stall, badge or count.
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rollup (S11, W5)             | `work_items.state` over descendant or content tasks                                                                                                                                                            |
 | Last movement (T1, K15)      | `MAX` of `last_movement_at` over the item and its descendants, and `last_activity_at` of their bound sessions                                                                                                  |
-| Needs an owner or a director | K18's assignment eligibility rule                                                                                                                                                                              |
+| Needs an owner or a director | S3's assignment rule                                                                                                                                                                                           |
 | Open questions, waiting      | `inbox_messages` with `about_item_id` in the set, a question, unanswered and not withdrawn                                                                                                                     |
 | Reference rollup, waiting on | `work_references` joined to `work_reference_targets` and `work_items`                                                                                                                                          |
 | `nextStall`                  | The oldest open owner question plus 60 minutes, last movement plus 60 minutes, and the moment an Active foreman's session leaves the live sessions (K15)                                                       |
@@ -499,7 +495,7 @@ K33: Each view reads only these operations:
 | Drill-down     | `getItem`, `listItems?parent`, `listTimeline`                                                                                                                                                                                                                                                                    | `transitionItem`, `assignItem`, `patchItem`, `appendNote`, `addReference`, `removeReference`, `addProjectItems`, ask |
 | Pickers        | `listItems?q`, `searchReferenceTargets`, `listProjects`, `listSessions` (K33a), `getItem`                                                                                                                                                                                                                        | As the form they serve                                                                                               |
 | Inbox          | `listThreads?box&q&unread&about&target`, `getThread`                                                                                                                                                                                                                                                             | `markThreadRead`, answer, reply, `withdrawQuestion`, `archiveThreads`, `deleteThreads`, and `decide`                 |
-| Decision queue | `getDecisionQueue`, `getThread`                                                                                                                                                                                                                                                                                  | `decide`, reply, `assignItem`, and `archiveThreads` and `deleteThreads` on history entries                           |
+| Decision queue | `getDecisionQueue`, `getThread`                                                                                                                                                                                                                                                                                  | `decide`, reply, and `archiveThreads` and `deleteThreads` on history entries                                         |
 | Every view     | `GET /v2/work/events` (K30)                                                                                                                                                                                                                                                                                      | None                                                                                                                 |
 
 K33a: The Assign and Ask forms read the account's live sessions through `listSessions`, the read `GET /v2/sessions` and the Sessions tab already make, and the item through `getItem`. They offer only the choices the rule allows:
