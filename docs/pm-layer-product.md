@@ -383,7 +383,7 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 20. As a story's assignee, I add a Supervisor note to my story. Accept: each task's brief includes it under the story, no task timeline holds it, and a session bound to a task reads the same brief text that Read a brief returns.
 21. As you, I append a Decision note, then a Decision note that corrects it. Accept: the timeline and the brief show both, each with its kind, author and time.
 22. As a task's assignee, I link my task to a GitHub issue as implements. Accept: the card shows "0 of 1 implemented" and the issue shows as its link. Linking a file as implements is refused.
-23. As an epic's session assignee, I mark Done a task under my epic that is assigned to another party. Accept: recall refuses, and the task keeps its state.
+23. As an epic's session assignee, I mark Done an Open task under my epic that is assigned to another party. Accept: the task reads Done, Met, because any caller makes a transition (S6), and its assignee stays.
 
 ### Parity
 
