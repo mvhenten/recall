@@ -402,11 +402,11 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_item_create",
-    description: "Create an open item, with an optional initial assignment.",
+    description: "Create an open item, with an optional initial assignee.",
     inputSchema: trackerWrite(
       {
         item: z.toJSONSchema(CreateItemRequestSchema.shape.item),
-        assignment: z.toJSONSchema(AssignItemRequestSchema.shape.assignment),
+        assignee: z.toJSONSchema(AssignItemRequestSchema.shape.assignee),
       },
       ["item"],
     ),
@@ -426,10 +426,10 @@ const TRACKER_TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_work_assign",
-    description: "Assign a task or epic owner or a story's foreman.",
-    inputSchema: trackerWrite({ itemId, assignment: z.toJSONSchema(AssignItemRequestSchema.shape.assignment) }, [
+    description: "Assign or transfer an item's assignee: You or a session.",
+    inputSchema: trackerWrite({ itemId, assignee: z.toJSONSchema(AssignItemRequestSchema.shape.assignee) }, [
       "itemId",
-      "assignment",
+      "assignee",
     ]),
   },
   {

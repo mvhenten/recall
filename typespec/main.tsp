@@ -2157,46 +2157,23 @@ union ItemState {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model Owned {
-  kind: "Owned";
-  owner: YouParty | SessionParty;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model Unowned {
-  kind: "Unowned";
-}
-
-union Ownership {
-  Owned: Owned,
-  Unowned: Unowned,
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model ForemanActive {
-  kind: "Active";
-  sessionId: string;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model ForemanInactive {
-  kind: "Inactive";
-  sessionId: string;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model NoForeman {
+model Unassigned {
   kind: "None";
 }
 
-union Direction {
-  Active: ForemanActive,
-  Inactive: ForemanInactive,
-  None: NoForeman,
+@doc("The party an assignment names: You or a session.")
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union Assignee {
+  You: YouParty,
+  Session: SessionParty,
+}
+
+@doc("Who answers for the item now.")
+@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
+union ItemAssignee {
+  You: YouParty,
+  Session: SessionParty,
+  None: Unassigned,
 }
 
 @extension("additionalProperties", false)
@@ -2248,7 +2225,7 @@ model EpicCreate {
 model TaskItem {
   ...TaskCreate;
   itemId: ItemId;
-  owner: Ownership;
+  assignee: ItemAssignee;
   state: ItemState;
   itemVersion: safeint;
   createdAt: safeint;
@@ -2259,7 +2236,7 @@ model TaskItem {
 model StoryItem {
   ...StoryCreate;
   itemId: ItemId;
-  direction: Direction;
+  assignee: ItemAssignee;
   state: ItemState;
   itemVersion: safeint;
   createdAt: safeint;
@@ -2270,7 +2247,7 @@ model StoryItem {
 model EpicItem {
   ...EpicCreate;
   itemId: ItemId;
-  owner: Ownership;
+  assignee: ItemAssignee;
   state: ItemState;
   itemVersion: safeint;
   createdAt: safeint;
@@ -2564,27 +2541,8 @@ union ItemTransition {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model AssignOwner {
-  kind: "Owner";
-  owner: YouParty | SessionParty;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model AssignForeman {
-  kind: "Foreman";
-  sessionId: string;
-}
-
-union ItemAssignment {
-  Owner: AssignOwner,
-  Foreman: AssignForeman,
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
 model AssignItemRequest {
-  assignment: ItemAssignment;
+  assignee: Assignee;
   ...WorkWriteContext;
 }
 
@@ -2594,11 +2552,10 @@ model CreateItemRequest {
   item: TaskCreate | StoryCreate | EpicCreate;
 
   @doc("""
-    When the caller omits `assignment` and supplies `sessionId`, Recall assigns that session as story
-    foreman or epic owner. For a task, Recall assigns that session as owner only if the parent has no
-    session assignee. If the caller omits both fields, Recall creates the item without an assignee.
+    When the caller omits `assignee` and supplies `sessionId`, Recall assigns that session, except on a task
+    whose parent has a session assignee. If the caller omits both, Recall creates the item unassigned.
     """)
-  assignment?: ItemAssignment;
+  assignee?: Assignee;
   ...WorkWriteContext;
 }
 
@@ -2888,8 +2845,8 @@ model EditEntry {
 model AssignmentEntry {
   entry: "Assignment";
   seq: safeint;
-  from: ItemAssignment | null;
-  to: ItemAssignment;
+  from: ItemAssignee;
+  to: Assignee;
   actor: Party;
   at: safeint;
 }
@@ -2911,7 +2868,7 @@ model BindEntry {
   entry: "Bind";
   seq: safeint;
   sessionId: string;
-  became: "Owner" | "Foreman" | "Bound";
+  became: "Assignee" | "Bound";
   at: safeint;
 }
 
@@ -3057,8 +3014,8 @@ model DecideInput {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model AskItemOwnerTarget {
-  kind: "ItemOwner";
+model AskItemAssigneeTarget {
+  kind: "ItemAssignee";
 }
 
 @discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
@@ -3066,7 +3023,7 @@ union AskTarget {
   You: YouParty,
   Session: SessionParty,
   ChatAgent: ChatAgentParty,
-  ItemOwner: AskItemOwnerTarget,
+  ItemAssignee: AskItemAssigneeTarget,
 }
 
 @extension("additionalProperties", false)
@@ -3075,7 +3032,7 @@ model AskInput {
   text: InboxBody;
   @maxItems(6)
   options?: InboxOption[];
-  @doc("Defaults to You. ItemOwner addresses the owner or foreman of the item in the path.")
+  @doc("Defaults to You. ItemAssignee addresses the assignee of the item in the path.")
   target?: AskTarget;
   sessionId?: InboxSessionId;
 }
@@ -3226,7 +3183,7 @@ interface WorkOperations<Mount = void> {
   @route("/work/items/{itemId}/column")
   op placeItem(@path itemId: ItemId, @body input: ItemPlacement): Item | Refusal;
 
-  @doc("Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7).")
+  @doc("Assign or transfer the item's assignee. A Done item cannot be reassigned (S7).")
   @put
   @route("/work/items/{itemId}/assignment")
   op assignItem(@path itemId: ItemId, @body input: AssignItemRequest): Item | Refusal;

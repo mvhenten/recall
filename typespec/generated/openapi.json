@@ -3749,7 +3749,7 @@
     "/api/v2/work/items/{itemId}/assignment": {
       "put": {
         "operationId": "dashboardAssignItem",
-        "description": "Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7).",
+        "description": "Assign or transfer the item's assignee. A Done item cannot be reassigned (S7).",
         "parameters": [
           {
             "name": "itemId",
@@ -10426,7 +10426,7 @@
     "/v2/work/items/{itemId}/assignment": {
       "put": {
         "operationId": "assignItem",
-        "description": "Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7).",
+        "description": "Assign or transfer the item's assignee. A Done item cannot be reassigned (S7).",
         "parameters": [
           {
             "name": "itemId",
@@ -13273,7 +13273,7 @@
           },
           "target": {
             "$ref": "#/components/schemas/AskTarget",
-            "description": "Defaults to You. ItemOwner addresses the owner or foreman of the item in the path."
+            "description": "Defaults to You. ItemAssignee addresses the assignee of the item in the path."
           },
           "sessionId": {
             "$ref": "#/components/schemas/InboxSessionId"
@@ -13281,13 +13281,13 @@
         },
         "additionalProperties": false
       },
-      "AskItemOwnerTarget": {
+      "AskItemAssigneeTarget": {
         "type": "object",
         "required": ["kind"],
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["ItemOwner"]
+            "enum": ["ItemAssignee"]
           }
         },
         "additionalProperties": false
@@ -13305,7 +13305,7 @@
             "$ref": "#/components/schemas/ChatAgentParty"
           },
           {
-            "$ref": "#/components/schemas/AskItemOwnerTarget"
+            "$ref": "#/components/schemas/AskItemAssigneeTarget"
           }
         ],
         "discriminator": {
@@ -13314,30 +13314,16 @@
             "You": "#/components/schemas/YouParty",
             "Session": "#/components/schemas/SessionParty",
             "ChatAgent": "#/components/schemas/ChatAgentParty",
-            "ItemOwner": "#/components/schemas/AskItemOwnerTarget"
+            "ItemAssignee": "#/components/schemas/AskItemAssigneeTarget"
           }
         }
       },
-      "AssignForeman": {
-        "type": "object",
-        "required": ["kind", "sessionId"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["Foreman"]
-          },
-          "sessionId": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
       "AssignItemRequest": {
         "type": "object",
-        "required": ["assignment"],
+        "required": ["assignee"],
         "properties": {
-          "assignment": {
-            "$ref": "#/components/schemas/ItemAssignment"
+          "assignee": {
+            "$ref": "#/components/schemas/Assignee"
           },
           "sessionId": {
             "type": "string"
@@ -13345,26 +13331,24 @@
         },
         "additionalProperties": false
       },
-      "AssignOwner": {
+      "Assignee": {
         "type": "object",
-        "required": ["kind", "owner"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["Owner"]
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/YouParty"
           },
-          "owner": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/YouParty"
-              },
-              {
-                "$ref": "#/components/schemas/SessionParty"
-              }
-            ]
+          {
+            "$ref": "#/components/schemas/SessionParty"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "You": "#/components/schemas/YouParty",
+            "Session": "#/components/schemas/SessionParty"
           }
         },
-        "additionalProperties": false
+        "description": "The party an assignment names: You or a session."
       },
       "AssignmentEntry": {
         "type": "object",
@@ -13379,17 +13363,10 @@
             "format": "int64"
           },
           "from": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ItemAssignment"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ItemAssignee"
           },
           "to": {
-            "$ref": "#/components/schemas/ItemAssignment"
+            "$ref": "#/components/schemas/Assignee"
           },
           "actor": {
             "$ref": "#/components/schemas/Party"
@@ -13418,7 +13395,7 @@
           },
           "became": {
             "type": "string",
-            "enum": ["Owner", "Foreman", "Bound"]
+            "enum": ["Assignee", "Bound"]
           },
           "at": {
             "type": "integer",
@@ -13694,9 +13671,9 @@
               }
             ]
           },
-          "assignment": {
-            "$ref": "#/components/schemas/ItemAssignment",
-            "description": "When the caller omits `assignment` and supplies `sessionId`, Recall assigns that session as story\nforeman or epic owner. For a task, Recall assigns that session as owner only if the parent has no\nsession assignee. If the caller omits both fields, Recall creates the item without an assignee."
+          "assignee": {
+            "$ref": "#/components/schemas/Assignee",
+            "description": "When the caller omits `assignee` and supplies `sessionId`, Recall assigns that session, except on a task\nwhose parent has a session assignee. If the caller omits both, Recall creates the item unassigned."
           },
           "sessionId": {
             "type": "string"
@@ -13887,19 +13864,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "Direction": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/ForemanActive"
-          },
-          {
-            "$ref": "#/components/schemas/ForemanInactive"
-          },
-          {
-            "$ref": "#/components/schemas/NoForeman"
-          }
-        ]
       },
       "DocTarget": {
         "type": "object",
@@ -14096,7 +14060,7 @@
       },
       "EpicItem": {
         "type": "object",
-        "required": ["kind", "title", "endCondition", "itemId", "owner", "state", "itemVersion", "createdAt"],
+        "required": ["kind", "title", "endCondition", "itemId", "assignee", "state", "itemVersion", "createdAt"],
         "properties": {
           "kind": {
             "type": "string",
@@ -14111,8 +14075,8 @@
           "itemId": {
             "$ref": "#/components/schemas/ItemId"
           },
-          "owner": {
-            "$ref": "#/components/schemas/Ownership"
+          "assignee": {
+            "$ref": "#/components/schemas/ItemAssignee"
           },
           "state": {
             "$ref": "#/components/schemas/ItemState"
@@ -14190,34 +14154,6 @@
       "FocusText": {
         "type": "string",
         "maxLength": 200
-      },
-      "ForemanActive": {
-        "type": "object",
-        "required": ["kind", "sessionId"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["Active"]
-          },
-          "sessionId": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "ForemanInactive": {
-        "type": "object",
-        "required": ["kind", "sessionId"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["Inactive"]
-          },
-          "sessionId": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
       },
       "GoingStale": {
         "type": "object",
@@ -14550,15 +14486,28 @@
         },
         "additionalProperties": false
       },
-      "ItemAssignment": {
-        "anyOf": [
+      "ItemAssignee": {
+        "type": "object",
+        "oneOf": [
           {
-            "$ref": "#/components/schemas/AssignOwner"
+            "$ref": "#/components/schemas/YouParty"
           },
           {
-            "$ref": "#/components/schemas/AssignForeman"
+            "$ref": "#/components/schemas/SessionParty"
+          },
+          {
+            "$ref": "#/components/schemas/Unassigned"
           }
-        ]
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "You": "#/components/schemas/YouParty",
+            "Session": "#/components/schemas/SessionParty",
+            "None": "#/components/schemas/Unassigned"
+          }
+        },
+        "description": "Who answers for the item now."
       },
       "ItemCard": {
         "type": "object",
@@ -15554,17 +15503,6 @@
         },
         "description": "One model's reading. `cost` is null where the price table names no such model."
       },
-      "NoForeman": {
-        "type": "object",
-        "required": ["kind"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["None"]
-          }
-        },
-        "additionalProperties": false
-      },
       "NoMovementStall": {
         "type": "object",
         "required": ["reason", "since"],
@@ -15668,37 +15606,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "Owned": {
-        "type": "object",
-        "required": ["kind", "owner"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["Owned"]
-          },
-          "owner": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/YouParty"
-              },
-              {
-                "$ref": "#/components/schemas/SessionParty"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "Ownership": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/Owned"
-          },
-          {
-            "$ref": "#/components/schemas/Unowned"
-          }
-        ]
       },
       "Party": {
         "type": "object",
@@ -17270,7 +17177,7 @@
       },
       "StoryItem": {
         "type": "object",
-        "required": ["kind", "title", "outcome", "parent", "itemId", "direction", "state", "itemVersion", "createdAt"],
+        "required": ["kind", "title", "outcome", "parent", "itemId", "assignee", "state", "itemVersion", "createdAt"],
         "properties": {
           "kind": {
             "type": "string",
@@ -17288,8 +17195,8 @@
           "itemId": {
             "$ref": "#/components/schemas/ItemId"
           },
-          "direction": {
-            "$ref": "#/components/schemas/Direction"
+          "assignee": {
+            "$ref": "#/components/schemas/ItemAssignee"
           },
           "state": {
             "$ref": "#/components/schemas/ItemState"
@@ -17399,7 +17306,7 @@
           "definitionOfDone",
           "parentItemId",
           "itemId",
-          "owner",
+          "assignee",
           "state",
           "itemVersion",
           "createdAt"
@@ -17421,8 +17328,8 @@
           "itemId": {
             "$ref": "#/components/schemas/ItemId"
           },
-          "owner": {
-            "$ref": "#/components/schemas/Ownership"
+          "assignee": {
+            "$ref": "#/components/schemas/ItemAssignee"
           },
           "state": {
             "$ref": "#/components/schemas/ItemState"
@@ -17702,6 +17609,17 @@
         },
         "additionalProperties": false
       },
+      "Unassigned": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["None"]
+          }
+        },
+        "additionalProperties": false
+      },
       "Unblock": {
         "type": "object",
         "required": ["to"],
@@ -17737,17 +17655,6 @@
           "kind": {
             "type": "string",
             "enum": ["Unknown"]
-          }
-        },
-        "additionalProperties": false
-      },
-      "Unowned": {
-        "type": "object",
-        "required": ["kind"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["Unowned"]
           }
         },
         "additionalProperties": false

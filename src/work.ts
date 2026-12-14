@@ -6,15 +6,14 @@ import type { TenantDb, TenantTx } from "./db";
 import { type Caller, sha256Hex } from "./device";
 import { parseName, SESSION_TTL_MS } from "./model";
 import { type Refusal, refusal } from "./refusal";
-import { artifacts, sessionHistory, sessions, webhookDeliveries } from "./schema/tenant";
+import { artifacts, sessionHistory, webhookDeliveries } from "./schema/tenant";
 import {
+  workAssignees,
   workBoardColumns,
   workChangeSeq,
   workEvents,
-  workForemen,
   workItemColumns,
   workItems,
-  workOwners,
   workProjectItems,
   workProjects,
   workReferences,
@@ -103,7 +102,7 @@ export const bumpWorkChangeSeq = (tx: TenantTx, userId: string): number =>
     .returning({ seq: workChangeSeq.seq })
     .get().seq;
 
-export const boundOutcomes = sql`('Owner', 'Foreman', 'Bound')`;
+export const boundOutcomes = sql`('Assignee', 'Bound')`;
 
 type WorkEventInput = {
   actor: ResolvedParty;
@@ -132,11 +131,8 @@ export const recordWorkEvent = (tx: TenantTx, userId: string, event: WorkEventIn
       SELECT session_id FROM ${workSessionBindings}
       WHERE user_id = ${userId} AND item_id IN affected AND outcome IN ${boundOutcomes}
       UNION
-      SELECT party_id FROM ${workOwners}
+      SELECT party_id FROM ${workAssignees}
       WHERE user_id = ${userId} AND item_id IN affected AND party_kind = 'session'
-      UNION
-      SELECT session_id FROM ${workForemen}
-      WHERE user_id = ${userId} AND item_id IN affected
       UNION
       SELECT * FROM ${jsonEach(event.sessions)}
     )
@@ -188,7 +184,8 @@ type ItemState = components["schemas"]["ItemState"];
 type CreateItemRequest = components["schemas"]["CreateItemRequest"];
 type ItemPatch = components["schemas"]["ItemPatch"];
 type ItemTransition = components["schemas"]["ItemTransition"];
-type ItemAssignment = components["schemas"]["ItemAssignment"];
+type Assignee = components["schemas"]["Assignee"];
+type ItemAssignee = Item["assignee"];
 type AssignItemRequest = components["schemas"]["AssignItemRequest"];
 type Note = components["schemas"]["Note"];
 type NoteCreate = components["schemas"]["NoteCreate"];
@@ -225,20 +222,16 @@ export const workContent = (userId: string, roots: SQL) => sql`
 export const needsAssignment = (userId: string, itemId: SQL) => sql`EXISTS (
   SELECT 1 FROM ${workItems} AS pending
   WHERE pending.user_id = ${userId} AND pending.item_id = ${itemId}
-    AND CASE pending.kind
-      WHEN 'Story' THEN pending.state IN ('Open', 'Blocked') AND NOT EXISTS (
-        SELECT 1 FROM ${workForemen} AS foreman
-        WHERE foreman.user_id = pending.user_id AND foreman.item_id = pending.item_id
-      )
-      ELSE pending.state = 'Open' AND NOT EXISTS (
-        SELECT 1 FROM ${workOwners} AS owner
-        WHERE owner.user_id = pending.user_id AND owner.item_id = pending.item_id
-      ) AND NOT EXISTS (
-        SELECT 1 FROM ancestors JOIN ${workForemen} AS foreman
-          ON foreman.user_id = pending.user_id AND foreman.item_id = ancestors.ancestor_id
-        WHERE ancestors.item_id = pending.item_id AND ancestors.depth = 1
-      )
-    END
+    AND pending.state IN ('Open', 'Blocked')
+    AND NOT EXISTS (
+      SELECT 1 FROM ${workAssignees} AS assigned
+      WHERE assigned.user_id = pending.user_id AND assigned.item_id = pending.item_id
+    )
+    AND NOT (pending.kind = 'Task' AND EXISTS (
+      SELECT 1 FROM ancestors JOIN ${workAssignees} AS parent
+        ON parent.user_id = pending.user_id AND parent.item_id = ancestors.ancestor_id
+      WHERE ancestors.item_id = pending.item_id AND ancestors.depth = 1 AND parent.party_kind = 'session'
+    ))
     AND NOT EXISTS (
       SELECT 1 FROM ancestors
       JOIN ${workProjectItems} AS member ON member.user_id = pending.user_id AND member.item_id = ancestors.ancestor_id
@@ -258,56 +251,45 @@ const readItem = (tx: TenantTx, key: ItemKey) =>
       ...getTableColumns(workItems),
       parentItemId: workTaskParents.parentItemId,
       epicItemId: workStoryEpics.epicItemId,
-      owner: { kind: workOwners.partyKind, id: workOwners.partyId },
-      foremanId: workForemen.sessionId,
-      foremanActivityAt: sessions.lastActivityAt,
+      assignee: { kind: workAssignees.partyKind, id: workAssignees.partyId },
     })
     .from(workItems)
     .leftJoin(workTaskParents, forItem(workTaskParents, key))
     .leftJoin(workStoryEpics, forItem(workStoryEpics, key))
-    .leftJoin(workOwners, forItem(workOwners, key))
-    .leftJoin(workForemen, forItem(workForemen, key))
-    .leftJoin(sessions, and(eq(sessions.userId, key.userId), eq(sessions.sessionId, workForemen.sessionId)))
+    .leftJoin(workAssignees, forItem(workAssignees, key))
     .where(forItem(workItems, key))
     .get();
 
 export type ItemRow = NonNullable<ReturnType<typeof readItem>>;
-type ItemRoles = Pick<ItemRow, "kind" | "owner" | "foremanId">;
+type StoredAssignee = ItemRow["assignee"];
 
 const stateOf = ({ state, reason }: Pick<ItemRow, "state" | "reason">): ItemState =>
   state === "Blocked" || state === "DoneDropped" ? { state, reason } : { state };
 
-const ownerParty = ({ kind, id }: NonNullable<ItemRow["owner"]>): components["schemas"]["AssignOwner"]["owner"] =>
-  kind === "you" ? { kind: "You" } : { kind: "Session", sessionId: id };
+const assigneeView = (assignee: StoredAssignee): ItemAssignee => {
+  if (assignee === null) return { kind: "None" };
+  return assignee.kind === "you" ? { kind: "You" } : { kind: "Session", sessionId: assignee.id };
+};
 
 export const workSessionIsLive = (lastActivityAt: number | null, now: number): boolean =>
   lastActivityAt !== null && lastActivityAt > now - SESSION_TTL_MS;
 
-export const itemView = (row: ItemRow, now: number): Item => {
-  const { itemId, kind, title, statement, itemVersion, createdAt, foremanId, foremanActivityAt } = row;
-  const common = { itemId, title, itemVersion, createdAt, state: stateOf(row) };
+export const itemView = (row: ItemRow): Item => {
+  const { itemId, kind, title, statement, itemVersion, createdAt } = row;
+  const common = { itemId, title, itemVersion, createdAt, state: stateOf(row), assignee: assigneeView(row.assignee) };
   if (kind === "Story") {
     return {
       ...common,
       kind,
       outcome: statement,
       parent: row.epicItemId === null ? { kind: "None" } : { kind: "Epic", epicItemId: row.epicItemId },
-      direction:
-        foremanId === null
-          ? { kind: "None" }
-          : {
-              kind: workSessionIsLive(foremanActivityAt, now) ? "Active" : "Inactive",
-              sessionId: foremanId,
-            },
     };
   }
-  const owner: components["schemas"]["Ownership"] =
-    row.owner === null ? { kind: "Unowned" } : { kind: "Owned", owner: ownerParty(row.owner) };
   if (kind === "Task") {
     if (row.parentItemId === null) throw new Error(`task ${itemId} has no parent`);
-    return { ...common, kind, definitionOfDone: statement, parentItemId: row.parentItemId, owner };
+    return { ...common, kind, definitionOfDone: statement, parentItemId: row.parentItemId };
   }
-  return { ...common, kind, endCondition: statement, owner };
+  return { ...common, kind, endCondition: statement };
 };
 
 export const workAncestry = (userId: string, itemIds: string[] | SQL) => sql`
@@ -326,27 +308,14 @@ export const workAncestry = (userId: string, itemIds: string[] | SQL) => sql`
 `;
 
 const ancestorsOf = (tx: TenantTx, { userId, itemId }: ItemKey) =>
-  tx
-    .all<
-      Pick<ItemRow, "itemId" | "kind" | "title" | "statement" | "foremanId"> & {
-        ownerKind: NonNullable<ItemRow["owner"]>["kind"] | null;
-        ownerId: string | null;
-      }
-    >(sql`
-      WITH RECURSIVE ${workAncestry(userId, [itemId])}
-      SELECT items.item_id AS itemId, items.kind, items.title, items.statement,
-        owners.party_kind AS ownerKind, owners.party_id AS ownerId, foremen.session_id AS foremanId
-      FROM ancestors
-      JOIN ${workItems} AS items ON items.user_id = ${userId} AND items.item_id = ancestors.ancestor_id
-      LEFT JOIN ${workOwners} AS owners ON owners.user_id = ${userId} AND owners.item_id = items.item_id
-      LEFT JOIN ${workForemen} AS foremen ON foremen.user_id = ${userId} AND foremen.item_id = items.item_id
-      WHERE ancestors.depth > 0
-      ORDER BY ancestors.depth
-    `)
-    .map(({ ownerKind, ownerId, ...row }) => ({
-      ...row,
-      owner: ownerKind === null || ownerId === null ? null : { kind: ownerKind, id: ownerId },
-    }));
+  tx.all<Pick<ItemRow, "itemId" | "kind" | "title" | "statement">>(sql`
+    WITH RECURSIVE ${workAncestry(userId, [itemId])}
+    SELECT items.item_id AS itemId, items.kind, items.title, items.statement
+    FROM ancestors
+    JOIN ${workItems} AS items ON items.user_id = ${userId} AND items.item_id = ancestors.ancestor_id
+    WHERE ancestors.depth > 0
+    ORDER BY ancestors.depth
+  `);
 
 const setTaskParent = (tx: TenantTx, key: ItemKey, parentItemId: string): void => {
   tx.insert(workTaskParents)
@@ -416,7 +385,7 @@ const writtenItem = (
   if (row === undefined) throw new Error(`item ${key.itemId} vanished inside its write`);
   return {
     ok: true,
-    value: itemView(row, now),
+    value: itemView(row),
     change: recordWorkEvent(
       tx,
       key.userId,
@@ -456,18 +425,11 @@ export const settleBinding = (
     outcome = "Unknown";
   } else if (done(item)) {
     outcome = "Done";
-  } else if (item.state === "Open") {
-    if (item.kind === "Story" && item.foremanId === null) {
-      outcome = "Foreman";
-      tx.insert(workForemen)
-        .values({ ...key, sessionId })
-        .run();
-    } else if (item.kind !== "Story" && item.owner === null) {
-      outcome = "Owner";
-      tx.insert(workOwners)
-        .values({ ...key, partyKind: "session", partyId: sessionId })
-        .run();
-    }
+  } else if (item.state === "Open" && item.assignee === null) {
+    outcome = "Assignee";
+    tx.insert(workAssignees)
+      .values({ ...key, partyKind: "session", partyId: sessionId })
+      .run();
   }
 
   tx.insert(workSessionBindings)
@@ -485,40 +447,23 @@ export const settleBinding = (
   return itemId;
 };
 
-const assignmentKind = (assignment: ItemAssignment, kind: Item["kind"]): Refusal | null =>
-  (assignment.kind === "Foreman") === (kind === "Story")
-    ? null
-    : refusal(400, "a story takes a foreman and a task or epic takes an owner (S2)");
-
 const assign = (
   tx: TenantTx,
   key: ItemKey,
-  item: ItemRoles,
+  current: StoredAssignee,
   actor: Actor,
-  assignment: ItemAssignment,
+  assignee: Assignee,
   now: number,
 ): void => {
-  let from: ItemAssignment | null;
-  if (assignment.kind === "Foreman") {
-    from = item.foremanId === null ? null : { kind: "Foreman", sessionId: item.foremanId };
-    const { sessionId } = assignment;
-    tx.insert(workForemen)
-      .values({ ...key, sessionId })
-      .onConflictDoUpdate({ target: [workForemen.userId, workForemen.itemId], set: { sessionId } })
-      .run();
-  } else {
-    from = item.owner === null ? null : { kind: "Owner", owner: ownerParty(item.owner) };
-    const { owner } = assignment;
-    const assigned =
-      owner.kind === "You"
-        ? ({ partyKind: "you", partyId: "" } as const)
-        : ({ partyKind: "session", partyId: owner.sessionId } as const);
-    tx.insert(workOwners)
-      .values({ ...key, ...assigned })
-      .onConflictDoUpdate({ target: [workOwners.userId, workOwners.itemId], set: assigned })
-      .run();
-  }
-  appendTimeline(tx, key, actor, now, [{ entry: "Assignment", detail: { from, to: assignment } }]);
+  const assigned =
+    assignee.kind === "You"
+      ? ({ partyKind: "you", partyId: "" } as const)
+      : ({ partyKind: "session", partyId: assignee.sessionId } as const);
+  tx.insert(workAssignees)
+    .values({ ...key, ...assigned })
+    .onConflictDoUpdate({ target: [workAssignees.userId, workAssignees.itemId], set: assigned })
+    .run();
+  appendTimeline(tx, key, actor, now, [{ entry: "Assignment", detail: { from: assigneeView(current), to: assignee } }]);
 };
 
 export const editableItem = (
@@ -526,20 +471,18 @@ export const editableItem = (
   caller: Caller,
   key: ItemKey,
   sessionId?: string,
-  { assignment, allowDone = false }: { assignment?: ItemAssignment; allowDone?: boolean } = {},
+  { allowDone = false }: { allowDone?: boolean } = {},
 ) => {
   const item = readItem(tx, key);
   if (item === undefined) return refusal(404, `no item ${key.itemId}`);
   if (!allowDone && done(item)) return refusal(409, "item is done (S7)");
-  const wrongKind = assignment && assignmentKind(assignment, item.kind);
-  if (wrongKind) return wrongKind;
   const actor = { party: resolveParty(tx, caller, sessionId), sessionId };
   return { ok: true, item, actor } as const;
 };
 
 export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): WorkWrite<Item> =>
   db.transaction((tx): WorkWrite<Item> => {
-    const { item, assignment, sessionId } = input;
+    const { item, assignee, sessionId } = input;
     const { kind } = item;
     const { userId } = caller;
     const statement = kind === "Task" ? item.definitionOfDone : kind === "Story" ? item.outcome : item.endCondition;
@@ -556,10 +499,6 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     if (kind === "Story" && parentId !== null && parent?.kind !== "Epic") {
       return refusal(400, "a story's parent must be an epic or absent (S1)");
     }
-
-    const roles = { kind, owner: null, foremanId: null };
-    const wrongKind = assignment && assignmentKind(assignment, kind);
-    if (wrongKind) return wrongKind;
 
     const key = { userId, itemId: newId("itm_") };
     tx.insert(workItems)
@@ -582,15 +521,11 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
     appendTimeline(tx, key, actor, now, [
       { entry: "Edit", detail: { field: "title", oldValue: null, newValue: item.title } },
     ]);
-    const parentDirected = parent !== undefined && (parent.foremanId !== null || parent.owner?.kind === "session");
-    const creatorAssignment: ItemAssignment | undefined =
-      sessionId === undefined || (kind === "Task" && parentDirected)
-        ? undefined
-        : kind === "Story"
-          ? { kind: "Foreman", sessionId }
-          : { kind: "Owner", owner: { kind: "Session", sessionId } };
-    const chosen = assignment ?? creatorAssignment;
-    if (chosen !== undefined) assign(tx, key, roles, actor, chosen, now);
+    const parentDirected = kind === "Task" && parent?.assignee?.kind === "session";
+    const creatorAssignee: Assignee | undefined =
+      sessionId === undefined || parentDirected ? undefined : { kind: "Session", sessionId };
+    const chosen = assignee ?? creatorAssignee;
+    if (chosen !== undefined) assign(tx, key, null, actor, chosen, now);
     return writtenItem(tx, key, "item.created", actor.party, now);
   });
 
@@ -603,11 +538,11 @@ export const assignItem = (
 ): WorkWrite<Item> =>
   db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
-    const { assignment, sessionId } = input;
-    const editable = editableItem(tx, caller, key, sessionId, { assignment });
+    const { assignee, sessionId } = input;
+    const editable = editableItem(tx, caller, key, sessionId);
     if (!editable.ok) return editable;
     const { item, actor } = editable;
-    assign(tx, key, item, actor, assignment, now);
+    assign(tx, key, item.assignee, actor, assignee, now);
     tx.update(workItems)
       .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))
@@ -664,7 +599,7 @@ export const patchItem = (
       if (item.epicItemId !== epicId) setStoryParent(tx, key, epicId);
     }
 
-    if (edits.length === 0) return { ok: true, value: itemView(item, now), change: null };
+    if (edits.length === 0) return { ok: true, value: itemView(item), change: null };
     tx.update(workItems)
       .set({ title: patch.title, statement, itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))
@@ -866,7 +801,7 @@ export const placeItem = (
         ${column.join}
         WHERE items.user_id = ${key.userId} AND items.item_id = ${itemId}
       `);
-      if (oldValue === columnId) return { ok: true, value: itemView(item, now), change: null };
+      if (oldValue === columnId) return { ok: true, value: itemView(item), change: null };
       tx.update(workItems)
         .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
         .where(forItem(workItems, key))
@@ -1023,7 +958,7 @@ export const referenceRollup = (links: readonly ReferenceView[], itemState: Item
   };
 };
 
-export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: number) => {
+export const buildBrief = (db: TenantDb, userId: string, itemId: string) => {
   const links = resolveTargets(db, userId, [itemId]).get(itemId) ?? [];
 
   return db.transaction((tx): { ok: true; value: Brief } | { ok: false; status: 404 | 413; error: string } => {
@@ -1031,16 +966,13 @@ export const buildBrief = (db: TenantDb, userId: string, itemId: string, now: nu
     const row = readItem(tx, key);
     if (row === undefined) return { ok: false, status: 404, error: `no item ${itemId}` };
 
-    const item = itemView(row, now);
+    const item = itemView(row);
     const state = "reason" in item.state ? `${item.state.state} (${item.state.reason})` : item.state.state;
-    const assignment =
-      item.kind === "Story"
-        ? `Foreman: ${item.direction.kind === "None" ? "None" : `${item.direction.sessionId} (${item.direction.kind})`}`
-        : `Owner: ${item.owner.kind === "Unowned" ? "Unowned" : item.owner.owner.kind === "You" ? "You" : item.owner.owner.sessionId}`;
+    const assignee = `Assignee: ${item.assignee.kind === "Session" ? item.assignee.sessionId : item.assignee.kind}`;
     const sections = [
       {
         id: itemId,
-        heading: `# ${row.kind}: ${row.title}\n\n${row.statement}\n\nState: ${state}\n\n${assignment}\n\n${briefReferences(links)}`,
+        heading: `# ${row.kind}: ${row.title}\n\n${row.statement}\n\nState: ${state}\n\n${assignee}\n\n${briefReferences(links)}`,
       },
       ...ancestorsOf(tx, key).map((ancestor) => ({
         id: ancestor.itemId,

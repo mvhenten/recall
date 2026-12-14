@@ -8,7 +8,7 @@
 
 ## Summary
 
-The Work board is the main view of the dashboard's project-management layer. It lists the projects, and each project opens its own board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by epic. A card names its owner and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on you. Each control's intent is listed in the appendix.
+The Work board is the main view of the dashboard's project-management layer. It lists the projects, and each project opens its own board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by epic. A card names its assignee and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on you. Each control's intent is listed in the appendix.
 
 The views are pages of recall's existing dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The project board is called Work everywhere: in the tab, the URL and the operation names.
 
@@ -20,7 +20,7 @@ A reviewer checks these rules on the screenshots a dashboard pull request attach
 
 - V1. At 1440 x 900 and 1920 x 1080 the board fills the page width. No fixed-width column leaves empty margins beside it.
 - V2. The board's columns (the product doc's F1 to F7) run left to right, Kanban style, and its project or epic rows run across them, each row's name sticking at the left edge. When the columns are wider than the screen, the board scrolls horizontally inside its own area, and the header, level control and filters stay in place. The Done column is collapsed by default to a narrow strip that shows its name and count. Its expander, reachable by keyboard, opens it, and the browser keeps that choice.
-- V3. A card's face is calm and follows the mock. It shows the kind tag and any stall or Blocked flag, the title, and the owner, plus the rollup on a story or epic. The column it sits in is its status. Nothing else sits on the card face.
+- V3. A card's face is calm and follows the mock. It shows the kind tag and any stall or Blocked flag, the title, and the assignee, plus the rollup on a story or epic. The column it sits in is its status. Nothing else sits on the card face.
 - V4. Everything else about a card (stall reason and age, parent, the other projects that hold it, the reference rollup, open questions and last movement) appears on hover, on keyboard focus, or when the item is opened. Every card can be reached with Tab and shows the same detail on focus as on hover, and Enter opens it. Nothing can be reached by hover alone.
 - V5. On a phone (390 x 844) every view stays usable and no action is lost: Transfer, Open again, Decide, Reply and Assign all work there. The detail of V4 opens on tap.
 - V6. Every dashboard pull request for this layer attaches screenshots at 1440 x 900 and 1920 x 1080 of the screens and states it affects, one with a card's detail shown on focus and one with the item panel open over the board, and one phone sanity screenshot at 390 x 844.
@@ -144,7 +144,7 @@ The drill-down is a side panel, never a full page (V7). Opening an item, from a 
 - **Moving between items.** With the panel open, clicking another card, a child row or a breadcrumb shows that item in the same panel. With focus in the panel, `j` and `k` show the next and previous card of the board in its order. Each item shown pushes one history entry, so Back steps to the item before and then closes the panel. An inline edit in progress saves on blur, as any inline edit does, before the panel moves on.
 - **Phone.** Under 640 px the panel is a sheet over the board, rising to 90% of the screen height and leaving the top of the board in view. It is never a full-page form: every field still edits inline in the sheet. Swiping it down, Close or Back closes it, and the same link opens the board with the sheet up.
 
-Every level uses one layout, the mock's item layout in a panel. The header has the kind tag, state and flags in one line over the title, the largest text (V10). Under it come the kind's statement with its label, and the Blocked, Dropped or Waiting on line when one applies. A side block of the mock becomes the panel's lower section: Status (the column, a Move; F5), owner or foreman with Transfer and the bound sessions, Projects, References and Questions. Each shows only when it has something to show (V9). Transition buttons sit under the header. Every field edits inline where it shows: select the title, statement or owner to edit it, `Enter` or blur saves it, and `Esc` cancels (V8). A story lists its tasks and an epic its stories, and a row shows that child in the panel. In the phone sheet, story and epic open on that list, and a task opens on its timeline.
+Every level uses one layout, the mock's item layout in a panel. The header has the kind tag, state and flags in one line over the title, the largest text (V10). Under it come the kind's statement with its label, and the Blocked, Dropped or Waiting on line when one applies. A side block of the mock becomes the panel's lower section: Status (the column, a Move; F5), Assignee with Transfer and the bound sessions, Projects, References and Questions. Each shows only when it has something to show (V9). Transition buttons sit under the header. Every field edits inline where it shows: select the title, statement or assignee to edit it, `Enter` or blur saves it, and `Esc` cancels (V8). A story lists its tasks and an epic its stories, and a row shows that child in the panel. In the phone sheet, story and epic open on that list, and a task opens on its timeline.
 
 The drill mockups below were drawn as full pages. They still hold for the panel's content and its order, apart from the title-first header, and the first item panel pull request redraws them as a panel and a sheet over the board.
 
@@ -160,13 +160,13 @@ The drill mockups below were drawn as full pages. They still hold for the panel'
 
 ![Epic, content of the phone sheet](pm-layer/pm-drill-epic-phone.svg)
 
-Added since the Tumpel mockups: under the owner or foreman row, one row per bound session (B3) names the session as recall lists it (its label, its agent name or its handle), its host and its state, and opens `/sessions/<sessionId>`. An owner or foreman that is a session links there too. The mockups do not draw this row.
+Added since the Tumpel mockups: under the Assignee row, one row per bound session (B3) names the session as recall lists it (its label, its agent name or its handle), its host and its state, and opens `/sessions/<sessionId>`. A session assignee links there too. The mockups do not draw this row.
 
 On a project's board, the first breadcrumb is that project, and it links to its board. Opened from Inbox or a link, the trail starts at the top ancestor. A breadcrumb shows that ancestor in the same panel, and Back steps through the items shown, then closes the panel.
 
 The timeline lists notes and transitions, newest first, with kind chips. Each composer opens on the author's default kind and shows it beside Add (N3). Under References, each link sits below its type, with its live state and Remove. Add reference asks for the type, then the target: a search field that finds items and artifacts, and, below it, a kind control (Issue, Pull request, Doc or File) beside a URL field. The phone mockup draws them at both widths with the keyboard open on the URL field, and the desktop mockup draws the same row. The picked row or the URL field sets the target kind and id that Add reference sends (K27).
 
-The forms with the keyboard open hold as the Tumpel mockup drew them, with two changes, so that mockup is not copied. The Assign and Transfer picker offers the choices the spec's K33a names: for a task or an epic, you and the live sessions; for a story, the live sessions, so a foreman is assigned from the phone. The Ask target picker offers you, the item's owner or foreman, you about an item, which enters the decision queue (D8), and the live sessions. Live sessions are the ones the Sessions tab lists.
+The forms with the keyboard open hold as the Tumpel mockup drew them, with two changes, so that mockup is not copied. The Assign and Transfer picker offers the choices the spec's K33a names: you and the live sessions on every kind, so an assignee is set from the phone. The Ask target picker offers you, the item's assignee (Item assignee), you about an item, which enters the decision queue (D8), and the live sessions. Live sessions are the ones the Sessions tab lists.
 
 ## Question inbox
 
@@ -236,7 +236,7 @@ Every view follows the dashboard refactor's loading and error states, and Report
 | Inbox thread | Not reachable                         | The same thread                 |
 | Decisions    | No decisions waiting, and the history | The queue                       |
 
-Stalled only keeps the level and the rows, oldest stall first. Every card names its last movement and carries Ask the owner and Add a supervisor note, which open the composers with the item and the target or kind set.
+Stalled only keeps the level and the rows, oldest stall first. Every card names its last movement and carries Ask the assignee and Add a supervisor note, which open the composers with the item and the target or kind set.
 
 ## URL
 
@@ -288,7 +288,7 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 | Reference target search                                                           | Search reference targets                                                                       |
 | Add reference                                                                     | Add a reference                                                                                |
 | Remove on a reference                                                             | Remove a reference                                                                             |
-| Ask a question, Ask the owner                                                     | Ask a question                                                                                 |
+| Ask a question, Ask the assignee                                                  | Ask a question                                                                                 |
 | Inbox lists, Inbox tab count, Questions tab                                       | List threads, by inbox list, subject or target                                                 |
 | Opening a thread                                                                  | For its sender or target, Mark a thread read, then Get a thread; for anyone else, Get a thread |
 | Answer                                                                            | Answer a question                                                                              |
@@ -299,7 +299,7 @@ Each intent is a row of the product doc's Operations by intent. Controls grouped
 | Yes, No, an option on the row                                                     | Answer a question, or Decide                                                                   |
 | Queue, History last 7 days, Decisions tab count                                   | Get the decision queue                                                                         |
 | Decide                                                                            | Decide                                                                                         |
-| Assign, Transfer                                                                  | Assign or transfer an owner or foreman                                                         |
+| Assign, Transfer                                                                  | Assign or transfer an assignee                                                                 |
 | Try again                                                                         | The read that failed, per the States table                                                     |
 
 ## Appendix of terms

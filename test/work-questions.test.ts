@@ -15,7 +15,7 @@ const createItem = async (
 ): Promise<string> => {
   const response = await client.request("POST", "/v2/work/items", {
     item,
-    assignment: { kind: "Owner", owner: { kind: "You" } },
+    assignee: { kind: "You" },
   });
   expect(response.status).toBe(201);
   const saved: components["schemas"]["Item"] = await response.json();
@@ -81,7 +81,7 @@ describe("retired inbox routes", () => {
 });
 
 describe("item questions", () => {
-  it.each(mounts)("asks under %s and records the owner's waiting question", async (mount) => {
+  it.each(mounts)("asks under %s and records the assignee's waiting question", async (mount) => {
     const { h, userId, client, request } = await workRequests(mount, "ask");
     const itemId = await createItem(client);
     const ask = (id: string, input: unknown) => request("POST", `/work/items/${id}/questions`, input);
@@ -93,7 +93,7 @@ describe("item questions", () => {
       text,
       options,
       sessionId,
-      ...(mount === "/api/v2" ? { target: { kind: "ItemOwner" } } : {}),
+      ...(mount === "/api/v2" ? { target: { kind: "ItemAssignee" } } : {}),
     });
     expect(response.status).toBe(201);
     const question: ItemQuestion = await response.json();
@@ -132,6 +132,35 @@ describe("item questions", () => {
       (await client.request("POST", `${path}/transitions`, { to: "DoneDropped", reason: "Cancelled" })).status,
     ).toBe(200);
     expect((await ask(itemId, { text })).status).toBe(409);
+  });
+
+  it("addresses ItemAssignee to the item's assignee and refuses an item with none", async () => {
+    const { client } = await workRequests("/v2", "ask-assignee");
+    const create = async (assignee?: components["schemas"]["Assignee"]): Promise<string> => {
+      const response = await client.request("POST", "/v2/work/items", {
+        item: { kind: "Story", title: "Release", outcome: "The release is published", parent: { kind: "None" } },
+        ...(assignee === undefined ? {} : { assignee }),
+      });
+      expect(response.status).toBe(201);
+      const saved: components["schemas"]["Item"] = await response.json();
+      return saved.itemId;
+    };
+    const target = { kind: "ItemAssignee" } as const;
+
+    const yours = await askQuestion(client, await create({ kind: "You" }), { text: "Ship it?", target });
+    expect(yours.target).toEqual({ kind: "You" });
+    const sessions = await askQuestion(client, await create({ kind: "Session", sessionId: "release-session" }), {
+      text: "Ship it?",
+      target,
+    });
+    expect(sessions.target).toEqual({ kind: "Session", sessionId: "release-session" });
+
+    const refused = await client.request("POST", `/v2/work/items/${await create()}/questions`, {
+      text: "Ship it?",
+      target,
+    });
+    expect(refused.status).toBe(404);
+    expect(await refused.json()).toEqual({ error: "the item has no assignee to ask" });
   });
 
   describe.each(mounts)("answering on the item under %s", (mount) => {

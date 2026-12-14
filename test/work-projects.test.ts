@@ -17,7 +17,7 @@ const signedIn = async (userId: string) => {
   const createEpic = async (title: string): Promise<string> => {
     const response = await client.request("POST", "/v2/work/items", {
       item: { kind: "Epic", title, endCondition: `${title} is done` },
-      assignment: { kind: "Owner", owner: { kind: "You" } },
+      assignee: { kind: "You" },
     });
     expect(response.status).toBe(201);
     const item: components["schemas"]["Item"] = await response.json();

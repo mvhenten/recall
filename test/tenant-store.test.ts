@@ -7,7 +7,7 @@ import { accountStoreOf, type TenantDb, tenantStoreOf } from "../src/db";
 import { type HistoryInput, PEEK_HISTORY } from "../src/model";
 import * as tenant from "../src/schema/tenant";
 import { labels, webhookDeliveries, webhooks } from "../src/schema/tenant";
-import { workEvents, workOwners, workSessionBindings, workSessionCredentials } from "../src/schema/work";
+import { workAssignees, workEvents, workSessionBindings, workSessionCredentials } from "../src/schema/work";
 import {
   askItem,
   chunkMatches,
@@ -365,12 +365,12 @@ describe("the tenant store", () => {
       db.insert(workSessionBindings)
         .values([
           { ...key, sessionId: "writer", outcome: "Bound", boundAt: NOW },
-          { ...key, sessionId: "owner", outcome: "Owner", boundAt: NOW },
+          { ...key, sessionId: "owner", outcome: "Assignee", boundAt: NOW },
           { ...key, sessionId: "bound", outcome: "Bound", boundAt: NOW },
           { ...key, sessionId: "unbound", outcome: "Done", boundAt: NOW },
         ])
         .run();
-      db.insert(workOwners)
+      db.insert(workAssignees)
         .values({ ...key, partyKind: "session", partyId: "owner" })
         .run();
       db.insert(webhooks)
@@ -475,6 +475,159 @@ describe("the tenant store", () => {
     expect(after.podcast?.type).toBe("podcast");
   });
 
+  it("carries every foreman and owner into one assignee and rewrites their timeline entries", async () => {
+    const userId = `user-${crypto.randomUUID()}`;
+    const migration = (name: string) => TENANT_MIGRATIONS.find((one) => one.name === name)?.sql ?? "";
+    const work = migration("0009_work")
+      .split("--> statement-breakpoint")
+      .map((statement) => statement.trim());
+    const rewind = [
+      "DROP TABLE work_assignees",
+      "DROP TABLE work_session_bindings",
+      ...work.filter((statement) =>
+        [
+          "CREATE TABLE `work_foremen`",
+          "CREATE TABLE `work_owners`",
+          "CREATE TABLE `work_session_bindings`",
+          "CREATE INDEX work_session_bindings_by_item",
+        ].some((prefix) => statement.startsWith(prefix)),
+      ),
+    ];
+    const items = { story: "itm_s1", task: "itm_t1", epic: "itm_e1", both: "itm_s2", stray: "itm_t2" };
+    const assignment = (from: unknown, to: unknown) => JSON.stringify({ from, to });
+
+    const migrated = await runInDurableObject(storeOf(userId), (_instance, state) => {
+      const { sql } = state.storage;
+      expect(rewind).toHaveLength(6);
+      for (const statement of rewind) sql.exec(statement);
+      for (const [itemId, kind] of [
+        [items.story, "Story"],
+        [items.task, "Task"],
+        [items.epic, "Epic"],
+        [items.both, "Story"],
+        [items.stray, "Task"],
+      ]) {
+        sql.exec(
+          `INSERT INTO work_items (user_id, item_id, kind, title, statement, state, reason, item_version, last_movement_at, created_at)
+           VALUES (?, ?, ?, 'Title', 'Statement', 'Open', '', 1, ?, ?)`,
+          userId,
+          itemId,
+          kind,
+          NOW,
+          NOW,
+        );
+      }
+      const foreman = (itemId: string, sessionId: string) =>
+        sql.exec("INSERT INTO work_foremen VALUES (?, ?, ?)", userId, itemId, sessionId);
+      const owner = (itemId: string, kind: string, id: string) =>
+        sql.exec("INSERT INTO work_owners VALUES (?, ?, ?, ?)", userId, itemId, kind, id);
+      foreman(items.story, "foreman-1");
+      owner(items.task, "you", "");
+      owner(items.epic, "session", "owner-1");
+      foreman(items.both, "foreman-2");
+      owner(items.both, "session", "owner-2");
+      foreman(items.stray, "foreman-3");
+      const entry = (itemId: string, seq: number, kind: string, detail: string) =>
+        sql.exec(
+          "INSERT INTO work_timeline VALUES (?, ?, ?, ?, '', '', 'you', '', ?, ?)",
+          userId,
+          itemId,
+          seq,
+          kind,
+          detail,
+          NOW,
+        );
+      entry(items.story, 1, "Assignment", assignment(null, { kind: "Foreman", sessionId: "foreman-0" }));
+      entry(
+        items.story,
+        2,
+        "Assignment",
+        assignment({ kind: "Foreman", sessionId: "foreman-0" }, { kind: "Foreman", sessionId: "foreman-1" }),
+      );
+      entry(items.task, 1, "Assignment", assignment(null, { kind: "Owner", owner: { kind: "You" } }));
+      entry(
+        items.task,
+        2,
+        "Assignment",
+        assignment(
+          { kind: "Owner", owner: { kind: "You" } },
+          { kind: "Owner", owner: { kind: "Session", sessionId: "owner-1" } },
+        ),
+      );
+      entry(items.story, 3, "Bind", JSON.stringify({ sessionId: "foreman-1", became: "Foreman" }));
+      entry(items.epic, 1, "Bind", JSON.stringify({ sessionId: "owner-1", became: "Owner" }));
+      entry(items.task, 3, "Bind", JSON.stringify({ sessionId: "worker", became: "Bound" }));
+      for (const [sessionId, itemId, outcome] of [
+        ["foreman-1", items.story, "Foreman"],
+        ["owner-1", items.epic, "Owner"],
+        ["worker", items.task, "Bound"],
+        ["late", items.task, "Done"],
+      ]) {
+        sql.exec("INSERT INTO work_session_bindings VALUES (?, ?, ?, ?, ?)", userId, sessionId, itemId, outcome, NOW);
+      }
+
+      sql.exec(migration("0024_work_assignees"));
+
+      const rows = (query: string) => sql.exec(query).toArray();
+      const refused = (() => {
+        try {
+          sql.exec("INSERT INTO work_session_bindings VALUES (?, 'stale', ?, 'Owner', ?)", userId, items.story, NOW);
+          return null;
+        } catch (failure) {
+          return String(failure);
+        }
+      })();
+      return {
+        assignees: rows("SELECT item_id, party_kind, party_id FROM work_assignees ORDER BY item_id"),
+        details: rows(
+          `SELECT item_id, seq, detail, json_type(detail, '$.from') AS fromType, json_type(detail, '$.to') AS toType
+           FROM work_timeline WHERE entry = 'Assignment' ORDER BY item_id, seq`,
+        ),
+        became: rows(
+          "SELECT item_id, json_extract(detail, '$.became') AS became FROM work_timeline WHERE entry = 'Bind' ORDER BY item_id",
+        ),
+        outcomes: rows("SELECT session_id, outcome FROM work_session_bindings ORDER BY session_id"),
+        refused,
+        objects: rows(
+          `SELECT type, name FROM sqlite_master
+           WHERE name IN ('work_owners', 'work_foremen', 'work_session_bindings_by_item') ORDER BY name`,
+        ),
+      };
+    });
+
+    expect(migrated.assignees).toEqual([
+      { item_id: items.epic, party_kind: "session", party_id: "owner-1" },
+      { item_id: items.story, party_kind: "session", party_id: "foreman-1" },
+      { item_id: items.both, party_kind: "session", party_id: "foreman-2" },
+      { item_id: items.task, party_kind: "you", party_id: "" },
+      { item_id: items.stray, party_kind: "session", party_id: "foreman-3" },
+    ]);
+    expect(migrated.details.map(({ item_id, seq, detail }) => [item_id, seq, JSON.parse(String(detail))])).toEqual([
+      [items.story, 1, { from: { kind: "None" }, to: { kind: "Session", sessionId: "foreman-0" } }],
+      [
+        items.story,
+        2,
+        { from: { kind: "Session", sessionId: "foreman-0" }, to: { kind: "Session", sessionId: "foreman-1" } },
+      ],
+      [items.task, 1, { from: { kind: "None" }, to: { kind: "You" } }],
+      [items.task, 2, { from: { kind: "You" }, to: { kind: "Session", sessionId: "owner-1" } }],
+    ]);
+    for (const { fromType, toType } of migrated.details) expect([fromType, toType]).toEqual(["object", "object"]);
+    expect(migrated.became).toEqual([
+      { item_id: items.epic, became: "Assignee" },
+      { item_id: items.story, became: "Assignee" },
+      { item_id: items.task, became: "Bound" },
+    ]);
+    expect(migrated.outcomes).toEqual([
+      { session_id: "foreman-1", outcome: "Assignee" },
+      { session_id: "late", outcome: "Done" },
+      { session_id: "owner-1", outcome: "Assignee" },
+      { session_id: "worker", outcome: "Bound" },
+    ]);
+    expect(migrated.refused).toMatch(/CHECK/);
+    expect(migrated.objects).toEqual([{ type: "index", name: "work_session_bindings_by_item" }]);
+  });
+
   it("ranks an artifact search the way bm25 weights it", async () => {
     const userId = `user-${crypto.randomUUID()}`;
     for (const [name, title, description] of ARTIFACTS) {
@@ -568,7 +721,7 @@ describe("item questions", () => {
           author,
           {
             item: { kind: "Task", title: "Publish", definitionOfDone: "Published", parentItemId: parent.itemId },
-            assignment: { kind: "Owner", owner: { kind: "Session", sessionId } },
+            assignee: { kind: "Session", sessionId },
           },
           NOW,
         ),

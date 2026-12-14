@@ -524,7 +524,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** @description Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7). */
+    /** @description Assign or transfer the item's assignee. A Done item cannot be reassigned (S7). */
     put: operations["dashboardAssignItem"];
     post?: never;
     delete?: never;
@@ -1510,7 +1510,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** @description Assign an owner to a task or epic, or a foreman to a story. A Done item cannot be reassigned (S7). */
+    /** @description Assign or transfer the item's assignee. A Done item cannot be reassigned (S7). */
     put: operations["assignItem"];
     post?: never;
     delete?: never;
@@ -2393,36 +2393,28 @@ export interface components {
     AskInput: {
       text: components["schemas"]["InboxBody"];
       options?: components["schemas"]["InboxOption"][];
-      /** @description Defaults to You. ItemOwner addresses the owner or foreman of the item in the path. */
+      /** @description Defaults to You. ItemAssignee addresses the assignee of the item in the path. */
       target?: components["schemas"]["AskTarget"];
       sessionId?: components["schemas"]["InboxSessionId"];
     };
-    AskItemOwnerTarget: {
+    AskItemAssigneeTarget: {
       /**
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
-      kind: "ItemOwner";
+      kind: "ItemAssignee";
     };
     AskTarget:
       | components["schemas"]["YouParty"]
       | components["schemas"]["SessionParty"]
       | components["schemas"]["ChatAgentParty"]
-      | components["schemas"]["AskItemOwnerTarget"];
-    AssignForeman: {
-      /** @enum {string} */
-      kind: "Foreman";
-      sessionId: string;
-    };
+      | components["schemas"]["AskItemAssigneeTarget"];
     AssignItemRequest: {
-      assignment: components["schemas"]["ItemAssignment"];
+      assignee: components["schemas"]["Assignee"];
       sessionId?: string;
     };
-    AssignOwner: {
-      /** @enum {string} */
-      kind: "Owner";
-      owner: components["schemas"]["YouParty"] | components["schemas"]["SessionParty"];
-    };
+    /** @description The party an assignment names: You or a session. */
+    Assignee: components["schemas"]["YouParty"] | components["schemas"]["SessionParty"];
     AssignmentEntry: {
       /**
        * @description discriminator enum property added by openapi-typescript
@@ -2431,8 +2423,8 @@ export interface components {
       entry: "Assignment";
       /** Format: int64 */
       seq: number;
-      from: components["schemas"]["ItemAssignment"] | null;
-      to: components["schemas"]["ItemAssignment"];
+      from: components["schemas"]["ItemAssignee"];
+      to: components["schemas"]["Assignee"];
       actor: components["schemas"]["Party"];
       /** Format: int64 */
       at: number;
@@ -2447,7 +2439,7 @@ export interface components {
       seq: number;
       sessionId: string;
       /** @enum {string} */
-      became: "Owner" | "Foreman" | "Bound";
+      became: "Assignee" | "Bound";
       /** Format: int64 */
       at: number;
     };
@@ -2541,11 +2533,10 @@ export interface components {
         | components["schemas"]["StoryCreate"]
         | components["schemas"]["EpicCreate"];
       /**
-       * @description When the caller omits `assignment` and supplies `sessionId`, Recall assigns that session as story
-       *     foreman or epic owner. For a task, Recall assigns that session as owner only if the parent has no
-       *     session assignee. If the caller omits both fields, Recall creates the item without an assignee.
+       * @description When the caller omits `assignee` and supplies `sessionId`, Recall assigns that session, except on a task
+       *     whose parent has a session assignee. If the caller omits both, Recall creates the item unassigned.
        */
-      assignment?: components["schemas"]["ItemAssignment"];
+      assignee?: components["schemas"]["Assignee"];
       sessionId?: string;
     };
     CreateProjectRequest: {
@@ -2611,10 +2602,6 @@ export interface components {
       name: components["schemas"]["SessionText"];
       state: components["schemas"]["ProjectState"];
     };
-    Direction:
-      | components["schemas"]["ForemanActive"]
-      | components["schemas"]["ForemanInactive"]
-      | components["schemas"]["NoForeman"];
     DocTarget: {
       /** @enum {string} */
       target: "Doc";
@@ -2700,7 +2687,7 @@ export interface components {
       title: components["schemas"]["ItemTitle"];
       endCondition: components["schemas"]["ItemStatement"];
       itemId: components["schemas"]["ItemId"];
-      owner: components["schemas"]["Ownership"];
+      assignee: components["schemas"]["ItemAssignee"];
       state: components["schemas"]["ItemState"];
       /** Format: int64 */
       itemVersion: number;
@@ -2730,16 +2717,6 @@ export interface components {
       uri: components["schemas"]["InboxLink"];
     };
     FocusText: string;
-    ForemanActive: {
-      /** @enum {string} */
-      kind: "Active";
-      sessionId: string;
-    };
-    ForemanInactive: {
-      /** @enum {string} */
-      kind: "Inactive";
-      sessionId: string;
-    };
     GoingStale: {
       entries: components["schemas"]["StaleMemory"][];
       /** Format: int64 */
@@ -2848,7 +2825,11 @@ export interface components {
        */
       at: number;
     };
-    ItemAssignment: components["schemas"]["AssignOwner"] | components["schemas"]["AssignForeman"];
+    /** @description Who answers for the item now. */
+    ItemAssignee:
+      | components["schemas"]["YouParty"]
+      | components["schemas"]["SessionParty"]
+      | components["schemas"]["Unassigned"];
     /** @description An item as a card shows it. Every field but item is derived on read (S13). */
     ItemCard: {
       item: components["schemas"]["Item"];
@@ -3166,10 +3147,6 @@ export interface components {
       model: string;
       cost: number | null;
     };
-    NoForeman: {
-      /** @enum {string} */
-      kind: "None";
-    };
     /** @description No movement for 60 minutes, and no open item blocks the item. */
     NoMovementStall: {
       /**
@@ -3220,12 +3197,6 @@ export interface components {
        */
       state: "Open";
     };
-    Owned: {
-      /** @enum {string} */
-      kind: "Owned";
-      owner: components["schemas"]["YouParty"] | components["schemas"]["SessionParty"];
-    };
-    Ownership: components["schemas"]["Owned"] | components["schemas"]["Unowned"];
     Party:
       | components["schemas"]["YouParty"]
       | components["schemas"]["SessionParty"]
@@ -3761,7 +3732,7 @@ export interface components {
       outcome: components["schemas"]["ItemStatement"];
       parent: components["schemas"]["StoryParent"];
       itemId: components["schemas"]["ItemId"];
-      direction: components["schemas"]["Direction"];
+      assignee: components["schemas"]["ItemAssignee"];
       state: components["schemas"]["ItemState"];
       /** Format: int64 */
       itemVersion: number;
@@ -3803,7 +3774,7 @@ export interface components {
       definitionOfDone: components["schemas"]["ItemStatement"];
       parentItemId: components["schemas"]["ItemId"];
       itemId: components["schemas"]["ItemId"];
-      owner: components["schemas"]["Ownership"];
+      assignee: components["schemas"]["ItemAssignee"];
       state: components["schemas"]["ItemState"];
       /** Format: int64 */
       itemVersion: number;
@@ -3917,6 +3888,13 @@ export interface components {
       /** Format: int64 */
       at: number;
     };
+    Unassigned: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "None";
+    };
     Unblock: {
       /** @enum {string} */
       to: "Open";
@@ -3930,10 +3908,6 @@ export interface components {
     UnknownState: {
       /** @enum {string} */
       kind: "Unknown";
-    };
-    Unowned: {
-      /** @enum {string} */
-      kind: "Unowned";
     };
     UntakenOutcome: {
       /** @enum {string} */

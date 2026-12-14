@@ -43,16 +43,16 @@ export const SessionOptions = ({
   );
 };
 
-export const AssignPicker = ({ itemId, foreman, close }: { itemId: string; foreman: boolean; close: () => void }) => {
+export const AssignPicker = ({ itemId, close }: { itemId: string; close: () => void }) => {
   const signedOut = useSignedOut();
   const [picked, setPicked] = useState("");
   const id = useId();
   const write = useMutation({
-    mutationFn: (assignment: Schemas["ItemAssignment"]) =>
+    mutationFn: (assignee: Schemas["Assignee"]) =>
       settled(
         api.PUT("/api/v2/work/items/{itemId}/assignment", {
           params: { path: { itemId } },
-          body: { assignment },
+          body: { assignee },
         }),
       ),
     onSuccess: (_data, _variables, _result, { client }) => client.invalidateQueries({ queryKey: ["pm", "work-board"] }),
@@ -62,15 +62,10 @@ export const AssignPicker = ({ itemId, foreman, close }: { itemId: string; forem
   return (
     <SessionOptions picked={picked} error={write.error}>
       {(options, sessionId) => {
-        if (foreman && options.length === 0)
-          return <p className="text-muted-foreground">No live sessions can be assigned as foreman.</p>;
-
-        const assignment: Schemas["ItemAssignment"] | undefined = sessionId
-          ? foreman
-            ? { kind: "Foreman", sessionId }
-            : { kind: "Owner", owner: { kind: "Session", sessionId } }
-          : !foreman && picked === "you"
-            ? { kind: "Owner", owner: { kind: "You" } }
+        const assignee: Schemas["Assignee"] | undefined = sessionId
+          ? { kind: "Session", sessionId }
+          : picked === "you"
+            ? { kind: "You" }
             : undefined;
 
         return (
@@ -78,31 +73,26 @@ export const AssignPicker = ({ itemId, foreman, close }: { itemId: string; forem
             className="grid gap-3"
             onSubmit={(event) => {
               event.preventDefault();
-              if (assignment && !disabled) write.mutate(assignment, { onSuccess: close });
+              if (assignee && !disabled) write.mutate(assignee, { onSuccess: close });
             }}
           >
             <div className="grid min-w-0 gap-1.5">
-              <label htmlFor={id}>{foreman ? "Foreman" : "Owner"}</label>
+              <label htmlFor={id}>Assignee</label>
               <NativeSelect
                 id={id}
                 className="h-11 max-w-full sm:h-9"
-                value={assignment ? picked : ""}
+                value={assignee ? picked : ""}
                 disabled={disabled}
                 onChange={(event) => setPicked(event.target.value)}
               >
                 <option value="" disabled>
-                  Choose {foreman ? "a session" : "an owner"}
+                  Choose an assignee
                 </option>
-                {!foreman && <option value="you">You</option>}
+                <option value="you">You</option>
                 {options}
               </NativeSelect>
             </div>
-            <Button
-              type="submit"
-              size="sm"
-              className="h-11 justify-self-start sm:h-8"
-              disabled={disabled || !assignment}
-            >
+            <Button type="submit" size="sm" className="h-11 justify-self-start sm:h-8" disabled={disabled || !assignee}>
               Assign
             </Button>
           </form>

@@ -46,8 +46,8 @@ export const workStoryEpics = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.itemId] })],
 );
 
-export const workOwners = sqliteTable(
-  "work_owners",
+export const workAssignees = sqliteTable(
+  "work_assignees",
   {
     userId: text("user_id").notNull(),
     itemId: text("item_id").notNull(),
@@ -56,18 +56,8 @@ export const workOwners = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.itemId] }),
-    check("work_owners_party_kind", sql`${table.partyKind} IN ('you', 'session')`),
+    check("work_assignees_party_kind", sql`${table.partyKind} IN ('you', 'session')`),
   ],
-);
-
-export const workForemen = sqliteTable(
-  "work_foremen",
-  {
-    userId: text("user_id").notNull(),
-    itemId: text("item_id").notNull(),
-    sessionId: text("session_id").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.userId, table.itemId] })],
 );
 
 export const workSessionBindings = sqliteTable(
@@ -76,12 +66,12 @@ export const workSessionBindings = sqliteTable(
     userId: text("user_id").notNull(),
     sessionId: text("session_id").notNull(),
     itemId: text("item_id").notNull(),
-    outcome: text("outcome", { enum: ["Owner", "Foreman", "Bound", "Unknown", "Done"] }).notNull(),
+    outcome: text("outcome", { enum: ["Assignee", "Bound", "Unknown", "Done"] }).notNull(),
     boundAt: integer("bound_at").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.userId, table.sessionId] }),
-    check("work_session_bindings_outcome", sql`${table.outcome} IN ('Owner', 'Foreman', 'Bound', 'Unknown', 'Done')`),
+    check("work_session_bindings_outcome", sql`${table.outcome} IN ('Assignee', 'Bound', 'Unknown', 'Done')`),
   ],
 );
 

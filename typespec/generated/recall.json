@@ -4311,77 +4311,9 @@
       "required": ["state", "reason"],
       "additionalProperties": false
     },
-    "Owned": {
+    "Unassigned": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "Owned.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Owned"
-        },
-        "owner": {
-          "anyOf": [
-            {
-              "$ref": "YouParty.json"
-            },
-            {
-              "$ref": "SessionParty.json"
-            }
-          ]
-        }
-      },
-      "required": ["kind", "owner"],
-      "additionalProperties": false
-    },
-    "Unowned": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "Unowned.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Unowned"
-        }
-      },
-      "required": ["kind"],
-      "additionalProperties": false
-    },
-    "ForemanActive": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ForemanActive.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Active"
-        },
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": ["kind", "sessionId"],
-      "additionalProperties": false
-    },
-    "ForemanInactive": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ForemanInactive.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Inactive"
-        },
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": ["kind", "sessionId"],
-      "additionalProperties": false
-    },
-    "NoForeman": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "NoForeman.json",
+      "$id": "Unassigned.json",
       "type": "object",
       "properties": {
         "kind": {
@@ -4531,8 +4463,8 @@
         "itemId": {
           "$ref": "ItemId.json"
         },
-        "owner": {
-          "$ref": "Ownership.json"
+        "assignee": {
+          "$ref": "ItemAssignee.json"
         },
         "state": {
           "$ref": "ItemState.json"
@@ -4550,24 +4482,28 @@
         "definitionOfDone",
         "parentItemId",
         "itemId",
-        "owner",
+        "assignee",
         "state",
         "itemVersion",
         "createdAt"
       ],
       "additionalProperties": false
     },
-    "Ownership": {
+    "ItemAssignee": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "Ownership.json",
+      "$id": "ItemAssignee.json",
       "anyOf": [
         {
-          "$ref": "Owned.json"
+          "$ref": "YouParty.json"
         },
         {
-          "$ref": "Unowned.json"
+          "$ref": "SessionParty.json"
+        },
+        {
+          "$ref": "Unassigned.json"
         }
-      ]
+      ],
+      "description": "Who answers for the item now."
     },
     "ItemState": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4608,8 +4544,8 @@
         "itemId": {
           "$ref": "ItemId.json"
         },
-        "direction": {
-          "$ref": "Direction.json"
+        "assignee": {
+          "$ref": "ItemAssignee.json"
         },
         "state": {
           "$ref": "ItemState.json"
@@ -4621,23 +4557,8 @@
           "type": "integer"
         }
       },
-      "required": ["kind", "title", "outcome", "parent", "itemId", "direction", "state", "itemVersion", "createdAt"],
+      "required": ["kind", "title", "outcome", "parent", "itemId", "assignee", "state", "itemVersion", "createdAt"],
       "additionalProperties": false
-    },
-    "Direction": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "Direction.json",
-      "anyOf": [
-        {
-          "$ref": "ForemanActive.json"
-        },
-        {
-          "$ref": "ForemanInactive.json"
-        },
-        {
-          "$ref": "NoForeman.json"
-        }
-      ]
     },
     "EpicItem": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4657,8 +4578,8 @@
         "itemId": {
           "$ref": "ItemId.json"
         },
-        "owner": {
-          "$ref": "Ownership.json"
+        "assignee": {
+          "$ref": "ItemAssignee.json"
         },
         "state": {
           "$ref": "ItemState.json"
@@ -4670,7 +4591,7 @@
           "type": "integer"
         }
       },
-      "required": ["kind", "title", "endCondition", "itemId", "owner", "state", "itemVersion", "createdAt"],
+      "required": ["kind", "title", "endCondition", "itemId", "assignee", "state", "itemVersion", "createdAt"],
       "additionalProperties": false
     },
     "ItemRef": {
@@ -5811,71 +5732,33 @@
       "required": ["to", "reason"],
       "additionalProperties": false
     },
-    "AssignOwner": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "AssignOwner.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Owner"
-        },
-        "owner": {
-          "anyOf": [
-            {
-              "$ref": "YouParty.json"
-            },
-            {
-              "$ref": "SessionParty.json"
-            }
-          ]
-        }
-      },
-      "required": ["kind", "owner"],
-      "additionalProperties": false
-    },
-    "AssignForeman": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "AssignForeman.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "Foreman"
-        },
-        "sessionId": {
-          "type": "string"
-        }
-      },
-      "required": ["kind", "sessionId"],
-      "additionalProperties": false
-    },
     "AssignItemRequest": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "AssignItemRequest.json",
       "type": "object",
       "properties": {
-        "assignment": {
-          "$ref": "ItemAssignment.json"
+        "assignee": {
+          "$ref": "Assignee.json"
         },
         "sessionId": {
           "type": "string"
         }
       },
-      "required": ["assignment"],
+      "required": ["assignee"],
       "additionalProperties": false
     },
-    "ItemAssignment": {
+    "Assignee": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ItemAssignment.json",
+      "$id": "Assignee.json",
       "anyOf": [
         {
-          "$ref": "AssignOwner.json"
+          "$ref": "YouParty.json"
         },
         {
-          "$ref": "AssignForeman.json"
+          "$ref": "SessionParty.json"
         }
-      ]
+      ],
+      "description": "The party an assignment names: You or a session."
     },
     "CreateItemRequest": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5895,9 +5778,9 @@
             }
           ]
         },
-        "assignment": {
-          "$ref": "ItemAssignment.json",
-          "description": "When the caller omits `assignment` and supplies `sessionId`, Recall assigns that session as story\nforeman or epic owner. For a task, Recall assigns that session as owner only if the parent has no\nsession assignee. If the caller omits both fields, Recall creates the item without an assignee."
+        "assignee": {
+          "$ref": "Assignee.json",
+          "description": "When the caller omits `assignee` and supplies `sessionId`, Recall assigns that session, except on a task\nwhose parent has a session assignee. If the caller omits both, Recall creates the item unassigned."
         },
         "sessionId": {
           "type": "string"
@@ -6284,17 +6167,10 @@
           "type": "integer"
         },
         "from": {
-          "anyOf": [
-            {
-              "$ref": "ItemAssignment.json"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "ItemAssignee.json"
         },
         "to": {
-          "$ref": "ItemAssignment.json"
+          "$ref": "Assignee.json"
         },
         "actor": {
           "$ref": "Party.json"
@@ -6362,11 +6238,7 @@
           "anyOf": [
             {
               "type": "string",
-              "const": "Owner"
-            },
-            {
-              "type": "string",
-              "const": "Foreman"
+              "const": "Assignee"
             },
             {
               "type": "string",
@@ -6695,14 +6567,14 @@
       "required": ["text"],
       "additionalProperties": false
     },
-    "AskItemOwnerTarget": {
+    "AskItemAssigneeTarget": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "AskItemOwnerTarget.json",
+      "$id": "AskItemAssigneeTarget.json",
       "type": "object",
       "properties": {
         "kind": {
           "type": "string",
-          "const": "ItemOwner"
+          "const": "ItemAssignee"
         }
       },
       "required": ["kind"],
@@ -6725,7 +6597,7 @@
         },
         "target": {
           "$ref": "AskTarget.json",
-          "description": "Defaults to You. ItemOwner addresses the owner or foreman of the item in the path."
+          "description": "Defaults to You. ItemAssignee addresses the assignee of the item in the path."
         },
         "sessionId": {
           "$ref": "InboxSessionId.json"
@@ -6748,7 +6620,7 @@
           "$ref": "ChatAgentParty.json"
         },
         {
-          "$ref": "AskItemOwnerTarget.json"
+          "$ref": "AskItemAssigneeTarget.json"
         }
       ]
     },
