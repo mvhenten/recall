@@ -1109,13 +1109,6 @@ pub struct WorkBrief {
     pub omitted_choice_notes: u32,
 }
 
-#[derive(Deserialize)]
-pub struct GithubHook {
-    pub url: String,
-    pub secret: String,
-    pub events: Vec<String>,
-}
-
 pub struct Client {
     agent: Agent,
     config: Config,
@@ -2192,13 +2185,6 @@ impl Client {
         let path = format!("/v2/work/items/{}/column", encode(&input.item_id));
         let response = self.authed(self.agent.put(self.url(&path))).send_json(input)?;
         Ok(check(response, "moving a card")?.body_mut().read_json()?)
-    }
-
-    pub fn ensure_github_hook(&self) -> Result<GithubHook> {
-        let response = self
-            .authed(self.agent.put(self.url("/v2/work/github-hook")))
-            .send_empty()?;
-        Ok(check(response, "reading the GitHub hook")?.body_mut().read_json()?)
     }
 
     pub fn work_decisions(&self) -> Result<serde_json::Value> {

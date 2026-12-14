@@ -185,19 +185,6 @@ export const tenantRows = <T>(userId: string, query: string, ...binds: SqlStorag
   // The row shape is the caller's assertion, the way `.all<Row>()` is on D1.
   inTenant(userId, (sql) => sql.exec<Record<string, SqlStorageValue>>(query, ...binds).toArray() as T[]);
 
-// The X-Hub-Signature-256 value GitHub sends with a delivery body signed by the hook's secret.
-export const githubSignature = async (secret: string, body: string): Promise<string> => {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signed = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
-  return `sha256=${Array.from(signed, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-};
-
 // An instant a test names as the epoch milliseconds `/v1` took, in the offset-carrying form `/v2`
 // takes. A number that is no instant is left alone, since what it is refused for is the point.
 const dated = (fields: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => {

@@ -227,19 +227,6 @@ The event and its pending delivery rows commit together. Recall sends each deliv
 
 Recall serves its OpenAPI 3.1 document, generated from `typespec/`, at `/openapi.json`. Its top-level `webhooks` map lists every event and its payload schema. The root `x-webhook-subscription: {create, delete}` names the operations that create and delete a webhook. The RFC 9728 metadata for `/mcp` points at the document as `webhooks_document`. The older names, `x-cde-webhooks: {register, deregister}` and `cde_webhooks_document`, are still served beside them.
 
-## GitHub movement
-
-A card moves only when a GitHub pull request or issue linked to it, or to one of its descendants, sees activity, or when a check suite runs on a linked pull request's merge commit. Notes, edits, column moves, assignments and session prompts do not count. An Open card with no movement for 60 minutes is stalled, unless an open item blocks it.
-
-Register one webhook per repository or organization. `recall work github-hook` prints the body GitHub's create-hook API takes, with this account's delivery URL and secret. The secret stays the same on every call, so one secret covers every repository.
-
-```sh
-recall work github-hook | gh api repos/<owner>/<repo>/hooks --input -
-recall work github-hook | gh api orgs/<org>/hooks --input -
-```
-
-Recall checks each delivery's `X-Hub-Signature-256` and uses it only to set movement time. It writes no timeline entry, records no work event and sends no webhook. Recall still makes no call to GitHub and holds no GitHub token.
-
 ## Messaging between hosts
 
 A Claude Code session on one host can message one session, or every session, running on another host signed in as you. Messaging stays off until you turn it on, on each host that takes part.

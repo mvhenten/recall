@@ -43,7 +43,7 @@ Memory is recall's core path, and the tracker does not touch it:
 | Owner      | The one party that answers for a task or an epic: you or a session                                                                                          |
 | Foreman    | The session that directs a story                                                                                                                            |
 | Portfolio  | Every story and epic in the account                                                                                                                         |
-| Movement   | Activity on a linked GitHub pull request or issue, or a check suite on a linked pull request's merge commit, on an item or its descendants                  |
+| Movement   | A transition, an edit, a note, a reference change, a thread post, or a prompt in a bound session, on an item or its descendants                             |
 | Rollup     | Values recall derives on read from an item's descendants or a project's content                                                                             |
 | Brief      | An item's compiled prompt (N4)                                                                                                                              |
 | Saved view | A board filter. A theme with no end, such as "clear the backlog", is a saved view and never an epic                                                         |
@@ -124,7 +124,9 @@ B1: A session may carry one optional spine reference, an item's URI, from its st
 
 B2: Recall binds the session record to the item the first time the session record arrives carrying the reference. A reference to an item that does not exist, or to a Done item, binds nothing and refuses nothing: the session runs as an unbound session, and the item's timeline is unchanged.
 
-B3: Binding an Open task or epic with no owner makes the session its owner, and binding an Open story with no foreman makes the session its foreman. Binding an item that already has one lists the session on the item as bound and changes no owner. Each bind shows in the timeline.
+B3: Binding an Open task or epic with no owner makes the session its owner, and binding an Open story with no foreman makes the session its foreman. Binding an item that already has one lists the session on the item as bound and changes no owner. Each bind is movement and shows in the timeline.
+
+B4: A bound session reads its item's brief at start (N6). A prompt in a bound session counts as movement on its item (T1).
 
 ## Stall rule
 
@@ -169,7 +171,7 @@ F3: Each column holds one class of state. An Open column holds Open and Blocked 
 
 F4: Any caller adds, renames, reorders and hides columns, and shows a hidden one again (A2). Names are unique and 1 to 40 characters long, and a set holds at most 12 columns. Recall refuses to hide the last visible Open column or the last visible Done column, so every state always has a visible column.
 
-F5: An item that was never moved sits in the first visible column of its class: a new item in the first Open column, and a Done item in the first Done column. Moving a card to another column of the same class places it there. Any caller moves a card, as for transitions (S6). Moving an Open card into a Done column marks it Done, Met. Done is final, so no card moves from a Done column to an Open one (S7). Blocking or unblocking leaves a card in its column, and the card shows Blocked as its state. A Meet or Drop made any other way places the item in the first visible Done column.
+F5: An item that was never moved sits in the first visible column of its class: a new item in the first Open column, and a Done item in the first Done column. Moving a card to another column of the same class places it there, and the move is movement (T1). Any caller moves a card, as for transitions (S6). Moving an Open card into a Done column marks it Done, Met. Done is final, so no card moves from a Done column to an Open one (S7). Blocking or unblocking leaves a card in its column, and the card shows Blocked as its state. A Meet or Drop made any other way places the item in the first visible Done column.
 
 F6: Hiding a column keeps its items placed in it. Each row then shows how many of its cards sit in hidden columns, and that count opens their list. Showing the column again puts them back on the board. A hidden column takes no new card.
 
@@ -286,7 +288,7 @@ R4: References never change a state. "Ready to close" and "waiting on" are hints
 
 R5: The rollup shows on the card and in the item's header. The item lists each link under its type with its live state.
 
-R6: Any caller adds and removes references. Each change shows in the timeline.
+R6: Any caller adds and removes references. Each change is movement and shows in the timeline.
 
 ## Grants
 
@@ -411,7 +413,7 @@ This doc re-scopes `docs/pm-layer-product.md` in tumpel/.github, as merged with 
 | Chat agent named by a member's OAuth grant                    | Chat agent named by its connector client id                                                           |
 | Driver seat and grants                                        | No seat: the chat agent you talk to acts for you because you say so (A2)                              |
 | Foreman: session with an Active subscription                  | Foreman: a session; inactive once it leaves the live sessions (S4)                                    |
-| Start an agent on an item                                     | The provider starts it with one optional item reference; recall binds it (B1 to B3)                   |
+| Start an agent on an item                                     | The provider starts it with one optional item reference; recall binds it (B1 to B4)                   |
 | Six "Recall dependencies" across a service boundary           | Inbox changes I1 to I7 inside recall                                                                  |
 | Decide as two writes across services, bound first (D9 to D11) | One transaction; no Deciding state (D9 to D11)                                                        |
 | Withdrawal on session archive and on a member leaving         | Any caller withdraws (Q7)                                                                             |

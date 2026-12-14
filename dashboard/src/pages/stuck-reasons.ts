@@ -25,15 +25,29 @@ export const questionLink = (projectId: string | undefined, itemId: string, ques
 export const shownStall = ({ stall, upcoming }: Card, now = Date.now()) =>
   upcoming.find(({ at }) => Date.parse(at) <= now)?.stall ?? (stall.reason === "None" ? undefined : stall);
 
-const movementWhy = (item: Card["item"], elapsed: string): string => {
+const movementReason = (item: Card["item"], elapsed: string): Omit<Reason, "kind" | "color"> => {
   const role = item.kind === "Story" ? "foreman" : "owner";
   if (item.kind === "Story" ? item.direction.kind === "None" : item.owner.kind === "Unowned") {
-    return `No ${role}, no movement for ${elapsed}`;
+    return {
+      why: `No ${role}, no movement for ${elapsed}`,
+      clearsShort: "Assigning one clears it",
+      clears: `Assigning ${role === "foreman" ? "a foreman" : "an owner"} clears it at once.`,
+    };
   }
   if (item.kind === "Story" && item.direction.kind === "Inactive") {
-    return `Its foreman isn't running; no movement for ${elapsed}`;
+    return {
+      why: `Its foreman isn't running; no movement for ${elapsed}`,
+      clearsShort: "Assign another foreman, or resume it",
+      clears:
+        "Assigning another foreman clears it at once. Resuming the session clears it only once that session is bound to this item or one of its tasks and is active.",
+    };
   }
-  return `No movement for ${elapsed}`;
+  return {
+    why: `No movement for ${elapsed}`,
+    clearsShort: "Clears with any change or bound-session activity",
+    clears:
+      "Clears with a change to it or any of its tasks (an assignment, a column move, an edit, a state change, a reference, a session binding) or with activity from a session bound to them. A note alone doesn't count.",
+  };
 };
 
 export const stuckReasons = (card: Card, now: number) => {
@@ -83,10 +97,7 @@ export const stuckReasons = (card: Card, now: number) => {
   if (stall?.reason === "NoMovement") {
     why.push({
       kind: "movement",
-      why: movementWhy(item, age(Date.parse(stall.since), now)),
-      clearsShort: "Clears with activity on a linked pull request or issue",
-      clears:
-        "Clears with GitHub activity on a pull request or issue linked to it or to any item below it, or a check suite on a linked pull request's merge commit. Notes, edits, column moves, assignments and session activity don't count.",
+      ...movementReason(item, age(Date.parse(stall.since), now)),
       color: "--pm-state-stalled",
     });
   }

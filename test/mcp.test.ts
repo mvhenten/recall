@@ -164,6 +164,9 @@ describe("the connector handshake", () => {
     expect(result.instructions).toContain(
       "Report results as a Supervisor note on the item (recall_work_note with kind Supervisor); ask the user about a blocker with recall_work_ask.",
     );
+    expect(result.instructions).toContain(
+      "When you judge or record a card's movement, count only activity on its linked pull requests and issues and deploys of that work, never notes or chatter.",
+    );
     expect(result.instructions).toContain("read the answer with recall_work_item, passing the item and the questionId");
     expect(result.instructions).not.toContain("inbox");
 

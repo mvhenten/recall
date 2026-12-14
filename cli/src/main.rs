@@ -74,9 +74,6 @@ enum WorkCommand {
     Ask(api::AskQuestion),
     /// Add a typed reference to an item.
     Link(api::ReferenceAdd),
-    /// Print the body GitHub's create-hook API takes, so card movement follows linked pull requests
-    /// and issues: `recall work github-hook | gh api repos/<owner>/<repo>/hooks --input -`.
-    GithubHook,
 }
 
 #[derive(Subcommand)]
@@ -1140,15 +1137,6 @@ fn run_work(client: &Client, json: bool, action: WorkCommand) -> Result<()> {
             client.ask_question(&input)?
         }
         WorkCommand::Link(input) => client.add_reference(&input)?,
-        WorkCommand::GithubHook => {
-            let hook = client.ensure_github_hook()?;
-            serde_json::json!({
-                "name": "web",
-                "active": true,
-                "events": hook.events,
-                "config": { "url": hook.url, "secret": hook.secret, "content_type": "json" },
-            })
-        }
     };
     print_json(&result)
 }
