@@ -5,16 +5,12 @@ import { DAY_MS } from "./model";
 import { partiesOf } from "./oauth";
 import { workDecisions } from "./schema/work";
 import { openInboxQuestion } from "./store";
-import { needsAssignment, resolveTargets, workAncestry } from "./work";
+import { resolveTargets } from "./work";
 
 type Decision = components["schemas"]["Decision"];
 type DecisionRow = typeof workDecisions.$inferSelect;
 type ItemRef = components["schemas"]["ItemRef"];
-type QueueEntry = components["schemas"]["QueueEntry"];
-type QueueRow = ItemRef & { enteredAt: number } & (
-    | { questionId: number; partyKind: string; partyId: string }
-    | { questionId: null; partyKind: null; partyId: null }
-  );
+type QueueRow = ItemRef & { questionId: number; enteredAt: number; partyKind: string; partyId: string };
 
 const QUEUE_LIMIT = 100;
 
@@ -31,35 +27,15 @@ export const readDecisionQueue = async (
   userId: string,
   now: number,
 ): Promise<components["schemas"]["DecisionQueue"]> => {
-  // Both assignment kinds share the item sequence. Inbox ids have their own sequence.
   const rows = db.all<QueueRow>(sql`
-    WITH RECURSIVE ${workAncestry(userId, sql`(SELECT item_id FROM work_items WHERE user_id = ${userId} AND state IN ('Open', 'Blocked'))`)}
     SELECT q.id AS questionId, q.created_at AS enteredAt, q.party_kind AS partyKind, q.party_id AS partyId,
-      i.item_id AS itemId, i.kind, i.title, 0 AS source, q.id AS seq
+      i.item_id AS itemId, i.kind, i.title
     FROM (
       SELECT * FROM inbox_messages
       WHERE user_id = ${userId} AND target_kind = 'you' AND ${openInboxQuestion}
     ) q
     JOIN work_items i ON i.user_id = q.user_id AND i.item_id = q.about_item_id
-
-    UNION ALL
-
-    SELECT NULL, COALESCE((
-        SELECT t.at FROM work_timeline t
-        WHERE t.user_id = i.user_id AND t.item_id = i.item_id AND t.entry = 'Transition'
-          AND json_extract(t.detail, '$.to.state') = 'Open'
-        ORDER BY t.seq DESC LIMIT 1
-      ), i.created_at),
-      NULL, NULL, i.item_id, i.kind, i.title, 1, i.item_seq
-    FROM work_items i
-    WHERE i.user_id = ${userId} AND i.kind IN ('Task', 'Epic') AND ${needsAssignment(userId, sql`i.item_id`)}
-
-    UNION ALL
-
-    SELECT NULL, i.created_at, NULL, NULL, i.item_id, i.kind, i.title, 1, i.item_seq
-    FROM work_items i
-    WHERE i.user_id = ${userId} AND i.kind = 'Story' AND ${needsAssignment(userId, sql`i.item_id`)}
-    ORDER BY enteredAt, source, seq
+    ORDER BY q.created_at, q.id
     LIMIT ${QUEUE_LIMIT}
   `);
   const history = db
@@ -70,26 +46,24 @@ export const readDecisionQueue = async (
     .limit(QUEUE_LIMIT)
     .all();
 
-  const questions = rows.flatMap((row) => (row.questionId === null ? [] : [row]));
   const targets = resolveTargets(
     db,
     userId,
-    questions.map(({ itemId }) => itemId),
+    rows.map(({ itemId }) => itemId),
   );
-  const [askers, authors] = await Promise.all([
-    partiesOf(account, questions),
-    partiesOf(account, history.map(authorOf)),
-  ]);
-  const questionAskers = askers.values();
+  const [askers, authors] = await Promise.all([partiesOf(account, rows), partiesOf(account, history.map(authorOf))]);
   return {
-    entries: rows.map(({ questionId, enteredAt, itemId, kind, title }): QueueEntry => {
-      const item = { itemId, kind, title };
-      if (questionId === null) {
-        return { kind: kind === "Story" ? "AssignForeman" : "AssignOwner", enteredAt, item };
-      }
-      const { value: asker } = questionAskers.next();
+    entries: rows.map(({ questionId, enteredAt, itemId, kind, title }, index) => {
+      const asker = askers[index];
       if (!asker) throw new Error(`missing asker for question ${questionId}`);
-      return { kind: "Question", questionId, enteredAt, asker, about: item, links: targets.get(itemId) ?? [] };
+      return {
+        kind: "Question",
+        questionId,
+        enteredAt,
+        asker,
+        about: { itemId, kind, title },
+        links: targets.get(itemId) ?? [],
+      };
     }),
     history: history.map((row, index) => {
       const author = authors[index];

@@ -3,27 +3,22 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import type { Schemas } from "../api";
-import { AssignPicker } from "../components/assign-picker";
 import { ItemQuestion } from "../components/item-questions";
 import { Loading, PageHeader, Problem } from "../components/parts";
 import { useTriageCommands, useTriageRows } from "../components/triage";
 import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
-import { Sheet, SheetContent, SheetTrigger } from "../components/ui/sheet";
 import { age, moment, partyName, plural } from "../format";
 import { cn } from "../lib";
 import { PM_COUNT_LIMIT } from "../limits";
 import { decisionQueue, itemQuery } from "../work-queries";
 import { referenceBadge } from "./work-card";
 
-type Entry = Schemas["QueueEntry"];
+type Entry = Schemas["QuestionEntry"];
 
-const itemOf = (entry: Entry) => (entry.kind === "Question" ? entry.about : entry.item);
-const entryKey = (entry: Entry) => (entry.kind === "Question" ? `question-${entry.questionId}` : entry.item.itemId);
-const entryLabel = { Question: "Question", AssignOwner: "Needs an owner", AssignForeman: "Needs a director" };
+const entryKey = (entry: Entry) => `question-${entry.questionId}`;
 const kindColor = { Epic: "--pm-kind-epic", Story: "--pm-kind-story", Task: "--pm-kind-task" };
 
-const QuestionPreview = ({ entry, waiting }: { entry: Schemas["QuestionEntry"]; waiting: boolean }) => {
+const QuestionPreview = ({ entry, waiting }: { entry: Entry; waiting: boolean }) => {
   const { itemId } = entry.about;
   const item = useQuery(itemQuery(itemId, entry.questionId));
   if (item.isPending) return <Loading />;
@@ -77,8 +72,7 @@ const QuestionPreview = ({ entry, waiting }: { entry: Schemas["QuestionEntry"]; 
 };
 
 const EntryPreview = ({ entry, waiting }: { entry: Entry; waiting: boolean }) => {
-  const [assigning, setAssigning] = useState(false);
-  const item = itemOf(entry);
+  const item = entry.about;
   return (
     <section
       id="decision-preview"
@@ -90,7 +84,7 @@ const EntryPreview = ({ entry, waiting }: { entry: Entry; waiting: boolean }) =>
           <Badge className="w-fit" style={{ "--c": `var(${kindColor[item.kind]})` } as CSSProperties}>
             {item.kind}
           </Badge>
-          <span className="text-muted-foreground">{waiting ? entryLabel[entry.kind] : "Left the queue"}</span>
+          <span className="text-muted-foreground">{waiting ? "Question" : "Left the queue"}</span>
         </div>
         <h2 className="text-xl font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">
           <Link to="/items/$id" params={{ id: item.itemId }} className="hover:underline">
@@ -98,30 +92,7 @@ const EntryPreview = ({ entry, waiting }: { entry: Entry; waiting: boolean }) =>
           </Link>
         </h2>
       </header>
-      {entry.kind === "Question" ? (
-        <QuestionPreview entry={entry} waiting={waiting} />
-      ) : (
-        <Sheet open={assigning} onOpenChange={setAssigning}>
-          {waiting && (
-            <SheetTrigger asChild>
-              <Button size="sm" className="h-11 justify-self-start sm:h-8">
-                Assign
-              </Button>
-            </SheetTrigger>
-          )}
-          <SheetContent
-            title={entry.kind === "AssignForeman" ? "Assign a foreman" : "Assign an owner"}
-            description={item.title}
-            className="text-pm-dense leading-pm-dense tracking-pm-dense"
-          >
-            <AssignPicker
-              itemId={item.itemId}
-              foreman={entry.kind === "AssignForeman"}
-              close={() => setAssigning(false)}
-            />
-          </SheetContent>
-        </Sheet>
-      )}
+      <QuestionPreview entry={entry} waiting={waiting} />
     </section>
   );
 };
@@ -181,7 +152,7 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
       {[
         ...entries.flatMap((entry, index) => {
           const key = entryKey(entry);
-          const item = itemOf(entry);
+          const item = entry.about;
           const expanded = key === selectedKey;
           return [
             <button
@@ -205,8 +176,7 @@ const Queue = ({ entries, history }: Schemas["DecisionQueue"]) => {
               <span className="min-w-0">
                 <span className="block truncate font-pm-label">{item.title}</span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  {entryLabel[entry.kind]}
-                  {entry.kind === "Question" ? ` · ${partyName(entry.asker)}` : ` · ${item.kind}`}
+                  Question · {partyName(entry.asker)}
                 </span>
               </span>
               <time className="text-xs text-muted-foreground" dateTime={new Date(entry.enteredAt).toISOString()}>

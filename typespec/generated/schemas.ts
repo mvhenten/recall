@@ -1854,18 +1854,6 @@ export const QuestionEntrySchema = z.strictObject({
   links: z.array(ReferenceViewSchema).max(100),
 });
 
-export const AssignOwnerEntrySchema = z.strictObject({
-  kind: z.literal("AssignOwner"),
-  enteredAt: z.int(),
-  item: ItemRefSchema,
-});
-
-export const AssignForemanEntrySchema = z.strictObject({
-  kind: z.literal("AssignForeman"),
-  enteredAt: z.int(),
-  item: ItemRefSchema,
-});
-
 export const DecisionSchema = z.strictObject({
   questionId: z.int().min(1).max(9007199254740991),
   answerId: z.int().min(1).max(9007199254740991),
@@ -1876,9 +1864,7 @@ export const DecisionSchema = z.strictObject({
 });
 
 export const DecisionQueueSchema = z.strictObject({
-  entries: z
-    .array(z.discriminatedUnion("kind", [QuestionEntrySchema, AssignOwnerEntrySchema, AssignForemanEntrySchema]))
-    .max(100),
+  entries: z.array(QuestionEntrySchema).max(100),
   history: z.array(DecisionSchema).max(100),
 });
 

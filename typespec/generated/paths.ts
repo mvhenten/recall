@@ -2414,16 +2414,6 @@ export interface components {
       kind: "Foreman";
       sessionId: string;
     };
-    AssignForemanEntry: {
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      kind: "AssignForeman";
-      /** Format: int64 */
-      enteredAt: number;
-      item: components["schemas"]["ItemRef"];
-    };
     AssignItemRequest: {
       assignment: components["schemas"]["ItemAssignment"];
       sessionId?: string;
@@ -2432,16 +2422,6 @@ export interface components {
       /** @enum {string} */
       kind: "Owner";
       owner: components["schemas"]["YouParty"] | components["schemas"]["SessionParty"];
-    };
-    AssignOwnerEntry: {
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
-      kind: "AssignOwner";
-      /** Format: int64 */
-      enteredAt: number;
-      item: components["schemas"]["ItemRef"];
     };
     AssignmentEntry: {
       /**
@@ -2605,8 +2585,8 @@ export interface components {
       decidedAt: number;
     };
     DecisionQueue: {
-      /** @description Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued. */
-      entries: components["schemas"]["QueueEntry"][];
+      /** @description Open questions to You about an item, oldest first by the time each was asked. Only the oldest 100 are returned. The rest remain queued. */
+      entries: components["schemas"]["QuestionEntry"][];
       /** @description Decisions from the last seven days, newest first. Only the newest 100 are returned. */
       history: components["schemas"]["Decision"][];
     };
@@ -3385,10 +3365,7 @@ export interface components {
       uri: components["schemas"]["InboxLink"];
     };
     QuestionEntry: {
-      /**
-       * @description discriminator enum property added by openapi-typescript
-       * @enum {string}
-       */
+      /** @enum {string} */
       kind: "Question";
       questionId: components["schemas"]["InboxId"];
       /** Format: int64 */
@@ -3397,10 +3374,6 @@ export interface components {
       about: components["schemas"]["ItemRef"];
       links: components["schemas"]["ReferenceView"][];
     };
-    QueueEntry:
-      | components["schemas"]["QuestionEntry"]
-      | components["schemas"]["AssignOwnerEntry"]
-      | components["schemas"]["AssignForemanEntry"];
     RecalledMemory: {
       name: string;
       /** Format: int64 */

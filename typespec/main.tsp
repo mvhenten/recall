@@ -3026,29 +3026,6 @@ model QuestionEntry {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
-model AssignOwnerEntry {
-  kind: "AssignOwner";
-  enteredAt: safeint;
-  item: ItemRef;
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
-model AssignForemanEntry {
-  kind: "AssignForeman";
-  enteredAt: safeint;
-  item: ItemRef;
-}
-
-@discriminated(#{ envelope: "none", discriminatorPropertyName: "kind" })
-union QueueEntry {
-  Question: QuestionEntry,
-  AssignOwner: AssignOwnerEntry,
-  AssignForeman: AssignForemanEntry,
-}
-
-@extension("additionalProperties", false)
-@TypeSpec.OpenAPI.extension("additionalProperties", false)
 model Decision {
   questionId: InboxId;
   answerId: InboxId;
@@ -3061,9 +3038,9 @@ model Decision {
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
 model DecisionQueue {
-  @doc("Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued.")
+  @doc("Open questions to You about an item, oldest first by the time each was asked. Only the oldest 100 are returned. The rest remain queued.")
   @maxItems(maxListRows)
-  entries: QueueEntry[];
+  entries: QuestionEntry[];
 
   @doc("Decisions from the last seven days, newest first. Only the newest 100 are returned.")
   @maxItems(maxListRows)
