@@ -43,7 +43,7 @@ Memory is recall's core path, and the tracker does not touch it:
 | Owner      | The one party that answers for a task or an epic: you or a session                                                                                          |
 | Foreman    | The session that directs a story                                                                                                                            |
 | Portfolio  | Every story and epic in the account                                                                                                                         |
-| Movement   | A transition, an edit, a note, a reference change, a thread post, or a prompt in a bound session, on an item or its descendants                             |
+| Movement   | A transition, an edit, a column move, an assignment, a reference change, a session bind, or a prompt in a bound session, on an item or its descendants      |
 | Rollup     | Values recall derives on read from an item's descendants or a project's content                                                                             |
 | Brief      | An item's compiled prompt (N4)                                                                                                                              |
 | Saved view | A board filter. A theme with no end, such as "clear the backlog", is a saved view and never an epic                                                         |
