@@ -1325,6 +1325,10 @@ export const resolveTargets = (
   return views;
 };
 
+// GitHub owner and repository names are case-insensitive, so an issue or pull request is keyed by
+// its lowercased URL, which is also how a delivery's html_url is matched.
+const githubKey = (url: string): string => url.toLowerCase();
+
 const prepareReference = async (
   itemId: string,
   { type, target: pick }: ReferenceAdd,
@@ -1333,10 +1337,17 @@ const prepareReference = async (
   const resolved = referenceTarget(type, pick, site);
   if (!resolved.ok) return resolved;
   const { value: target } = resolved;
-  const id = target.target === "Item" ? target.itemId : target.target === "Artifact" ? target.name : target.uri;
+  const key =
+    target.target === "Item"
+      ? target.itemId
+      : target.target === "Artifact"
+        ? target.name
+        : target.target === "Issue" || target.target === "PullRequest"
+          ? githubKey(target.uri)
+          : target.uri;
   const [referenceId, targetId] = await Promise.all([
-    sha256Hex(JSON.stringify([itemId, type, target.target, id])),
-    target.target === "Item" ? target.itemId : sha256Hex(target.uri),
+    sha256Hex(JSON.stringify([itemId, type, target.target, key])),
+    target.target === "Item" ? target.itemId : sha256Hex(target.target === "Artifact" ? target.uri : key),
   ]);
   return { ok: true, value: { referenceId, targetId, target } };
 };
@@ -1563,7 +1574,9 @@ export const receiveGithubDelivery = async (
   if (read.kind === "Ignored") return { kind: "Received", change: null };
   if (read.kind === "Malformed") return read;
   const { urls, headSha, mergeSha } = read.subjects;
-  const targetIds = await Promise.all(urls.map(sha256Hex));
+  // A reference stored before keys were lowercased carries the hash of the URL as it was entered,
+  // which still matches when that URL has GitHub's own casing.
+  const targetIds = await Promise.all([...new Set(urls.flatMap((url) => [url, githubKey(url)]))].map(sha256Hex));
 
   return db.transaction((tx): GithubDeliveryOutcome => {
     const merged =
@@ -1593,7 +1606,7 @@ export const receiveGithubDelivery = async (
     const items = [...new Set(matches.map((match) => match.itemId))];
     tx.update(workItems)
       .set({ lastMovementAt: sql`max(${workItems.lastMovementAt}, ${now})` })
-      .where(and(eq(workItems.userId, userId), inArray(workItems.itemId, items)))
+      .where(and(eq(workItems.userId, userId), sql`${workItems.itemId} IN ${jsonEach(items)}`))
       .run();
     return { kind: "Received", change: { seq: bumpWorkChangeSeq(tx, userId), items, threads: [] } };
   });

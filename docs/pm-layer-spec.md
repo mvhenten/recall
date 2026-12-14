@@ -375,7 +375,7 @@ K27: The caller names the target's kind and id; recall never guesses a kind from
 - An `Issue` must be `https://github.com/<owner>/<repo>/issues/<n>`, a `PullRequest` `.../pull/<n>`. A `Doc` or `File` is any `https` URL except one on the deployment's own hostname or its artifact hostname: what recall serves is referenced by its typed kind, so no URL can point a reference at a memory, a dashboard page or a route (M3).
 - The type must take the kind (R1), or 400.
 
-The id is the SHA-256 of item, type, kind and id, so adding a link twice answers the existing one. An item holds at most 100 references.
+The id is the SHA-256 of item, type, kind and id, with an issue or pull request URL lowercased because GitHub names are case-insensitive, so adding a link twice answers the existing one. An item holds at most 100 references.
 
 Every surface reads live state through one function, `resolveTargets`, in the same Durable Object call that reads the items: the board's cards, `listItems`, `getItem`, the queue and the brief all call it, so every surface applies the same rule. It takes the distinct targets of the whole read and resolves each once:
 
@@ -396,7 +396,7 @@ K37: Movement (T1) is GitHub activity on a linked pull request or issue, and a c
 
 ## Operations
 
-All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in (K34), except `receiveGithubDelivery`, which the signature authenticates (K37). Each is one `op` in a `@route("/v2/work")` namespace of `main.tsp` (or the inbox's), with an `operationId`, a `Problem` on every refusal, and an MCP tool that calls the route.
+All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in (K34), except `receiveGithubDelivery`, which the signature authenticates (K37). Each is one `op` in a `@route("/v2/work")` namespace of `main.tsp` (or the inbox's), with an `operationId` and a `Problem` on every refusal. The MCP column names the tool that calls the route, where one exists.
 
 | Intent                                     | `operationId`            | Route                                                                     | MCP tool                       | CLI                       |
 | ------------------------------------------ | ------------------------ | ------------------------------------------------------------------------- | ------------------------------ | ------------------------- |
@@ -455,7 +455,7 @@ K28: `0009_work.sql` adds these tables to the account's Durable Object. Each car
 | `work_project_items`     | `project_id`, `item_id`                                                                                         | PK both. Direct members only, at most 200 a project                                                  |
 | `work_timeline`          | `item_id`, `seq`, `entry`, `kind`, `text`, `actor_kind`, `actor_id`, `detail`, `at`                             | PK item and seq. `detail` is the entry's small JSON (from, to, field, reference id)                  |
 | `work_references`        | `reference_id`, `item_id`, `type`, `target_id`, `created_by_kind`, `created_by_id`, `client_name`, `created_at` | PK reference. `UNIQUE (item_id, type, target_id)`                                                    |
-| `work_reference_targets` | `target_id`, `target`                                                                                           | PK target, the SHA-256 of the URI                                                                    |
+| `work_reference_targets` | `target_id`, `target`                                                                                           | PK target, the SHA-256 of the URI, lowercased for an issue or pull request (K27)                     |
 | `work_decisions`         | `question_id`, `answer_id`, `item_id`, `note_seq`, `text`, `author_kind`, `author_id`, `decided_at`             | PK question (D10)                                                                                    |
 | `work_items_fts`         | FTS5 over `work_items.title` and `statement`                                                                    | Kept by triggers on `work_items`                                                                     |
 | `work_change_seq`        | `seq`                                                                                                           | PK `user_id`: one row an account, bumped by every write K30 names                                    |

@@ -668,6 +668,30 @@ const DASHBOARD_API_PATH = "/api";
 
 const MAX_GITHUB_DELIVERY_BYTES = 1024 * 1024;
 
+// The body read chunk by chunk and given up as soon as it passes the limit, so a sender that names
+// no Content-Length cannot make the Worker hold more than the limit.
+const readCapped = async (body: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array | null> => {
+  if (body === null) return new Uint8Array();
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    size += read.value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(read.value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+};
+
 // The meta tag the app reads its request token from.
 const CSRF_META = "recall-csrf";
 
@@ -4824,8 +4848,8 @@ export const createApp = (deps: Deps): App => {
     }
     const tooLarge = error(413, `a GitHub delivery must hold at most ${MAX_GITHUB_DELIVERY_BYTES} bytes`);
     if (Number(request.headers.get("content-length") ?? 0) > MAX_GITHUB_DELIVERY_BYTES) return tooLarge;
-    const payload = new Uint8Array(await request.arrayBuffer());
-    if (payload.byteLength > MAX_GITHUB_DELIVERY_BYTES) return tooLarge;
+    const payload = await readCapped(request.body, MAX_GITHUB_DELIVERY_BYTES);
+    if (payload === null) return tooLarge;
     const event = request.headers.get("x-github-event");
     if (event === null || event === "") return error(400, "the delivery carries no X-GitHub-Event header");
     const signature = request.headers.get("x-hub-signature-256") ?? "";

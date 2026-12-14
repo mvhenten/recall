@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "../typespec/generated/paths";
-import { githubSignature, harness, ORIGIN } from "./harness";
+import { githubSignature, harness, ORIGIN, tenantRows } from "./harness";
 
 type ItemDetail = components["schemas"]["ItemDetail"];
 type GithubHook = components["schemas"]["GithubHook"];
@@ -10,6 +10,10 @@ const REPO = "https://github.com/acme/widgets";
 const PULL = `${REPO}/pull/7`;
 const ISSUE = `${REPO}/issues/9`;
 const iso = (at: number): string => new Date(at).toISOString();
+const sha256 = async (text: string): Promise<string> =>
+  Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
 
 const setup = async (use: string) => {
   const h = await harness();
@@ -194,5 +198,65 @@ describe("GitHub movement", () => {
       "issue_comment",
       "check_suite",
     ]);
+  });
+  it("matches a linked pull request whatever the case of its owner and repository", async () => {
+    const { h, task, link, deliver, card } = await setup("case");
+    await link(task, "PullRequest", "https://github.com/Acme/Widgets/pull/7");
+    const movedAt = h.tick(60_000);
+    expect((await deliver("pull_request", { pull_request: { html_url: PULL } })).status).toBe(204);
+    expect((await card(task)).lastMovementAt).toBe(iso(movedAt));
+  });
+
+  it("still matches a reference stored under the hash of its URL as entered", async () => {
+    const { h, userId, task, link, deliver, card } = await setup("stored-case");
+    const entered = "https://github.com/Acme/Widgets/pull/8";
+    await link(task, "PullRequest", entered);
+    const [lowered, asEntered] = [await sha256(entered.toLowerCase()), await sha256(entered)];
+    for (const table of ["work_references", "work_reference_targets"]) {
+      await tenantRows(userId, `UPDATE ${table} SET target_id = ? WHERE target_id = ?`, asEntered, lowered);
+    }
+    const movedAt = h.tick(60_000);
+    expect((await deliver("pull_request", { pull_request: { html_url: entered } })).status).toBe(204);
+    expect((await card(task)).lastMovementAt).toBe(iso(movedAt));
+  });
+
+  it("moves every card linked to one pull request, past SQLite's bound-variable limit", async () => {
+    const { h, story, create, link, deliver, card } = await setup("many");
+    const tasks: string[] = [];
+    for (let index = 0; index < 120; index++) {
+      const task = await create({
+        kind: "Task",
+        title: `Part ${index}`,
+        definitionOfDone: "Done",
+        parentItemId: story,
+      });
+      await link(task, "PullRequest", PULL);
+      tasks.push(task);
+    }
+    const movedAt = h.tick(60_000);
+    expect((await deliver("pull_request_review", { pull_request: { html_url: PULL } })).status).toBe(204);
+    for (const task of [tasks.slice(0, 1), tasks.slice(-1)].flat())
+      expect((await card(task)).lastMovementAt).toBe(iso(movedAt));
+  });
+
+  it("refuses a body over 1 MiB that names no Content-Length before reading all of it", async () => {
+    const { h, userId } = await setup("stream");
+    const chunk = new Uint8Array(256 * 1024).fill(0x20);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 64) return controller.close();
+        sent++;
+        controller.enqueue(chunk);
+      },
+    });
+    const response = await h.send(`/v2/github/${userId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-github-event": "ping", "x-hub-signature-256": "sha256=00" },
+      body,
+      duplex: "half",
+    } as RequestInit);
+    expect(response.status).toBe(413);
+    expect(sent).toBeLessThan(64);
   });
 });

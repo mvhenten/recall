@@ -9906,6 +9906,7 @@ export interface operations {
       };
       cookie?: never;
     };
+    /** @description GitHub's webhook payload: the JSON object GitHub sends, as raw bytes on the wire and never base64. The signature covers these exact bytes. */
     requestBody: {
       content: {
         "application/json": string;

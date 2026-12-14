@@ -903,7 +903,9 @@ namespace GithubDeliveries {
     @header("x-github-event") event: string,
     @header("x-hub-signature-256") signature: string,
     @header contentType: "application/json",
-    @body payload: bytes,
+    @doc("GitHub's webhook payload: the JSON object GitHub sends, as raw bytes on the wire and never base64. The signature covers these exact bytes.")
+    @body
+    payload: bytes,
   ): {
     @statusCode statusCode: 204;
   } | {

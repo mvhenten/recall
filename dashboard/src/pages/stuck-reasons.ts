@@ -86,7 +86,7 @@ export const stuckReasons = (card: Card, now: number) => {
       why: movementWhy(item, age(Date.parse(stall.since), now)),
       clearsShort: "Clears with activity on a linked pull request or issue",
       clears:
-        "Clears with GitHub activity on a pull request or issue linked to it or one of its tasks, or a check suite on a linked pull request's merge commit. Notes, edits, column moves, assignments and session activity don't count.",
+        "Clears with GitHub activity on a pull request or issue linked to it or to any item below it, or a check suite on a linked pull request's merge commit. Notes, edits, column moves, assignments and session activity don't count.",
       color: "--pm-state-stalled",
     });
   }
