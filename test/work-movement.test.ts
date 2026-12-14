@@ -199,25 +199,68 @@ describe("GitHub movement", () => {
       "check_suite",
     ]);
   });
-  it("matches a linked pull request whatever the case of its owner and repository", async () => {
-    const { h, task, link, deliver, card } = await setup("case");
-    await link(task, "PullRequest", "https://github.com/Acme/Widgets/pull/7");
+  it("matches a mixed-case link stored under the hash of its URL as entered", async () => {
+    const { h, userId, task, link, deliver, card } = await setup("case");
+    const entered = "https://github.com/Acme/Widgets/pull/7";
+    await link(task, "PullRequest", entered);
+    expect(await tenantRows(userId, "SELECT target_id FROM work_references WHERE item_id = ?", task)).toEqual([
+      { target_id: await sha256(entered) },
+    ]);
     const movedAt = h.tick(60_000);
     expect((await deliver("pull_request", { pull_request: { html_url: PULL } })).status).toBe(204);
     expect((await card(task)).lastMovementAt).toBe(iso(movedAt));
   });
 
-  it("still matches a reference stored under the hash of its URL as entered", async () => {
-    const { h, userId, task, link, deliver, card } = await setup("stored-case");
-    const entered = "https://github.com/Acme/Widgets/pull/8";
-    await link(task, "PullRequest", entered);
-    const [lowered, asEntered] = [await sha256(entered.toLowerCase()), await sha256(entered)];
-    for (const table of ["work_references", "work_reference_targets"]) {
-      await tenantRows(userId, `UPDATE ${table} SET target_id = ? WHERE target_id = ?`, asEntered, lowered);
-    }
+  it("links a pull request whose URL differs only in case from another kind's target", async () => {
+    const { h, client, story, task, create, deliver, card } = await setup("kinds");
+    const other = await create({ kind: "Task", title: "Review", definitionOfDone: "Reviewed", parentItemId: story });
+    const doc = await client.request("POST", `/v2/work/items/${task}/references`, {
+      type: "Mentions",
+      target: { kind: "Doc", url: "https://github.com/acme/widgets/pull/8" },
+    });
+    expect(doc.status).toBe(200);
+    const pull = await client.request("POST", `/v2/work/items/${other}/references`, {
+      type: "Implements",
+      target: { kind: "PullRequest", url: "https://github.com/Acme/Widgets/pull/8" },
+    });
+    expect(pull.status).toBe(200);
     const movedAt = h.tick(60_000);
-    expect((await deliver("pull_request", { pull_request: { html_url: entered } })).status).toBe(204);
+    expect((await deliver("pull_request", { pull_request: { html_url: `${REPO}/pull/8` } })).status).toBe(204);
     expect((await card(task)).lastMovementAt).toBe(iso(movedAt));
+    expect((await card(other)).lastMovementAt).toBe(iso(movedAt));
+  });
+
+  it("answers a mixed-case link stored before 0022 when the same link is added again", async () => {
+    const { h, userId, client, task } = await setup("again");
+    const url = "https://github.com/Acme/Widgets/pull/9";
+    const referenceId = await sha256(JSON.stringify([task, "Implements", "PullRequest", url]));
+    const targetId = await sha256(url);
+    await tenantRows(
+      userId,
+      "INSERT INTO work_reference_targets (user_id, target_id, target) VALUES (?, ?, ?)",
+      userId,
+      targetId,
+      JSON.stringify({ target: "PullRequest", uri: url }),
+    );
+    await tenantRows(
+      userId,
+      `INSERT INTO work_references (user_id, reference_id, item_id, type, target_id, created_by_kind, created_by_id,
+        client_name, created_at) VALUES (?, ?, ?, 'Implements', ?, 'you', '', '', ?)`,
+      userId,
+      referenceId,
+      task,
+      targetId,
+      h.now(),
+    );
+    const again = await client.request("POST", `/v2/work/items/${task}/references`, {
+      type: "Implements",
+      target: { kind: "PullRequest", url },
+    });
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as components["schemas"]["Reference"]).referenceId).toBe(referenceId);
+    expect(await tenantRows(userId, "SELECT COUNT(*) AS n FROM work_references WHERE item_id = ?", task)).toEqual([
+      { n: 1 },
+    ]);
   });
 
   it("moves every card linked to one pull request, past SQLite's bound-variable limit", async () => {

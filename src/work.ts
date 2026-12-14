@@ -1325,10 +1325,6 @@ export const resolveTargets = (
   return views;
 };
 
-// GitHub owner and repository names are case-insensitive, so an issue or pull request is keyed by
-// its lowercased URL, which is also how a delivery's html_url is matched.
-const githubKey = (url: string): string => url.toLowerCase();
-
 const prepareReference = async (
   itemId: string,
   { type, target: pick }: ReferenceAdd,
@@ -1337,17 +1333,10 @@ const prepareReference = async (
   const resolved = referenceTarget(type, pick, site);
   if (!resolved.ok) return resolved;
   const { value: target } = resolved;
-  const key =
-    target.target === "Item"
-      ? target.itemId
-      : target.target === "Artifact"
-        ? target.name
-        : target.target === "Issue" || target.target === "PullRequest"
-          ? githubKey(target.uri)
-          : target.uri;
+  const id = target.target === "Item" ? target.itemId : target.target === "Artifact" ? target.name : target.uri;
   const [referenceId, targetId] = await Promise.all([
-    sha256Hex(JSON.stringify([itemId, type, target.target, key])),
-    target.target === "Item" ? target.itemId : sha256Hex(target.target === "Artifact" ? target.uri : key),
+    sha256Hex(JSON.stringify([itemId, type, target.target, id])),
+    target.target === "Item" ? target.itemId : sha256Hex(target.uri),
   ]);
   return { ok: true, value: { referenceId, targetId, target } };
 };
@@ -1574,9 +1563,9 @@ export const receiveGithubDelivery = async (
   if (read.kind === "Ignored") return { kind: "Received", change: null };
   if (read.kind === "Malformed") return read;
   const { urls, headSha, mergeSha } = read.subjects;
-  // A reference stored before keys were lowercased carries the hash of the URL as it was entered,
-  // which still matches when that URL has GitHub's own casing.
-  const targetIds = await Promise.all([...new Set(urls.flatMap((url) => [url, githubKey(url)]))].map(sha256Hex));
+  // GitHub owner and repository names are case-insensitive, and a stored target keeps the URL as it
+  // was entered, so the lookup compares lowercased URLs through work_reference_targets_by_uri.
+  const subjects = urls.map((url) => url.toLowerCase());
 
   return db.transaction((tx): GithubDeliveryOutcome => {
     const merged =
@@ -1589,9 +1578,14 @@ export const receiveGithubDelivery = async (
             .all()
             .map(({ targetId }) => targetId);
     const matches = tx.all<{ itemId: string; targetId: string }>(sql`
+      WITH targets(target_id) AS (
+        SELECT target_id FROM ${workReferenceTargets}
+        WHERE user_id = ${userId} AND lower(json_extract(target, '$.uri')) IN ${jsonEach(subjects)}
+        UNION
+        SELECT value FROM json_each(${JSON.stringify(merged)})
+      )
       SELECT DISTINCT item_id AS itemId, target_id AS targetId FROM ${workReferences}
-      WHERE user_id = ${userId} AND type IN ${referenceTypes}
-        AND target_id IN ${jsonEach([...targetIds, ...merged])}
+      WHERE user_id = ${userId} AND type IN ${referenceTypes} AND target_id IN targets
     `);
     if (matches.length === 0) return { kind: "Received", change: null };
 
