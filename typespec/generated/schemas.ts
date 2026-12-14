@@ -1898,9 +1898,3 @@ export const WorkChangedSchema = z.strictObject({
   items: z.array(z.string().regex(/^itm_[0-9a-f]{32}$/)),
   threads: z.array(z.int().min(1).max(9007199254740991)),
 });
-
-export const GithubHookSchema = z.strictObject({
-  url: z.string(),
-  secret: z.string(),
-  events: z.array(z.string()),
-});

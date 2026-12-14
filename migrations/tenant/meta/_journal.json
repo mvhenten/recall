@@ -148,6 +148,13 @@
       "when": 1797252131543,
       "tag": "0022_github_movement",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797258944781,
+      "tag": "0023_retire_github_movement",
+      "breakpoints": true
     }
   ]
 }

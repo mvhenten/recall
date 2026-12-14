@@ -445,8 +445,6 @@ import {
   buildBrief,
   createItem,
   editBoardColumns,
-  ensureGithubHook,
-  GITHUB_HOOK_EVENTS,
   listBoardColumns,
   listTimeline,
   patchItem,
@@ -666,32 +664,6 @@ export const DASHBOARD_DEVICE = "dashboard";
 // checks the sign-in on every call and a session revoked there is refused here too.
 const DASHBOARD_API_PATH = "/api";
 
-const MAX_GITHUB_DELIVERY_BYTES = 1024 * 1024;
-
-// The body read chunk by chunk and given up as soon as it passes the limit, so a sender that names
-// no Content-Length cannot make the Worker hold more than the limit.
-const readCapped = async (body: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array | null> => {
-  if (body === null) return new Uint8Array();
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (let read = await reader.read(); !read.done; read = await reader.read()) {
-    size += read.value.byteLength;
-    if (size > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(read.value);
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-};
-
 // The meta tag the app reads its request token from.
 const CSRF_META = "recall-csrf";
 
@@ -709,7 +681,6 @@ const DASHBOARD_OPERATIONS: readonly RegExp[] = [
   /^PUT \/v2\/work\/items\/[^/]+\/questions\/\d+\/answer$/,
   /^POST \/v2\/work\/items\/[^/]+\/questions\/\d+\/withdraw$/,
   /^GET \/v2\/work\/decisions$/,
-  /^PUT \/v2\/work\/github-hook$/,
   /^GET \/v2\/work\/projects$/,
   /^GET \/v2\/work\/reference-targets$/,
   /^POST \/v2\/work\/projects(\/[^/]+\/(archive|items))?$/,
@@ -3860,15 +3831,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return json(await readDecisionQueue(db, env.ACCOUNT, caller.userId, deps.now()));
     }
     if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
-    if (collection === "work" && rawName === "github-hook" && rest.length === 0) {
-      if (request.method !== "PUT") return error(405, "method not allowed");
-      const { userId } = caller;
-      return json({
-        url: `https://${url.hostname}/v2/github/${encodeURIComponent(userId)}`,
-        secret: ensureGithubHook(db, userId, deps.now()),
-        events: GITHUB_HOOK_EVENTS,
-      });
-    }
     if (collection === "work" && rawName === "reference-targets" && rest.length === 0)
       return workReferenceTargets(request, url, env, caller);
     if (collection === "work" && rawName === "columns") return workColumns(request, env, caller, rest);
@@ -4818,11 +4780,6 @@ export const createApp = (deps: Deps): App => {
     ) {
       return error(404, "not found");
     }
-    if (collection === "github") {
-      if (rawName === undefined || rest.length > 0) return error(404, "not found");
-      if (request.method !== "POST") return error(405, "method not allowed");
-      return githubDelivery(request, env, rawName);
-    }
     // The device grant is RFC 8628 and its snake_case is the standard rather than a slip, so it is
     // carried over as it stands.
     if (collection === "device") {
@@ -4837,31 +4794,6 @@ export const createApp = (deps: Deps): App => {
     const caller = await authenticate(request, env.DB);
     if (caller instanceof Response) return caller;
     return dispatchV2(request, url, env, caller, collection, rawName, rest);
-  };
-
-  // The signature is the credential, so no bearer is read. The account check comes first so a
-  // delivery for an unknown id never wakes a tenant object.
-  const githubDelivery = async (request: Request, env: WorkerEnv, rawUserId: string): Promise<Response> => {
-    const userId = decodeSegment(rawUserId);
-    if (userId === null || (await emailForUser(env.DB, userId)) === "") {
-      return error(404, "no recall account has this id; copy the url from recall work github-hook");
-    }
-    const tooLarge = error(413, `a GitHub delivery must hold at most ${MAX_GITHUB_DELIVERY_BYTES} bytes`);
-    if (Number(request.headers.get("content-length") ?? 0) > MAX_GITHUB_DELIVERY_BYTES) return tooLarge;
-    const payload = await readCapped(request.body, MAX_GITHUB_DELIVERY_BYTES);
-    if (payload === null) return tooLarge;
-    const event = request.headers.get("x-github-event");
-    if (event === null || event === "") return error(400, "the delivery carries no X-GitHub-Event header");
-    const signature = request.headers.get("x-hub-signature-256") ?? "";
-    const outcome = await tenantOf(env, userId).githubDelivery({ userId, event, signature, payload }, deps.now());
-    switch (outcome.kind) {
-      case "Received":
-        return new Response(null, { status: 204 });
-      case "Unsigned":
-        return error(401, outcome.error);
-      case "Malformed":
-        return error(400, outcome.error);
-    }
   };
 
   // A publish under an upload token from recall_publish_ticket. The token names one artifact and the
