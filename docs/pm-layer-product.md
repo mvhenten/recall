@@ -10,7 +10,7 @@
 
 Recall tracks work in four kinds of item. A task is one owner's work with one definition of done. A story is an outcome that a foreman directs, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a working set, such as "my week's work", that groups items and owns none of them. Each project has its own Work board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by epic.
 
-The decision queue gathers what waits on you: questions to you about an item and items that need an owner or a director. You answer it, or the chat agent you talk to answers it for you. Agents ask questions through recall's own question and answer threads, and a waiting question shows as a stall. Every item carries append-only notes with a kind, and typed references to issues, pull requests, docs, artifacts, files and other items. The dashboard and the MCP tools call the same operations of one TypeSpec API.
+The decision queue gathers what waits on you: open questions to you about an item. You answer it, or the chat agent you talk to answers it for you. Agents ask questions through recall's own question and answer threads, and a waiting question shows as a stall. Every item carries append-only notes with a kind, and typed references to issues, pull requests, docs, artifacts, files and other items. The dashboard and the MCP tools call the same operations of one TypeSpec API.
 
 This doc owns behaviour and vocabulary. [Project-management views](pm-layer-ux.md) owns layout, navigation, URLs and the mapping of each control to an intent listed here.
 
@@ -78,7 +78,7 @@ S1: A task's parent is a story or an epic. A story's parent is an epic or nothin
 
 S2: A task and an epic each have at most one owner: you or a session. A story has at most one foreman, a session. Foremen direct stories, and nobody else directs one.
 
-S3: Every item starts Open. Creating an item requires its statement. An item may be created without an owner, and a story without a foreman. D6 decides whether it needs an assignment.
+S3: Every item starts Open. Creating an item requires its statement. An item may be created without an owner, and a story without a foreman. A story needs a director while it is Open or Blocked with no foreman. A task or epic needs an owner while it is Open with no owner. A task under a story with a foreman never needs an owner. An item needs no assignment while it belongs to one or more projects, directly or through an ancestor, and all those projects are Inactive or Archived. The card shows needs an owner or needs a director exactly while the item needs an assignment. An unowned item sits in the column F5 gives it.
 
 S4: Recall keeps the assigned foreman on the story. It marks the foreman inactive if Recall has no live record for the session or the last recorded activity is at least 24 hours old. Foreman liveness never puts a story in the decision queue. When a creation request supplies a session ID and omits an assignment, Recall assigns that session as story foreman or epic owner. For a task, Recall assigns that session as owner only if the parent has no session assignee.
 
@@ -181,15 +181,7 @@ D5: You own the portfolio: you assign owners and foremen, may transition and tra
 
 ### Decision queue
 
-D6: The decision queue holds three kinds of entry:
-
-| Entry            | Enters when                                                                                                     | Leaves when                                                             | Answered by      |
-| ---------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------- |
-| Question         | A question to you about an item                                                                                 | Its answer and its decision note both exist                             | Decide           |
-| Assign an owner  | An Open task or epic has no owner. A task qualifies only if its parent is an epic or a story without a foreman. | It has an owner, is Blocked or Done, or its parent story gets a foreman | Assign an owner  |
-| Assign a foreman | A story is Open or Blocked with no foreman                                                                      | It has a foreman or is Done                                             | Assign a foreman |
-
-The queue excludes assignment entries for items that belong to one or more projects, directly or through an ancestor, when all those projects are Inactive or Archived. An item shows needs an owner or needs a director exactly while it is eligible for an assign entry.
+D6: The decision queue holds one kind of entry: an open question to you about an item. The entry leaves the queue when its answer and its decision note both exist, and Decide answers it. The card and the item panel show that an item needs an assignment (S3).
 
 D7: The queue lists entries oldest first by the time each entered. Entries with the same time keep the order recall received them in. An entry keeps its place until it leaves.
 
@@ -350,10 +342,10 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 
 ### Spine
 
-1. As you, I create a task with no owner. Accept: it reads Open, shows needs an owner, and an Assign an owner entry joins the decision queue. Assigning an owner removes the badge and the entry.
+1. As you, I create a task with no owner. Accept: it reads Open, sits in To do and shows needs an owner. The decision queue stays empty. Assigning an owner removes the badge.
 2. As a task owner, I mark my task Done, Met. Accept: it succeeds while its story and siblings stay Open, and the story's rollup rises by one.
 3. As a foreman, I close my story with two tasks Open. Accept: the story reads Done, Met. Both tasks stay Open with their owners, on the board and in the story's rollup.
-4. A story has a foreman whose session has been idle for more than 24 hours. Accept: the card shows the same foreman as inactive. The story has no Assign a foreman entry.
+4. A story has a foreman whose session has been idle for more than 24 hours. Accept: the card shows the same foreman as inactive and no needs a director badge.
 5. As you, I create an epic. Accept: recall refuses it with no end condition.
 
 ### Binding

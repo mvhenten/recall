@@ -191,7 +191,7 @@ The inbox is a triage tool, not an email client: see Triage below. As in the moc
 
 Changed: the Tumpel queue and Driver mockups are not copied, and recall has no Driver seat. Decide is one transaction here (D9 to D11), so the Deciding mark, the bound text and Finish deciding are gone. The first dashboard pull request for the queue draws both widths fresh, to the text below.
 
-The queue lists its entries in the order of D7, with the oldest open entry expanded. A question entry shows the asker, the item and the linked references with live state, at both widths, with Decide and Reply. Assign entries carry Assign. A Decide that is refused for different text shows the decided text and its author in place. History, last 7 days lists the recent decisions.
+The queue lists its entries in the order of D7, with the oldest open entry expanded. A question entry shows the asker, the item and the linked references with live state, at both widths, with Decide and Reply. A Decide that is refused for different text shows the decided text and its author in place. History, last 7 days lists the recent decisions.
 
 A chat agent and a session reach the queue through the MCP tools only, so the dashboard has no row for them.
 

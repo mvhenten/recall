@@ -13332,24 +13332,6 @@
         },
         "additionalProperties": false
       },
-      "AssignForemanEntry": {
-        "type": "object",
-        "required": ["kind", "enteredAt", "item"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["AssignForeman"]
-          },
-          "enteredAt": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "item": {
-            "$ref": "#/components/schemas/ItemRef"
-          }
-        },
-        "additionalProperties": false
-      },
       "AssignItemRequest": {
         "type": "object",
         "required": ["assignment"],
@@ -13380,24 +13362,6 @@
                 "$ref": "#/components/schemas/SessionParty"
               }
             ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "AssignOwnerEntry": {
-        "type": "object",
-        "required": ["kind", "enteredAt", "item"],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": ["AssignOwner"]
-          },
-          "enteredAt": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "item": {
-            "$ref": "#/components/schemas/ItemRef"
           }
         },
         "additionalProperties": false
@@ -13844,10 +13808,10 @@
           "entries": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/QueueEntry"
+              "$ref": "#/components/schemas/QuestionEntry"
             },
             "maxItems": 100,
-            "description": "Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued."
+            "description": "Open questions to You about an item, oldest first by the time each was asked. Only the oldest 100 are returned. The rest remain queued."
           },
           "history": {
             "type": "array",
@@ -16218,28 +16182,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "QueueEntry": {
-        "type": "object",
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/QuestionEntry"
-          },
-          {
-            "$ref": "#/components/schemas/AssignOwnerEntry"
-          },
-          {
-            "$ref": "#/components/schemas/AssignForemanEntry"
-          }
-        ],
-        "discriminator": {
-          "propertyName": "kind",
-          "mapping": {
-            "Question": "#/components/schemas/QuestionEntry",
-            "AssignOwner": "#/components/schemas/AssignOwnerEntry",
-            "AssignForeman": "#/components/schemas/AssignForemanEntry"
-          }
-        }
       },
       "RecalledMemory": {
         "type": "object",

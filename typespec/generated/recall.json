@@ -6627,44 +6627,6 @@
       "required": ["kind", "questionId", "enteredAt", "asker", "about", "links"],
       "additionalProperties": false
     },
-    "AssignOwnerEntry": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "AssignOwnerEntry.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "AssignOwner"
-        },
-        "enteredAt": {
-          "type": "integer"
-        },
-        "item": {
-          "$ref": "ItemRef.json"
-        }
-      },
-      "required": ["kind", "enteredAt", "item"],
-      "additionalProperties": false
-    },
-    "AssignForemanEntry": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "AssignForemanEntry.json",
-      "type": "object",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "const": "AssignForeman"
-        },
-        "enteredAt": {
-          "type": "integer"
-        },
-        "item": {
-          "$ref": "ItemRef.json"
-        }
-      },
-      "required": ["kind", "enteredAt", "item"],
-      "additionalProperties": false
-    },
     "Decision": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "Decision.json",
@@ -6700,10 +6662,10 @@
         "entries": {
           "type": "array",
           "items": {
-            "$ref": "QueueEntry.json"
+            "$ref": "QuestionEntry.json"
           },
           "maxItems": 100,
-          "description": "Open entries, oldest first by time of entry. Only the oldest 100 are returned. The rest remain queued."
+          "description": "Open questions to You about an item, oldest first by the time each was asked. Only the oldest 100 are returned. The rest remain queued."
         },
         "history": {
           "type": "array",
@@ -6716,21 +6678,6 @@
       },
       "required": ["entries", "history"],
       "additionalProperties": false
-    },
-    "QueueEntry": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "QueueEntry.json",
-      "anyOf": [
-        {
-          "$ref": "QuestionEntry.json"
-        },
-        {
-          "$ref": "AssignOwnerEntry.json"
-        },
-        {
-          "$ref": "AssignForemanEntry.json"
-        }
-      ]
     },
     "DecideInput": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
