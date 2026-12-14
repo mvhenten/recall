@@ -457,3 +457,9 @@ export const webhookDeliveries = sqliteTable(
     index("webhook_deliveries_by_webhook").on(table.userId, table.webhookId, table.createdAt),
   ],
 );
+
+export const githubHooks = sqliteTable("github_hooks", {
+  userId: text("user_id").primaryKey().notNull(),
+  secret: text("secret").notNull(),
+  createdAt: integer("created_at").notNull(),
+});

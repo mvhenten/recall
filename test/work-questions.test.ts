@@ -1,7 +1,7 @@
 import { ok } from "node:assert/strict";
 import { describe, expect, it } from "vitest";
 import type { components } from "../typespec/generated/paths";
-import { type Client, harness, ORIGIN, tenantRows } from "./harness";
+import { type Client, githubSignature, harness, ORIGIN, tenantRows } from "./harness";
 
 type ItemQuestion = components["schemas"]["ItemQuestion"];
 
@@ -227,11 +227,26 @@ describe("item questions", () => {
     const itemId = await createItem(client);
     const otherItemId = await createItem(client);
     const { questionId } = await askQuestion(client, itemId, { text: "Publish the release?" });
-    h.tick(1);
     const item = `/work/items/${itemId}`;
-    expect((await request("PATCH", item, { kind: "Epic", itemVersion: 1, title: "Publish the release" })).status).toBe(
-      200,
-    );
+    const pull = "https://github.com/acme/release/pull/1";
+    const linked = await request("POST", `${item}/references`, {
+      type: "Implements",
+      target: { kind: "PullRequest", url: pull },
+    });
+    expect(linked.status).toBe(200);
+    const { secret }: components["schemas"]["GithubHook"] = await (await request("PUT", "/work/github-hook")).json();
+    h.tick(1);
+    const body = JSON.stringify({ pull_request: { html_url: pull } });
+    const delivered = await h.send(`/v2/github/${userId}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-github-event": "pull_request_review",
+        "x-hub-signature-256": await githubSignature(secret, body),
+      },
+      body,
+    });
+    expect(delivered.status).toBe(204);
     h.tick(60 * 60 * 1000 - 1);
     const wrongPath = `/work/items/${otherItemId}/questions/${questionId}`;
     expect((await request("PUT", `${wrongPath}/answer`, { text: "Publish it" })).status).toBe(404);

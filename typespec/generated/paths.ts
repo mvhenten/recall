@@ -481,6 +481,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/work/github-hook": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Answer the account's GitHub hook. The first call creates the secret; every later call answers the same one. */
+    put: operations["DashboardWork_ensureGithubHook"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/work/items": {
     parameters: {
       query?: never;
@@ -974,6 +991,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v2/github/{userId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Receive one GitHub webhook delivery for the account. Movement only: no timeline entry, no work event, no outbound webhook. */
+    post: operations["receiveGithubDelivery"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v2/history/filters": {
     parameters: {
       query?: never;
@@ -1460,6 +1494,23 @@ export interface paths {
     };
     get: operations["getDecisionQueue"];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/work/github-hook": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Answer the account's GitHub hook. The first call creates the secret; every later call answers the same one. */
+    put: operations["Work_ensureGithubHook"];
     post?: never;
     delete?: never;
     options?: never;
@@ -2740,6 +2791,15 @@ export interface components {
       kind: "Inactive";
       sessionId: string;
     };
+    /** @description The address and secret a GitHub repository or organization webhook uses to report activity on linked pull requests and issues (K37). */
+    GithubHook: {
+      /** @description https://<hostname>/v2/github/<userId> */
+      url: string;
+      /** @description HMAC key for X-Hub-Signature-256. 64 hex characters. */
+      secret: string;
+      /** @description Always pull_request, pull_request_review, pull_request_review_comment, issues, issue_comment, check_suite. */
+      events: string[];
+    };
     GoingStale: {
       entries: components["schemas"]["StaleMemory"][];
       /** Format: int64 */
@@ -2863,7 +2923,10 @@ export interface components {
       question: components["schemas"]["ItemQuestionPreview"] | null;
       /** Format: int32 */
       stalledDescendants: number;
-      /** Format: date-time */
+      /**
+       * Format: date-time
+       * @description The newest movement on the item or its descendants: GitHub activity on a linked pull request or issue, a check suite on a linked pull request's merge commit, or the item's creation (T1, K37).
+       */
       lastMovementAt: string;
       references: components["schemas"]["ReferenceRollup"];
       blockedBy: components["schemas"]["BlockedBy"];
@@ -2884,7 +2947,10 @@ export interface components {
       question: components["schemas"]["ItemQuestionPreview"] | null;
       /** Format: int32 */
       stalledDescendants: number;
-      /** Format: date-time */
+      /**
+       * Format: date-time
+       * @description The newest movement on the item or its descendants: GitHub activity on a linked pull request or issue, a check suite on a linked pull request's merge commit, or the item's creation (T1, K37).
+       */
       lastMovementAt: string;
       references: components["schemas"]["ReferenceRollup"];
       blockedBy: components["schemas"]["BlockedBy"];
@@ -3170,6 +3236,7 @@ export interface components {
       /** @enum {string} */
       kind: "None";
     };
+    /** @description No movement for 60 minutes, and no open item blocks the item. */
     NoMovementStall: {
       /**
        * @description discriminator enum property added by openapi-typescript
@@ -6814,6 +6881,80 @@ export interface operations {
       };
     };
   };
+  DashboardWork_ensureGithubHook: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GithubHook"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   dashboardListItems: {
     parameters: {
       query?: {
@@ -9753,6 +9894,69 @@ export interface operations {
       };
     };
   };
+  receiveGithubDelivery: {
+    parameters: {
+      query?: never;
+      header: {
+        "x-github-event": string;
+        "x-hub-signature-256": string;
+      };
+      path: {
+        userId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": string;
+      };
+    };
+    responses: {
+      /** @description There is no content to send for this request, but the headers may be useful. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   readHistoryFilters: {
     parameters: {
       query?: never;
@@ -11818,6 +12022,80 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DecisionQueue"];
+        };
+      };
+      /** @description The server could not understand the request due to invalid syntax. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Access is forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The server cannot find the requested resource. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Client error */
+      405: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description The request conflicts with the current state of the server. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  Work_ensureGithubHook: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has succeeded. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GithubHook"];
         };
       };
       /** @description The server could not understand the request due to invalid syntax. */

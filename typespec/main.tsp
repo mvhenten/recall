@@ -891,6 +891,27 @@ namespace Webhooks {
   };
 }
 
+// No bearer auth: the signature is the credential.
+@route("/v2/github")
+namespace GithubDeliveries {
+  @doc("Receive one GitHub webhook delivery for the account. Movement only: no timeline entry, no work event, no outbound webhook.")
+  @TypeSpec.OpenAPI.operationId("receiveGithubDelivery")
+  @post
+  @route("/{userId}")
+  op receive(
+    @path userId: string,
+    @header("x-github-event") event: string,
+    @header("x-hub-signature-256") signature: string,
+    @header contentType: "application/json",
+    @body payload: bytes,
+  ): {
+    @statusCode statusCode: 204;
+  } | {
+    @statusCode statusCode: 400 | 401 | 404 | 413;
+    @body problem: Problem;
+  };
+}
+
 @useAuth(BearerAuth)
 @route("/v2/usage")
 namespace Usage {
@@ -2320,6 +2341,7 @@ model WaitingStall {
 
 @extension("additionalProperties", false)
 @TypeSpec.OpenAPI.extension("additionalProperties", false)
+@doc("No movement for 60 minutes, and no open item blocks the item.")
 model NoMovementStall {
   reason: "NoMovement";
   since: offsetDateTime;
@@ -2416,6 +2438,7 @@ model ItemCard {
   @doc("The first non-empty line of the oldest open question addressed to You on this item.")
   question: ItemQuestionPreview | null;
   stalledDescendants: int32;
+  @doc("The newest movement on the item or its descendants: GitHub activity on a linked pull request or issue, a check suite on a linked pull request's merge commit, or the item's creation (T1, K37).")
   lastMovementAt: offsetDateTime;
   references: ReferenceRollup;
   blockedBy: BlockedBy;
@@ -3117,7 +3140,22 @@ model WorkChanged {
   threads: InboxId[];
 }
 
+@doc("The address and secret a GitHub repository or organization webhook uses to report activity on linked pull requests and issues (K37).")
+@extension("additionalProperties", false)
+@TypeSpec.OpenAPI.extension("additionalProperties", false)
+model GithubHook {
+  @doc("https://<hostname>/v2/github/<userId>") url: string;
+  @doc("HMAC key for X-Hub-Signature-256. 64 hex characters.") secret: string;
+  @doc("Always pull_request, pull_request_review, pull_request_review_comment, issues, issue_comment, check_suite.")
+  events: string[];
+}
+
 interface WorkOperations<Mount = void> {
+  @doc("Answer the account's GitHub hook. The first call creates the secret; every later call answers the same one.")
+  @put
+  @route("/work/github-hook")
+  op ensureGithubHook(): GithubHook | Refusal;
+
   @doc("List columns in board order, including hidden columns.")
   @get
   @route("/work/columns")

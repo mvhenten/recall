@@ -238,3 +238,16 @@ export const workSessionCredentials = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.userId, table.sessionId] })],
 );
+
+export const workPullMerges = sqliteTable(
+  "work_pull_merges",
+  {
+    userId: text("user_id").notNull(),
+    targetId: text("target_id").notNull(),
+    mergeSha: text("merge_sha").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.targetId] }),
+    index("work_pull_merges_by_sha").on(table.userId, table.mergeSha),
+  ],
+);

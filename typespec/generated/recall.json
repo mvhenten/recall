@@ -4767,6 +4767,7 @@
         }
       },
       "required": ["reason", "since"],
+      "description": "No movement for 60 minutes, and no open item blocks the item.",
       "additionalProperties": false
     },
     "UpcomingStall": {
@@ -4960,7 +4961,8 @@
         },
         "lastMovementAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "The newest movement on the item or its descendants: GitHub activity on a linked pull request or issue, a check suite on a linked pull request's merge commit, or the item's creation (T1, K37)."
         },
         "references": {
           "$ref": "ReferenceRollup.json"
@@ -5134,7 +5136,8 @@
         },
         "lastMovementAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "The newest movement on the item or its descendants: GitHub activity on a linked pull request or issue, a check suite on a linked pull request's merge commit, or the item's creation (T1, K37)."
         },
         "references": {
           "$ref": "ReferenceRollup.json"
@@ -6802,6 +6805,31 @@
       },
       "required": ["event", "seq", "items", "threads"],
       "description": "A text frame sent to the dashboard WebSocket after a work change commits.",
+      "additionalProperties": false
+    },
+    "GithubHook": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "GithubHook.json",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "https://<hostname>/v2/github/<userId>"
+        },
+        "secret": {
+          "type": "string",
+          "description": "HMAC key for X-Hub-Signature-256. 64 hex characters."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Always pull_request, pull_request_review, pull_request_review_comment, issues, issue_comment, check_suite."
+        }
+      },
+      "required": ["url", "secret", "events"],
+      "description": "The address and secret a GitHub repository or organization webhook uses to report activity on linked pull requests and issues (K37).",
       "additionalProperties": false
     },
     "TimelineEntryKind": {

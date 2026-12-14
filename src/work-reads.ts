@@ -80,15 +80,6 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
     question_counts AS (
       SELECT about_item_id, COUNT(*) AS n FROM open_questions GROUP BY about_item_id
     ),
-    session_activity AS (
-      SELECT b.item_id, MAX(MAX(COALESCE(s.last_activity_at, 0), COALESCE(h.last_activity_at, 0))) AS at
-      FROM work_session_bindings b
-      LEFT JOIN sessions s USING (user_id, session_id)
-      LEFT JOIN session_history h USING (user_id, session_id)
-      WHERE b.user_id = ${userId} AND b.outcome IN ${boundOutcomes}
-        ${scope === undefined ? sql`` : sql`AND b.item_id IN ${scope}`}
-      GROUP BY b.item_id
-    ),
     facts AS (
       SELECT
         i.item_seq AS itemSeq, i.user_id AS userId, i.item_id AS itemId,
@@ -97,7 +88,7 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
         o.party_kind AS ownerKind, o.party_id AS ownerId,
         f.session_id AS foremanId, s.last_activity_at AS foremanActivityAt,
         waiting.id AS waitingId, waiting.created_at AS waitingSince, waiting.target_kind AS waitingTargetKind,
-        MAX(i.last_movement_at, COALESCE(a.at, 0)) AS movement,
+        i.last_movement_at AS movement,
         COALESCE(q.n, 0) AS questions
       FROM work_items i
       LEFT JOIN work_task_parents p USING (user_id, item_id)
@@ -105,7 +96,6 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
       LEFT JOIN work_owners o USING (user_id, item_id)
       LEFT JOIN work_foremen f USING (user_id, item_id)
       LEFT JOIN sessions s ON s.user_id = i.user_id AND s.session_id = f.session_id
-      LEFT JOIN session_activity a ON a.item_id = i.item_id
       LEFT JOIN question_counts q ON q.about_item_id = i.item_id
       LEFT JOIN open_questions waiting ON waiting.id = (
         SELECT id FROM open_questions
@@ -130,7 +120,12 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
         CASE WHEN f.state = 'Open' THEN
           CASE
             WHEN f.waitingSince <= ${now - STALL_MS} THEN 'WaitingOnQuestion'
-            WHEN m.lastMovementAt <= ${now - STALL_MS} THEN 'NoMovement'
+            WHEN m.lastMovementAt <= ${now - STALL_MS} AND NOT EXISTS (
+              SELECT 1 FROM work_references r
+              JOIN work_items blocker ON blocker.user_id = r.user_id AND blocker.item_id = r.item_id
+              WHERE r.user_id = ${userId} AND r.type = 'Blocks' AND r.target_id = f.itemId
+                AND blocker.state NOT IN ('DoneMet', 'DoneDropped')
+            ) THEN 'NoMovement'
           END
         END AS stall
       FROM facts f JOIN metrics m ON m.root_id = f.itemId
@@ -306,7 +301,9 @@ const cardOf = (row: ReadCard & { blockers: Blockers }, now: number, links: Item
         },
       ]);
     }
-    candidates.push([aggregateMovementAt, { reason: "NoMovement", since: lastMovementAt }]);
+    if (row.blockers.count === 0) {
+      candidates.push([aggregateMovementAt, { reason: "NoMovement", since: lastMovementAt }]);
+    }
     // Candidates are in priority order, so only those before the current stall can replace it.
     for (const [since, candidate] of candidates) {
       if (candidate.reason === row.stall) {
