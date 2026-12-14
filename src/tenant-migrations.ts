@@ -21,6 +21,7 @@ import tenant0020 from "../migrations/tenant/0020_retire_board.sql";
 import tenant0021 from "../migrations/tenant/0021_podcast_type.sql";
 import tenant0022 from "../migrations/tenant/0022_github_movement.sql";
 import tenant0023 from "../migrations/tenant/0023_retire_github_movement.sql";
+import tenant0024 from "../migrations/tenant/0024_work_assignees.sql";
 import type { Migration } from "./durable-migrate";
 
 // What `migrateDurableObject` applies, in order. A tenant migration runs from here and not from
@@ -50,4 +51,5 @@ export const TENANT_MIGRATIONS: readonly Migration[] = [
   { name: "0021_podcast_type", sql: tenant0021 },
   { name: "0022_github_movement", sql: tenant0022 },
   { name: "0023_retire_github_movement", sql: tenant0023 },
+  { name: "0024_work_assignees", sql: tenant0024 },
 ];

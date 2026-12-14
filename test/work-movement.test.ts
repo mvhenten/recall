@@ -50,7 +50,7 @@ describe("card movement", () => {
 
     const assignedAt = h.tick(60_000);
     const assigned = await client.request("PUT", `${path}/assignment`, {
-      assignment: { kind: "Owner", owner: { kind: "You" } },
+      assignee: { kind: "You" },
     });
     expect(assigned.status).toBe(200);
     expect((await card(task)).lastMovementAt).toBe(iso(assignedAt));

@@ -55,7 +55,7 @@ union QuestionTarget {
   You: YouParty,
   Session: SessionParty,
   ChatAgent: ChatAgentParty,
-  ItemOwner: ItemOwnerTarget,  // { kind: "ItemOwner"; itemId: ItemId }, resolved when asked (Q5)
+  ItemAssignee: ItemAssigneeTarget, // { kind: "ItemAssignee" }, the item in the path, resolved when asked (Q5)
 }
 ```
 
@@ -103,17 +103,13 @@ union ItemState {
   DoneDropped: DoneDroppedState, // { state: "DoneDropped"; reason: ItemReason }
 }
 
-union Ownership { Owned: Owned /* { kind: "Owned"; owner: YouParty | SessionParty } */, Unowned: Unowned }
-union Direction {
-  Active: ForemanActive,     // { kind: "Active"; sessionId: string }
-  Inactive: ForemanInactive, // { kind: "Inactive"; sessionId: string }, S4
-  None: NoForeman,           // { kind: "None" }
-}
+union Assignee { You: YouParty, Session: SessionParty }                         // S2
+union ItemAssignee { You: YouParty, Session: SessionParty, None: Unassigned }   // Unassigned is { kind: "None" }
 union StoryParent { Epic: UnderEpic /* { kind: "Epic"; epicItemId: ItemId } */, None: TopLevel }
 
-model TaskItem  { kind: "Task";  itemId: ItemId; title: ItemTitle; definitionOfDone: ItemStatement; parentItemId: ItemId; owner: Ownership; state: ItemState; itemVersion: safeint; createdAt: safeint; }
-model StoryItem { kind: "Story"; itemId: ItemId; title: ItemTitle; outcome: ItemStatement; parent: StoryParent; direction: Direction; state: ItemState; itemVersion: safeint; createdAt: safeint; }
-model EpicItem  { kind: "Epic";  itemId: ItemId; title: ItemTitle; endCondition: ItemStatement; owner: Ownership; state: ItemState; itemVersion: safeint; createdAt: safeint; }
+model TaskItem  { kind: "Task";  itemId: ItemId; title: ItemTitle; definitionOfDone: ItemStatement; parentItemId: ItemId; assignee: ItemAssignee; state: ItemState; itemVersion: safeint; createdAt: safeint; }
+model StoryItem { kind: "Story"; itemId: ItemId; title: ItemTitle; outcome: ItemStatement; parent: StoryParent; assignee: ItemAssignee; state: ItemState; itemVersion: safeint; createdAt: safeint; }
+model EpicItem  { kind: "Epic";  itemId: ItemId; title: ItemTitle; endCondition: ItemStatement; assignee: ItemAssignee; state: ItemState; itemVersion: safeint; createdAt: safeint; }
 union Item { Task: TaskItem, Story: StoryItem, Epic: EpicItem }
 
 model Rollup { metTasks: int32; allTasks: int32; } // S11, W5
@@ -162,10 +158,7 @@ union ItemTransition {
   Meet: Meet,       // { to: "DoneMet" }
   Drop: Drop,       // { to: "DoneDropped"; reason: ItemReason }
 }
-union ItemAssignment {
-  Owner: AssignOwner,     // { kind: "Owner"; owner: YouParty | SessionParty }, task or epic
-  Foreman: AssignForeman, // { kind: "Foreman"; sessionId: string }, story
-}
+model AssignItemRequest { assignee: Assignee; sessionId?: string; }
 union ItemPatch {
   Task: TaskPatch,   // { kind: "Task"; itemVersion; title?; definitionOfDone?; parentItemId? }
   Story: StoryPatch, // { kind: "Story"; itemVersion; title?; outcome?; parent? }
@@ -175,7 +168,7 @@ union ItemPatch {
 
 Every model in `main.tsp` carries `@extension("additionalProperties", false)` and its OpenAPI twin, as the existing models do; the sketches leave them out. Instants a person sets are `offsetDateTime`, as the session document's are, and row times are epoch milliseconds as `safeint`, as the inbox's are.
 
-K10: `createItem` takes `{ item: TaskCreate | StoryCreate | EpicCreate; assignment?: ItemAssignment; sessionId? }`. An empty statement or a parent that breaks S1 answers 400. When the request supplies `sessionId` and omits `assignment`, `createItem` applies the default assignment in S4. `patchItem` follows the inbox's absent-field rule: an absent field keeps its value. A stale `itemVersion` answers 409. A patch whose `kind` is not the item's answers 400.
+K10: `createItem` takes `{ item: TaskCreate | StoryCreate | EpicCreate; assignee?: Assignee; sessionId? }`. An empty statement or a parent that breaks S1 answers 400. When the request supplies `sessionId` and omits `assignee`, `createItem` applies the default assignee in S4. `patchItem` follows the inbox's absent-field rule: an absent field keeps its value. A stale `itemVersion` answers 409. A patch whose `kind` is not the item's answers 400.
 
 K11: `transitionItem` takes one `ItemTransition`. A transition the state table does not list answers 409 naming the current state. Any write but a note or a reference on a Done item answers 409 `item is done (S7)`.
 
@@ -223,15 +216,15 @@ K13: The binding rides on the session document the host already sends:
 1. A provider that starts a session for an item sets `RECALL_SPINE_ITEM` in the harness's environment to the item's URI, `https://<hostname>/items/<itemId>`. The provider also sets `RECALL_PROVIDER_SESSION_ID` to its own session ID.
 2. `hooks/session-start.mjs` writes `spineItem` into the session's registry record beside `cwd` and `repo`. `SessionStart` fires again on resume and on compact and rewrites that record; the rewrite keeps the `spineItem` and `providerSessionId` the record already holds and takes the corresponding environment variable only when the record has none. When the record carries one, the hook also runs `recall work brief <item>` and leads the injected context with the brief.
 3. The listener carries both fields on every `PUT /v2/sessions/:sessionId` when present. `SessionSync` accepts `spineItem?: ItemUri` and `providerSessionId?: string`.
-4. `putSession` writes the session's credential association (K5) and settles the binding inside its own existing transaction, by calling `settleBinding(tx, caller, sessionId, spineItem)` from `src/work.ts` after its upsert. `settleBinding` runs only when the syncing credential equals the session's `work_session_credentials` row in that transaction; when it does not, or there is no row, the sync ignores `spineItem` and records no outcome, so only the tied credential settles the binding or writes a timeline entry as the session. The first such sync that carries a reference settles it and records exactly one outcome in `work_session_bindings`, keyed by the session: `Owner`, `Foreman`, `Bound`, `Unknown` (no such item) or `Done`. A later sync finds the row and changes nothing, whatever reference it carries, so a session that settled `Unknown` or `Done` stays unbound (B2). The upsert and the outcome commit together. `tieSession` writes `providerSessionId` as `work_session_credentials.provider_session_id` on a new tie. The tied credential can fill the field once on a later sync. The mapping survives expiry of the live session row and grants no permissions.
-5. `Owner` is recorded when the item is an Open task or epic with no owner, and the session becomes its owner; `Foreman` when it is an Open story with no foreman; otherwise `Bound`. Each of the three appends a timeline entry with the session as actor.
+4. `putSession` writes the session's credential association (K5) and settles the binding inside its own existing transaction, by calling `settleBinding(tx, caller, sessionId, spineItem)` from `src/work.ts` after its upsert. `settleBinding` runs only when the syncing credential equals the session's `work_session_credentials` row in that transaction; when it does not, or there is no row, the sync ignores `spineItem` and records no outcome, so only the tied credential settles the binding or writes a timeline entry as the session. The first such sync that carries a reference settles it and records exactly one outcome in `work_session_bindings`, keyed by the session: `Assignee`, `Bound`, `Unknown` (no such item) or `Done`. A later sync finds the row and changes nothing, whatever reference it carries, so a session that settled `Unknown` or `Done` stays unbound (B2). The upsert and the outcome commit together. `tieSession` writes `providerSessionId` as `work_session_credentials.provider_session_id` on a new tie. The tied credential can fill the field once on a later sync. The mapping survives expiry of the live session row and grants no permissions.
+5. `Assignee` is recorded when the item is Open with no assignee, and the session becomes its assignee; otherwise `Bound`. Each of the two appends a timeline entry with the session as actor.
 
 K14: Providers supply the optional spine reference and their session ID in the harness environment.
 
 - **Tumpel.** `Sessions_start` (`tumpel_session_start`, `tumpel session start`) gains `spineItem?: string`, an `https` URI, and the guest sets it as `RECALL_SPINE_ITEM` in the harness environment of that session's turns. Tumpel stores nothing of it and validates only that it is an `https` URI of at most 2,048 bytes. The guest sets `RECALL_PROVIDER_SESSION_ID` to the Tumpel session ID on every turn.
 - **CDE.** Its session start request gains the same optional `spineItem`, set the same way as `RECALL_SPINE_ITEM` beside the `CDE_CONNECTOR_RECALL` token it already sets. CDE supplies its own session ID as `RECALL_PROVIDER_SESSION_ID`.
 
-K15: A bound session's last activity counts as movement (B4, T1): the movement query takes the newest of the item's own `last_movement_at` and the `last_activity_at` of the sessions bound to it and its descendants, read from `sessions` and `session_history`. Recall marks a foreman Active at read time when its `sessions` row has `last_activity_at` later than the current time minus `SESSION_TTL_MS`. Otherwise, Recall marks the foreman Inactive. Active or Inactive is display only for every foreman. Liveness never decides needs a director or the queue (S4). Both are reads of the session tables, which the tracker writes only through K13's settle.
+K15: A bound session's last activity counts as movement (B4, T1): the movement query takes the newest of the item's own `last_movement_at` and the `last_activity_at` of the sessions bound to it and its descendants, read from `sessions` and `session_history`. Recall marks each bound session Live at read time when its `sessions` row has `last_activity_at` later than the current time minus `SESSION_TTL_MS`. Live is display only on `ItemDetail.sessions`; the item does not report whether its assignee's session is live, and liveness never decides needs an assignee or the queue (S4). Both are reads of the session tables, which the tracker writes only through K13's settle.
 
 ## The decision queue
 
@@ -242,7 +235,7 @@ model DecisionQueue { entries: QuestionEntry[]; history: Decision[]; }
 model DecideInput { text: InboxBody; } // the inbox's 4,096-byte bound, so the answer and the note hold the same text
 ```
 
-K18: `getDecisionQueue` answers open questions to You about an item, from `inbox_messages`, ordered by `created_at` then `id`, at most 100. `needsAssignment` on the item card applies S3: a `work_foremen` row directs a story, a `work_owners` row owns a task or epic, and project membership comes from `work_project_items` rows for the item and its ancestors. History lists `work_decisions` of the last 7 days, newest first (D13). Every party reads it.
+K18: `getDecisionQueue` answers open questions to You about an item, from `inbox_messages`, ordered by `created_at` then `id`, at most 100. `needsAssignment` on the item card applies S3: a `work_assignees` row assigns an item of any kind, and project membership comes from `work_project_items` rows for the item and its ancestors. History lists `work_decisions` of the last 7 days, newest first (D13). Every party reads it.
 
 K20: `decide` is one `PUT /v2/inbox/{id}/decision`, one idempotent operation that any caller on the account may make (K7). The Worker parses `DecideInput` first, so a text over the inbox body bound of 4,096 UTF-8 bytes is a 400 before anything runs. One Durable Object transaction then does the rest, in this order:
 
@@ -271,17 +264,17 @@ The same migration backfills what the old rows already say. Each question's `ans
 
 K22: The thread operations reuse the inbox's routes:
 
-| Operation          | Route                                                  | Rule                                                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `askQuestion`      | `POST /v2/inbox`, `kind: "question"`                   | Every party (Q5). `ItemOwner` resolves to the owner or foreman in the same transaction. A question to You about an item enters the decision queue (D8)                                  |
-| `answerQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "answer"`           | Any caller; one about an item only by Decide (403 `answer it with Decide`). A second answer, or one to a withdrawn question, is 409 (I3, I4)                                            |
-| `replyToQuestion`  | `POST /v2/inbox`, `reply_to`, `as: "reply"`            | Any caller (Q6). Before or after the answer (D12). Withdrawn is 409                                                                                                                     |
-| `withdrawQuestion` | `POST /v2/inbox/{id}/withdraw`                         | Any caller. Answered is 409, a repeat succeeds (Q7)                                                                                                                                     |
-| `markThreadRead`   | `POST /v2/inbox/{id}/read`                             | Any caller; writes that reader's receipt (I7)                                                                                                                                           |
-| `listThreads`      | `GET /v2/inbox/threads?box=&about=&target=&q=&unread=` | Every party; `box` is `to-me`, `from-me`, `answered` or `archived`, as Q8 and Q10 assign them for the calling party; `q` matches the question, its replies and the subject item's title |
-| `archiveThreads`   | `POST /v2/inbox/archive`                               | Each party for itself (Q10, K36)                                                                                                                                                        |
-| `deleteThreads`    | `POST /v2/inbox/delete`                                | Any caller (Q11, K36)                                                                                                                                                                   |
-| `getThread`        | `GET /v2/inbox/{id}` (existing)                        | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                                                                        |
+| Operation          | Route                                                  | Rule                                                                                                                                                                                                            |
+| ------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `askQuestion`      | `POST /v2/inbox`, `kind: "question"`                   | Every party (Q5). `ItemAssignee` resolves to the `work_assignees` row in the same transaction, or answers 404 `the item has no assignee to ask`. A question to You about an item enters the decision queue (D8) |
+| `answerQuestion`   | `POST /v2/inbox`, `reply_to`, `as: "answer"`           | Any caller; one about an item only by Decide (403 `answer it with Decide`). A second answer, or one to a withdrawn question, is 409 (I3, I4)                                                                    |
+| `replyToQuestion`  | `POST /v2/inbox`, `reply_to`, `as: "reply"`            | Any caller (Q6). Before or after the answer (D12). Withdrawn is 409                                                                                                                                             |
+| `withdrawQuestion` | `POST /v2/inbox/{id}/withdraw`                         | Any caller. Answered is 409, a repeat succeeds (Q7)                                                                                                                                                             |
+| `markThreadRead`   | `POST /v2/inbox/{id}/read`                             | Any caller; writes that reader's receipt (I7)                                                                                                                                                                   |
+| `listThreads`      | `GET /v2/inbox/threads?box=&about=&target=&q=&unread=` | Every party; `box` is `to-me`, `from-me`, `answered` or `archived`, as Q8 and Q10 assign them for the calling party; `q` matches the question, its replies and the subject item's title                         |
+| `archiveThreads`   | `POST /v2/inbox/archive`                               | Each party for itself (Q10, K36)                                                                                                                                                                                |
+| `deleteThreads`    | `POST /v2/inbox/delete`                                | Any caller (Q11, K36)                                                                                                                                                                                           |
+| `getThread`        | `GET /v2/inbox/{id}` (existing)                        | Every party; answers `{message, replies}` as today, the answer among the replies and named by `message.answerId`                                                                                                |
 
 A post with `reply_to` and no `as` keeps today's meaning: to an open question with no answer, from the question's target, or a chat agent on a question to You, it is the answer; otherwise it is a reply. So `recall inbox post --reply-to` from a released CLI, and a chat agent answering a question to you, work as they do now.
 
@@ -326,9 +319,9 @@ union TimelineEntry {
   Note: NoteEntry,             // { entry: "Note"; note: Note }
   Transition: TransitionEntry, // { entry: "Transition"; seq; from: ItemState; to: ItemState; actor: Party; at }
   Edit: EditEntry,             // { entry: "Edit"; seq; field; oldValue; newValue; actor; at }
-  Assignment: AssignmentEntry, // { entry: "Assignment"; seq; from; to; actor; at }
+  Assignment: AssignmentEntry, // { entry: "Assignment"; seq; from: ItemAssignee; to: Assignee; actor; at }
   Reference: ReferenceEntry,   // { entry: "Reference"; seq; change: "Added" | "Removed"; reference; actor; at }
-  Bind: BindEntry,             // { entry: "Bind"; seq; sessionId; became: "Owner" | "Foreman" | "Bound"; at }
+  Bind: BindEntry,             // { entry: "Bind"; seq; sessionId; became: "Assignee" | "Bound"; at }
 }
 model Brief { itemId: ItemId; text: string; omittedChoiceNotes: int32; }
 ```
@@ -407,7 +400,7 @@ All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in (
 | Create an item                             | `createItem`             | `POST /v2/work/items`                                                     | `recall_work_item_create`      | `recall work create`     |
 | Edit an item                               | `patchItem`              | `PATCH /v2/work/items/{itemId}`                                           | `recall_work_item_edit`        |                          |
 | Transition an item                         | `transitionItem`         | `POST /v2/work/items/{itemId}/transitions`                                | `recall_work_transition`       | `recall work transition` |
-| Assign or transfer an owner or foreman     | `assignItem`             | `PUT /v2/work/items/{itemId}/assignment`                                  | `recall_work_assign`           |                          |
+| Assign or transfer the assignee            | `assignItem`             | `PUT /v2/work/items/{itemId}/assignment`                                  | `recall_work_assign`           |                          |
 | Append a note                              | `appendNote`             | `POST /v2/work/items/{itemId}/notes`                                      | `recall_work_note`             | `recall work note`       |
 | Add a reference                            | `addReference`           | `POST /v2/work/items/{itemId}/references`                                 | `recall_work_reference_add`    | `recall work link`       |
 | Remove a reference                         | `removeReference`        | `DELETE /v2/work/items/{itemId}/references/{referenceId}`                 | `recall_work_reference_remove` |                          |
@@ -429,16 +422,15 @@ The CLI carries what a session in hook mode needs, because a session in that mod
 
 ## Storage
 
-K28: `0009_work.sql` adds these tables to the account's Durable Object. Each carries `user_id` and leads its primary key with it, as every tenant table does, and every column is `NOT NULL`. Indexes, the FTS5 table and its triggers are hand-written in the migration, as recall's are. A value that may be absent has its own row, not a null.
+K28: `0009_work.sql` adds these tables to the account's Durable Object. Each carries `user_id` and leads its primary key with it, as every tenant table does, and every column is `NOT NULL`. Indexes, the FTS5 table and its triggers are hand-written in the migration, as recall's are. A value that may be absent has its own row, not a null. `0024_work_assignees.sql` replaced `work_owners` and `work_foremen` with `work_assignees`, copying each row the card showed, and renamed the `Owner` and `Foreman` bind outcomes to `Assignee`.
 
 | Table                    | Columns beyond `user_id`                                                                                        | Key and integrity                                                                                    |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `work_items`             | `item_id`, `kind`, `title`, `statement`, `state`, `reason`, `item_version`, `last_movement_at`, `created_at`    | PK item. `CHECK` on `kind` and `state`; `reason` is `''` unless Blocked or Dropped                   |
 | `work_task_parents`      | `item_id`, `parent_item_id`                                                                                     | PK item. A trigger refuses a parent that is a task (S1)                                              |
 | `work_story_epics`       | `item_id`, `epic_item_id`                                                                                       | PK story. No row: a top-level story                                                                  |
-| `work_owners`            | `item_id`, `party_kind`, `party_id`                                                                             | PK item. `CHECK (party_kind IN ('you','session'))`                                                   |
-| `work_foremen`           | `item_id`, `session_id`                                                                                         | PK story                                                                                             |
-| `work_session_bindings`  | `session_id`, `item_id`, `outcome`, `bound_at`                                                                  | PK session (K13). `outcome` is `Owner`, `Foreman`, `Bound`, `Unknown` or `Done`. Index on item       |
+| `work_assignees`         | `item_id`, `party_kind`, `party_id`                                                                             | PK item, every kind. No row means unassigned (K28). `CHECK (party_kind IN ('you','session'))`        |
+| `work_session_bindings`  | `session_id`, `item_id`, `outcome`, `bound_at`                                                                  | PK session (K13). `outcome` is `Assignee`, `Bound`, `Unknown` or `Done`. Index on item               |
 | `work_projects`          | `project_id`, `name`, `state`, `created_at`                                                                     | PK project                                                                                           |
 | `work_project_items`     | `project_id`, `item_id`                                                                                         | PK both. Direct members only, at most 200 a project                                                  |
 | `work_timeline`          | `item_id`, `seq`, `entry`, `kind`, `text`, `actor_kind`, `actor_id`, `detail`, `at`                             | PK item and seq. `detail` is the entry's small JSON (from, to, field, reference id)                  |
@@ -458,10 +450,10 @@ K29: Derived on read (S13). The tracker stores no rollup, stall, badge or count.
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rollup (S11, W5)             | `work_items.state` over descendant or content tasks                                                                                                                                                            |
 | Last movement (T1, K15)      | `MAX` of `last_movement_at` over the item and its descendants, and `last_activity_at` of their bound sessions                                                                                                  |
-| Needs an owner or a director | S3's assignment rule                                                                                                                                                                                           |
+| Needs an assignee            | S3's assignment rule                                                                                                                                                                                           |
 | Open questions, waiting      | `inbox_messages` with `about_item_id` in the set, a question, unanswered and not withdrawn                                                                                                                     |
 | Reference rollup, waiting on | `work_references` joined to `work_reference_targets` and `work_items`                                                                                                                                          |
-| `nextStall`                  | The oldest open owner question plus 60 minutes, last movement plus 60 minutes while no open item blocks the item, and the moment an Active foreman's session leaves the live sessions (K15)                    |
+| `nextStall`                  | The oldest open question the assignee asked plus 60 minutes, and last movement plus 60 minutes while no open item blocks the item                                                                              |
 | Lane counters (W7)           | Aggregated over all of the project's content before the page is cut: stalled cards at the board's level, and distinct open questions over every item of the content, so paging and filtering never change them |
 
 Every write that is movement sets `last_movement_at` on the item it touches in its own transaction. An account's tracker is one person's work, so a recursive walk over a few thousand rows inside the object is the shape the session search already has; nothing is cached, so nothing goes stale.
@@ -470,7 +462,7 @@ K30: Events. Each named work change appends one tenant `work_events` row in the 
 
 - `GET /v2/work/events` answers only a WebSocket upgrade. It takes the dashboard caller with the subprotocol CSRF token and the Origin check of K34, since a browser sends no custom header on an upgrade. The Worker hands it to the caller's `Mailbox`, which accepts it with the tag `work`. Host sockets carry no tag, so news and orders never reach a dashboard socket, and a `work` frame never reaches a host.
 - A batch records one event with the IDs of all affected items and threads. The dashboard receives `{ "event": "WorkChanged", "seq": n, "items": [...], "threads": [...] }`. Read receipts, expiry and evictions from top-level inbox messages can advance the dashboard sequence without recording a work event.
-- The event records the sessions bound to affected items, including owners and foremen. A question adds its resolved session target. A reply adds the nearest question's asker and session target. Thread deletion adds both for every removed question. Recall deduplicates these IDs, excludes the actor's own session and includes `providerSessionId` from the tie when present (K13).
+- The event records the sessions bound to affected items and each affected item's session assignee. A question adds its resolved session target. A reply adds the nearest question's asker and session target. Thread deletion adds both for every removed question. Recall deduplicates these IDs, excludes the actor's own session and includes `providerSessionId` from the tie when present (K13).
 - Opening the socket and receiving each frame refresh the open PM views and invalidate cached queries for closed views. After each close, the SPA waits a fixed 5 seconds before reconnecting, with no backoff, attempt cap, or Reconnect button.
 - A stall begins without a write, so the board sets one timer to the earliest `nextStall.at` of its cards and re-reads at that moment. That is a scheduled read at a known instant, not polling, and it keeps T3's one-minute rule exactly.
 
@@ -500,11 +492,10 @@ K33: Each view reads only these operations:
 
 K33a: The Assign and Ask forms read the account's live sessions through `listSessions`, the read `GET /v2/sessions` and the Sessions tab already make, and the item through `getItem`. They offer only the choices the rule allows:
 
-| Form                         | Choices                                                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Assign or transfer an owner  | You, and each live session (task or epic, S2)                                                                                  |
-| Assign or transfer a foreman | Each live session (story, S2), so a foreman is assigned from the phone too (V5)                                                |
-| Ask                          | You, the item's owner or foreman (`ItemOwner`), You about an item, which enters the decision queue (D8), and each live session |
+| Form               | Choices                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| Assign or transfer | You, and each live session, on every kind (S2), so an assignee is set from the phone too (V5)                             |
+| Ask                | You, the item's assignee (`ItemAssignee`), You about an item, which enters the decision queue (D8), and each live session |
 
 A chat agent is not offered as an Ask target: recall keeps no listing of connector sign-ins, so a question to a chat agent is asked through the API, where `target` names it.
 

@@ -26,20 +26,11 @@ export const shownStall = ({ stall, upcoming }: Card, now = Date.now()) =>
   upcoming.find(({ at }) => Date.parse(at) <= now)?.stall ?? (stall.reason === "None" ? undefined : stall);
 
 const movementReason = (item: Card["item"], elapsed: string): Omit<Reason, "kind" | "color"> => {
-  const role = item.kind === "Story" ? "foreman" : "owner";
-  if (item.kind === "Story" ? item.direction.kind === "None" : item.owner.kind === "Unowned") {
+  if (item.assignee.kind === "None") {
     return {
-      why: `No ${role}, no movement for ${elapsed}`,
+      why: `No assignee, no movement for ${elapsed}`,
       clearsShort: "Assigning one clears it",
-      clears: `Assigning ${role === "foreman" ? "a foreman" : "an owner"} clears it at once.`,
-    };
-  }
-  if (item.kind === "Story" && item.direction.kind === "Inactive") {
-    return {
-      why: `Its foreman isn't running; no movement for ${elapsed}`,
-      clearsShort: "Assign another foreman, or resume it",
-      clears:
-        "Assigning another foreman clears it at once. Resuming the session clears it only once that session is bound to this item or one of its tasks and is active.",
+      clears: "Assigning it clears it at once.",
     };
   }
   return {
@@ -54,8 +45,7 @@ export const stuckReasons = (card: Card, now: number) => {
   const { item, blockedBy, question, needsAssignment } = card;
   const why: Reason[] = [];
   const onYou: Step[] = [];
-  const youOwnIt = item.kind !== "Story" && item.owner.kind === "Owned" && item.owner.owner.kind === "You";
-  const story = item.kind === "Story";
+  const youOwnIt = item.assignee.kind === "You";
   const { state } = item;
   const { count, first } = blockedBy;
   const stall = shownStall(card, now);
@@ -80,16 +70,15 @@ export const stuckReasons = (card: Card, now: number) => {
   }
   if (stall?.reason === "WaitingOnQuestion") {
     const waiting = `Waiting ${age(Date.parse(stall.since), now)}`;
-    const role = story ? "foreman" : "owner";
     why.push({
       kind: "question",
       why: stall.toYou
         ? `${waiting} on your answer`
         : youOwnIt
           ? `${waiting} for an answer to your question`
-          : `${waiting} on an answer to the ${role}'s question`,
+          : `${waiting} on an answer to the assignee's question`,
       clearsShort: "Clears when it is answered or withdrawn",
-      clears: `Clears when it is answered or withdrawn, or the item gets a new ${role}. Answering is not movement, so an item idle for an hour then shows No movement.`,
+      clears: `Clears when it is answered or withdrawn, or the item gets a new assignee. Answering is not movement, so an item idle for an hour then shows No movement.`,
       color: "--pm-state-stalled",
       questionId: stall.questionId,
     });
@@ -103,7 +92,7 @@ export const stuckReasons = (card: Card, now: number) => {
   }
 
   if (question) onYou.push({ kind: "answer", question });
-  if (needsAssignment) onYou.push({ kind: "assign", text: story ? "Assign a foreman" : "Assign an owner" });
+  if (needsAssignment) onYou.push({ kind: "assign", text: "Assign it" });
   if (state.state === "Blocked" && youOwnIt) onYou.push({ kind: "unblock", text: "Unblock it once that is resolved" });
   return { why, onYou };
 };

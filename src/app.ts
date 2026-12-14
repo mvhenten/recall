@@ -3733,7 +3733,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return json({ entries, nextCursor: page.nextCursor });
     }
     if (subresource === "brief" && method === "GET") {
-      const brief = buildBrief(db, caller.userId, itemId.data, deps.now());
+      const brief = buildBrief(db, caller.userId, itemId.data);
       return brief.ok ? json(brief.value) : error(brief.status, brief.error);
     }
     return error(405, "method not allowed");

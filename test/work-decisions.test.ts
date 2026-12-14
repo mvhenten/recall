@@ -59,11 +59,11 @@ describe("decision queue", () => {
     };
     const later = await create({
       item: { kind: "Epic", title: "Later", endCondition: "Later is done" },
-      assignment: { kind: "Owner", owner: { kind: "You" } },
+      assignee: { kind: "You" },
     });
     const earlier = await create({
       item: { kind: "Epic", title: "Earlier", endCondition: "Earlier is done" },
-      assignment: { kind: "Owner", owner: { kind: "You" } },
+      assignee: { kind: "You" },
     });
     const first = await ask(earlier.itemId, "Ship it?");
     h.tick(1);
@@ -79,32 +79,58 @@ describe("decision queue", () => {
     expect(history).toMatchObject([{ questionId: first, text: "Ship it" }]);
   });
 
-  it("leaves out a story whose foreman has no sessions row", async () => {
-    const { create, queued, needsAssignment } = await signedIn("queue-foreman");
+  it("needs an assignee on every kind while Open or Blocked with none", async () => {
+    const { client, create, queued, needsAssignment } = await signedIn("queue-assignee");
+    const epic = await create({ item: { kind: "Epic", title: "Epic", endCondition: "Epic is done" } });
     const story = await create({
-      item: { kind: "Story", title: "Directed", outcome: "Directed is done", parent: { kind: "None" } },
-      assignment: { kind: "Foreman", sessionId: "cde-foreman-without-row" },
-    });
-    await create({
-      item: { kind: "Story", title: "Undirected", outcome: "Undirected is done", parent: { kind: "None" } },
-    });
-
-    expect(await queued()).toEqual([]);
-    expect(await needsAssignment(story.itemId)).toBe(false);
-  });
-
-  it("leaves out a task under a story whose foreman has no sessions row", async () => {
-    const { create, queued, needsAssignment } = await signedIn("queue-task");
-    const story = await create({
-      item: { kind: "Story", title: "Directed", outcome: "Directed is done", parent: { kind: "None" } },
-      assignment: { kind: "Foreman", sessionId: "cde-foreman-without-row" },
+      item: { kind: "Story", title: "Story", outcome: "Story is done", parent: { kind: "None" } },
     });
     const task = await create({
-      item: { kind: "Task", title: "Under directed", definitionOfDone: "Done", parentItemId: story.itemId },
+      item: { kind: "Task", title: "Task", definitionOfDone: "Done", parentItemId: story.itemId },
+    });
+    const items = [epic, story, task];
+    for (const { itemId } of items) expect(await needsAssignment(itemId)).toBe(true);
+
+    for (const { itemId } of items) {
+      const blocked = await client.request("POST", `/v2/work/items/${itemId}/transitions`, {
+        to: "Blocked",
+        reason: "Waiting on a vendor",
+      });
+      expect(blocked.status).toBe(200);
+      expect(await needsAssignment(itemId)).toBe(true);
+    }
+
+    for (const [{ itemId }, assignee] of [
+      [epic, { kind: "Session", sessionId: "cde-session-without-row" }],
+      [story, { kind: "You" }],
+      [task, { kind: "You" }],
+    ] as const) {
+      const assigned = await client.request("PUT", `/v2/work/items/${itemId}/assignment`, { assignee });
+      expect(assigned.status).toBe(200);
+      expect(await needsAssignment(itemId)).toBe(false);
+    }
+    expect(await queued()).toEqual([]);
+  });
+
+  it("needs no assignee on a task whose parent has a session assignee", async () => {
+    const { create, needsAssignment } = await signedIn("queue-task");
+    const epic = await create({
+      item: { kind: "Epic", title: "Directed", endCondition: "Directed is done" },
+      assignee: { kind: "Session", sessionId: "cde-session-without-row" },
+    });
+    const story = await create({
+      item: { kind: "Story", title: "Yours", outcome: "Yours is done", parent: { kind: "None" } },
+      assignee: { kind: "You" },
+    });
+    const underEpic = await create({
+      item: { kind: "Task", title: "Under epic", definitionOfDone: "Done", parentItemId: epic.itemId },
+    });
+    const underStory = await create({
+      item: { kind: "Task", title: "Under story", definitionOfDone: "Done", parentItemId: story.itemId },
     });
 
-    expect(await queued()).toEqual([]);
-    expect(await needsAssignment(task.itemId)).toBe(false);
+    expect(await needsAssignment(underEpic.itemId)).toBe(false);
+    expect(await needsAssignment(underStory.itemId)).toBe(true);
   });
 
   it("clears needsAssignment on an unassigned story while its only project is Inactive", async () => {
@@ -130,7 +156,7 @@ describe("decision queue", () => {
     expect(await needsAssignment(story.itemId)).toBe(true);
   });
 
-  it("makes the creating session the foreman, owner or task owner when no assignment is given", async () => {
+  it("makes the creating session the assignee unless a task's parent has a session assignee", async () => {
     const { create, queued, needsAssignment } = await signedIn("queue-creator");
     const sessionId = "creator-session";
     const story = await create({
@@ -140,7 +166,8 @@ describe("decision queue", () => {
     const epic = await create({ item: { kind: "Epic", title: "Epic", endCondition: "Epic is done" }, sessionId });
     const yours = await create({
       item: { kind: "Epic", title: "Yours", endCondition: "Yours is done" },
-      assignment: { kind: "Owner", owner: { kind: "You" } },
+      assignee: { kind: "You" },
+      sessionId,
     });
     const underStory = await create({
       item: { kind: "Task", title: "Under story", definitionOfDone: "Done", parentItemId: story.itemId },
@@ -154,15 +181,35 @@ describe("decision queue", () => {
       item: { kind: "Task", title: "Under yours", definitionOfDone: "Done", parentItemId: yours.itemId },
       sessionId: "worker-session",
     });
+    const unassigned = await create({ item: { kind: "Epic", title: "Nobody", endCondition: "Nobody is done" } });
 
-    expect(story).toMatchObject({ direction: { sessionId } });
-    expect(epic).toMatchObject({ owner: { kind: "Owned", owner: { kind: "Session", sessionId } } });
-    expect(underStory).toMatchObject({ owner: { kind: "Unowned" } });
-    expect(underEpic).toMatchObject({ owner: { kind: "Unowned" } });
-    expect(underYours).toMatchObject({
-      owner: { kind: "Owned", owner: { kind: "Session", sessionId: "worker-session" } },
-    });
+    expect(story).toMatchObject({ assignee: { kind: "Session", sessionId } });
+    expect(epic).toMatchObject({ assignee: { kind: "Session", sessionId } });
+    expect(yours).toMatchObject({ assignee: { kind: "You" } });
+    expect(underStory).toMatchObject({ assignee: { kind: "None" } });
+    expect(underEpic).toMatchObject({ assignee: { kind: "None" } });
+    expect(underYours).toMatchObject({ assignee: { kind: "Session", sessionId: "worker-session" } });
+    expect(unassigned).toMatchObject({ assignee: { kind: "None" } });
     expect(await queued()).toEqual([]);
-    expect(await needsAssignment(underEpic.itemId)).toBe(true);
+    expect(await needsAssignment(underEpic.itemId)).toBe(false);
+    expect(await needsAssignment(unassigned.itemId)).toBe(true);
+  });
+});
+
+describe("assignment route", () => {
+  it("assigns a story to You and refuses a body that carries an assignment", async () => {
+    const { client, create, card } = await signedIn("assign-route");
+    const story = await create({
+      item: { kind: "Story", title: "Yours", outcome: "Yours is done", parent: { kind: "None" } },
+    });
+    const path = `/v2/work/items/${story.itemId}/assignment`;
+
+    const refused = await client.request("PUT", path, { assignment: { kind: "Foreman", sessionId: "s1" } });
+    expect(refused.status).toBe(400);
+    const assigned = await client.request("PUT", path, { assignee: { kind: "You" } });
+    expect(assigned.status).toBe(200);
+    expect(await assigned.json()).toMatchObject({ assignee: { kind: "You" } });
+    expect((await card(story.itemId)).item).toMatchObject({ assignee: { kind: "You" } });
+    expect((await card(story.itemId)).item).not.toHaveProperty("direction");
   });
 });

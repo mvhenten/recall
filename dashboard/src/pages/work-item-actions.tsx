@@ -28,8 +28,8 @@ const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) 
       {(options, sessionId) => {
         const target: Schemas["AskInput"]["target"] = sessionId
           ? { kind: "Session", sessionId }
-          : picked === "owner"
-            ? { kind: "ItemOwner" }
+          : picked === "assignee"
+            ? { kind: "ItemAssignee" }
             : picked === "you"
               ? { kind: "You" }
               : undefined;
@@ -50,7 +50,7 @@ const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) 
                   </option>
                 )}
                 <option value="you">You</option>
-                <option value="owner">{item.kind === "Story" ? "Item foreman" : "Item owner"}</option>
+                <option value="assignee">Item assignee</option>
                 {options}
               </NativeSelect>
             </div>
@@ -73,7 +73,6 @@ const AskForm = ({ item, close }: { item: Schemas["Item"]; close: () => void }) 
 
 export const AssignItemButton = ({ item, buttonRef }: { item: Schemas["Item"]; buttonRef: Ref<HTMLButtonElement> }) => {
   const [open, setOpen] = useState(false);
-  const foreman = item.kind === "Story";
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
@@ -81,8 +80,8 @@ export const AssignItemButton = ({ item, buttonRef }: { item: Schemas["Item"]; b
           Assign
         </Button>
       </SheetTrigger>
-      <SheetContent title={foreman ? "Assign a foreman" : "Assign an owner"} description={item.title}>
-        <AssignPicker itemId={item.itemId} foreman={foreman} close={() => setOpen(false)} />
+      <SheetContent title="Assign" description={item.title}>
+        <AssignPicker itemId={item.itemId} close={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );

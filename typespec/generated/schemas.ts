@@ -1232,26 +1232,7 @@ export const DoneDroppedStateSchema = z.strictObject({
   reason: z.string().min(1).max(1000),
 });
 
-export const OwnedSchema = z.strictObject({
-  kind: z.literal("Owned"),
-  owner: z.union([YouPartySchema, SessionPartySchema]),
-});
-
-export const UnownedSchema = z.strictObject({
-  kind: z.literal("Unowned"),
-});
-
-export const ForemanActiveSchema = z.strictObject({
-  kind: z.literal("Active"),
-  sessionId: z.string(),
-});
-
-export const ForemanInactiveSchema = z.strictObject({
-  kind: z.literal("Inactive"),
-  sessionId: z.string(),
-});
-
-export const NoForemanSchema = z.strictObject({
+export const UnassignedSchema = z.strictObject({
   kind: z.literal("None"),
 });
 
@@ -1290,7 +1271,7 @@ export const TaskItemSchema = z.strictObject({
   definitionOfDone: z.string().min(1).max(4000),
   parentItemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
   itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
-  owner: z.union([OwnedSchema, UnownedSchema]),
+  assignee: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, UnassignedSchema]),
   state: z.discriminatedUnion("state", [
     OpenStateSchema,
     BlockedStateSchema,
@@ -1307,7 +1288,7 @@ export const StoryItemSchema = z.strictObject({
   outcome: z.string().min(1).max(4000),
   parent: z.union([UnderEpicSchema, TopLevelSchema]),
   itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
-  direction: z.union([ForemanActiveSchema, ForemanInactiveSchema, NoForemanSchema]),
+  assignee: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, UnassignedSchema]),
   state: z.discriminatedUnion("state", [
     OpenStateSchema,
     BlockedStateSchema,
@@ -1323,7 +1304,7 @@ export const EpicItemSchema = z.strictObject({
   title: z.string().min(1).max(200),
   endCondition: z.string().min(1).max(4000),
   itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
-  owner: z.union([OwnedSchema, UnownedSchema]),
+  assignee: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, UnassignedSchema]),
   state: z.discriminatedUnion("state", [
     OpenStateSchema,
     BlockedStateSchema,
@@ -1631,24 +1612,14 @@ export const DropSchema = z.strictObject({
   sessionId: z.string().optional(),
 });
 
-export const AssignOwnerSchema = z.strictObject({
-  kind: z.literal("Owner"),
-  owner: z.union([YouPartySchema, SessionPartySchema]),
-});
-
-export const AssignForemanSchema = z.strictObject({
-  kind: z.literal("Foreman"),
-  sessionId: z.string(),
-});
-
 export const AssignItemRequestSchema = z.strictObject({
-  assignment: z.union([AssignOwnerSchema, AssignForemanSchema]),
+  assignee: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema]),
   sessionId: z.string().optional(),
 });
 
 export const CreateItemRequestSchema = z.strictObject({
   item: z.union([TaskCreateSchema, StoryCreateSchema, EpicCreateSchema]),
-  assignment: z.union([AssignOwnerSchema, AssignForemanSchema]).optional(),
+  assignee: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema]).optional(),
   sessionId: z.string().optional(),
 });
 
@@ -1766,8 +1737,8 @@ export const EditEntrySchema = z.strictObject({
 export const AssignmentEntrySchema = z.strictObject({
   entry: z.literal("Assignment"),
   seq: z.int(),
-  from: z.union([z.union([AssignOwnerSchema, AssignForemanSchema]), z.null()]),
-  to: z.union([AssignOwnerSchema, AssignForemanSchema]),
+  from: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, UnassignedSchema]),
+  to: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema]),
   actor: z.discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema]),
   at: z.int(),
 });
@@ -1785,7 +1756,7 @@ export const BindEntrySchema = z.strictObject({
   entry: z.literal("Bind"),
   seq: z.int(),
   sessionId: z.string(),
-  became: z.union([z.literal("Owner"), z.literal("Foreman"), z.literal("Bound")]),
+  became: z.union([z.literal("Assignee"), z.literal("Bound")]),
   at: z.int(),
 });
 
@@ -1873,15 +1844,15 @@ export const DecideInputSchema = z.strictObject({
   sessionId: z.string().optional(),
 });
 
-export const AskItemOwnerTargetSchema = z.strictObject({
-  kind: z.literal("ItemOwner"),
+export const AskItemAssigneeTargetSchema = z.strictObject({
+  kind: z.literal("ItemAssignee"),
 });
 
 export const AskInputSchema = z.strictObject({
   text: z.string().min(1).max(4096),
   options: z.array(z.string().min(1).max(200)).max(6).optional(),
   target: z
-    .discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema, AskItemOwnerTargetSchema])
+    .discriminatedUnion("kind", [YouPartySchema, SessionPartySchema, ChatAgentPartySchema, AskItemAssigneeTargetSchema])
     .optional(),
   sessionId: z.string().min(1).max(64).optional(),
 });

@@ -158,16 +158,8 @@ export const WorkCard = ({
   const [reason] = why;
   const otherReasons = why.length - 1;
   const questionCount = plural(openQuestions, "open question", "open questions");
-  const owner =
-    item.kind === "Story"
-      ? item.direction.kind === "None"
-        ? "Unassigned"
-        : item.direction.sessionId
-      : item.owner.kind === "Unowned"
-        ? "Unassigned"
-        : item.owner.owner.kind === "You"
-          ? "You"
-          : item.owner.owner.sessionId;
+  const assignee =
+    item.assignee.kind === "Session" ? item.assignee.sessionId : item.assignee.kind === "You" ? "You" : "Unassigned";
   const targets = columns.filter((column) => canMoveTo(card, column));
   const [detail, setDetail] = useState(false);
   const detailId = useId();
@@ -207,7 +199,7 @@ export const WorkCard = ({
         </div>
         <h3 className="font-pm-heading leading-pm-title tracking-pm-title wrap-anywhere">{item.title}</h3>
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          <span className="wrap-anywhere">{owner}</span>
+          <span className="wrap-anywhere">{assignee}</span>
           {item.kind !== "Task" && <span>{rollupText(rollup)}</span>}
         </div>
         {!question && openQuestions > 0 && (

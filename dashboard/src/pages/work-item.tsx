@@ -60,7 +60,6 @@ const StuckSection = ({
   if (why.length === 0 && onYou.length === 0) return null;
   const { item, waitingOn, blockedBy } = detail;
   const more = blockedBy.count - waitingOn.length;
-  const role = item.kind === "Story" ? "Foreman" : "Owner";
   return (
     <section
       aria-labelledby={why.length > 0 ? "why-title" : undefined}
@@ -125,7 +124,7 @@ const StuckSection = ({
                       button?.focus({ preventScroll: true });
                     }}
                   >
-                    {step.text} {step.kind === "assign" ? `(Assign, in the ${role} row)` : "(Unblock, at the top)"}
+                    {step.text} {step.kind === "assign" ? "(Assign, in the Assignee row)" : "(Unblock, at the top)"}
                   </button>
                 )}
               </li>
@@ -230,9 +229,9 @@ const timelineText = (entry: Exclude<Schemas["TimelineEntry"], Schemas["NoteEntr
     case "Edit":
       return `Changed ${entry.field}`;
     case "Assignment":
-      return entry.to.kind === "Owner" ? "Changed owner" : "Changed foreman";
+      return "Changed assignee";
     case "Bind":
-      return entry.became === "Bound" ? "Bound session" : `Bound session as ${entry.became.toLowerCase()}`;
+      return entry.became === "Bound" ? "Bound session" : "Bound session as assignee";
     case "Reference":
       return `${entry.change} reference · ${entry.reference.type}`;
   }
@@ -393,17 +392,8 @@ const ItemContent = ({
   const { item, sessions, memberships, ancestors, links, waitingOn, openQuestions, questions, rollup } = detail;
   const statement =
     item.kind === "Task" ? item.definitionOfDone : item.kind === "Story" ? item.outcome : item.endCondition;
-  const sessionId =
-    item.kind === "Story"
-      ? item.direction.kind === "None"
-        ? undefined
-        : item.direction.sessionId
-      : item.owner.kind === "Owned" && item.owner.owner.kind === "Session"
-        ? item.owner.owner.sessionId
-        : undefined;
+  const sessionId = item.assignee.kind === "Session" ? item.assignee.sessionId : undefined;
   const sessionName = (id: string) => sessions.find(({ sessionId }) => sessionId === id)?.label ?? id;
-  const you = item.kind !== "Story" && item.owner.kind === "Owned" && item.owner.owner.kind === "You";
-  const ownerLabel = item.kind === "Story" ? "Foreman" : "Owner";
   const column = columns?.find(({ columnId }) => columnId === detail.column);
   const targets = columns?.filter((target) => canMoveTo(detail, target)) ?? [];
   const { itemId, itemVersion } = item;
@@ -492,16 +482,15 @@ const ItemContent = ({
           </div>
         )}
         <div className="flex flex-wrap items-baseline gap-x-4">
-          <dt className="text-muted-foreground">{ownerLabel}</dt>
+          <dt className="text-muted-foreground">Assignee</dt>
           <dd>
             {sessionId ? (
               <SessionLink id={sessionId}>{sessionName(sessionId)}</SessionLink>
-            ) : you ? (
+            ) : item.assignee.kind === "You" ? (
               "You"
             ) : (
               "Unassigned"
             )}
-            {item.kind === "Story" && item.direction.kind === "Inactive" && " · Inactive"}
             <AssignItemButton item={item} buttonRef={assign} />
           </dd>
         </div>
@@ -553,7 +542,11 @@ const ItemContent = ({
       </Section>
       <References itemId={item.itemId} links={links} titleOf={referenceTitle} />
       {item.kind !== "Task" && <Children item={item} rollup={rollup} columns={columns} />}
-      <Timeline itemId={itemId} sessionName={sessionName} composer={<ItemNote item={item} ownsItem={you} />} />
+      <Timeline
+        itemId={itemId}
+        sessionName={sessionName}
+        composer={<ItemNote item={item} ownsItem={item.assignee.kind === "You"} />}
+      />
     </>
   );
 };

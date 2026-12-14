@@ -31,9 +31,9 @@ type BoundSession = components["schemas"]["BoundSession"];
 type ProjectMembership = components["schemas"]["ProjectMembership"];
 type ListFilters = NonNullable<operations["listItems"]["parameters"]["query"]>;
 
-type CardRow = Omit<ItemRow, "owner"> & {
-  ownerKind: "you" | "session" | null;
-  ownerId: string | null;
+type CardRow = Omit<ItemRow, "assignee"> & {
+  assigneeKind: "you" | "session" | null;
+  assigneeId: string | null;
   lastMovementAt: number;
   allTasks: number;
   metTasks: number;
@@ -94,24 +94,21 @@ export const cardMetrics = (userId: string, now: number, metricMembers: SQL, sco
         i.item_seq AS itemSeq, i.user_id AS userId, i.item_id AS itemId,
         i.kind, i.title, i.statement, i.state, i.reason, i.item_version AS itemVersion, i.created_at AS createdAt,
         i.last_movement_at AS lastMovementAt, p.parent_item_id AS parentItemId, e.epic_item_id AS epicItemId,
-        o.party_kind AS ownerKind, o.party_id AS ownerId,
-        f.session_id AS foremanId, s.last_activity_at AS foremanActivityAt,
+        o.party_kind AS assigneeKind, o.party_id AS assigneeId,
         waiting.id AS waitingId, waiting.created_at AS waitingSince, waiting.target_kind AS waitingTargetKind,
         MAX(i.last_movement_at, COALESCE(a.at, 0)) AS movement,
         COALESCE(q.n, 0) AS questions
       FROM work_items i
       LEFT JOIN work_task_parents p USING (user_id, item_id)
       LEFT JOIN work_story_epics e USING (user_id, item_id)
-      LEFT JOIN work_owners o USING (user_id, item_id)
-      LEFT JOIN work_foremen f USING (user_id, item_id)
-      LEFT JOIN sessions s ON s.user_id = i.user_id AND s.session_id = f.session_id
+      LEFT JOIN work_assignees o USING (user_id, item_id)
       LEFT JOIN session_activity a ON a.item_id = i.item_id
       LEFT JOIN question_counts q ON q.about_item_id = i.item_id
       LEFT JOIN open_questions waiting ON waiting.id = (
         SELECT id FROM open_questions
         WHERE about_item_id = i.item_id
-          AND party_kind = CASE WHEN i.kind = 'Story' THEN 'session' ELSE o.party_kind END
-          AND party_id = CASE WHEN i.kind = 'Story' THEN f.session_id ELSE o.party_id END
+          AND party_kind = o.party_kind
+          AND party_id = o.party_id
         ORDER BY created_at, id
         LIMIT 1
       )
@@ -291,8 +288,9 @@ const itemDetailColumns = (userId: string) => sql`
 `;
 
 const cardOf = (row: ReadCard & { blockers: Blockers }, now: number, links: ItemDetail["links"]): ItemCard => {
-  const owner = row.ownerKind !== null && row.ownerId !== null ? { kind: row.ownerKind, id: row.ownerId } : null;
-  const item = itemView({ ...row, owner }, now);
+  const assignee =
+    row.assigneeKind !== null && row.assigneeId !== null ? { kind: row.assigneeKind, id: row.assigneeId } : null;
+  const item = itemView({ ...row, assignee });
   const { aggregateMovementAt, waitingId, waitingSince, waitingTargetKind } = row;
   const lastMovementAt = isoOf(aggregateMovementAt);
 

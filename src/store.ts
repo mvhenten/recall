@@ -125,7 +125,7 @@ import {
   webhookDeliveries,
   webhooks as webhooksTable,
 } from "./schema/tenant";
-import { workDecisions, workEvents, workForemen, workOwners } from "./schema/work";
+import { workAssignees, workDecisions, workEvents } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
 import type { Speaker } from "./turns";
 import {
@@ -3607,20 +3607,14 @@ const resolveInboxTarget = (
   itemId: string,
   target: components["schemas"]["AskInput"]["target"],
 ): { ok: true; value: Pick<InboxRow, "targetKind" | "targetId"> } | Refusal => {
-  if (target?.kind === "ItemOwner") {
-    const foreman = tx
-      .select({ sessionId: workForemen.sessionId })
-      .from(workForemen)
-      .where(and(eq(workForemen.userId, userId), eq(workForemen.itemId, itemId)))
-      .get();
-    if (foreman) return { ok: true, value: { targetKind: "session", targetId: foreman.sessionId } };
-    const owner = tx
+  if (target?.kind === "ItemAssignee") {
+    const assignee = tx
       .select()
-      .from(workOwners)
-      .where(and(eq(workOwners.userId, userId), eq(workOwners.itemId, itemId)))
+      .from(workAssignees)
+      .where(and(eq(workAssignees.userId, userId), eq(workAssignees.itemId, itemId)))
       .get();
-    if (!owner) return refusal(404, "the item has no owner or foreman to ask");
-    return { ok: true, value: { targetKind: owner.partyKind, targetId: owner.partyId } };
+    if (!assignee) return refusal(404, "the item has no assignee to ask");
+    return { ok: true, value: { targetKind: assignee.partyKind, targetId: assignee.partyId } };
   }
   if (target?.kind === "Session") return { ok: true, value: { targetKind: "session", targetId: target.sessionId } };
   if (target?.kind === "ChatAgent") return { ok: true, value: { targetKind: "chat_agent", targetId: target.clientId } };

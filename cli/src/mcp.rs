@@ -880,7 +880,7 @@ impl Recall {
 
     #[tool(
         name = "recall_work_item_create",
-        description = "Create an open item, with an optional initial assignment."
+        description = "Create an open item, with an optional initial assignee."
     )]
     async fn work_item_create(&self, Parameters(params): Parameters<api::CreateItemRequest>) -> Result<String, String> {
         blocking(move || to_json(&client()?.create_item(&params)?)).await
@@ -901,7 +901,7 @@ impl Recall {
 
     #[tool(
         name = "recall_work_assign",
-        description = "Assign a task or epic owner or a story's foreman."
+        description = "Assign or transfer an item's assignee: You or a session."
     )]
     async fn work_assign(&self, Parameters(params): Parameters<api::AssignItemRequest>) -> Result<String, String> {
         blocking(move || to_json(&client()?.assign_item(&params)?)).await
@@ -1510,6 +1510,54 @@ mod tests {
         assert_eq!(options["maxItems"], 6);
         assert_eq!(options["items"]["minLength"], 1);
         assert_eq!(options["items"]["maxLength"], 200);
+    }
+
+    #[test]
+    fn work_assignment_tools_take_one_assignee() {
+        assert_eq!(
+            tool("recall_work_assign").description.as_deref(),
+            Some("Assign or transfer an item's assignee: You or a session.")
+        );
+        assert_eq!(required("recall_work_assign"), ["assignee", "itemId"]);
+        let assign = schema("recall_work_assign");
+        let mut fields: Vec<&str> = assign["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        fields.sort();
+        assert_eq!(fields, ["assignee", "itemId", "session_id"]);
+        let create = schema("recall_work_item_create");
+        assert!(create["properties"].get("assignee").is_some(), "{create}");
+        assert!(create["properties"].get("assignment").is_none(), "{create}");
+
+        for text in [assign.to_string(), create.to_string()] {
+            for kind in ["You", "Session"] {
+                assert!(text.contains(&format!("\"{kind}\"")), "{kind} in {text}");
+            }
+            for gone in ["Owner", "Foreman", "assignment"] {
+                assert!(!text.contains(&format!("\"{gone}\"")), "{gone} in {text}");
+            }
+        }
+        let ask = schema("recall_work_ask").to_string();
+        assert!(ask.contains("\"ItemAssignee\""), "{ask}");
+        assert!(!ask.contains("\"ItemOwner\""), "{ask}");
+
+        let call: api::AssignItemRequest = serde_json::from_value(json!({
+            "itemId": "itm_1", "assignee": { "kind": "Session", "sessionId": "s1" }, "session_id": "s2"
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&call).unwrap(),
+            json!({ "assignee": { "kind": "Session", "sessionId": "s1" }, "sessionId": "s2" })
+        );
+        assert!(
+            serde_json::from_value::<api::AssignItemRequest>(json!({
+                "itemId": "itm_1", "assignment": { "kind": "Owner", "owner": { "kind": "You" } }
+            }))
+            .is_err()
+        );
     }
 
     // Sharing and inviting stay on the CLI, the dashboard and the connector. A tool that minted a

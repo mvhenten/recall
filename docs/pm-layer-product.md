@@ -8,7 +8,7 @@
 
 ## Summary
 
-Recall tracks work in four kinds of item. A task is one owner's work with one definition of done. A story is an outcome that a foreman directs, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a working set, such as "my week's work", that groups items and owns none of them. Each project has its own Work board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by epic.
+Recall tracks work in four kinds of item. A task is one piece of work with one definition of done. A story is an outcome, and it closes when the outcome holds. An epic is a bounded theme with an end condition. A project is a working set, such as "my week's work", that groups items and owns none of them. Each project has its own Work board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by epic.
 
 The decision queue gathers what waits on you: open questions to you about an item. You answer it, or the chat agent you talk to answers it for you. Agents ask questions through recall's own question and answer threads, and a waiting question shows as a stall. Every item carries append-only notes with a kind, and typed references to issues, pull requests, docs, artifacts, files and other items. The dashboard and the MCP tools call the same operations of one TypeSpec API.
 
@@ -40,8 +40,7 @@ Memory is recall's core path, and the tracker does not touch it:
 | You        | The person the account belongs to: the dashboard signed in through Access, or a host's CLI acting for no session                                            |
 | Session    | A recall session record: a harness session on any host, on any provider. Its session id names it                                                            |
 | Chat agent | A connector client: an MCP client that registered with recall's OAuth flow, such as a claude.ai conversation, acting for no session. Its client id names it |
-| Owner      | The one party that answers for a task or an epic: you or a session                                                                                          |
-| Foreman    | The session that directs a story                                                                                                                            |
+| Assignee   | The one party that answers for an item of any kind: you or a session                                                                                        |
 | Portfolio  | Every story and epic in the account                                                                                                                         |
 | Movement   | A transition, an edit, a column move, an assignment, a reference change, a session bind, or a prompt in a bound session, on an item or its descendants      |
 | Rollup     | Values recall derives on read from an item's descendants or a project's content                                                                             |
@@ -66,7 +65,7 @@ A2: Recall has no Driver seat. The chat agent you talk to acts for you because y
 
 ### Fields a person sees
 
-Every item shows: kind, title, state, owner or foreman, parent, last movement time, stall badge with reason and age, needs-an-owner or needs-a-director badge, open question count, rollup, references with their live state, the sessions bound to it, and its timeline of notes and transitions. Each kind adds one statement:
+Every item shows: kind, title, state, assignee, parent, last movement time, stall badge with reason and age, needs-an-assignee badge, open question count, rollup, references with their live state, the sessions bound to it, and its timeline of notes and transitions. Each kind adds one statement:
 
 | Kind  | Statement          | Example                                                    |
 | ----- | ------------------ | ---------------------------------------------------------- |
@@ -76,13 +75,13 @@ Every item shows: kind, title, state, owner or foreman, parent, last movement ti
 
 S1: A task's parent is a story or an epic. A story's parent is an epic or nothing. An epic has no parent.
 
-S2: A task and an epic each have at most one owner: you or a session. A story has at most one foreman, a session. Foremen direct stories, and nobody else directs one.
+S2: Every item, whatever its kind, has at most one assignee: you or a session.
 
-S3: Every item starts Open. Creating an item requires its statement. An item may be created without an owner, and a story without a foreman. A story needs a director while it is Open or Blocked with no foreman. A task or epic needs an owner while it is Open with no owner. A task under a story with a foreman never needs an owner. An item needs no assignment while it belongs to one or more projects, directly or through an ancestor, and all those projects are Inactive or Archived. The card shows needs an owner or needs a director exactly while the item needs an assignment. An unowned item sits in the column F5 gives it.
+S3: Every item starts Open. Creating an item requires its statement. An item may be created without an assignee. An item needs an assignee while it is Open or Blocked with none. A task whose parent has a session assignee never needs one. An item needs no assignment while it belongs to one or more projects, directly or through an ancestor, and all those projects are Inactive or Archived. The card shows needs an assignee exactly while the item needs an assignment. An unassigned item sits in the column F5 gives it.
 
-S4: Recall keeps the assigned foreman on the story. It marks the foreman inactive if Recall has no live record for the session or the last recorded activity is at least 24 hours old. Foreman liveness never puts a story in the decision queue. When a creation request supplies a session ID and omits an assignment, Recall assigns that session as story foreman or epic owner. For a task, Recall assigns that session as owner only if the parent has no session assignee.
+S4: Recall keeps the assignee on the item. The item does not report whether its assignee's session is live; the item's bound sessions each show whether they are live. When a creation request supplies a session ID and omits an assignee, Recall assigns that session, except on a task whose parent has a session assignee.
 
-Any caller creates an item of any kind and assigns or transfers its owner or foreman (A2).
+Any caller creates an item of any kind and assigns or transfers its assignee (A2).
 
 S5: Any caller edits an item's title, statement or parent (A2). The timeline keeps the old value as an edit entry.
 
@@ -102,9 +101,9 @@ S6: Any caller makes a transition (A2). A Blocked item whose statement holds ret
 
 S7: Done is final. A Done item accepts notes and references. Recall refuses its transitions, edits and transfers. A mistaken Done is fixed by a new item that mentions the old one.
 
-S8: A task hands off independently. Its owner marks it Done, Met when its definition of done holds. That waits on no parent, sibling, review or approval.
+S8: A task hands off independently. Its assignee marks it Done, Met when its definition of done holds. That waits on no parent, sibling, review or approval.
 
-S9: A story closes when true: its foreman marks it Done, Met when the outcome holds, whatever state its tasks are in. An epic ends on its end condition: its owner marks it Done, Met when the condition holds. Closing a parent never changes a child. Each unfinished child keeps its state and owner and stays on the board and in the parent's rollup. All tasks reaching Done never closes a story.
+S9: A story closes when true: its assignee marks it Done, Met when the outcome holds, whatever state its tasks are in. An epic ends on its end condition: its assignee marks it Done, Met when the condition holds. Closing a parent never changes a child. Each unfinished child keeps its state and assignee and stays on the board and in the parent's rollup. All tasks reaching Done never closes a story.
 
 S10: Transitions and notes are separate. A note never changes a state, and a transition is never a note. Both show in one timeline, each marked as what it is.
 
@@ -124,7 +123,7 @@ B1: A session may carry one optional spine reference, an item's URI, from its st
 
 B2: Recall binds the session record to the item the first time the session record arrives carrying the reference. A reference to an item that does not exist, or to a Done item, binds nothing and refuses nothing: the session runs as an unbound session, and the item's timeline is unchanged.
 
-B3: Binding an Open task or epic with no owner makes the session its owner, and binding an Open story with no foreman makes the session its foreman. Binding an item that already has one lists the session on the item as bound and changes no owner. Each bind is movement and shows in the timeline.
+B3: Binding an Open item with no assignee makes the session its assignee. Binding an item that already has one lists the session on the item as bound and changes no assignee. Each bind is movement and shows in the timeline.
 
 B4: A bound session reads its item's brief at start (N6). A prompt in a bound session counts as movement on its item (T1).
 
@@ -132,10 +131,10 @@ B4: A bound session reads its item's brief at start (N6). A prompt in a bound se
 
 T1: Only an Open item stalls. The stall window is 60 minutes. An item is stalled when one of these holds, and its badge shows the first that holds:
 
-| Order | Reason                | Holds when                                                                                | Age counts from           | Clears when                           |
-| ----- | --------------------- | ----------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------- |
-| 1     | Waiting on a question | Its owner or foreman asked a question about the item more than 60 minutes ago, still open | That oldest open question | The question is answered or withdrawn |
-| 2     | No movement           | Nothing moved on it or its descendants for 60 minutes, and no open item blocks it         | The last movement         | Anything moves                        |
+| Order | Reason                | Holds when                                                                        | Age counts from           | Clears when                           |
+| ----- | --------------------- | --------------------------------------------------------------------------------- | ------------------------- | ------------------------------------- |
+| 1     | Waiting on a question | Its assignee asked a question about the item more than 60 minutes ago, still open | That oldest open question | The question is answered or withdrawn |
+| 2     | No movement           | Nothing moved on it or its descendants for 60 minutes, and no open item blocks it | The last movement         | Anything moves                        |
 
 An open item blocks it when that item is not Done and holds a Blocks reference to it.
 
@@ -157,7 +156,7 @@ Any caller archives an open or inactive project. Archiving moves the project to 
 
 W5: A project's rollup is "Met tasks of all tasks" over its content, with each task counted once.
 
-W6: An item can sit in many projects. These follow the item and read the same on every board: state, owner or foreman, badges, open questions, notes, references and the item's rollup. These belong to one project: the project's rollup, its counters, and the card's list of the other projects that hold the item. An item that belongs to no project appears on no board.
+W6: An item can sit in many projects. These follow the item and read the same on every board: state, assignee, badges, open questions, notes, references and the item's rollup. These belong to one project: the project's rollup, its counters, and the card's list of the other projects that hold the item. An item that belongs to no project appears on no board.
 
 W7: A project's stalled counter counts the items in its content that carry a stall badge. A board row's stalled counter counts the row's cards at the board's current level that carry one. The open question counter counts distinct open questions on any item in the content.
 
@@ -179,7 +178,7 @@ F7: Columns change nothing else. States, stalls, rollups and the decision queue 
 
 ## Decisions
 
-D5: You own the portfolio: you assign owners and foremen, may transition and transfer any item, and answer the decision queue, yourself or through the chat agent you talk to. You assign a foreman and never direct a story.
+D5: You own the portfolio: you assign assignees, may transition and transfer any item, and answer the decision queue, yourself or through the chat agent you talk to.
 
 ### Decision queue
 
@@ -210,7 +209,7 @@ Q3: Recall sets every sender from the caller as [Parties](#parties) reads it. A 
 
 Q4: Delivery rule: a question that carries a session id, its wake address, is delivered, as today, whoever posted it; the wake address is a label that routes the delivery and grants nothing. For it, recall delivers `answer.posted` once for its answer and once for each later reply not posted with that same session id, to the webhooks the account registered for `answer.posted`, signed per [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md) as today. Each delivery carries the question's session and the new message, so the provider that started that session wakes it with no change to its receiver. A question without a session id has nothing to wake, and its thread is read in the inbox. Recall wakes no session itself. A delivery the receiver accepts (2xx) marks the thread read through the delivered message for the asking session, when that session asked it as a tied Session party.
 
-Q5: You, a session or a chat agent asks. Ask the owner on an item targets its owner or foreman at the moment of asking.
+Q5: You, a session or a chat agent asks. Ask the assignee on an item targets its assignee at the moment of asking. An item with no assignee refuses that question.
 
 Q6: Any caller answers, and a question takes one answer. One about an item is answered only by Decide, so its answer and Decision note commit together. Any caller replies.
 
@@ -255,17 +254,17 @@ N2: The initial kinds:
 
 | Kind       | Meaning                                        |
 | ---------- | ---------------------------------------------- |
-| Supervisor | Guidance for the item's owner or foreman       |
-| Choice     | A choice the owner or foreman made and why     |
+| Supervisor | Guidance for the item's assignee               |
+| Choice     | A choice the assignee made and why             |
 | Decision   | A decision that binds the item and its subtree |
 
 N3: Any caller writes any kind on an item. The composer opens on Choice on an item you own and on Supervisor otherwise, and the author changes the kind before adding. Decide writes its Decision note itself.
 
-N4: An item's brief has two parts. First the item: kind, title, statement, state, owner or foreman, references with live state, then its notes oldest first. Then each ancestor, nearest first: kind, title, statement, then its Supervisor and Decision notes oldest first. The brief references ancestor notes, and recall copies no note to a child. A project never enters a brief, and neither does a memory (M3).
+N4: An item's brief has two parts. First the item: kind, title, statement, state, assignee, references with live state, then its notes oldest first. Then each ancestor, nearest first: kind, title, statement, then its Supervisor and Decision notes oldest first. The brief references ancestor notes, and recall copies no note to a child. A project never enters a brief, and neither does a memory (M3).
 
 N5: A brief over the size the spec sets leaves out the item's Choice notes, oldest first, until it fits, and states how many it left out. Supervisor and Decision notes never leave. A brief that still does not fit is refused, naming its size and the limit.
 
-N6: A bound session (B1) and a foreman read the item's brief through Read a brief. Both get the same text for the same item at the same moment. Starting a session for an item is the provider's act: it starts the session with the item's reference, and the session reads the brief.
+N6: A bound session (B1) and a session assignee read the item's brief through Read a brief. Both get the same text for the same item at the same moment. Starting a session for an item is the provider's act: it starts the session with the item's reference, and the session reads the brief.
 
 N7: A kind that grows its own lifecycle, queries or constraints becomes its own primitive through a design change.
 
@@ -284,7 +283,7 @@ R2: An unfinished target is an item not Done, or a target that reads Unknown. An
 
 R3: Each target shows its live state: an item as its state; an artifact as its current version and open comments. An issue, a pull request, a doc or a file is a stored URL with its kind, shown as a link with no state (File). Recall makes no call to GitHub. An item or artifact that no longer exists shows Unknown, and Unknown counts as unfinished.
 
-R4: References never change a state. "Ready to close" and "waiting on" are hints, and the owner or foreman still transitions.
+R4: References never change a state. "Ready to close" and "waiting on" are hints, and the assignee still transitions.
 
 R5: The rollup shows on the card and in the item's header. The item lists each link under its type with its live state.
 
@@ -325,7 +324,7 @@ Any caller on the account may make every one of them (A2, G3).
 | Create an item                                              | Write |
 | Edit an item                                                | Write |
 | Transition an item                                          | Write |
-| Assign or transfer an owner or foreman                      | Write |
+| Assign or transfer an assignee                              | Write |
 | Append a note                                               | Write |
 | Add a reference                                             | Write |
 | Remove a reference                                          | Write |
@@ -344,21 +343,21 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 
 ### Spine
 
-1. As you, I create a task with no owner. Accept: it reads Open, sits in To do and shows needs an owner. The decision queue stays empty. Assigning an owner removes the badge.
-2. As a task owner, I mark my task Done, Met. Accept: it succeeds while its story and siblings stay Open, and the story's rollup rises by one.
-3. As a foreman, I close my story with two tasks Open. Accept: the story reads Done, Met. Both tasks stay Open with their owners, on the board and in the story's rollup.
-4. A story has a foreman whose session has been idle for more than 24 hours. Accept: the card shows the same foreman as inactive and no needs a director badge.
+1. As you, I create a task with no assignee. Accept: it reads Open, sits in To do and shows needs an assignee. The decision queue stays empty. Assigning it removes the badge.
+2. As a task's assignee, I mark my task Done, Met. Accept: it succeeds while its story and siblings stay Open, and the story's rollup rises by one.
+3. As a story's assignee, I close my story with two tasks Open. Accept: the story reads Done, Met. Both tasks stay Open with their assignees, on the board and in the story's rollup.
+4. As you, I assign a story to myself. Accept: the card shows You as its assignee and no needs an assignee badge.
 5. As you, I create an epic. Accept: recall refuses it with no end condition.
 
 ### Binding
 
-6. As a provider, I start a session on CDE with a task's reference, and another on Tumpel with a story's. Accept: the board shows the CDE session as the task's owner and the Tumpel session as the story's foreman, and each read its item's brief at start.
-7. As a provider, I start a session with a reference to an item that has an owner. Accept: the session is listed on the item as bound, and the owner stays.
+6. As a provider, I start a session on CDE with a task's reference, and another on Tumpel with a story's. Accept: the board shows each session as its item's assignee, and each read its item's brief at start.
+7. As a provider, I start a session with a reference to an item that has an assignee. Accept: the session is listed on the item as bound, and the assignee stays.
 
 ### Stall
 
 8. As a session, I ask a question about my task and keep adding notes. Accept: 60 minutes after asking, the task shows "waiting on a question", aged from the question, and the badge stays after each note. An answer clears it within one minute.
-9. As a reader, I watch an item that has not moved for 2 hours while it has a 2-hour-old open question from its owner. Accept: the badge shows "waiting on a question".
+9. As a reader, I watch an item that has not moved for 2 hours while it has a 2-hour-old open question from its assignee. Accept: the badge shows "waiting on a question".
 
 ### Projects
 
@@ -381,10 +380,10 @@ Binding a session (B1) is no operation: it rides on the session record the host 
 
 ### Notes, briefs and references
 
-20. As a foreman, I add a Supervisor note to my story. Accept: each task's brief includes it under the story, no task timeline holds it, and a session bound to a task reads the same brief text that Read a brief returns.
+20. As a story's assignee, I add a Supervisor note to my story. Accept: each task's brief includes it under the story, no task timeline holds it, and a session bound to a task reads the same brief text that Read a brief returns.
 21. As you, I append a Decision note, then a Decision note that corrects it. Accept: the timeline and the brief show both, each with its kind, author and time.
-22. As an owner, I link my task to a GitHub issue as implements. Accept: the card shows "0 of 1 implemented" and the issue shows as its link. Linking a file as implements is refused.
-23. As an epic owner session, I mark another owner's task under my epic Done. Accept: recall refuses, and the task keeps its state.
+22. As a task's assignee, I link my task to a GitHub issue as implements. Accept: the card shows "0 of 1 implemented" and the issue shows as its link. Linking a file as implements is refused.
+23. As an epic's session assignee, I mark Done a task under my epic that is assigned to another party. Accept: recall refuses, and the task keeps its state.
 
 ### Parity
 
@@ -412,7 +411,7 @@ This doc re-scopes `docs/pm-layer-product.md` in tumpel/.github, as merged with 
 | Agent named by its turn token; Driver refused on a turn token | Session named by its session id, a label (A1)                                                         |
 | Chat agent named by a member's OAuth grant                    | Chat agent named by its connector client id                                                           |
 | Driver seat and grants                                        | No seat: the chat agent you talk to acts for you because you say so (A2)                              |
-| Foreman: session with an Active subscription                  | Foreman: a session; inactive once it leaves the live sessions (S4)                                    |
+| Foreman: session with an Active subscription                  | No foreman: every item has one assignee, you or a session (S2)                                        |
 | Start an agent on an item                                     | The provider starts it with one optional item reference; recall binds it (B1 to B4)                   |
 | Six "Recall dependencies" across a service boundary           | Inbox changes I1 to I7 inside recall                                                                  |
 | Decide as two writes across services, bound first (D9 to D11) | One transaction; no Deciding state (D9 to D11)                                                        |

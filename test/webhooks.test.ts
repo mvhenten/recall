@@ -27,7 +27,7 @@ interface Delivered {
 const itemQuestions = async (client: Client) => {
   const created = await client.request("POST", "/v2/work/items", {
     item: { kind: "Epic", title: "Cache database", endCondition: "Database selected" },
-    assignment: { kind: "Owner", owner: { kind: "You" } },
+    assignee: { kind: "You" },
   });
   expect(created.status).toBe(201);
   const { itemId }: components["schemas"]["Item"] = await created.json();

@@ -556,7 +556,7 @@ pub struct CreateItemRequest {
     item: ItemCreate,
     #[arg(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
-    assignment: Option<ItemAssignment>,
+    assignee: Option<Assignee>,
     /// Your session ID.
     #[arg(long, global = true)]
     #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
@@ -608,23 +608,10 @@ impl From<&str> for StoryParent {
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Subcommand)]
 #[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
-pub enum ItemAssignment {
-    Owner {
-        #[command(subcommand)]
-        owner: AssignmentOwner,
-    },
-    Foreman {
-        #[arg(id = "foreman-session")]
-        session_id: String,
-    },
-}
-
-#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema, clap::Subcommand)]
-#[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
-pub enum AssignmentOwner {
+pub enum Assignee {
     You,
     Session {
-        #[arg(id = "owner-session")]
+        #[arg(id = "assignee-session")]
         session_id: String,
     },
 }
@@ -938,7 +925,7 @@ pub struct AssignItemRequest {
     #[serde(skip_serializing)]
     item_id: String,
     #[command(subcommand)]
-    assignment: ItemAssignment,
+    assignee: Assignee,
     /// Your session ID.
     #[arg(long, global = true)]
     #[serde(rename(deserialize = "session_id"), skip_serializing_if = "Option::is_none")]
@@ -1064,7 +1051,7 @@ enum AskTarget {
     You,
     Session { session_id: String },
     ChatAgent { client_id: String, client_name: String },
-    ItemOwner,
+    ItemAssignee,
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
