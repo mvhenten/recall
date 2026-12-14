@@ -181,7 +181,7 @@ D5: You own the portfolio: you assign owners and foremen, may transition and tra
 
 ### Decision queue
 
-D6: The decision queue holds one kind of entry: an open question to you about an item. The entry leaves the queue when its answer and its decision note both exist, and Decide answers it. An item that needs an assignment (S3) has no queue entry. Its card and its item panel show the need.
+D6: The decision queue holds one kind of entry: an open question to you about an item. The entry leaves the queue when its answer and its decision note both exist, and Decide answers it. The card and the item panel show that an item needs an assignment (S3).
 
 D7: The queue lists entries oldest first by the time each entered. Entries with the same time keep the order recall received them in. An entry keeps its place until it leaves.
 

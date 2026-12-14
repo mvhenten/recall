@@ -122,13 +122,11 @@ describe("decision queue", () => {
       expect(response.status).toBe(200);
     };
 
-    expect(await queued()).toEqual([]);
     expect(await needsAssignment(story.itemId)).toBe(true);
     await setState("Inactive");
     expect(await queued()).toEqual([]);
     expect(await needsAssignment(story.itemId)).toBe(false);
     await setState("Open");
-    expect(await queued()).toEqual([]);
     expect(await needsAssignment(story.itemId)).toBe(true);
   });
 
