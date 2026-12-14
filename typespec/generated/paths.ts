@@ -9906,10 +9906,12 @@ export interface operations {
       };
       cookie?: never;
     };
-    /** @description GitHub's webhook payload: the JSON object GitHub sends, as raw bytes on the wire and never base64. The signature covers these exact bytes. */
+    /** @description GitHub's webhook payload, a JSON object. Recall verifies X-Hub-Signature-256 over the raw request bytes before it parses them. */
     requestBody: {
       content: {
-        "application/json": string;
+        "application/json": {
+          [key: string]: unknown;
+        };
       };
     };
     responses: {
