@@ -1,12 +1,13 @@
 import { and, desc, eq, getTableColumns, inArray, isNull, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import { z } from "zod";
 import type { components } from "../typespec/generated/paths";
 import { artifactReviewFields, getArtifact } from "./artifact-store";
 import type { TenantDb, TenantTx } from "./db";
 import { type Caller, sha256Hex } from "./device";
 import { parseName, SESSION_TTL_MS } from "./model";
 import { type Refusal, refusal } from "./refusal";
-import { artifacts, sessionHistory, sessions, webhookDeliveries } from "./schema/tenant";
+import { artifacts, githubHooks, sessionHistory, sessions, webhookDeliveries } from "./schema/tenant";
 import {
   workBoardColumns,
   workChangeSeq,
@@ -17,6 +18,7 @@ import {
   workOwners,
   workProjectItems,
   workProjects,
+  workPullMerges,
   workReferences,
   workReferenceTargets,
   workSessionBindings,
@@ -476,7 +478,7 @@ export const settleBinding = (
   if (outcome === "Unknown" || outcome === "Done") return;
 
   tx.update(workItems)
-    .set({ itemVersion: sql`${workItems.itemVersion} + 1`, lastMovementAt: now })
+    .set({ itemVersion: sql`${workItems.itemVersion} + 1` })
     .where(forItem(workItems, key))
     .run();
   appendTimeline(tx, key, { party: { partyKind: "session", partyId: sessionId } }, now, [
@@ -609,7 +611,7 @@ export const assignItem = (
     const { item, actor } = editable;
     assign(tx, key, item, actor, assignment, now);
     tx.update(workItems)
-      .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
+      .set({ itemVersion: item.itemVersion + 1 })
       .where(forItem(workItems, key))
       .run();
     return writtenItem(tx, key, "item.assigned", actor.party, now);
@@ -666,7 +668,7 @@ export const patchItem = (
 
     if (edits.length === 0) return { ok: true, value: itemView(item, now), change: null };
     tx.update(workItems)
-      .set({ title: patch.title, statement, itemVersion: item.itemVersion + 1, lastMovementAt: now })
+      .set({ title: patch.title, statement, itemVersion: item.itemVersion + 1 })
       .where(forItem(workItems, key))
       .run();
     appendTimeline(tx, key, actor, now, edits);
@@ -692,7 +694,7 @@ const applyTransition = (
   }
   const reason = "reason" in transition ? transition.reason : "";
   tx.update(workItems)
-    .set({ state: to, reason, itemVersion: item.itemVersion + 1, lastMovementAt: now })
+    .set({ state: to, reason, itemVersion: item.itemVersion + 1 })
     .where(forItem(workItems, key))
     .run();
   appendTimeline(tx, key, actor, now, [
@@ -868,7 +870,7 @@ export const placeItem = (
       `);
       if (oldValue === columnId) return { ok: true, value: itemView(item, now), change: null };
       tx.update(workItems)
-        .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
+        .set({ itemVersion: item.itemVersion + 1 })
         .where(forItem(workItems, key))
         .run();
       appendTimeline(tx, key, actor, now, [
@@ -1186,10 +1188,6 @@ const referenceChanged = (
   type: "item.referenced" | "item.unreferenced",
   reference: Reference,
 ): WorkChange => {
-  tx.update(workItems)
-    .set({ lastMovementAt: sql`max(${workItems.lastMovementAt}, ${at})` })
-    .where(forItem(workItems, key))
-    .run();
   const change = type === "item.referenced" ? "Added" : "Removed";
   appendTimeline(tx, key, actor, at, [{ entry: "Reference", detail: { change, reference } }]);
   const items = [key.itemId];
@@ -1431,3 +1429,179 @@ export const removeReference = (
       change: referenceChanged(tx, key, allowed.actor, now, "item.unreferenced", reference),
     };
   });
+
+export const GITHUB_HOOK_EVENTS = [
+  "pull_request",
+  "pull_request_review",
+  "pull_request_review_comment",
+  "issues",
+  "issue_comment",
+  "check_suite",
+];
+
+export const ensureGithubHook = (db: TenantDb, userId: string, now: number): string => {
+  let secret = "";
+  for (const byte of crypto.getRandomValues(new Uint8Array(32))) secret += byte.toString(16).padStart(2, "0");
+  db.insert(githubHooks).values({ userId, secret, createdAt: now }).onConflictDoNothing().run();
+  const hook = db.select({ secret: githubHooks.secret }).from(githubHooks).where(eq(githubHooks.userId, userId)).get();
+  if (hook === undefined) throw new Error(`github hook for ${userId} vanished inside its write`);
+  return hook.secret;
+};
+
+const pullRequestDelivery = z.object({
+  pull_request: z.object({
+    html_url: z.string(),
+    merged: z.boolean().optional(),
+    merge_commit_sha: z.string().nullable().optional(),
+  }),
+});
+const issueDelivery = z.object({ issue: z.object({ html_url: z.string() }) });
+const checkSuiteDelivery = z.object({
+  repository: z.object({ html_url: z.string() }),
+  check_suite: z.object({
+    head_sha: z.string(),
+    pull_requests: z.array(z.object({ number: z.number().int() })),
+  }),
+});
+
+type GithubSubjects = { urls: string[]; headSha: string | null; mergeSha: string | null };
+type SubjectRead =
+  | { kind: "Subjects"; subjects: GithubSubjects }
+  | { kind: "Ignored" }
+  | { kind: "Malformed"; error: string };
+
+const githubSubjects = (event: string, payload: unknown): SubjectRead => {
+  switch (event) {
+    case "pull_request":
+    case "pull_request_review":
+    case "pull_request_review_comment": {
+      const parsed = pullRequestDelivery.safeParse(payload);
+      if (!parsed.success) return { kind: "Malformed", error: `a ${event} delivery needs pull_request.html_url` };
+      const { html_url, merged, merge_commit_sha } = parsed.data.pull_request;
+      const mergeSha = event === "pull_request" && merged === true ? (merge_commit_sha ?? null) : null;
+      return { kind: "Subjects", subjects: { urls: [html_url], headSha: null, mergeSha } };
+    }
+    case "issues":
+    case "issue_comment": {
+      const parsed = issueDelivery.safeParse(payload);
+      if (!parsed.success) return { kind: "Malformed", error: `an ${event} delivery needs issue.html_url` };
+      return { kind: "Subjects", subjects: { urls: [parsed.data.issue.html_url], headSha: null, mergeSha: null } };
+    }
+    case "check_suite": {
+      const parsed = checkSuiteDelivery.safeParse(payload);
+      if (!parsed.success) {
+        return {
+          kind: "Malformed",
+          error: "a check_suite delivery needs repository.html_url, check_suite.head_sha and check_suite.pull_requests",
+        };
+      }
+      const { repository, check_suite } = parsed.data;
+      return {
+        kind: "Subjects",
+        subjects: {
+          urls: check_suite.pull_requests.map(({ number }) => `${repository.html_url}/pull/${number}`),
+          headSha: check_suite.head_sha,
+          mergeSha: null,
+        },
+      };
+    }
+    default:
+      return { kind: "Ignored" };
+  }
+};
+
+const hexBytes = (hex: string): Uint8Array | null => {
+  if (!/^([0-9a-f]{2})+$/i.test(hex)) return null;
+  return Uint8Array.from(hex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
+};
+
+const signedBy = async (secret: string, signature: string, payload: Uint8Array): Promise<boolean> => {
+  const digest = signature.startsWith("sha256=") ? hexBytes(signature.slice("sha256=".length)) : null;
+  if (digest === null) return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  return crypto.subtle.verify("HMAC", key, digest, payload);
+};
+
+const jsonOf = (payload: Uint8Array): { ok: true; value: unknown } | { ok: false } => {
+  const text = new TextDecoder().decode(payload);
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false };
+  }
+};
+
+export type GithubDelivery = { userId: string; event: string; signature: string; payload: Uint8Array };
+export type GithubDeliveryOutcome =
+  | { kind: "Received"; change: WorkChange | null }
+  | { kind: "Unsigned"; error: string }
+  | { kind: "Malformed"; error: string };
+
+const referenceTypes = sql`('Implements', 'Blocks', 'Reviews', 'Mentions')`;
+
+export const receiveGithubDelivery = async (
+  db: TenantDb,
+  { userId, event, signature, payload }: GithubDelivery,
+  now: number,
+): Promise<GithubDeliveryOutcome> => {
+  const hook = db.select({ secret: githubHooks.secret }).from(githubHooks).where(eq(githubHooks.userId, userId)).get();
+  if (hook === undefined) {
+    return { kind: "Unsigned", error: "this account has no GitHub hook; run recall work github-hook to create one" };
+  }
+  if (!(await signedBy(hook.secret, signature, payload))) {
+    return { kind: "Unsigned", error: "X-Hub-Signature-256 does not match the account's GitHub hook secret" };
+  }
+  const body = jsonOf(payload);
+  if (!body.ok) return { kind: "Malformed", error: "the delivery body must be JSON" };
+  const read = githubSubjects(event, body.value);
+  if (read.kind === "Ignored") return { kind: "Received", change: null };
+  if (read.kind === "Malformed") return read;
+  const { urls, headSha, mergeSha } = read.subjects;
+  // GitHub owner and repository names are case-insensitive, and a stored target keeps the URL as it
+  // was entered, so the lookup compares lowercased URLs through work_reference_targets_by_uri.
+  const subjects = urls.map((url) => url.toLowerCase());
+
+  return db.transaction((tx): GithubDeliveryOutcome => {
+    const merged =
+      headSha === null
+        ? []
+        : tx
+            .select({ targetId: workPullMerges.targetId })
+            .from(workPullMerges)
+            .where(and(eq(workPullMerges.userId, userId), eq(workPullMerges.mergeSha, headSha)))
+            .all()
+            .map(({ targetId }) => targetId);
+    const matches = tx.all<{ itemId: string; targetId: string }>(sql`
+      WITH targets(target_id) AS (
+        SELECT target_id FROM ${workReferenceTargets}
+        WHERE user_id = ${userId} AND lower(json_extract(target, '$.uri')) IN ${jsonEach(subjects)}
+        UNION
+        SELECT value FROM json_each(${JSON.stringify(merged)})
+      )
+      SELECT DISTINCT item_id AS itemId, target_id AS targetId FROM ${workReferences}
+      WHERE user_id = ${userId} AND type IN ${referenceTypes} AND target_id IN targets
+    `);
+    if (matches.length === 0) return { kind: "Received", change: null };
+
+    if (mergeSha !== null) {
+      for (const targetId of new Set(matches.map((match) => match.targetId))) {
+        tx.insert(workPullMerges)
+          .values({ userId, targetId, mergeSha })
+          .onConflictDoUpdate({ target: [workPullMerges.userId, workPullMerges.targetId], set: { mergeSha } })
+          .run();
+      }
+    }
+    const items = [...new Set(matches.map((match) => match.itemId))];
+    tx.update(workItems)
+      .set({ lastMovementAt: sql`max(${workItems.lastMovementAt}, ${now})` })
+      .where(and(eq(workItems.userId, userId), sql`${workItems.itemId} IN ${jsonEach(items)}`))
+      .run();
+    return { kind: "Received", change: { seq: bumpWorkChangeSeq(tx, userId), items, threads: [] } };
+  });
+};

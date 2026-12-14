@@ -3288,6 +3288,91 @@
         ]
       }
     },
+    "/api/v2/work/github-hook": {
+      "put": {
+        "operationId": "DashboardWork_ensureGithubHook",
+        "description": "Answer the account's GitHub hook. The first call creates the secret; every later call answers the same one.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubHook"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "DashboardSignIn": [],
+            "DashboardRequestToken": []
+          }
+        ]
+      }
+    },
     "/api/v2/work/items": {
       "get": {
         "operationId": "dashboardListItems",
@@ -7288,6 +7373,95 @@
         ]
       }
     },
+    "/v2/github/{userId}": {
+      "post": {
+        "operationId": "receiveGithubDelivery",
+        "description": "Receive one GitHub webhook delivery for the account. Movement only: no timeline entry, no work event, no outbound webhook.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-github-event",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-hub-signature-256",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            }
+          },
+          "description": "GitHub's webhook payload, a JSON object. Recall verifies X-Hub-Signature-256 over the raw request bytes before it parses them."
+        }
+      }
+    },
     "/v2/history/filters": {
       "get": {
         "operationId": "readHistoryFilters",
@@ -9897,6 +10071,90 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DecisionQueue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Client error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v2/work/github-hook": {
+      "put": {
+        "operationId": "Work_ensureGithubHook",
+        "description": "Answer the account's GitHub hook. The first call creates the secret; every later call answers the same one.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GithubHook"
                 }
               }
             }
@@ -14219,6 +14477,29 @@
         },
         "additionalProperties": false
       },
+      "GithubHook": {
+        "type": "object",
+        "required": ["url", "secret", "events"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "https://<hostname>/v2/github/<userId>"
+          },
+          "secret": {
+            "type": "string",
+            "description": "HMAC key for X-Hub-Signature-256. 64 hex characters."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Always pull_request, pull_request_review, pull_request_review_comment, issues, issue_comment, check_suite."
+          }
+        },
+        "description": "The address and secret a GitHub repository or organization webhook uses to report activity on linked pull requests and issues (K37).",
+        "additionalProperties": false
+      },
       "GoingStale": {
         "type": "object",
         "required": ["entries", "atRisk", "total"],
@@ -14619,7 +14900,8 @@
           },
           "lastMovementAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "The newest movement on the item or its descendants: GitHub activity on a linked pull request or issue, a check suite on a linked pull request's merge commit, or the item's creation (T1, K37)."
           },
           "references": {
             "$ref": "#/components/schemas/ReferenceRollup"
@@ -14708,7 +14990,8 @@
           },
           "lastMovementAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "The newest movement on the item or its descendants: GitHub activity on a linked pull request or issue, a check suite on a linked pull request's merge commit, or the item's creation (T1, K37)."
           },
           "references": {
             "$ref": "#/components/schemas/ReferenceRollup"
@@ -15578,6 +15861,7 @@
             "format": "date-time"
           }
         },
+        "description": "No movement for 60 minutes, and no open item blocks the item.",
         "additionalProperties": false
       },
       "NotStalled": {

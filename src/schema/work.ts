@@ -151,6 +151,8 @@ export const workReferenceTargets = sqliteTable(
     targetId: text("target_id").notNull(),
     target: text("target").notNull(),
   },
+  // work_reference_targets_by_uri, an index on lower(json_extract(target, '$.uri')), is hand-written
+  // in 0022_github_movement.sql because drizzle-kit cannot write an expression index.
   (table) => [primaryKey({ columns: [table.userId, table.targetId] })],
 );
 
@@ -237,4 +239,17 @@ export const workSessionCredentials = sqliteTable(
     providerSessionId: text("provider_session_id"),
   },
   (table) => [primaryKey({ columns: [table.userId, table.sessionId] })],
+);
+
+export const workPullMerges = sqliteTable(
+  "work_pull_merges",
+  {
+    userId: text("user_id").notNull(),
+    targetId: text("target_id").notNull(),
+    mergeSha: text("merge_sha").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.targetId] }),
+    index("work_pull_merges_by_sha").on(table.userId, table.mergeSha),
+  ],
 );

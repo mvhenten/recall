@@ -19,6 +19,7 @@ import tenant0018 from "../migrations/tenant/0018_artifact_version_sessions.sql"
 import tenant0019 from "../migrations/tenant/0019_retire_inbox.sql";
 import tenant0020 from "../migrations/tenant/0020_retire_board.sql";
 import tenant0021 from "../migrations/tenant/0021_podcast_type.sql";
+import tenant0022 from "../migrations/tenant/0022_github_movement.sql";
 import type { Migration } from "./durable-migrate";
 
 // What `migrateDurableObject` applies, in order. A tenant migration runs from here and not from
@@ -46,4 +47,5 @@ export const TENANT_MIGRATIONS: readonly Migration[] = [
   { name: "0019_retire_inbox", sql: tenant0019 },
   { name: "0020_retire_board", sql: tenant0020 },
   { name: "0021_podcast_type", sql: tenant0021 },
+  { name: "0022_github_movement", sql: tenant0022 },
 ];

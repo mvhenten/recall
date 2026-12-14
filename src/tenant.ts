@@ -49,6 +49,7 @@ import {
   setCommentStatus,
 } from "./store";
 import { TENANT_MIGRATIONS } from "./tenant-migrations";
+import { type GithubDelivery, type GithubDeliveryOutcome, receiveGithubDelivery } from "./work";
 
 // The embedder comes over as a function, which RPC hands this object as a live capability back
 // into the Worker's request. Held past the answer it keeps the session open until the request that
@@ -87,6 +88,16 @@ export class Tenant extends DurableObject<Env> {
     } finally {
       release(call);
     }
+  }
+
+  async githubDelivery(delivery: GithubDelivery, now: number): Promise<GithubDeliveryOutcome> {
+    const outcome = await receiveGithubDelivery(this.db, delivery, now);
+    if (outcome.kind === "Received" && outcome.change !== null) {
+      await announceWorkChange(this.store(), delivery.userId, outcome.change, now, (promise) =>
+        this.ctx.waitUntil(promise),
+      );
+    }
+    return outcome;
   }
 
   async tool(made: ToolCall, caller: Caller, call: TenantCall, origin: string): Promise<ToolResult> {
