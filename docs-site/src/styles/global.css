@@ -1,0 +1,175 @@
+/*
+  The site's own styles. Starlight keeps its own layer; Tailwind adds its theme
+  and utilities on top, without Preflight, so Starlight's prose stays intact.
+  tokens.css is a copy of Fabric's tokens file; keep it in step with Fabric.
+*/
+@layer base, starlight, theme, components, utilities;
+
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./tokens.css";
+
+@source "../";
+
+/* The parts of Tailwind's Preflight that shadcn/ui components need. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border: 0 solid;
+    border-color: var(--color-border);
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+    background-color: transparent;
+  }
+  button {
+    cursor: pointer;
+  }
+  .not-content :is(ul, ol) {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .not-content a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+}
+
+/* Starlight, coloured with the tokens. Mode uses data-theme. */
+:root {
+  --sl-font: var(--font-sans);
+  --sl-font-mono: var(--font-mono);
+  --sl-text-body: 0.9375rem;
+  --sl-line-height: 1.7;
+  --sl-content-width: 64rem;
+  --sl-color-white: var(--fabric-ink);
+  --sl-color-gray-1: var(--fabric-ink);
+  --sl-color-gray-2: var(--fabric-ink);
+  --sl-color-gray-3: var(--fabric-dim);
+  --sl-color-gray-4: var(--fabric-faint);
+  --sl-color-gray-5: var(--fabric-line2);
+  --sl-color-gray-6: var(--fabric-line);
+  --sl-color-gray-7: var(--fabric-surface2);
+  --sl-color-black: var(--fabric-surface);
+  --sl-color-accent-low: color-mix(in srgb, var(--fabric-accent) var(--fabric-tint), var(--fabric-surface));
+  --sl-color-accent: var(--fabric-primary);
+  --sl-color-accent-high: var(--fabric-accent);
+  --sl-color-text: var(--fabric-ink);
+  --sl-color-text-accent: var(--fabric-accent);
+  --sl-color-text-invert: var(--fabric-on-accent);
+  --sl-color-bg: var(--fabric-bg);
+  --sl-color-bg-nav: var(--fabric-bg);
+  --sl-color-bg-sidebar: var(--fabric-bg);
+  --sl-color-bg-inline-code: var(--fabric-surface2);
+  --sl-color-bg-accent: var(--fabric-primary);
+  --sl-color-hairline-light: var(--fabric-line);
+  --sl-color-hairline: var(--fabric-line);
+  --sl-color-hairline-shade: var(--fabric-line2);
+}
+
+body {
+  background: var(--fabric-wash);
+  background-attachment: fixed;
+  letter-spacing: 0.012em;
+}
+
+/* Pages fill from the left; nothing is centred (frontend UX rules). */
+.sl-container {
+  margin-inline: 0;
+}
+
+.sl-markdown-content h1,
+h1#_top {
+  font-weight: 300;
+}
+.sl-markdown-content :is(h2, h3, h4) {
+  font-weight: 400;
+}
+
+/* The app shell. The page's section list sits left of the content, so there is no
+   mobile table of contents bar to make room for (see No decorative separators). */
+:root {
+  --sl-mobile-toc-height: 0rem;
+}
+.page > .header,
+.content-panel + .content-panel,
+.mobile-preferences,
+.sl-markdown-content :is(th, td) {
+  border-bottom: 0;
+  border-top: 0;
+}
+@media (min-width: 50rem) {
+  /* The viewer's own sidebar width, restored by the head script in astro.config.mjs. */
+  :root {
+    --sl-sidebar-width: var(--fabric-sidebar-width, 18.75rem);
+  }
+  /* The sidebar collapsed Outlook-style to its icon strip. Its pane lets the
+     hover names spill over the content. */
+  :root[data-sidebar="collapsed"] {
+    --sl-sidebar-width: 4.25rem;
+  }
+  :root[data-sidebar="collapsed"] .sidebar-pane {
+    overflow: visible;
+  }
+  :root[data-sidebar="collapsed"] .sidebar-content {
+    padding-inline: 0.75rem;
+  }
+  /* See Full-height sidebar. */
+  .page > .header {
+    inset-inline-start: var(--sl-sidebar-width);
+    width: auto;
+    inset-inline-end: 0;
+  }
+  .sidebar-pane {
+    inset-block: 0;
+    border-inline-end: 0;
+  }
+  /* The logo row lines up with the top bar beside it. The content keeps to the
+     window's height, so its own section list scrolls instead of the whole pane. */
+  .sidebar-content {
+    min-height: 0;
+    padding-top: calc((var(--sl-nav-height) - 2.5rem) / 2);
+  }
+}
+
+/* The edge a viewer drags to resize a pane (see App shell and pane.ts). It shows a
+   thin accent line on hover, on focus and while dragging. */
+.pane-handle {
+  position: absolute;
+  inset-block: 0;
+  z-index: 5;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.pane-handle::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 3px;
+  width: 2px;
+  transition: background-color 150ms;
+}
+.pane-handle:is(:hover, :focus-visible, :active)::after {
+  background: var(--fabric-accent);
+}
+.pane-handle:focus-visible {
+  outline: none;
+}
+:root[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-handle::after {
+    transition: none;
+  }
+}

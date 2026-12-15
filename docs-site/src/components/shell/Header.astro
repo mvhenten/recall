@@ -1,0 +1,46 @@
+---
+// The app shell's top bar (see App shell and Full-height sidebar).
+import config from "virtual:starlight/user-config";
+import Search from "virtual:starlight/components/Search";
+import SiteTitle from "virtual:starlight/components/SiteTitle";
+import SocialIcons from "virtual:starlight/components/SocialIcons";
+import ThemeSelect from "virtual:starlight/components/ThemeSelect";
+
+const shouldRenderSearch =
+  config.pagefind || config.components.Search !== "@astrojs/starlight/components/Search.astro";
+---
+
+<div class="top-bar">
+  <div class="title md:sl-hidden"><SiteTitle /></div>
+  <div class="search sl-flex print:hidden">{shouldRenderSearch && <Search />}</div>
+  <div class="sl-hidden md:sl-flex print:hidden end">
+    <SocialIcons />
+    <ThemeSelect />
+  </div>
+</div>
+
+<style>
+  .top-bar {
+    display: flex;
+    gap: var(--sl-nav-gap);
+    align-items: center;
+    height: 100%;
+  }
+  .title {
+    overflow: clip;
+    min-width: 0;
+  }
+  .search {
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .end {
+    gap: 1rem;
+    align-items: center;
+  }
+  @media (min-width: 50rem) {
+    .search {
+      justify-content: flex-start;
+    }
+  }
+</style>

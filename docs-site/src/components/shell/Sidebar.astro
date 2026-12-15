@@ -1,0 +1,261 @@
+---
+// The app shell's sidebar (see App shell and Full-height sidebar): one
+// icon per top-level section with its pages under it. It collapses Outlook-style to a strip of icons; hovering an icon shows its name. Open, the viewer drags its edge
+// to resize it. Both the width and the collapsed state persist per viewer.
+import MobileMenuFooter from "virtual:starlight/components/MobileMenuFooter";
+import type { StarlightRouteData } from "@astrojs/starlight/route-data";
+import { BookOpen, Brain, Layers, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+
+type Entry = StarlightRouteData["sidebar"][number];
+type Link = Extract<Entry, { type: "link" }>;
+
+// One icon per sidebar group in astro.config.mjs.
+const ICONS: Record<string, typeof Brain> = {
+  "Start here": Brain,
+  Docs: BookOpen,
+};
+
+const links = (entry: Entry): Link[] => (entry.type === "link" ? [entry] : entry.entries.flatMap(links));
+const sections = Astro.locals.starlightRoute.sidebar.map((group) => {
+  if (group.type !== "group") throw new Error(`The sidebar holds only sections, but found the link "${group.label}"`);
+  const icon = ICONS[group.label];
+  if (icon === undefined) throw new Error(`The sidebar section "${group.label}" has no icon`);
+  const pages = links(group);
+  return { label: group.label, icon, pages, href: pages[0].href, isCurrent: pages.some((page) => page.isCurrent) };
+});
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const { siteTitle } = Astro.locals.starlightRoute;
+---
+
+<div class="shell-nav">
+  <div class="head">
+    <a class="brand" href={`${base}/`} data-name={siteTitle}>
+      <Layers aria-hidden="true" size={20} strokeWidth={1.75} />
+      <span class="label">{siteTitle}</span>
+    </a>
+    <button class="sidebar-toggle" type="button" aria-label="Collapse sidebar">
+      <span class="when-open"><PanelLeftClose aria-hidden="true" size={18} strokeWidth={1.75} /></span>
+      <span class="when-collapsed"><PanelLeftOpen aria-hidden="true" size={18} strokeWidth={1.75} /></span>
+    </button>
+  </div>
+
+  <ul class="sections">
+    {sections.map(({ label, icon: Icon, pages, href, isCurrent }) => (
+      <li>
+        <a class="section" href={href} data-name={label} data-current={isCurrent || undefined}>
+          <Icon aria-hidden="true" size={18} strokeWidth={1.75} />
+          <span class="label">{label}</span>
+        </a>
+        <ul class="pages">
+          {pages.map((page) => (
+            <li>
+              <a href={page.href} aria-current={page.isCurrent ? "page" : undefined}>{page.label}</a>
+            </li>
+          ))}
+        </ul>
+      </li>
+    ))}
+  </ul>
+</div>
+
+<div
+  class="pane-handle sidebar-handle"
+  role="separator"
+  aria-orientation="vertical"
+  aria-label="Resize sidebar"
+  aria-controls="starlight__sidebar"
+  tabindex="0"
+></div>
+
+<div class="md:sl-hidden"><MobileMenuFooter /></div>
+
+<script>
+  import { resizable, storeCollapsed } from "./pane";
+
+  // The collapsed state and width live on <html> (set before paint by the head script
+  // in astro.config.mjs) and in localStorage, so they hold across pages.
+  const root = document.documentElement;
+  const button = document.querySelector<HTMLButtonElement>(".shell-nav .sidebar-toggle")!;
+  const sync = () => {
+    const collapsed = root.dataset.sidebar === "collapsed";
+    button.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+    button.setAttribute("aria-expanded", String(!collapsed));
+  };
+  sync();
+  button.addEventListener("click", () => {
+    const collapsed = root.dataset.sidebar !== "collapsed";
+    if (collapsed) root.dataset.sidebar = "collapsed";
+    else delete root.dataset.sidebar;
+    storeCollapsed("sidebar", collapsed);
+    sync();
+  });
+
+  const pane = document.getElementById("starlight__sidebar")!;
+  resizable(document.querySelector<HTMLElement>(".sidebar-handle")!, {
+    name: "sidebar",
+    edge: "end",
+    min: 200,
+    max: () => 480,
+    width: () => pane.getBoundingClientRect().width,
+    apply: (w) => root.style.setProperty("--fabric-sidebar-width", `${w}px`),
+  });
+</script>
+
+<style>
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  /* A full-height column: the sections fill it and scroll. */
+  .shell-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    flex: 1;
+    min-height: 0;
+  }
+  .sections {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .section {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    padding: 0.375rem 0.75rem;
+    border-radius: 5px;
+    color: var(--fabric-ink);
+    font-size: var(--sl-text-sm);
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .section :global(svg) {
+    flex: none;
+    color: var(--fabric-dim);
+  }
+  .section:hover {
+    background: var(--sl-color-accent-low);
+  }
+  .pages {
+    margin-top: 0.125rem;
+    padding-inline-start: 2.125rem;
+  }
+  .pages a {
+    display: block;
+    padding: 0.25rem 0.75rem;
+    border-radius: 5px;
+    color: var(--fabric-dim);
+    font-size: var(--sl-text-sm);
+    text-decoration: none;
+  }
+  .pages a:hover {
+    color: var(--fabric-ink);
+  }
+  .pages a[aria-current="page"] {
+    background: var(--sl-color-accent-low);
+    color: var(--fabric-ink);
+    font-weight: 500;
+  }
+  .head {
+    display: none;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+    height: 2.5rem;
+    padding-inline: 0.75rem;
+    color: var(--fabric-ink);
+    font-size: 1.05rem;
+    letter-spacing: 0.03em;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .sidebar-toggle {
+    display: inline-flex;
+    margin-inline-start: auto;
+    padding: 0.375rem;
+    border-radius: 5px;
+    color: var(--fabric-dim);
+  }
+  .sidebar-toggle:hover {
+    background: var(--sl-color-accent-low);
+    color: var(--fabric-ink);
+  }
+  .when-collapsed,
+  .sidebar-handle {
+    display: none;
+  }
+  .sidebar-handle {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: calc(var(--sl-sidebar-width) - 4px);
+    z-index: var(--sl-z-index-menu);
+  }
+
+  @media (min-width: 50rem) {
+    /* The sidebar's top: logo, name and collapse button. Phones show the name in the
+       top bar instead, since their sidebar is a menu. */
+    .head {
+      display: flex;
+      align-items: center;
+    }
+    .when-open {
+      display: inline-flex;
+    }
+    .sidebar-handle {
+      display: block;
+    }
+
+    /* The Outlook-style icon strip: icons only, the name shows on hover. */
+    :global(:root[data-sidebar="collapsed"]) :is(.pages, .label, .when-open),
+    :global(:root[data-sidebar="collapsed"]) .sidebar-handle {
+      display: none;
+    }
+    :global(:root[data-sidebar="collapsed"]) .when-collapsed {
+      display: inline-flex;
+    }
+    /* Collapsed, the logo goes and the expand button is the strip's first icon. */
+    :global(:root[data-sidebar="collapsed"]) .brand {
+      display: none;
+    }
+    :global(:root[data-sidebar="collapsed"]) .head {
+      justify-content: center;
+    }
+    :global(:root[data-sidebar="collapsed"]) .sidebar-toggle {
+      margin-inline-start: 0;
+    }
+    :global(:root[data-sidebar="collapsed"]) .sections {
+      overflow: visible;
+    }
+    :global(:root[data-sidebar="collapsed"]) .section {
+      position: relative;
+      justify-content: center;
+      padding-inline: 0;
+    }
+    :global(:root[data-sidebar="collapsed"]) .section[data-current] {
+      background: var(--sl-color-accent-low);
+    }
+    :global(:root[data-sidebar="collapsed"]) .section:is(:hover, :focus-visible)::after {
+      content: attr(data-name);
+      position: absolute;
+      inset-inline-start: calc(100% + 0.5rem);
+      z-index: 10;
+      padding: 0.25rem 0.625rem;
+      border-radius: 5px;
+      background: var(--fabric-surface);
+      color: var(--fabric-ink);
+      font-size: var(--sl-text-xs);
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+    }
+  }
+</style>
