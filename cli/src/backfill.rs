@@ -1,7 +1,7 @@
 //! The sessions that ran before the hooks did, read back out of the transcripts
 //! `~/.claude/projects/` keeps and sent as the sessions they were. The record comes from the reader
 //! `recall sessions --adopt` uses and the tokens are read as hooks/usage.mjs reads them, so a
-//! session read back long after it ended says what one read mid-flight says. README's "Live
+//! session read back long after it ended says what one read mid-flight says. docs/sessions.md's "Live
 //! sessions" carries the rest.
 
 use crate::adopt::{self, Reading};

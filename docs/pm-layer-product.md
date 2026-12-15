@@ -4,7 +4,7 @@
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Status  | Proposed                                                                                                                                                                                  |
 | Scope   | Product behaviour and vocabulary of the spine, projects, the decision queue, questions, notes, references and grants, as recall serves them. The API and storage shape belong to the spec |
-| Related | [Project-management views](pm-layer-ux.md), [Technical spec](pm-layer-spec.md), [README: Questions and answer webhooks](../README.md#questions-and-answer-webhooks)                       |
+| Related | [Project-management views](pm-layer-ux.md), [Technical spec](pm-layer-spec.md), [Questions on work items](work-items.md)                                                                  |
 
 ## Summary
 
@@ -233,7 +233,7 @@ Q12: Archive and delete take 1 to 100 threads in one call, each named once. Eith
 
 ### Inbox changes
 
-The inbox as the [README](../README.md#questions-and-answer-webhooks) describes it requires a session id on every question, threads a reply by its parent id, treats any reply as the answer, expires a message after 30 days and evicts read messages past 1,000. The tracker needs these changes to it, which are now recall's own design work rather than a dependency on another service:
+The inbox as the [work items page](work-items.md) describes it requires a session id on every question, threads a reply by its parent id, treats any reply as the answer, expires a message after 30 days and evicts read messages past 1,000. The tracker needs these changes to it, which are now recall's own design work rather than a dependency on another service:
 
 1. I1: A question carries a target: you, a session or a chat agent (Q2, Q5, Q6, Q8, D6).
 2. I2: A question can come from a sender with no session: you or a chat agent (Q2, Q5).

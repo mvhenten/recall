@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Workers Builds deploy step: applies infra/ with OpenTofu, migrates D1, syncs
 // users into D1, and deploys the Worker. Every value that
-// names this deployment comes from build variables (see README, Deploy), and a
+// names this deployment comes from build variables (see docs/self-host.md, Deploying from CI), and a
 // plan that would destroy anything stops the deploy.
 // Reads the runner token and state keys from recall-builder-secrets with the
 // token Builds injects; no secret reaches argv or stdout.
@@ -77,7 +77,7 @@ const builderObject = async (key) => {
   const response = await getBuilderObject(key);
   if (!response.ok)
     die(
-      `GET ${builderObjectPath(key)} returned ${response.status}; it must hold CLOUDFLARE_TOFU_TOKEN, TFSTATE_ACCESS_KEY_ID and TFSTATE_SECRET_ACCESS_KEY (see README, Deploying from CI)`,
+      `GET ${builderObjectPath(key)} returned ${response.status}; it must hold CLOUDFLARE_TOFU_TOKEN, TFSTATE_ACCESS_KEY_ID and TFSTATE_SECRET_ACCESS_KEY (see docs/self-host.md, Deploying from CI)`,
     );
   return (await response.text()).trim();
 };
