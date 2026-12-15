@@ -672,3 +672,7 @@ The account needs an R2 bucket `recall-tfstate` for the OpenTofu state, and a pr
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before you open an issue or a pull request. Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). [SECURITY.md](SECURITY.md) says how to report a vulnerability privately. Recall is MIT licensed, as [LICENSE](LICENSE) states.
