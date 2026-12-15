@@ -31,6 +31,7 @@ CI runs these checks on every pull request. Run them before you push.
 ```sh
 npm run lint
 npm run typecheck
+npm run build:dashboard
 npm test
 npm run generate:check
 cargo fmt --all --check

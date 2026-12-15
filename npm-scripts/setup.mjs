@@ -68,7 +68,7 @@ const cf = async (method, path, body, { optional = false } = {}) => {
     if (optional) return null;
     const errors = (json.errors ?? []).map((e) => `${e.code} ${e.message}`).join("; ");
     die(
-      `${method} ${path} returned ${response.status}${errors ? `: ${errors}` : ""}; check the token permissions in docs/deploy.md`,
+      `${method} ${path} returned ${response.status}${errors ? `: ${errors}` : ""}; check the token permissions in the README`,
     );
   }
   return json.result;
