@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { describe, expect, it } from "vitest";
+import { getArtifact } from "../src/artifact-store";
 import { accountStoreOf, type TenantDb, tenantStoreOf } from "../src/db";
 import { type HistoryInput, PEEK_HISTORY } from "../src/model";
 import * as tenant from "../src/schema/tenant";
@@ -443,6 +444,8 @@ describe("the tenant store", () => {
   it("keeps every artifact and its search across the podcast type rebuild", async () => {
     const userId = `user-${crypto.randomUUID()}`;
     const rebuild = TENANT_MIGRATIONS.find((migration) => migration.name === "0021_podcast_type")?.sql ?? "";
+    const formOrigins =
+      TENANT_MIGRATIONS.find((migration) => migration.name === "0025_artifact_form_origins")?.sql ?? "";
     const commit = (name: string, type: "audio" | "podcast", title: string) => ({
       userId,
       name,
@@ -453,12 +456,14 @@ describe("the tenant store", () => {
       read: "private" as const,
       write: "owner" as const,
       files: [{ path: "01.mp3", bytes: 12, contentType: "audio/mpeg" }],
+      formOrigins: [],
       at: NOW,
       writer: "someone@example.com",
       sessionId: null,
     });
     const before = await runInDurableObject(storeOf(userId), async (_instance, state) => {
       state.storage.sql.exec(rebuild.replace(", 'podcast'", ""));
+      state.storage.sql.exec(formOrigins);
       const db = tenantStoreOf(state.storage);
       const audio = await createArtifact(db, commit("album", "audio", "Harbour field recordings"));
       await expect(createArtifact(db, commit("early", "podcast", "Too early"))).rejects.toThrow(/CHECK/);
@@ -466,6 +471,7 @@ describe("the tenant store", () => {
     });
     const after = await runInDurableObject(storeOf(userId), async (_instance, state) => {
       state.storage.sql.exec(rebuild);
+      state.storage.sql.exec(formOrigins);
       const db = tenantStoreOf(state.storage);
       const found = await searchArtifacts(db, userId, "", "", "harbour", 50);
       const podcast = await createArtifact(db, commit("show", "podcast", "Weekly show"));
@@ -473,6 +479,25 @@ describe("the tenant store", () => {
     });
     expect(after.found.artifacts).toEqual([before]);
     expect(after.podcast?.type).toBe("podcast");
+  });
+
+  it("reads an artifact written before form origins existed as naming none", async () => {
+    const userId = `user-${crypto.randomUUID()}`;
+    const migration = TENANT_MIGRATIONS.find((one) => one.name === "0025_artifact_form_origins")?.sql ?? "";
+    const found = await runInDurableObject(storeOf(userId), (_instance, state) => {
+      const { sql } = state.storage;
+      sql.exec("ALTER TABLE artifacts DROP COLUMN form_origins");
+      sql.exec(
+        "INSERT INTO artifacts (user_id, name, rev, type, title, description, read_perm, write_perm, entry_path, files, file_count, bytes, created_at, updated_at, last_writer, artifact_id) VALUES (?, 'old-site', 1, 'site', 'Old', '', 'private', 'owner', 'index.html', ?, 1, 4, ?, ?, '', 'a1')",
+        userId,
+        JSON.stringify([{ path: "index.html", bytes: 4, contentType: "text/html" }]),
+        NOW,
+        NOW,
+      );
+      sql.exec(migration);
+      return getArtifact(tenantStoreOf(state.storage), userId, "old-site");
+    });
+    expect(found).toMatchObject({ name: "old-site", formOrigins: [] });
   });
 
   it("carries every foreman and owner into one assignee and rewrites their timeline entries", async () => {
@@ -642,6 +667,7 @@ describe("the tenant store", () => {
           read: "private",
           write: "owner",
           files: [{ path: "index.md", bytes: 12, contentType: "text/markdown" }],
+          formOrigins: [],
           at: NOW,
           writer: "someone@example.com",
           sessionId: null,

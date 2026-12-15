@@ -162,6 +162,13 @@
       "when": 1797263642013,
       "tag": "0024_work_assignees",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797352258854,
+      "tag": "0025_artifact_form_origins",
+      "breakpoints": true
     }
   ]
 }

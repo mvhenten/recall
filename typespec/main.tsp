@@ -935,6 +935,13 @@ const maxQuoteExact = 2000;
 const maxQuoteContext = 200;
 const maxFilePath = 512;
 const maxArtifactFiles = 200;
+const maxFormOrigins = 10;
+
+@doc("An https origin a site's forms may post to: https://, a lower-case DNS host name of two or more labels, and an optional port other than 443. No path, query, fragment, wildcard, user info or trailing slash. Example: https://github.com.")
+@minLength(12)
+@maxLength(267)
+@pattern("^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$")
+scalar FormOrigin extends string;
 const maxReviewPage = 50;
 const maxReviewCursor = 2048;
 
@@ -1533,6 +1540,9 @@ model ArtifactView {
   artifactId: string;
   artifactVersion: int32;
   shareCount: int32;
+
+  @doc("The https origins this artifact's forms may post to, in the order the publish named them. Empty for an artifact that names none.")
+  formOrigins: FormOrigin[];
 }
 
 model LinkShare {
@@ -1924,6 +1934,10 @@ model ArtifactManifest {
   @minItems(1)
   @maxItems(maxArtifactFiles)
   files: (ArtifactManifestFile | ArtifactKeptFile)[];
+
+  @doc("The https origins this site's forms may post to, each named once. Only a site takes a non-empty list. Absent means an empty list. Every publish states the list, so a publish that leaves it out clears it.")
+  @maxItems(maxFormOrigins)
+  formOrigins?: FormOrigin[];
 }
 
 model ArtifactPublishBody {

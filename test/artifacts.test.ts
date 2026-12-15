@@ -6,9 +6,11 @@ import {
   deleteKeys,
   MAX_ARTIFACT_BYTES,
   MAX_EPISODE_BYTES,
+  parseManifest,
   RAW_INLINE_BYTES,
 } from "../src/artifacts";
 import { tenantStoreOf } from "../src/db";
+import { viewCsp } from "../src/page";
 import { signUploadToken } from "../src/site-tokens";
 import { claimRevision } from "../src/store";
 import { ARTIFACT_AUDIENCE, ARTIFACT_HOSTNAME, type Client, harness, ORIGIN, SITE_KEY, tenantRows } from "./harness";
@@ -1092,4 +1094,127 @@ describe("a podcast", () => {
     });
     expect(refused.status).toBe(413);
   }, 30_000);
+});
+
+describe("a site's form origins", () => {
+  const manifest = (fields: Record<string, unknown>) => ({
+    type: "site",
+    title: "Form",
+    description: "",
+    read: "private",
+    write: "owner",
+    files: [{ path: "index.html", bytes: 1 }],
+    ...fields,
+  });
+  const ORIGINS_MESSAGE =
+    "formOrigins lists at most 10 https origins such as https://github.com: scheme, lower-case host and optional port, nothing after it";
+
+  it("reads an absent list as empty and keeps a listed one in order", () => {
+    expect(parseManifest(manifest({}), false)).toMatchObject({ ok: true, value: { formOrigins: [] } });
+    const listed = ["https://github.com", "https://ghe.example.com:8443"];
+    expect(parseManifest(manifest({ formOrigins: listed }), false)).toMatchObject({
+      ok: true,
+      value: { formOrigins: listed },
+    });
+  });
+
+  it("refuses anything but a scheme, a lower-case host and a port", () => {
+    for (const formOrigins of [
+      "https://github.com",
+      ["http://github.com"],
+      ["https://github.com/"],
+      ["https://github.com/login"],
+      ["https://GitHub.com"],
+      ["https://localhost"],
+      ["https://*.github.com"],
+      ["https://user@github.com"],
+      ["https://github.com:443"],
+      ["https://github.com:70000"],
+      ["https://github.com?x=1"],
+      ["https://github.com:08443"],
+      [7],
+      Array.from({ length: 11 }, (_none, at) => `https://host${at}.example.com`),
+    ]) {
+      expect(parseManifest(manifest({ formOrigins }), false)).toEqual({ ok: false, error: ORIGINS_MESSAGE });
+    }
+  });
+
+  it("refuses a repeat and a non-empty list on any type but a site", () => {
+    expect(parseManifest(manifest({ formOrigins: ["https://github.com", "https://github.com"] }), false)).toEqual({
+      ok: false,
+      error: "formOrigins must name each origin once",
+    });
+    const notes = { type: "document", files: [{ path: "notes.md", bytes: 1 }] };
+    expect(parseManifest(manifest({ ...notes, formOrigins: ["https://github.com"] }), false)).toEqual({
+      ok: false,
+      error: "formOrigins applies to a site, and this manifest names a document",
+    });
+    expect(parseManifest(manifest({ ...notes, formOrigins: [] }), false)).toMatchObject({ ok: true });
+  });
+
+  it("serves the locked policy byte for byte to a site that names none", () => {
+    const base = "https://a.example/view/t/";
+    expect(viewCsp(base, [])).toBe(
+      "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline' https://a.example/view/t/; " +
+        "style-src 'unsafe-inline' https://a.example/view/t/; img-src data: blob: https://a.example/view/t/; " +
+        "font-src data: https://a.example/view/t/; media-src data: https://a.example/view/t/; " +
+        "connect-src https://a.example/view/t/; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+    );
+    expect(viewCsp(base, ["https://github.com", "https://forms.example.org:8443"])).toBe(
+      "sandbox allow-scripts allow-downloads allow-forms; default-src 'none'; script-src 'unsafe-inline' https://a.example/view/t/; " +
+        "style-src 'unsafe-inline' https://a.example/view/t/; img-src data: blob: https://a.example/view/t/; " +
+        "font-src data: https://a.example/view/t/; media-src data: https://a.example/view/t/; " +
+        "connect-src https://a.example/view/t/; form-action https://github.com https://forms.example.org:8443; " +
+        "frame-ancestors 'none'; base-uri 'none'",
+    );
+  });
+
+  it("lets a published site post forms to its origins until a publish leaves them out", async () => {
+    const { h, alice, assertion } = await publisher();
+    const servedPolicy = async (): Promise<{ policy: string; base: string }> => {
+      const redirect = await h.sendToArtifactHost("/a/signup", assertion);
+      const location = redirect.headers.get("location") ?? "";
+      const served = await h.sendToArtifactHost(location, null);
+      expect(served.status).toBe(200);
+      return {
+        policy: served.headers.get("content-security-policy") ?? "",
+        base: `https://${ARTIFACT_HOSTNAME}${location.slice(0, -"index.html".length)}`,
+      };
+    };
+
+    const opened = await alice.publishArtifact("signup", { formOrigins: ["https://github.com"] });
+    expect(opened.status).toBe(200);
+    const openedView: { artifact: ArtifactView } = await opened.json();
+    expect(openedView.artifact.formOrigins).toEqual(["https://github.com"]);
+    const open = await servedPolicy();
+    expect(open.policy).toBe(viewCsp(open.base, ["https://github.com"]));
+    expect(open.policy).toContain("sandbox allow-scripts allow-downloads allow-forms;");
+    expect(open.policy).toContain("; form-action https://github.com; frame-ancestors 'none'; base-uri 'none'");
+
+    const closed = await alice.publishArtifact("signup", { replace: true });
+    expect(closed.status).toBe(200);
+    const closedView: { artifact: ArtifactView } = await closed.json();
+    expect(closedView.artifact.formOrigins).toEqual([]);
+    const locked = await servedPolicy();
+    expect(locked.policy).toBe(viewCsp(locked.base, []));
+    expect(locked.policy).toContain("form-action 'none'");
+    expect(locked.policy).not.toContain("allow-forms");
+  });
+
+  it("refuses a document that names origins and publishes one that names none", async () => {
+    const { alice } = await publisher();
+    const notes = { type: "document", files: [{ path: "notes.md", body: "# n" }] };
+    const refused = await alice.publishArtifact("notes", { ...notes, formOrigins: ["https://github.com"] });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("formOrigins applies to a site, and this manifest names a document");
+    expect((await alice.publishArtifact("notes", { ...notes, formOrigins: [] })).status).toBe(200);
+  });
+
+  it("refuses a bad list before a file is stored", async () => {
+    const { alice } = await publisher();
+    const refused = await alice.publishArtifact("signup", { formOrigins: ["https://github.com:443"] });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain(ORIGINS_MESSAGE);
+    expect((await listed(alice)).artifacts).toEqual([]);
+  });
 });

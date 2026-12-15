@@ -98,6 +98,7 @@ export interface PublishInput {
   read: string;
   write: string;
   files: PublishFile[];
+  formOrigins: unknown;
   kept: string[];
   replace: boolean;
   append: boolean;
@@ -468,6 +469,7 @@ export const harness = async ({
               ...(file.contentType === undefined ? {} : { contentType: file.contentType }),
             })),
           ],
+          ...(input.formOrigins === undefined ? {} : { formOrigins: input.formOrigins }),
         }),
       );
       for (const file of sized) form.append("file", file.blob, file.path);

@@ -1051,6 +1051,13 @@ export const ArtifactViewSchema = z.object({
   artifactId: z.string(),
   artifactVersion: z.int(),
   shareCount: z.int(),
+  formOrigins: z.array(
+    z
+      .string()
+      .regex(/^https:\/\/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$/)
+      .min(12)
+      .max(267),
+  ),
 });
 
 export const LinkShareSchema = z.object({
@@ -1090,6 +1097,13 @@ export const ListedArtifactSchema = z.object({
   artifactId: z.string(),
   artifactVersion: z.int(),
   shareCount: z.int(),
+  formOrigins: z.array(
+    z
+      .string()
+      .regex(/^https:\/\/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$/)
+      .min(12)
+      .max(267),
+  ),
   shares: z.array(z.union([LinkShareSchema, EmailShareSchema])).optional(),
 });
 
@@ -1185,6 +1199,16 @@ export const ArtifactManifestSchema = z.strictObject({
     .array(z.union([ArtifactManifestFileSchema, ArtifactKeptFileSchema]))
     .min(1)
     .max(200),
+  formOrigins: z
+    .array(
+      z
+        .string()
+        .regex(/^https:\/\/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$/)
+        .min(12)
+        .max(267),
+    )
+    .max(10)
+    .optional(),
 });
 
 export const ArtifactPublishBodySchema = z.object({

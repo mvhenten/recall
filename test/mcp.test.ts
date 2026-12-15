@@ -1098,6 +1098,7 @@ describe("publishing from the connector", () => {
         "artifactId",
         "artifactVersion",
         "shareCount",
+        "formOrigins",
       ].sort(),
     );
     const assertion = await h.assertionFor(email, ARTIFACT_AUDIENCE);
@@ -1764,5 +1765,87 @@ describe("artifact parity on the connector", () => {
     await expect(mcp.tool("recall_share", { name: "shared", mode: "link", expiresAt: late })).rejects.toThrow(
       "at most 365 days out",
     );
+  });
+});
+
+describe("a site's form origins over the connector", () => {
+  const GITHUB = ["https://github.com"];
+  const unique = (base: string): string => `${base}-${crypto.randomUUID().slice(0, 8)}`;
+
+  const policyOf = async (h: Harness, email: string, name: string): Promise<string> => {
+    const served = await h.openArtifact(`/a/${name}`, await h.assertionFor(email, ARTIFACT_AUDIENCE));
+    expect(served.status).toBe(200);
+    return served.headers.get("content-security-policy") ?? "";
+  };
+
+  it("serves form-action for the origins recall_publish names, and refuses them on a document", async () => {
+    const { h, email, mcp } = await signedIn();
+    const name = unique("signup");
+    const view = (await mcp.json("recall_publish", {
+      name,
+      content: "<form action=https://github.com></form>",
+      form_origins: GITHUB,
+    })) as ArtifactView;
+    expect(view.formOrigins).toEqual(GITHUB);
+    const policy = await policyOf(h, email, name);
+    expect(policy).toContain("sandbox allow-scripts allow-downloads allow-forms;");
+    expect(policy).toContain("; form-action https://github.com; frame-ancestors 'none'; base-uri 'none'");
+    await expect(
+      mcp.tool("recall_publish", { name: unique("notes"), type: "document", content: "# n", form_origins: GITHUB }),
+    ).rejects.toThrow("formOrigins applies to a site, and this manifest names a document");
+  });
+
+  it("opts a site in through a ticket and clears it on the next ticket that leaves the list out", async () => {
+    const { h, email, mcp } = await signedIn();
+    const name = unique("signup");
+    const alice = h.clientWithToken(await h.login(email));
+    expect((await alice.publishArtifact(name, { read: "account", write: "account" })).status).toBe(200);
+    const put = async (formOrigins?: string[]): Promise<ArtifactView> => {
+      const ticket: { uploadUrl: string; uploadToken: string } = await mcp.json("recall_publish_ticket", {
+        name,
+      });
+      const page = new Blob(["<form></form>"]);
+      const form = new FormData();
+      form.set(
+        "manifest",
+        JSON.stringify({
+          type: "site",
+          title: "Sign up",
+          description: "",
+          read: "private",
+          write: "owner",
+          files: [{ path: "index.html", bytes: page.size }],
+          ...(formOrigins === undefined ? {} : { formOrigins }),
+        }),
+      );
+      form.append("f", page, "index.html");
+      const response = await h.send(new URL(ticket.uploadUrl).pathname, {
+        method: "PUT",
+        headers: { authorization: `Bearer ${ticket.uploadToken}` },
+        body: form,
+      });
+      expect(response.status).toBe(200);
+      const { artifact }: { artifact: ArtifactView } = await response.json();
+      return artifact;
+    };
+
+    expect(await put(GITHUB)).toMatchObject({ formOrigins: GITHUB, read: "account", write: "account" });
+    expect(await policyOf(h, email, name)).toContain("form-action https://github.com;");
+    expect(await put()).toMatchObject({ formOrigins: [], read: "account", write: "account" });
+    const locked = await policyOf(h, email, name);
+    expect(locked).toContain("form-action 'none';");
+    expect(locked).not.toContain("allow-forms");
+  });
+
+  it("keeps the list through a read change and a revert", async () => {
+    const { h, email, mcp } = await signedIn();
+    const name = unique("signup");
+    await mcp.json("recall_publish", { name, content: "<p>one</p>", form_origins: GITHUB });
+    await mcp.json("recall_publish", { name, content: "<p>two</p>", form_origins: GITHUB });
+    const opened = await mcp.json("recall_share", { name, mode: "account" });
+    expect(opened.artifact).toMatchObject({ read: "account", formOrigins: GITHUB });
+    const reverted = await mcp.json("recall_revert", { name, artifactVersion: 1 });
+    expect(reverted).toMatchObject({ name, artifactVersion: 4 });
+    expect(await policyOf(h, email, name)).toContain("form-action https://github.com;");
   });
 });

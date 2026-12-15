@@ -1,3 +1,4 @@
+import { ArtifactManifestSchema } from "../typespec/generated/schemas";
 import { DEFAULT_PAGE_ROWS, fail, isInteger, isOneOf, isRecord, MAX_QUERY_CHARS, type Parsed } from "./model";
 
 export const artifactTypes = ["site", "document", "audio", "podcast"] as const;
@@ -25,6 +26,7 @@ export interface ArtifactRecord {
   write: WritePermission;
   entryPath: string;
   files: ArtifactFile[];
+  formOrigins: string[];
   fileCount: number;
   bytes: number;
   createdAt: number;
@@ -65,6 +67,7 @@ export interface ArtifactView {
   // row, the owner's bar and an agent reading a listing all say what is shared from one field and
   // none of them can change it.
   shareCount: number;
+  formOrigins: string[];
 }
 
 // Where the dashboard manages one artifact's shares, which an owner's bar on the artifact page
@@ -161,6 +164,7 @@ export interface Manifest {
   read: ReadPermission;
   write: WritePermission;
   files: ManifestFile[];
+  formOrigins: string[];
 }
 
 const TYPE_MESSAGE = `type must be one of ${artifactTypes.join(", ")}`;
@@ -171,6 +175,8 @@ const FILES_MESSAGE = `files must name 1 to ${MAX_FILES} files`;
 const PATH_MESSAGE = `a file path is segments joined by /, with no leading /, no empty, . or .. segment, no control character, and at most ${MAX_PATH_BYTES} UTF-8 bytes`;
 const CONTENT_TYPE_MESSAGE = `contentType must be a media type without parameters, such as image/png, of at most ${MAX_CONTENT_TYPE_CHARS} characters`;
 const BYTES_MESSAGE = "each file must declare bytes as a whole number of zero or more, or keep: true";
+const FORM_ORIGINS_MESSAGE =
+  "formOrigins lists at most 10 https origins such as https://github.com: scheme, lower-case host and optional port, nothing after it";
 const MANIFEST_MESSAGE = "the manifest must name type, title, description, read, write and files";
 
 export const parseArtifactType = (value: unknown): Parsed<ArtifactType> =>
@@ -241,6 +247,19 @@ const parseManifestFiles = (value: unknown, append: boolean): Parsed<ManifestFil
   return { ok: true, value: named };
 };
 
+// The origin check refuses what the pattern lets through and a browser reads differently: `:443`,
+// a port past 65535, and any entry the URL parser rewrites.
+const parseFormOrigins = (value: unknown, type: ArtifactType): Parsed<string[]> => {
+  const listed = ArtifactManifestSchema.shape.formOrigins.safeParse(value);
+  if (!listed.success) return fail(FORM_ORIGINS_MESSAGE);
+  const origins = listed.data ?? [];
+  if (origins.some((origin) => URL.parse(origin)?.origin !== origin)) return fail(FORM_ORIGINS_MESSAGE);
+  if (new Set(origins).size !== origins.length) return fail("formOrigins must name each origin once");
+  if (origins.length > 0 && type !== "site")
+    return fail(`formOrigins applies to a site, and this manifest names a ${type}`);
+  return { ok: true, value: origins };
+};
+
 // The publish's first gate. A manifest that names a type, a permission, a title or a path the
 // service does not take is refused here, before a byte of the body is read and before storage is
 // touched at all.
@@ -252,6 +271,8 @@ export const parseManifest = (value: unknown, append: boolean): Parsed<Manifest>
   if (typeof description !== "string" || description.length > MAX_DESCRIPTION_CHARS) return fail(META_MESSAGE);
   if (!isOneOf(readPermissions, read)) return fail(READ_MESSAGE);
   if (!isOneOf(writePermissions, write)) return fail(WRITE_MESSAGE);
+  const formOrigins = parseFormOrigins(value.formOrigins, type);
+  if (!formOrigins.ok) return formOrigins;
   const parsed = parseManifestFiles(value.files, append);
   if (!parsed.ok) return parsed;
   const files = parsed.value;
@@ -265,7 +286,7 @@ export const parseManifest = (value: unknown, append: boolean): Parsed<Manifest>
   if (type === "document" && !(DOCUMENT_EXTENSIONS as readonly string[]).includes(extensionOf(entry))) {
     return fail(`a document's first file ends ${DOCUMENT_EXTENSIONS.map((one) => `.${one}`).join(" or ")}`);
   }
-  return { ok: true, value: { type, title, description, read, write, files } };
+  return { ok: true, value: { type, title, description, read, write, files, formOrigins: formOrigins.value } };
 };
 
 // What one page of the shelf is asked for. The sort arrives already folded onto one the list holds
