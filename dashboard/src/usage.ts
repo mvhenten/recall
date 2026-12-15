@@ -3,9 +3,9 @@
 // token arithmetic is src/usage's, the same the connector's usage tools run.
 
 import { countedTokens, totalled } from "../../src/usage";
-import type { Schemas } from "./api";
-import { type Band, type Row, SERIES } from "./components/charts";
-import { cost } from "./format";
+import { type Band, type Row, SERIES } from "./components/app/charts.tsx";
+import type { Schemas } from "./lib/api.ts";
+import { cost } from "./lib/format.ts";
 
 export type Priced = Pick<
   Schemas["PricedBucket"],
@@ -69,9 +69,9 @@ export const bandsOf = (models: readonly Priced[]): Band[] => {
   const top = models.slice(0, 3).map((model, index) => ({
     key: keyOf(model),
     label: modelLabel(model.model),
-    color: SERIES[index] ?? "var(--s1)",
+    color: SERIES[index] ?? "var(--chart-1)",
   }));
-  return models.length <= 3 ? top : [...top, { key: "other", label: "Other", color: SERIES[3] ?? "var(--s4)" }];
+  return models.length <= 3 ? top : [...top, { key: "other", label: "Other", color: SERIES[3] ?? "var(--chart-4)" }];
 };
 
 export const bandOf = (bands: Band[], row: Priced): Band | undefined =>

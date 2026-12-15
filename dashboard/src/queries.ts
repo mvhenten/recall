@@ -1,0 +1,59 @@
+import { queryOptions, useQuery } from "@tanstack/react-query";
+import { api, type Schemas, settled } from "./lib/api.ts";
+
+export const meQuery = queryOptions({
+  queryKey: ["me"],
+  queryFn: ({ signal }) => settled(api.GET("/api/v2/me", { signal })),
+});
+
+export const useMe = () => useQuery(meQuery).data;
+
+export const decisionQueue = queryOptions({
+  queryKey: ["pm", "decisions"],
+  queryFn: ({ signal }) => settled(api.GET("/api/v2/work/decisions", { signal })),
+});
+
+export const sessionList = queryOptions({
+  queryKey: ["sessions"],
+  queryFn: ({ signal }) => settled(api.GET("/api/v2/sessions", { signal })),
+});
+
+export const itemQuery = (itemId: string, question?: number) =>
+  queryOptions({
+    queryKey: question === undefined ? ["pm", "item", itemId] : ["pm", "item", itemId, question],
+    queryFn: ({ signal }) =>
+      settled(api.GET("/api/v2/work/items/{itemId}", { params: { path: { itemId }, query: { question } }, signal })),
+  });
+
+export const columnsQuery = queryOptions({
+  queryKey: ["pm", "columns"],
+  queryFn: ({ signal }) => settled(api.GET("/api/v2/work/columns", { signal })),
+});
+
+export const projectsQuery = (state: "Open" | "Inactive" | "Archived") =>
+  queryOptions({
+    queryKey: ["pm", "projects", state],
+    queryFn: ({ signal }) => settled(api.GET("/api/v2/work/projects", { params: { query: { state } }, signal })),
+  });
+
+type Level = Schemas["ItemLevel"];
+
+export const cardsQuery = (
+  kind: Level,
+  scope: { project?: string; parent?: string; q?: string; stalled?: boolean; questions?: boolean },
+) =>
+  queryOptions({
+    queryKey: ["pm", "cards", kind, scope],
+    queryFn: async ({ signal }) => {
+      const cards: Schemas["ItemCard"][] = [];
+      let cursor: string | undefined;
+      do {
+        const page: Schemas["ItemPage"] = await settled(
+          api.GET("/api/v2/work/items", { params: { query: { kind, ...scope, cursor } }, signal }),
+        );
+        cards.push(...page.items);
+        cursor = page.nextCursor || undefined;
+      } while (cursor);
+      return cards;
+    },
+  });

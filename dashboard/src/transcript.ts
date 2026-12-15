@@ -22,7 +22,7 @@ import {
   walkNote,
 } from "../../src/transcript-plan";
 import { readTurns, type Turn } from "../../src/turns";
-import { api, settled } from "./api";
+import { api, settled } from "./lib/api.ts";
 
 // How many windows in a row may come back with no prose before the reader stops and says so. A
 // transcript is mostly machinery, and a stretch of nothing else would otherwise be walked to the
@@ -82,7 +82,7 @@ export const useTranscript = (
   box: React.RefObject<HTMLElement | null>,
 ): Transcript => {
   // One snapshot of the file per open transcript: it is read once and never refetched (its key is
-  // never stale, see app.tsx), so the walk back starts from one fixed end, and the follow owns every
+  // never stale, see query.ts), so the walk back starts from one fixed end, and the follow owns every
   // record added after it.
   const manifest = useQuery({
     queryKey: ["transcript", "manifest", sessionId, file],

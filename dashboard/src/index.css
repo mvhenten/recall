@@ -1,0 +1,59 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/manrope";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/jetbrains-mono";
+@import "./styles/tokens.css";
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  body {
+    @apply wash font-sans font-body text-body tracking-body text-foreground antialiased;
+  }
+}
+@import "./styles/roles.css";
+
+@utility sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+}
+
+@utility stat-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  & > * {
+    min-width: 0;
+  }
+}
+
+.pane-handle {
+  position: absolute;
+  inset-block: 0;
+  z-index: 5;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.pane-handle::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 3px;
+  width: 2px;
+  transition: background-color 150ms;
+}
+.pane-handle:is(:hover, :focus-visible, :active)::after {
+  background: var(--fabric-accent);
+}
+.pane-handle:focus-visible {
+  outline: none;
+}
+:root[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}

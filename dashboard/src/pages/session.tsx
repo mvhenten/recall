@@ -1,27 +1,34 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { ArrowLeftIcon } from "lucide-react";
+import { cn } from "cn";
 import { useRef } from "react";
-import { toast } from "sonner";
+import { Composer } from "@/components/app/composer";
+import { Blank, Facts, Loading, Panel, Problem, Tag } from "@/components/app/parts";
+import { Focus, SessionState } from "@/components/app/session-parts";
+import { PageHeader } from "@/components/shell/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Button } from "@/components/ui/button";
+import { Message, MessageContent, MessageHeader } from "@/components/ui/message";
+import {
+  MessageScroller,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { api, type Schemas, settled } from "@/lib/api.ts";
+import { emojify } from "@/lib/emoji.ts";
+import { age, cost, labelled, moment, plural, repoAtBranch, sessionDuration, sizeText, tokens } from "@/lib/format.ts";
+import { MAX_MESSAGE_BYTES } from "@/lib/limits.ts";
+import { one } from "@/lib/search-params.ts";
+import { useTranscript } from "@/transcript.ts";
 import { gapsInSpans } from "../../../src/transcript-plan";
-import { api, type Schemas, settled } from "../api";
-import { one } from "../app";
-import { Composer } from "../components/composer";
-import { EmptyState, Facts, Loading, Note, PageHeader, Panel, Problem } from "../components/parts";
-import { Focus, SessionState } from "../components/session-card";
-import { Badge } from "../components/ui/badge";
-import { Button } from "../components/ui/button";
-import { Card } from "../components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { EmojiText } from "../emoji";
-import { age, cost, labelled, moment, plural, repoAtBranch, sessionDuration, sizeText, tokens } from "../format";
-import { cn } from "../lib";
-import { MAX_MESSAGE_BYTES } from "../limits";
-import { useTranscript } from "../transcript";
 
 const MAIN = "main";
 
-const Transcript = ({ sessionId, file, running }: { sessionId: string; file: string; running: boolean }) => {
+function Transcript({ sessionId, file, running }: { sessionId: string; file: string; running: boolean }) {
   const box = useRef<HTMLElement>(null);
   const state = useTranscript(sessionId, file, running, box);
   const { loadEarlier, seenFoot } = state;
@@ -30,78 +37,87 @@ const Transcript = ({ sessionId, file, running }: { sessionId: string; file: str
   return (
     <div className="grid gap-3">
       {listing !== null && listing.from > 0 && (
-        <Note>
+        <p className="text-sm text-muted-foreground">
           This file holds {state.records} records and the newest {listing.readable} are listed, so the reader stops
           short of the start of the session.
-        </Note>
+        </p>
       )}
       {gaps.records > 0 && (
-        <Note tone="warn">
+        <p className="tint rounded-md px-3 py-2 text-sm [--c:var(--fabric-warn)]">
           The archive never got {plural(gaps.records, "record", "records")} of this file, in{" "}
           {plural(gaps.places, "place", "places")}. Whatever each gap holds is not shown.
-        </Note>
+        </p>
       )}
-      <section
-        ref={box}
-        // A scroller is reached by keyboard only when it takes focus.
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: the transcript scrolls on its own
-        tabIndex={0}
-        aria-label="Transcript"
-        className="max-h-[72vh] overflow-y-auto rounded-lg bg-card p-5 shadow-soft sm:p-7"
-        onScroll={(event) => {
-          if (event.currentTarget.scrollTop < 240 && !state.through) void loadEarlier();
-          seenFoot();
-        }}
-      >
-        {!state.through && (
-          <p className="mb-4">
-            <Button variant="ghost" size="sm" onClick={() => void loadEarlier()}>
-              Load earlier
-            </Button>
-          </p>
-        )}
-        <ol className="grid gap-6">
-          {state.turns.map(({ key, turn }) => (
-            <li
-              key={key}
-              className={cn("grid gap-1.5", turn.speaker === "user" && "tint rounded-lg px-4 py-3 [--c:var(--accent)]")}
-            >
-              <p className="text-xs text-faint">
-                {turn.speaker === "user" ? "you" : "claude"}
-                {turn.at === 0 ? "" : ` · ${moment(turn.at)}`}
-              </p>
-              <div className="max-w-[75ch] leading-relaxed whitespace-pre-wrap wrap-anywhere">
-                <EmojiText text={turn.text} />
-              </div>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <MessageScrollerProvider>
+        <MessageScroller className="h-[68svh] rounded-2xl bg-card shadow-soft">
+          <MessageScrollerViewport
+            ref={box as React.Ref<HTMLDivElement>}
+            aria-label="Transcript"
+            tabIndex={0}
+            className="px-5 py-5"
+            onScroll={(event) => {
+              if (event.currentTarget.scrollTop < 240 && !state.through) void loadEarlier();
+              seenFoot();
+            }}
+          >
+            <MessageScrollerContent>
+              {!state.through && (
+                <div>
+                  <Button variant="ghost" size="sm" onClick={() => void loadEarlier()}>
+                    Load earlier
+                  </Button>
+                </div>
+              )}
+              {state.turns.map(({ key, turn }) => (
+                <MessageScrollerItem key={key} messageId={String(key)}>
+                  <Message align={turn.speaker === "user" ? "end" : "start"}>
+                    <MessageContent>
+                      <MessageHeader>
+                        {turn.speaker === "user" ? "You" : "Claude"}
+                        {turn.at === 0 ? "" : ` · ${moment(turn.at)}`}
+                      </MessageHeader>
+                      <Bubble variant={turn.speaker === "user" ? "tinted" : "ghost"} className="max-w-full">
+                        <BubbleContent className="whitespace-pre-wrap wrap-anywhere">
+                          {emojify(turn.text)}
+                        </BubbleContent>
+                      </Bubble>
+                    </MessageContent>
+                  </Message>
+                </MessageScrollerItem>
+              ))}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+        </MessageScroller>
+      </MessageScrollerProvider>
       {state.failure !== "" ? (
-        <Note tone="bad">
-          {state.failure}{" "}
-          <Button variant="link" size="sm" onClick={state.retry}>
-            Try again
-          </Button>
-        </Note>
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            {state.failure}
+            <Button variant="secondary" size="sm" onClick={state.retry}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : (
         <p className="text-xs text-faint">{state.note}</p>
       )}
       {state.followFailed ? (
-        <Note tone="bad">
-          {state.tail}{" "}
-          <Button variant="link" size="sm" onClick={state.retryFollow}>
-            Try again
-          </Button>
-        </Note>
+        <Alert variant="destructive">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            {state.tail}
+            <Button variant="secondary" size="sm" onClick={state.retryFollow}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : (
         state.tail !== "" && <p className="text-xs text-muted-foreground">{state.tail}</p>
       )}
     </div>
   );
-};
+}
 
-const Send = ({ session }: { session: Schemas["PastSession"] }) => {
+function Send({ session }: { session: Schemas["PastSession"] }) {
   const send = useMutation({
     mutationFn: (body: string) =>
       settled(
@@ -109,53 +125,64 @@ const Send = ({ session }: { session: Schemas["PastSession"] }) => {
           body: { kind: "news", address: { scope: "session", target: session.sessionId }, fromSessionId: "", body },
         }),
       ),
-    onSuccess: () => toast(`Sent to ${session.label}. Its host hands it over as the next turn, if it is listening.`),
-    onError: (error) => toast.error(`${error.message}. Nothing was sent.`),
   });
   if (!session.running) {
     return (
-      <Note>
+      <p className="text-sm text-muted-foreground">
         No host is running this session any more, so there is nowhere to deliver a message. A session takes messages
         until a day after its last prompt, while its host still holds it.
-      </Note>
+      </p>
     );
   }
   return (
-    <Composer
-      label="Message to this session"
-      placeholder="What should this session read next?"
-      limit={MAX_MESSAGE_BYTES}
-      busy={send.isPending}
-      memory={`recall-send-${session.sessionId}`}
-      send={(body) => send.mutateAsync(body)}
-    />
+    <div className="grid gap-2">
+      <Composer
+        label="Message to this session"
+        placeholder="What should this session read next?"
+        limit={MAX_MESSAGE_BYTES}
+        busy={send.isPending}
+        memory={`send-${session.sessionId}`}
+        send={(body) => send.mutateAsync(body)}
+      />
+      {send.error && (
+        <Alert variant="destructive">
+          <AlertDescription>{send.error.message}. Nothing was sent. Your text is still in the box.</AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
-};
+}
 
 // One session, live or long over: its transcript as the page's main column, followed while a host
 // holds it, and beside it what it is, what it cost and a box to send it a message.
-export const SessionPage = () => {
+export function SessionPage() {
   const { sessionId = "" } = useParams({ strict: false });
   const file = one(useSearch({ strict: false }).file) || MAIN;
   const read = useQuery({
     queryKey: ["session", sessionId],
-    queryFn: () => settled(api.GET("/api/v2/sessions/{session}", { params: { path: { session: sessionId } } })),
+    queryFn: ({ signal }) =>
+      settled(api.GET("/api/v2/sessions/{session}", { params: { path: { session: sessionId } }, signal })),
   });
   const id = read.data?.session.sessionId ?? "";
   const spend = useQuery({
     queryKey: ["session-spend", id],
     enabled: id !== "",
-    queryFn: () => settled(api.GET("/api/v2/sessions/{sessionId}/usage", { params: { path: { sessionId: id } } })),
+    queryFn: ({ signal }) =>
+      settled(api.GET("/api/v2/sessions/{sessionId}/usage", { params: { path: { sessionId: id } }, signal })),
   });
-  const labels = useQuery({ queryKey: ["labels"], queryFn: () => settled(api.GET("/api/v2/labels")) });
+  const labels = useQuery({
+    queryKey: ["labels"],
+    queryFn: ({ signal }) => settled(api.GET("/api/v2/labels", { signal })),
+  });
   const error = read.error ?? spend.error;
-  if (error) return <Problem error={error} />;
+  if (error)
+    return <Problem error={error} what="The session" retry={() => void (read.error ? read : spend).refetch()} />;
   if (read.data === undefined) return <Loading />;
   const now = Date.now();
   const { session, files, peeks } = read.data;
   const used = spend.data;
   const started = Date.parse(session.startedAt);
-  const names = files.map((one) => one.file);
+  const names = files.map((held) => held.file);
   const facts = [
     { name: "Host", value: session.hostLabel },
     ...(session.agentName === "" ? [] : [{ name: "Named", value: session.agentName }]),
@@ -169,16 +196,11 @@ export const SessionPage = () => {
     { name: "Session id", value: <span className="font-mono text-xs">{session.sessionId}</span> },
   ];
   return (
-    <>
-      <Link to="/sessions" className="mb-4 inline-flex items-center gap-1.5 text-sm text-faint hover:text-foreground">
-        <ArrowLeftIcon className="size-4" />
-        Sessions
-      </Link>
-      <PageHeader
-        title={session.label}
-        description={<Focus focus={session.focus} />}
-        actions={<SessionState running={session.running} lastActivityAt={session.lastActivityAt} now={now} />}
-      />
+    <div className="grid gap-5">
+      <PageHeader title={session.label} trail={[{ label: "Sessions", to: "/sessions" }]}>
+        <SessionState running={session.running} lastActivityAt={session.lastActivityAt} now={now} />
+      </PageHeader>
+      <Focus focus={session.focus} className="-mt-3 text-sm text-muted-foreground" />
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
         <Tabs defaultValue="transcript">
           <TabsList>
@@ -187,41 +209,34 @@ export const SessionPage = () => {
               Peeks <span className="text-faint">{peeks.length}</span>
             </TabsTrigger>
           </TabsList>
-          <TabsContent value="transcript" className="grid gap-4">
+          <TabsContent value="transcript" className="mt-4 grid gap-4">
             {names.length > 1 && (
               <nav aria-label="Transcript files" className="flex flex-wrap gap-1.5">
-                {names.map((one) => (
+                {names.map((name) => (
                   <Link
-                    key={one}
+                    key={name}
                     to="."
-                    search={{ file: one === MAIN ? "" : one }}
+                    search={{ file: name === MAIN ? "" : name }}
                     className={cn(
-                      "inline-flex h-8 items-center rounded-full px-3.5 text-[13px] text-muted-foreground hover:bg-muted",
-                      one === file && "tint [--c:var(--accent)]",
+                      "inline-flex h-8 items-center rounded-md px-3 text-[13px] text-muted-foreground hover:bg-muted",
+                      name === file && "tint [--c:var(--fabric-accent)]",
                     )}
                   >
-                    {one}{" "}
+                    {name}{" "}
                     <span className="ml-1.5 text-faint">
-                      {sizeText(files.find((held) => held.file === one)?.bytes ?? 0)}
+                      {sizeText(files.find((held) => held.file === name)?.bytes ?? 0)}
                     </span>
                   </Link>
                 ))}
               </nav>
             )}
             {names.length === 0 ? (
-              <Card>
-                <EmptyState
-                  headline="No transcript is archived for this session."
-                  hint="A host archives a session's transcript as it runs, and the records land here within a minute of the prose."
-                />
-              </Card>
+              <Blank
+                title="No transcript is archived for this session."
+                hint="A host archives a session's transcript as it runs, and the records land here within a minute of the prose."
+              />
             ) : !names.includes(file) ? (
-              <Card>
-                <EmptyState
-                  headline={`This session has no ${file} on record.`}
-                  hint="Pick one of the files it did archive."
-                />
-              </Card>
+              <Blank title={`This session has no ${file} on record.`} hint="Pick one of the files it did archive." />
             ) : (
               <Transcript
                 key={`${session.sessionId}/${file}`}
@@ -231,35 +246,31 @@ export const SessionPage = () => {
               />
             )}
           </TabsContent>
-          <TabsContent value="peeks">
-            <Card className="p-2">
-              {peeks.length === 0 ? (
-                <EmptyState
-                  headline="Nobody has peeked at this session."
-                  hint="A peek is asked from a host, and its digest lands here."
-                />
-              ) : (
-                <ol>
-                  {peeks.map((peek) => (
-                    <li key={peek.peekId} className="grid gap-1 border-b px-4 py-4 last:border-0">
-                      <p className="flex items-center gap-2 text-xs text-faint">
-                        <Badge tone={peek.state === "Pending" ? "warn" : "good"}>{peek.state.toLowerCase()}</Badge>
-                        {age(Date.parse(peek.requestedAt), now)} ago
-                      </p>
-                      {peek.digest !== "" && (
-                        <p className="leading-relaxed">
-                          <EmojiText text={peek.digest} />
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </Card>
+          <TabsContent value="peeks" className="mt-4">
+            {peeks.length === 0 ? (
+              <Blank
+                title="Nobody has peeked at this session."
+                hint="A peek is asked from a host, and its digest lands here."
+              />
+            ) : (
+              <ol className="rounded-2xl bg-card shadow-soft">
+                {peeks.map((peek) => (
+                  <li key={peek.peekId} className="grid gap-1 border-b px-4 py-4 last:border-0">
+                    <p className="flex items-center gap-2 text-xs text-faint">
+                      <Tag color={peek.state === "Pending" ? "--fabric-warn" : "--fabric-good"}>
+                        {peek.state.toLowerCase()}
+                      </Tag>
+                      {age(Date.parse(peek.requestedAt), now)} ago
+                    </p>
+                    {peek.digest !== "" && <p className="leading-relaxed">{emojify(peek.digest)}</p>}
+                  </li>
+                ))}
+              </ol>
+            )}
           </TabsContent>
         </Tabs>
-        <aside className="grid gap-5 xl:sticky xl:top-9">
-          <Panel title="Send a message" description="The host hands it over as the session's next turn">
+        <aside className="grid gap-5">
+          <Panel title="Send a message" description="The host hands it over as the session's next turn.">
             <Send session={session} />
           </Panel>
           <Panel title="About">
@@ -275,7 +286,7 @@ export const SessionPage = () => {
               </p>
             ) : (
               <>
-                <p className="text-2xl font-light">{cost(used.cost, used.costIsFloor)}</p>
+                <p className="text-2xl font-title">{cost(used.cost, used.costIsFloor)}</p>
                 <Facts
                   items={[
                     { name: "Tokens", value: tokens(used.totalTokens) },
@@ -295,6 +306,6 @@ export const SessionPage = () => {
           </Panel>
         </aside>
       </div>
-    </>
+    </div>
   );
-};
+}

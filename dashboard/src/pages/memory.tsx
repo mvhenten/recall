@@ -1,32 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { ArrowLeftIcon, TagIcon } from "lucide-react";
+import { cn } from "cn";
+import { ArrowLeftIcon } from "lucide-react";
+import { ListSearch, SortPicker } from "@/components/app/list-controls";
+import { Blank, Dot, FirstPage, Loading, NextPage, Problem, Tag } from "@/components/app/parts";
+import { PageHeader } from "@/components/shell/page-header";
+import { api, type Schemas, settled } from "@/lib/api.ts";
+import { emojify } from "@/lib/emoji.ts";
+import { age, plural } from "@/lib/format.ts";
+import { all, one, type Search } from "@/lib/search-params.ts";
 import { MEMORY_SORTS, sortKey } from "../../../src/listing";
-import { api, type Schemas, settled } from "../api";
-import { all, one, type Search } from "../app";
-import { ListEnd, SearchBox, SortPicker } from "../components/listing";
-import { EmptyState, Eyebrow, Loading, PageHeader, Problem, Toggles } from "../components/parts";
-import { Badge } from "../components/ui/badge";
-import { Card } from "../components/ui/card";
-import { EmojiText } from "../emoji";
-import { age, plural } from "../format";
-import { cn, type Tone } from "../lib";
 
 type MemoryType = Schemas["MemoryType"];
 
 const TYPES: MemoryType[] = ["User", "Feedback", "Project", "Reference"];
 
-const TYPE_TONE: Record<MemoryType, Tone> = {
-  User: "t-user",
-  Feedback: "t-feedback",
-  Project: "t-project",
-  Reference: "t-reference",
+const TYPE_COLOR: Record<MemoryType, string> = {
+  User: "--memory-user",
+  Feedback: "--memory-feedback",
+  Project: "--memory-project",
+  Reference: "--memory-reference",
 };
 
-// What a Memory address asks for, read off the router's search, which keeps every value of a
-// repeated parameter, so a link the page writes carries the same list forward. The page has always taken repeated
-// `tag` and `type` values, lowercase type names, `since` in epoch milliseconds and a `limit`, so a
-// link made then still names the same list: each is translated here into what `/v2` takes.
+// What a Memory address asks for, read off the router's search, which keeps every value of a repeated
+// parameter, so a link the page writes carries the same list forward.
 const memoryAsk = (search: Search) => {
   const since = one(search.since);
   const limit = Number(one(search.limit));
@@ -34,8 +31,8 @@ const memoryAsk = (search: Search) => {
     q: one(search.q),
     tags: [...all(search.tag), ...all(search.tags)],
     types: all(search.type)
-      .map((value) => TYPES.find((one) => one.toLowerCase() === value.toLowerCase()))
-      .filter((one): one is MemoryType => one !== undefined),
+      .map((value) => TYPES.find((type) => type.toLowerCase() === value.toLowerCase()))
+      .filter((type): type is MemoryType => type !== undefined),
     since: /^\d+$/.test(since) ? new Date(Number(since)).toISOString() : since === "" ? undefined : since,
     limit: Number.isInteger(limit) && limit >= 1 && limit <= 100 ? limit : undefined,
     sort: one(search.sort),
@@ -48,12 +45,13 @@ const SEARCH_LIMIT = 25;
 const MIN_SCORE = 0.55;
 const FRESH_DAYS = 30;
 
-const Detail = ({ name }: { name: string }) => {
+function Detail({ name }: { name: string }) {
   const read = useQuery({
     queryKey: ["memory", name],
-    queryFn: () => settled(api.GET("/api/v2/memories/{memoryName}", { params: { path: { memoryName: name } } })),
+    queryFn: ({ signal }) =>
+      settled(api.GET("/api/v2/memories/{memoryName}", { params: { path: { memoryName: name } }, signal })),
   });
-  if (read.error) return <Problem error={read.error} />;
+  if (read.error) return <Problem error={read.error} what="The memory" retry={() => void read.refetch()} />;
   if (read.data === undefined) return <Loading />;
   const { memory } = read.data;
   const now = Date.now();
@@ -67,20 +65,16 @@ const Detail = ({ name }: { name: string }) => {
         Memories
       </Link>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={TYPE_TONE[memory.type]}>{memory.type.toLowerCase()}</Badge>
+        <Tag color={TYPE_COLOR[memory.type]}>{memory.type.toLowerCase()}</Tag>
         {memory.tags.map((tag) => (
           <Link key={tag} to="/memory" search={{ tag }}>
-            <Badge>{tag}</Badge>
+            <Tag color="--fabric-faint">{tag}</Tag>
           </Link>
         ))}
       </div>
-      <h2 className="text-[1.6rem] leading-snug font-light wrap-anywhere">{memory.memoryName}</h2>
-      <p className="text-lg font-light text-muted-foreground">
-        <EmojiText text={memory.description} />
-      </p>
-      <div className="max-w-[75ch] leading-relaxed whitespace-pre-wrap wrap-anywhere">
-        <EmojiText text={memory.body} />
-      </div>
+      <h2 className="text-2xl font-title wrap-anywhere">{memory.memoryName}</h2>
+      <p className="text-lg text-muted-foreground">{emojify(memory.description)}</p>
+      <div className="max-w-[75ch] leading-relaxed whitespace-pre-wrap wrap-anywhere">{emojify(memory.body)}</div>
       <p className="text-xs text-faint">
         Saved {age(memory.createdAt, now)} ago · updated {age(memory.updatedAt, now)} ago ·{" "}
         {memory.lastRecalledAt === null
@@ -90,37 +84,34 @@ const Detail = ({ name }: { name: string }) => {
       </p>
     </article>
   );
-};
+}
 
 // The memories as a list beside the one open, narrowed by type and tag or searched by meaning.
 // Browsing reads without recalling: nothing here moves a memory's recall count.
-export const MemoryPage = () => {
+export function MemoryPage() {
   const search: Search = useSearch({ strict: false });
   const { memoryName } = useParams({ strict: false });
-  const ask = memoryAsk(search);
-  const { q, tags, types, since, limit, sort, cursor } = ask;
-  const tag = tags[0] ?? "";
+  const { q, tags, types, since, limit, sort, cursor } = memoryAsk(search);
   const type = types.length === 1 ? (types[0] ?? "") : "";
   const counts = useQuery({
     queryKey: ["memory-counts"],
-    queryFn: () => settled(api.GET("/api/v2/stats/memories")),
+    queryFn: ({ signal }) => settled(api.GET("/api/v2/stats/memories", { signal })),
   });
   const listed = useQuery({
     queryKey: ["memories", tags, types, since, limit, sort, cursor],
     enabled: q === "",
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       settled(
         api.GET("/api/v2/memories", {
-          params: {
-            query: { tags, type: types, since, limit, cursor, sort: sortKey(MEMORY_SORTS, sort) },
-          },
+          params: { query: { tags, type: types, since, limit, cursor, sort: sortKey(MEMORY_SORTS, sort) } },
+          signal,
         }),
       ),
   });
   const found = useQuery({
     queryKey: ["memory-search", q, tags, types],
     enabled: q !== "",
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       settled(
         api.POST("/api/v2/memories/search", {
           body: {
@@ -132,11 +123,19 @@ export const MemoryPage = () => {
             mode: "Hybrid",
             type: types,
           },
+          signal,
         }),
       ),
   });
   const error = counts.error ?? listed.error ?? found.error;
-  if (error) return <Problem error={error} />;
+  if (error)
+    return (
+      <Problem
+        error={error}
+        what="The memories"
+        retry={() => void [counts, listed, found].find((read) => read.error)?.refetch()}
+      />
+    );
   const rows: Array<{ memory: Schemas["Memory"]; score: number | null }> =
     q === ""
       ? (listed.data?.memories ?? []).map((memory) => ({ memory, score: null }))
@@ -145,52 +144,49 @@ export const MemoryPage = () => {
   const total = counts.data?.total ?? 0;
   const now = Date.now();
   return (
-    <>
-      <PageHeader
-        title="Memory"
-        description={
-          counts.data === undefined
-            ? undefined
-            : `${plural(total, "memory", "memories")} · ${counts.data.recalled} recalled · ${total - counts.data.recalled} never recalled · ${counts.data.fresh} new in ${FRESH_DAYS} days`
-        }
-      />
-      <div className={cn("grid gap-8 lg:grid-cols-[minmax(340px,440px)_minmax(0,1fr)] lg:items-start")}>
+    <div className="grid gap-5">
+      <PageHeader title="Memory">
+        {counts.data !== undefined && (
+          <span className="text-sm text-muted-foreground">
+            {plural(total, "memory", "memories")} · {counts.data.recalled} recalled · {total - counts.data.recalled}{" "}
+            never recalled · {counts.data.fresh} new in {FRESH_DAYS} days
+          </span>
+        )}
+      </PageHeader>
+      <div className="grid gap-8 lg:grid-cols-[minmax(340px,440px)_minmax(0,1fr)] lg:items-start">
         <div className={cn("grid gap-4", memoryName !== undefined && "max-lg:hidden")}>
-          <div className="flex flex-wrap gap-2">
-            <SearchBox
-              key={`${q} ${tag}`}
-              search={search}
-              placeholder="Search memories…"
-              className="flex-1"
-              fields={[{ param: "tag", placeholder: "tag", icon: <TagIcon /> }]}
-            />
-          </div>
+          <ListSearch key={q} search={search} placeholder="Search memories" />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Toggles
-              label="Filter by type"
-              active={type}
-              choices={[
+            <nav aria-label="Filter by type" className="flex flex-wrap gap-1">
+              {[
                 { value: "", label: `All ${total}` },
                 ...TYPES.map((one) => ({
                   value: one,
                   label: `${one.toLowerCase()} ${counts.data?.byType.find((entry) => entry.type === one)?.count ?? 0}`,
-                  tone: TYPE_TONE[one],
                 })),
-              ]}
-              to={(value) => ({ ...search, type: value, cursor: "" })}
-            />
+              ].map((choice) => (
+                <Link
+                  key={choice.value}
+                  to="."
+                  search={{ ...search, type: choice.value, cursor: "" }}
+                  aria-current={choice.value === type ? "true" : undefined}
+                  className="rounded-md px-2.5 py-1 text-sm text-muted-foreground hover:bg-card/70 aria-[current=true]:bg-card aria-[current=true]:text-foreground aria-[current=true]:shadow-xs"
+                >
+                  {choice.label}
+                </Link>
+              ))}
+            </nav>
             {q === "" && <SortPicker search={search} sorts={MEMORY_SORTS} />}
           </div>
           {pending ? (
             <Loading />
           ) : rows.length === 0 ? (
-            <Card>
-              {q === "" ? (
-                <EmptyState headline="No memory matches." hint="Save one with recall save, or clear the filters." />
-              ) : (
-                <EmptyState headline="No memory matches this search." hint="Clear the search to read every memory." />
-              )}
-            </Card>
+            <Blank
+              title={q === "" ? "No memory matches." : "No memory matches this search."}
+              hint={
+                q === "" ? "Save one with recall save, or clear the filters." : "Clear the search to read every memory."
+              }
+            />
           ) : (
             <ol className="grid gap-1">
               {rows.map(({ memory, score }) => (
@@ -200,15 +196,12 @@ export const MemoryPage = () => {
                     params={{ memoryName: memory.memoryName }}
                     search={search}
                     className={cn(
-                      "grid gap-1 rounded-lg px-4 py-3.5 hover:bg-card/70",
+                      "grid gap-1 rounded-lg px-4 py-3 hover:bg-card/70",
                       memory.memoryName === memoryName && "bg-card shadow-soft",
                     )}
                   >
                     <span className="flex items-center gap-2">
-                      <span
-                        className="tint-dot size-2 rounded-full"
-                        style={{ "--c": `var(--${TYPE_TONE[memory.type]})` } as React.CSSProperties}
-                      />
+                      <Dot color={TYPE_COLOR[memory.type]} />
                       <span className="truncate">{memory.memoryName}</span>
                       <span className="ml-auto shrink-0 text-xs text-faint">
                         {score !== null
@@ -218,29 +211,29 @@ export const MemoryPage = () => {
                             : `recalled ${age(memory.lastRecalledAt, now)} ago`}
                       </span>
                     </span>
-                    <span className="line-clamp-2 text-sm text-muted-foreground">
-                      <EmojiText text={memory.description} />
-                    </span>
+                    <span className="line-clamp-2 text-sm text-muted-foreground">{emojify(memory.description)}</span>
                   </Link>
                 </li>
               ))}
             </ol>
           )}
           {q === "" && listed.data !== undefined && (
-            <ListEnd search={search} nextCursor={listed.data.nextCursor} cut={false} noun="memories" />
+            <div className="flex flex-wrap gap-2">
+              <FirstPage cursor={cursor} />
+              <NextPage cursor={listed.data.nextCursor} cut={false} noun="memories" />
+            </div>
           )}
         </div>
-        <Card className={cn("p-7 sm:p-10 lg:sticky lg:top-9", memoryName === undefined && "max-lg:hidden")}>
+        <section
+          className={cn("rounded-2xl bg-card p-7 shadow-soft sm:p-10", memoryName === undefined && "max-lg:hidden")}
+        >
           {memoryName === undefined ? (
-            <div className="grid gap-2 py-10">
-              <Eyebrow>Memory</Eyebrow>
-              <p className="text-muted-foreground">Pick a memory to read it.</p>
-            </div>
+            <p className="py-10 text-muted-foreground">Pick a memory to read it.</p>
           ) : (
             <Detail key={memoryName} name={memoryName} />
           )}
-        </Card>
+        </section>
       </div>
-    </>
+    </div>
   );
-};
+}

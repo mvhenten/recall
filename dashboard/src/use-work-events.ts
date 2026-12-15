@@ -1,40 +1,39 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { dashboardCsrf } from "./api";
+import { dashboardCsrf } from "./lib/api.ts";
 
-// How long a closed socket waits before it opens again: one fixed pause, so a Worker that restarts
-// or a dropped network comes back on its own without the tab hammering it.
-const RECONNECT_MS = 5_000;
-
-export const useWorkEvents = (enabled: boolean) => {
+// Every tab reads its work queries again when the one shared worker says something changed. A tab
+// nobody is looking at does not read: it marks itself and catches up when it is shown again.
+export const useWorkEvents = (enabled: boolean): void => {
   const client = useQueryClient();
 
   useEffect(() => {
-    if (!enabled) return;
-
-    let socket: WebSocket;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const refresh = () => {
+    if (!enabled || typeof SharedWorker === "undefined") return;
+    const worker = new SharedWorker(new URL("./events-worker.ts", import.meta.url), {
+      type: "module",
+      name: "recall-work-events",
+    });
+    let behind = false;
+    const refresh = (): void => {
+      behind = false;
       void client.invalidateQueries({ queryKey: ["pm"] });
     };
-
-    const connect = () => {
-      socket = new WebSocket("/api/v2/work/events", `recall-csrf.${dashboardCsrf}`);
-      socket.onopen = refresh;
-      socket.onmessage = refresh;
-      socket.onclose = () => {
-        timer = setTimeout(connect, RECONNECT_MS);
-      };
+    worker.port.onmessage = () => {
+      if (document.hidden) behind = true;
+      else refresh();
     };
-
-    connect();
+    const shown = (): void => {
+      if (!document.hidden && behind) refresh();
+    };
+    const leave = (): void => worker.port.postMessage("leave");
+    document.addEventListener("visibilitychange", shown);
+    window.addEventListener("pagehide", leave);
+    worker.port.postMessage({ csrf: dashboardCsrf });
     return () => {
-      clearTimeout(timer);
-      socket.onopen = null;
-      socket.onmessage = null;
-      socket.onclose = null;
-      socket.close();
+      document.removeEventListener("visibilitychange", shown);
+      window.removeEventListener("pagehide", leave);
+      leave();
+      worker.port.close();
     };
   }, [client, enabled]);
 };

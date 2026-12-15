@@ -7,7 +7,15 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!target", "!**/*.tfvars", "!.github/workflows/release.yml", "!dashboard/dist", "!docs-site"]
+    "includes": [
+      "**",
+      "!target",
+      "!**/*.tfvars",
+      "!.github/workflows/release.yml",
+      "!dashboard/dist",
+      "!docs-site",
+      "!dashboard/src/styles/tokens.css"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -38,5 +46,18 @@
         "organizeImports": "on"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "dashboard/src/components/ui/**",
+        "dashboard/src/components/reui/**",
+        "dashboard/src/components/shell/right-panel.tsx",
+        "dashboard/src/components/shell/pane.ts"
+      ],
+      "linter": {
+        "enabled": false
+      }
+    }
+  ]
 }
