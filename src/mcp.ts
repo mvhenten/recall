@@ -451,6 +451,7 @@ export const authenticatedTools =
         bytes: buffer.subarray(0, written),
         title,
         description,
+        formOrigins: args.form_origins,
         sessionId: session.value,
       });
     } else {

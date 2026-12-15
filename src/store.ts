@@ -1954,6 +1954,7 @@ export interface ArtifactCommit {
   read: ReadPermission;
   write: WritePermission;
   files: ArtifactFile[];
+  formOrigins: string[];
   at: number;
   writer: string;
   // The session the publish came from, which a comment on this version wakes.
@@ -2001,6 +2002,7 @@ const artifactValues = (commit: ArtifactCommit) => ({
   writePerm: commit.write,
   entryPath: entryOf(commit).path,
   files: JSON.stringify(commit.files),
+  formOrigins: JSON.stringify(commit.formOrigins),
   fileCount: commit.files.length,
   bytes: bytesOf(commit),
   updatedAt: commit.at,

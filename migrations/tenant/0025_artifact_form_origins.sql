@@ -1,0 +1,1 @@
+ALTER TABLE `artifacts` ADD `form_origins` text DEFAULT '[]' NOT NULL;

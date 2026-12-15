@@ -13,6 +13,7 @@ export interface ArtifactRow {
   writePerm: WritePermission;
   entryPath: string;
   files: string;
+  formOrigins: string;
   fileCount: number;
   bytes: number;
   createdAt: number;
@@ -35,6 +36,7 @@ export const ARTIFACT_FIELDS = {
   writePerm: artifacts.writePerm,
   entryPath: artifacts.entryPath,
   files: artifacts.files,
+  formOrigins: artifacts.formOrigins,
   fileCount: artifacts.fileCount,
   bytes: artifacts.bytes,
   createdAt: artifacts.createdAt,
@@ -54,6 +56,7 @@ export const toArtifact = (row: ArtifactRow): ArtifactRecord => ({
   write: row.writePerm,
   entryPath: row.entryPath,
   files: JSON.parse(row.files) as ArtifactFile[],
+  formOrigins: JSON.parse(row.formOrigins) as string[],
   fileCount: row.fileCount,
   bytes: row.bytes,
   createdAt: row.createdAt,

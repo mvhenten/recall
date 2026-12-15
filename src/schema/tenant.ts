@@ -219,6 +219,7 @@ export const artifacts = sqliteTable(
     writePerm: text("write_perm", { enum: ["owner", "account"] }).notNull(),
     entryPath: text("entry_path").notNull(),
     files: text("files").notNull(),
+    formOrigins: text("form_origins").notNull().default("[]"),
     fileCount: integer("file_count").notNull(),
     bytes: integer("bytes").notNull(),
     createdAt: integer("created_at").notNull(),

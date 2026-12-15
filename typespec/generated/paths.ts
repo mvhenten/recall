@@ -2244,6 +2244,8 @@ export interface components {
       write: "owner" | "account";
       /** @description Entry file first. Parts follow the manifest in this order. */
       files: (components["schemas"]["ArtifactManifestFile"] | components["schemas"]["ArtifactKeptFile"])[];
+      /** @description The https origins this site's forms may post to, each named once. Only a site takes a non-empty list. Absent means an empty list. Every publish states the list, so a publish that leaves it out clears it. */
+      formOrigins?: components["schemas"]["FormOrigin"][];
     };
     ArtifactManifestFile: {
       /** @description Segments joined by /, no leading /, no empty, . or .. segment, no NUL or control character, at most 512 UTF-8 bytes. Case is kept. */
@@ -2389,6 +2391,8 @@ export interface components {
       artifactVersion: number;
       /** Format: int32 */
       shareCount: number;
+      /** @description The https origins this artifact's forms may post to, in the order the publish named them. Empty for an artifact that names none. */
+      formOrigins: components["schemas"]["FormOrigin"][];
     };
     AskInput: {
       text: components["schemas"]["InboxBody"];
@@ -2717,6 +2721,8 @@ export interface components {
       uri: components["schemas"]["InboxLink"];
     };
     FocusText: string;
+    /** @description An https origin a site's forms may post to: https://, a lower-case DNS host name of two or more labels, and an optional port other than 443. No path, query, fragment, wildcard, user info or trailing slash. Example: https://github.com. */
+    FormOrigin: string;
     GoingStale: {
       entries: components["schemas"]["StaleMemory"][];
       /** Format: int64 */
@@ -3037,6 +3043,8 @@ export interface components {
       artifactVersion: number;
       /** Format: int32 */
       shareCount: number;
+      /** @description The https origins this artifact's forms may post to, in the order the publish named them. Empty for an artifact that names none. */
+      formOrigins: components["schemas"]["FormOrigin"][];
       /** @description Present where the listing asked for `shares=true`. */
       shares?: components["schemas"]["ArtifactShare"][];
     };

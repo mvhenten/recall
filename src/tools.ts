@@ -556,6 +556,19 @@ export const TOOLS: ToolDefinition[] = [
         },
         title: { type: "string", maxLength: 200, description: "The heading the artifact's page carries." },
         description: { type: "string", maxLength: 500, description: "One line under the title." },
+        form_origins: {
+          type: "array",
+          maxItems: 10,
+          items: {
+            type: "string",
+            minLength: 12,
+            maxLength: 267,
+            pattern:
+              "^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$",
+          },
+          description:
+            "The https origins this site's forms may post to, each named once, such as https://github.com: scheme, lower-case host and optional port, nothing after it. Only a site takes them. Every publish states the list, so leaving it out clears it.",
+        },
         session_id: { ...SESSION_ID, description: "Your session ID. A comment on this version wakes this session." },
       },
       ["name", "content"],
@@ -563,7 +576,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "recall_publish_ticket",
-    description: `Mint a 15-minute upload token that publishes one artifact of several or binary files from a shell. ${ARTIFACT_TYPES} Use this for a site with its own stylesheets, scripts, fonts or images, a document with images, audio or a podcast. Entry rule: a site lists index.html first; a document lists its .md file first, with its images beside it; audio and a podcast list every track in play order, each ending .mp3, .m4a, .aac, .ogg, .opus, .wav or .flac. Write manifest.json as {"type", "title", "description", "read": "private" or "account", "write": "owner" or "account", "files": [{"path", "bytes", "contentType"}]}. A path is segments joined by /, case kept, at most 512 UTF-8 bytes, with no leading /, no empty, . or .. segment. Pages reference their other files by relative paths, such as css/site.css or img/photo-01.jpg. bytes is each file's exact size, as wc -c prints it. contentType is optional; without it the extension decides. Limits: 200 files and 64 MB in all; a podcast takes 200 episodes of up to 32 MB each. Send the manifest first, then one part per file in manifest order:
+    description: `Mint a 15-minute upload token that publishes one artifact of several or binary files from a shell. ${ARTIFACT_TYPES} Use this for a site with its own stylesheets, scripts, fonts or images, a document with images, audio or a podcast. Entry rule: a site lists index.html first; a document lists its .md file first, with its images beside it; audio and a podcast list every track in play order, each ending .mp3, .m4a, .aac, .ogg, .opus, .wav or .flac. Write manifest.json as {"type", "title", "description", "read": "private" or "account", "write": "owner" or "account", "files": [{"path", "bytes", "contentType"}], "formOrigins": ["https://github.com"]}. formOrigins is optional and only a site takes it: at most 10 https origins its forms may post to, each a scheme, lower-case host and optional port with nothing after it. Every publish states the list, so leaving it out clears it. A path is segments joined by /, case kept, at most 512 UTF-8 bytes, with no leading /, no empty, . or .. segment. Pages reference their other files by relative paths, such as css/site.css or img/photo-01.jpg. bytes is each file's exact size, as wc -c prints it. contentType is optional; without it the extension decides. Limits: 200 files and 64 MB in all; a podcast takes 200 episodes of up to 32 MB each. Send the manifest first, then one part per file in manifest order:
 curl -X PUT "$UPLOAD_URL" -H "authorization: Bearer $UPLOAD_TOKEN" -F 'manifest=<manifest.json;type=application/json' -F 'f=@index.html' -F 'f=@css/site.css' -F 'f=@img/photo-01.jpg'
 The token publishes this one name. It creates the artifact or replaces your own artifact of the same type, keeps its permissions and shares, and takes title and description from the manifest. To add episodes to your podcast, PUT to "$UPLOAD_URL?append=true" with a manifest of type podcast that names only the new episodes; they land after every episode it holds. Returns {name, uploadUrl, uploadToken, expiresAt}; the PUT answers {artifact}.`,
     inputSchema: schema(

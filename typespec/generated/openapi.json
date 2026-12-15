@@ -12833,6 +12833,14 @@
             "minItems": 1,
             "maxItems": 200,
             "description": "Entry file first. Parts follow the manifest in this order."
+          },
+          "formOrigins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormOrigin"
+            },
+            "maxItems": 10,
+            "description": "The https origins this site's forms may post to, each named once. Only a site takes a non-empty list. Absent means an empty list. Every publish states the list, so a publish that leaves it out clears it."
           }
         },
         "additionalProperties": false
@@ -13199,7 +13207,8 @@
           "lastWriter",
           "artifactId",
           "artifactVersion",
-          "shareCount"
+          "shareCount",
+          "formOrigins"
         ],
         "properties": {
           "name": {
@@ -13254,6 +13263,13 @@
           "shareCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "formOrigins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormOrigin"
+            },
+            "description": "The https origins this artifact's forms may post to, in the order the publish named them. Empty for an artifact that names none."
           }
         }
       },
@@ -14154,6 +14170,13 @@
       "FocusText": {
         "type": "string",
         "maxLength": 200
+      },
+      "FormOrigin": {
+        "type": "string",
+        "minLength": 12,
+        "maxLength": 267,
+        "pattern": "^https://[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$",
+        "description": "An https origin a site's forms may post to: https://, a lower-case DNS host name of two or more labels, and an optional port other than 443. No path, query, fragment, wildcard, user info or trailing slash. Example: https://github.com."
       },
       "GoingStale": {
         "type": "object",
@@ -15135,7 +15158,8 @@
           "lastWriter",
           "artifactId",
           "artifactVersion",
-          "shareCount"
+          "shareCount",
+          "formOrigins"
         ],
         "properties": {
           "name": {
@@ -15190,6 +15214,13 @@
           "shareCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "formOrigins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormOrigin"
+            },
+            "description": "The https origins this artifact's forms may post to, in the order the publish named them. Empty for an artifact that names none."
           },
           "shares": {
             "type": "array",
