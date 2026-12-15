@@ -1,0 +1,151 @@
+---
+// The three-column layout from the left: the sidebar (in PageFrame), the page's
+// section list, then the content. The list marks the section in view. The viewer
+// drags its edge to resize it, and collapses it to a strip with one toggle. Both
+// persist per viewer.
+import TableOfContents from "@astrojs/starlight/components/TableOfContents.astro";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+---
+
+<div class="columns">
+  {Astro.locals.starlightRoute.toc && (
+    <div class="sections-col print:hidden">
+      <button class="sections-toggle" type="button" aria-controls="page-sections" aria-label="Collapse sections">
+        <span class="when-open"><PanelLeftClose aria-hidden="true" size={16} strokeWidth={1.75} /></span>
+        <span class="when-collapsed"><PanelLeftOpen aria-hidden="true" size={16} strokeWidth={1.75} /></span>
+      </button>
+      <aside id="page-sections" class="sections" aria-label="Sections">
+        <TableOfContents />
+      </aside>
+      <div
+        class="pane-handle sections-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize sections"
+        aria-controls="page-sections"
+        tabindex="0"
+      ></div>
+    </div>
+  )}
+  <div class="main-pane"><slot /></div>
+</div>
+
+<script>
+  import { resizable, storeCollapsed } from "./pane";
+
+  // The collapsed state and width live on <html> (set before paint by the head script
+  // in astro.config.mjs) and in localStorage, so they hold across pages.
+  const root = document.documentElement;
+  const column = document.querySelector<HTMLElement>(".sections-col");
+  if (column) {
+    const button = column.querySelector<HTMLButtonElement>(".sections-toggle")!;
+    const sync = () => {
+      const collapsed = root.dataset.sections === "collapsed";
+      button.setAttribute("aria-label", collapsed ? "Expand sections" : "Collapse sections");
+      button.setAttribute("aria-expanded", String(!collapsed));
+    };
+    sync();
+    button.addEventListener("click", () => {
+      const collapsed = root.dataset.sections !== "collapsed";
+      if (collapsed) root.dataset.sections = "collapsed";
+      else delete root.dataset.sections;
+      storeCollapsed("sections", collapsed);
+      sync();
+    });
+    resizable(column.querySelector<HTMLElement>(".sections-handle")!, {
+      name: "sections",
+      edge: "end",
+      min: 160,
+      max: () => 400,
+      width: () => column.getBoundingClientRect().width,
+      apply: (w) => root.style.setProperty("--fabric-sections-width", `${w}px`),
+    });
+  }
+</script>
+
+<style>
+  .sections-col {
+    display: none;
+  }
+  .main-pane {
+    isolation: isolate;
+    min-width: 0;
+    flex: 1;
+  }
+  @media (min-width: 72rem) {
+    .columns {
+      display: flex;
+    }
+    .sections-col {
+      display: flex;
+      flex-direction: column;
+      flex: none;
+      position: sticky;
+      /* Above the content pane, so the drag edge that overlaps it stays on top. */
+      z-index: 1;
+      top: var(--sl-nav-height);
+      align-self: flex-start;
+      width: var(--fabric-sections-width, 14rem);
+      height: calc(100vh - var(--sl-nav-height));
+    }
+    .sections-toggle {
+      display: inline-flex;
+      align-self: flex-end;
+      margin: 0.75rem 0.5rem 0;
+      padding: 0.375rem;
+      border: 0;
+      border-radius: 5px;
+      background: none;
+      color: var(--fabric-dim);
+      cursor: pointer;
+    }
+    .sections-toggle:hover {
+      background: var(--sl-color-accent-low);
+      color: var(--fabric-ink);
+    }
+    .when-collapsed {
+      display: none;
+    }
+    .sections {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.25rem 0.75rem 1.5rem;
+      font-size: var(--sl-text-sm);
+    }
+    .sections-handle {
+      inset-inline-end: -5px;
+    }
+    /* The list names itself through its column; it needs no heading. */
+    .sections :global(h2) {
+      display: none;
+    }
+    .sections :global(a) {
+      display: block;
+      color: var(--fabric-dim);
+      text-decoration: none;
+      border-radius: 5px;
+    }
+    .sections :global(a:hover) {
+      color: var(--fabric-ink);
+    }
+    .sections :global(a[aria-current="true"]) {
+      background: var(--sl-color-accent-low);
+      color: var(--fabric-ink);
+      font-weight: 500;
+    }
+
+    /* Collapsed: a narrow strip that holds only the toggle. */
+    :global(:root[data-sections="collapsed"]) .sections-col {
+      width: 2.75rem;
+    }
+    :global(:root[data-sections="collapsed"]) :is(.sections, .sections-handle, .when-open) {
+      display: none;
+    }
+    :global(:root[data-sections="collapsed"]) .when-collapsed {
+      display: inline-flex;
+    }
+    :global(:root[data-sections="collapsed"]) .sections-toggle {
+      align-self: center;
+    }
+  }
+</style>

@@ -10,6 +10,8 @@ Per-user semantic memory for coding agents. recall keeps the notes an agent lear
 - An opt-in add-on carries messages between the Claude Code sessions on your hosts.
 - A browser dashboard shows live sessions, session history, transcripts, memories and token cost.
 
+Read the documentation at [recall.technischepartij.nl](https://recall.technischepartij.nl).
+
 ## Quick start
 
 ### Install

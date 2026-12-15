@@ -1,0 +1,21 @@
+---
+// The page's title, with no breadcrumbs: the sidebar shows every layer of this site at
+// once (see App shell). On a docs page the title heads the article itself.
+const { entry } = Astro.locals.starlightRoute;
+---
+
+<div class="page-header not-content">
+  <h1 id="_top">{entry.data.title}</h1>
+</div>
+
+<style>
+  .page-header {
+    padding-top: 0.25rem;
+  }
+  h1 {
+    font-size: 1.5rem;
+    line-height: 1.25;
+    font-weight: 400;
+    color: var(--fabric-ink);
+  }
+</style>
