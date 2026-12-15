@@ -47,7 +47,7 @@ To release, run `npm run release -- X.Y.Z` on a clean, up-to-date main: it sets 
 
 ### Self-host the service
 
-recall deploys to your own Cloudflare account, from your machine with `npm run setup` or from CI with `npm run deploy`. [docs/deploy.md](docs/deploy.md) covers the one-time account setup and both paths. [docs/running-in-the-free-tier.md](docs/running-in-the-free-tier.md) covers what the Workers Free plan holds.
+recall deploys to your own Cloudflare account, from your machine with `npm run setup` or from CI with `npm run deploy`. [docs/deploy.md](docs/deploy.md) covers the one-time account setup, the API token permissions and both paths. [docs/running-in-the-free-tier.md](docs/running-in-the-free-tier.md) covers what the Workers Free plan holds.
 
 ### The Claude Code plugin
 
@@ -612,6 +612,10 @@ A delta also names the transcript files it read, which is what records their tok
 `provider`, `account` and `model` are the columns a second provider fills. The hooks send `claude` and the subscription the host is signed in as, and those three values are the whole record of where the tokens went. A delta from OpenRouter's usage API, or from Codex's local session logs, fills the same fields with its own provider, account and models. No integration ships here, and the schema takes one as it stands.
 
 The device login follows RFC 8628. `POST /v2/device/code` with `{device_name}` answers a device code, a user code, the verification URL, `expires_in` (600) and `interval` (5). `POST /v2/device/token` with `{grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code}` answers `{access_token, token_type}` once approved, or a 400 with `authorization_pending`, `slow_down`, `access_denied`, `expired_token` or `invalid_grant`. A poll inside the interval gets `slow_down` and widens the interval by five seconds. At most 5 codes per client address and 200 overall wait for approval at once; past that the start answers 429. The approval page at `/device` sits behind an Access login; the approve and deny form checks the Access JWT, the origin and a CSRF token.
+
+## Deploying from CI
+
+`npm run deploy` deploys from Workers Builds or GitHub Actions. [docs/deploy.md](docs/deploy.md#deploy-from-ci) lists its variables and the `recall-builder-secrets` bucket it reads.
 
 ## Develop
 
