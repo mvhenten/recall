@@ -1840,7 +1840,7 @@ describe("a site's form origins over the connector", () => {
   it("keeps the list through a read change and a revert", async () => {
     const { h, email, mcp } = await signedIn();
     const name = unique("signup");
-    await mcp.json("recall_publish", { name, content: "<p>one</p>", form_origins: GITHUB });
+    await mcp.json("recall_publish", { name, content: "<p>one</p>" });
     await mcp.json("recall_publish", { name, content: "<p>two</p>", form_origins: GITHUB });
     const opened = await mcp.json("recall_share", { name, mode: "account" });
     expect(opened.artifact).toMatchObject({ read: "account", formOrigins: GITHUB });

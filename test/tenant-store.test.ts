@@ -481,12 +481,12 @@ describe("the tenant store", () => {
     expect(after.podcast?.type).toBe("podcast");
   });
 
-  it("reads an artifact written before form origins existed as naming none", async () => {
+  it("migrates a tenant already on 0024 at startup, and reads its artifacts as naming no form origins", async () => {
     const userId = `user-${crypto.randomUUID()}`;
-    const migration = TENANT_MIGRATIONS.find((one) => one.name === "0025_artifact_form_origins")?.sql ?? "";
-    const found = await runInDurableObject(storeOf(userId), (_instance, state) => {
+    await runInDurableObject(storeOf(userId), (_instance, state) => {
       const { sql } = state.storage;
       sql.exec("ALTER TABLE artifacts DROP COLUMN form_origins");
+      sql.exec("DELETE FROM __migrations WHERE name = '0025_artifact_form_origins'");
       sql.exec(
         "INSERT INTO artifacts (user_id, name, rev, type, title, description, read_perm, write_perm, entry_path, files, file_count, bytes, created_at, updated_at, last_writer, artifact_id) VALUES (?, 'old-site', 1, 'site', 'Old', '', 'private', 'owner', 'index.html', ?, 1, 4, ?, ?, '', 'a1')",
         userId,
@@ -494,10 +494,13 @@ describe("the tenant store", () => {
         NOW,
         NOW,
       );
-      sql.exec(migration);
-      return getArtifact(tenantStoreOf(state.storage), userId, "old-site");
     });
+    await evictDurableObject(storeOf(userId));
+    const found = await inStore(userId, async (db) => getArtifact(db, userId, "old-site"));
     expect(found).toMatchObject({ name: "old-site", formOrigins: [] });
+    expect(await tenantRows(userId, "SELECT name FROM __migrations WHERE name = '0025_artifact_form_origins'")).toEqual(
+      [{ name: "0025_artifact_form_origins" }],
+    );
   });
 
   it("carries every foreman and owner into one assignee and rewrites their timeline entries", async () => {

@@ -248,12 +248,16 @@ const parseManifestFiles = (value: unknown, append: boolean): Parsed<ManifestFil
 };
 
 // The origin check refuses what the pattern lets through and a browser reads differently: `:443`,
-// a port past 65535, and any entry the URL parser rewrites.
+// a port past 65535, and any entry the URL parser rewrites. A host whose last label is all digits is
+// an IPv4 address to the URL parser, never a DNS name.
+const IP_LITERAL = /\.[0-9]+(:[0-9]+)?$/;
 const parseFormOrigins = (value: unknown, type: ArtifactType): Parsed<string[]> => {
   const listed = ArtifactManifestSchema.shape.formOrigins.safeParse(value);
   if (!listed.success) return fail(FORM_ORIGINS_MESSAGE);
   const origins = listed.data ?? [];
-  if (origins.some((origin) => URL.parse(origin)?.origin !== origin)) return fail(FORM_ORIGINS_MESSAGE);
+  if (origins.some((origin) => URL.parse(origin)?.origin !== origin || IP_LITERAL.test(origin))) {
+    return fail(FORM_ORIGINS_MESSAGE);
+  }
   if (new Set(origins).size !== origins.length) return fail("formOrigins must name each origin once");
   if (origins.length > 0 && type !== "site")
     return fail(`formOrigins applies to a site, and this manifest names a ${type}`);

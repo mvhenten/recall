@@ -2084,7 +2084,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       read: record.read,
       write: record.write,
       files: version.files.map((file) => ({ path: file.path, keep: true })),
-      formOrigins: record.formOrigins,
+      formOrigins: version.type === "site" ? record.formOrigins : [],
     };
     const saved = await commitArtifact(
       account,
@@ -4251,21 +4251,23 @@ export const createApp = (deps: Deps): App => {
     const found = await viewed(env, claims, now);
     if (found === null) return gone();
     const { record, accountOnly } = found;
-    const files =
+    const served =
       record.rev === claims.rev
-        ? record.files
-        : (
-            await artifactStoreFor(env).artifactVersion(
-              { userId: record.ownerUserId, name: record.name, artifactId: record.artifactId, accountOnly },
-              claims.rev,
-            )
-          )?.files;
-    if (files === undefined) return gone();
+        ? record
+        : await artifactStoreFor(env).artifactVersion(
+            { userId: record.ownerUserId, name: record.name, artifactId: record.artifactId, accountOnly },
+            claims.rev,
+          );
+    if (served === null) return gone();
     const base = `https://${host.hostname}${VIEW_PREFIX}/${token}/`;
+    // The list belongs to the artifact, not the revision, so it reaches only a site revision. A
+    // policy that allows forms is never cached: clearing the list takes effect on the next read.
+    const formOrigins = served.type === "site" && claims.rev > 0 ? record.formOrigins : [];
+    const files = served.files;
     return artifactFile(request, host.bucket, { ...record, rev: claims.rev, files }, askedPath(path), gone, {
-      "content-security-policy": viewCsp(base, record.formOrigins),
+      "content-security-policy": viewCsp(base, formOrigins),
       "access-control-allow-origin": "*",
-      "cache-control": "private, max-age=43200, immutable",
+      "cache-control": formOrigins.length > 0 ? "private, no-store" : "private, max-age=43200, immutable",
     });
   };
 
