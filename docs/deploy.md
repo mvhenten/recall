@@ -1,4 +1,4 @@
-# Self-host the service
+# Deploy recall
 
 You need a Cloudflare account with a domain on it and Zero Trust switched on (the free plan is enough: open Zero Trust in the dashboard once and pick a team name). From a checkout, with Node 22 or later:
 

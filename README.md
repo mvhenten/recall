@@ -28,7 +28,7 @@ Sign each host in to your recall service once:
 recall login --endpoint https://recall.example.com
 ```
 
-The CLI prints a URL and a code. Open the URL, sign in and approve the code. [Self-host the service](docs/self-host.md) explains how to run your own service.
+The CLI prints a URL and a code. Open the URL, sign in and approve the code. [Deploy recall](docs/deploy.md) explains how to run your own service.
 
 ### Save and search a memory
 
@@ -49,7 +49,7 @@ In Claude Code:
 ## Documentation
 
 - [The CLI](docs/cli.md): install, update, sign in and manage devices.
-- [Self-host the service](docs/self-host.md): set up a deployment on Cloudflare.
+- [Deploy recall](docs/deploy.md): set up a deployment on Cloudflare.
 - [The Claude Code plugin](docs/plugin.md): the hooks, the two modes, MCP over stdio and the CLI and MCP tools side by side.
 - [Settings](docs/settings.md): the settings file and where each setting comes from.
 - [Memories, tags and scope](docs/memories.md): saving, tagging and searching memories.
