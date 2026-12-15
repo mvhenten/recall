@@ -1,10 +1,10 @@
 # Project-management views
 
-| Field   | Value                                                                                                                     |
-| ------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Status  | Proposed                                                                                                                  |
-| Scope   | Layout, navigation, breadcrumbs, URLs and the intent behind each control of the project-management views                  |
-| Related | [Product behaviour](pm-layer-product.md), [Technical spec](pm-layer-spec.md), [README: Dashboard](../README.md#dashboard) |
+| Field   | Value                                                                                                    |
+| ------- | -------------------------------------------------------------------------------------------------------- |
+| Status  | Proposed                                                                                                 |
+| Scope   | Layout, navigation, breadcrumbs, URLs and the intent behind each control of the project-management views |
+| Related | [Product behaviour](pm-layer-product.md), [Technical spec](pm-layer-spec.md), [Dashboard](dashboard.md)  |
 
 ## Summary
 

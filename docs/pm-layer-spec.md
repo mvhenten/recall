@@ -4,7 +4,7 @@
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Status  | Proposed                                                                                                                                                   |
 | Scope   | The contract, storage, wire shape and rendering of the tracker the product and views docs describe, as recall builds it, and the one field a provider adds |
-| Related | [Product behaviour](pm-layer-product.md), [Project-management views](pm-layer-ux.md), [README: API](../README.md#api)                                      |
+| Related | [Product behaviour](pm-layer-product.md), [Project-management views](pm-layer-ux.md), [API](api.md)                                                        |
 
 ## Summary
 
