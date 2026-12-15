@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-// The CI deploy step, run by Workers Builds or GitHub Actions: applies infra/ with OpenTofu,
-// migrates D1, syncs users into D1, and deploys the Worker. Every value that names this deployment
-// comes from the environment (see docs/deploy.md), and a plan that would destroy anything stops the
-// deploy.
-// With CLOUDFLARE_TOFU_TOKEN set, the state keys are derived from that token. Without it, the token
-// and state keys are read from recall-builder-secrets with the token Builds injects. No secret
-// reaches argv or stdout.
+// Workers Builds deploy step: applies infra/ with OpenTofu, migrates D1, syncs
+// users into D1, and deploys the Worker. Every value that
+// names this deployment comes from build variables (see README, Deploy), and a
+// plan that would destroy anything stops the deploy.
+// Reads the runner token and state keys from recall-builder-secrets with the
+// token Builds injects; no secret reaches argv or stdout.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -19,7 +18,6 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const WORK = join(ROOT, ".tmp", "deploy");
 const TOFU_VERSION = "1.13.2";
 const BUILDER_BUCKET = "recall-builder-secrets";
-const STATE_BUCKET = "recall-tfstate";
 const API = "https://api.cloudflare.com/client/v4";
 
 const die = (message) => {
@@ -28,7 +26,7 @@ const die = (message) => {
 };
 
 const BUILD_VARIABLES = {
-  CLOUDFLARE_API_TOKEN: "the token Workers Builds injects, or the deploy token in GitHub Actions",
+  CLOUDFLARE_API_TOKEN: "the token Workers Builds injects",
   RECALL_ACCOUNT_ID: "the Cloudflare account id",
   RECALL_ZONE_ID: "the id of the zone that holds RECALL_HOSTNAME",
   RECALL_HOSTNAME: "the hostname the Worker serves, behind Access",
@@ -37,7 +35,7 @@ const BUILD_VARIABLES = {
 const missing = Object.keys(BUILD_VARIABLES).filter((name) => !process.env[name]);
 if (missing.length > 0) {
   die(
-    `missing build variables: ${missing.map((name) => `${name} (${BUILD_VARIABLES[name]})`).join("; ")}; see docs/deploy.md`,
+    `missing build variables: ${missing.map((name) => `${name} (${BUILD_VARIABLES[name]})`).join("; ")}; set them on the Workers Builds trigger`,
   );
 }
 const buildsToken = process.env.CLOUDFLARE_API_TOKEN;
@@ -79,7 +77,7 @@ const builderObject = async (key) => {
   const response = await getBuilderObject(key);
   if (!response.ok)
     die(
-      `GET ${builderObjectPath(key)} returned ${response.status}; it must hold CLOUDFLARE_TOFU_TOKEN, TFSTATE_ACCESS_KEY_ID and TFSTATE_SECRET_ACCESS_KEY (see docs/deploy.md)`,
+      `GET ${builderObjectPath(key)} returned ${response.status}; it must hold CLOUDFLARE_TOFU_TOKEN, TFSTATE_ACCESS_KEY_ID and TFSTATE_SECRET_ACCESS_KEY (see README, Deploying from CI)`,
     );
   return (await response.text()).trim();
 };
@@ -92,28 +90,9 @@ const optionalBuilderObject = async (key) => {
   return (await response.text()).trim();
 };
 
-const cloudflare = async (tofuToken, method, path, body) => {
-  const response = await fetch(`${API}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${tofuToken}`, ...(body ? { "content-type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok) die(`${method} ${path} returned ${response.status}`);
-  return (await response.json()).result;
-};
-
-// R2 takes an API token as S3 credentials: the token's id is the key id and the SHA-256 of its
-// value is the secret (https://developers.cloudflare.com/r2/api/tokens/).
-const stateKeysFromToken = async (tofuToken) => {
-  const { id } = await cloudflare(tofuToken, "GET", "/user/tokens/verify");
-  return [id, createHash("sha256").update(tofuToken).digest("hex")];
-};
-
-const tofuToken = process.env.CLOUDFLARE_TOFU_TOKEN || (await builderObject("CLOUDFLARE_TOFU_TOKEN"));
-const [stateKeyId, stateSecret] = process.env.CLOUDFLARE_TOFU_TOKEN
-  ? await stateKeysFromToken(tofuToken)
-  : [await builderObject("TFSTATE_ACCESS_KEY_ID"), await builderObject("TFSTATE_SECRET_ACCESS_KEY")];
+const tofuToken = await builderObject("CLOUDFLARE_TOFU_TOKEN");
+const stateKeyId = await builderObject("TFSTATE_ACCESS_KEY_ID");
+const stateSecret = await builderObject("TFSTATE_SECRET_ACCESS_KEY");
 
 // Optional. Unset leaves artifact publishing off and the deployment as it was.
 // The Workers Builds variables API refuses account-owned tokens, so the value
@@ -164,23 +143,22 @@ const installTofu = async () => {
   return binary;
 };
 
-const identityProviders = `/accounts/${accountId}/access/identity_providers`;
-const otpIdpId = (
-  ((await cloudflare(tofuToken, "GET", identityProviders)) ?? []).find((provider) => provider.type === "onetimepin") ??
-  (await cloudflare(tofuToken, "POST", identityProviders, { name: "One-time PIN", type: "onetimepin", config: {} }))
-).id;
-
-const stateBucket = `/accounts/${accountId}/r2/buckets/${STATE_BUCKET}`;
-const stateBucketResponse = await fetch(`${API}${stateBucket}`, {
-  headers: { authorization: `Bearer ${tofuToken}` },
-  signal: AbortSignal.timeout(30_000),
-});
-if (stateBucketResponse.status === 404) {
-  await cloudflare(tofuToken, "POST", `/accounts/${accountId}/r2/buckets`, { name: STATE_BUCKET });
-  console.log(`deploy: created the R2 bucket ${STATE_BUCKET}`);
-} else if (!stateBucketResponse.ok) {
-  die(`GET ${stateBucket} returned ${stateBucketResponse.status}`);
-}
+const otpIdpId = await (async () => {
+  const path = `/accounts/${accountId}/access/identity_providers`;
+  const response = await fetch(`${API}${path}`, {
+    headers: { authorization: `Bearer ${tofuToken}` },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) die(`GET ${path} returned ${response.status}; the tofu token needs Access identity providers read`);
+  const { result } = await response.json();
+  const otp = (result ?? []).find((provider) => provider.type === "onetimepin");
+  return (
+    otp?.id ??
+    die(
+      "the account has no One-time PIN login method; add it under Zero Trust, Settings, Authentication, Login methods",
+    )
+  );
+})();
 
 const tofu = await installTofu();
 const infra = join(ROOT, "infra");
