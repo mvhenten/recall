@@ -76,13 +76,11 @@ export function Composer({
       />
       {tooLong && (
         <p role="alert" className="text-sm text-destructive">
-          A message holds at most {limit.toLocaleString("en-US")} bytes, and this one is longer.
+          Too long: at most {limit.toLocaleString("en-US")} bytes.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <span className="ml-auto hidden text-xs text-faint sm:inline">
-          Cmd+Enter sends · Up brings back the last one · : offers emoji
-        </span>
+        <span className="ml-auto hidden text-xs text-faint sm:inline">Cmd+Enter sends</span>
         {actions}
         <Button type="submit" disabled={!ready}>
           {submitLabel ?? (

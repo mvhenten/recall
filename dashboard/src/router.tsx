@@ -17,9 +17,9 @@ import { NewProject } from "@/pages/work/new-project";
 const NotFound = () => (
   <div className="grid gap-2">
     <h1 className="text-xl font-title">No such page</h1>
-    <p className="text-muted-foreground">The dashboard has no page at this address.</p>
+    <p className="text-muted-foreground">No page at this address.</p>
     <Link to="/" className="text-link hover:underline">
-      Back to the work board
+      Back to Work
     </Link>
   </div>
 );

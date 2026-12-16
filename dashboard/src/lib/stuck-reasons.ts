@@ -23,14 +23,13 @@ const movementReason = (item: Card["item"], elapsed: string): Omit<Reason, "kind
     return {
       why: `No assignee, no movement for ${elapsed}`,
       clearsShort: "Assigning one clears it",
-      clears: "Assigning it clears it at once.",
+      clears: "Assigning it clears this at once.",
     };
   }
   return {
     why: `No movement for ${elapsed}`,
     clearsShort: "Clears with any change or bound-session activity",
-    clears:
-      "Clears with a change to it or any of its tasks (an assignment, a column move, an edit, a state change, a reference, a session binding) or with activity from a session bound to them. A note alone doesn't count.",
+    clears: "Clears with any change or bound-session activity.",
   };
 };
 
@@ -48,7 +47,7 @@ export const stuckReasons = (card: Card, now: number) => {
       kind: "blocked",
       why: `Blocked: ${state.reason}`,
       clearsShort: "Clears only when it is unblocked",
-      clears: "Only unblocking it clears this. Answering its questions or finishing what it waits on does not.",
+      clears: "Only unblocking it clears this.",
       color: "--state-blocked",
     });
   }
@@ -57,7 +56,7 @@ export const stuckReasons = (card: Card, now: number) => {
       kind: "dependency",
       why: `Waiting on ${first.title}${count > 1 ? ` and ${count - 1} more` : ""}`,
       clearsShort: count === 1 ? "Clears when it is met or dropped" : `Clears when all ${count} are met or dropped`,
-      clears: "Clears when every blocking item is met or dropped, or its Blocks link is removed.",
+      clears: "Clears when all blockers are met or dropped.",
       color: "--state-blocked",
     });
   }
@@ -71,7 +70,7 @@ export const stuckReasons = (card: Card, now: number) => {
           ? `${waiting} for an answer to your question`
           : `${waiting} on an answer to the assignee's question`,
       clearsShort: "Clears when it is answered or withdrawn",
-      clears: `Clears when it is answered or withdrawn, or the item gets a new assignee. Answering is not movement, so an item idle for an hour then shows No movement.`,
+      clears: "Clears when answered or withdrawn.",
       color: "--state-stalled",
       questionId: stall.questionId,
     });
@@ -86,6 +85,6 @@ export const stuckReasons = (card: Card, now: number) => {
 
   if (question) onYou.push({ kind: "answer", question });
   if (needsAssignment) onYou.push({ kind: "assign", text: "Assign it" });
-  if (state.state === "Blocked" && youOwnIt) onYou.push({ kind: "unblock", text: "Unblock it once that is resolved" });
+  if (state.state === "Blocked" && youOwnIt) onYou.push({ kind: "unblock", text: "Unblock it" });
   return { why, onYou };
 };

@@ -53,7 +53,7 @@ export function SaveField({
       {description && <FieldDescription>{description}</FieldDescription>}
       {mutation.isError && (
         <FieldError className="flex flex-wrap items-center gap-2">
-          {mutation.error.message}. Nothing was saved.
+          Not saved: {mutation.error.message}.
           <Button size="xs" variant="secondary" onClick={() => send(text)}>
             Retry
           </Button>

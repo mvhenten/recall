@@ -163,7 +163,7 @@ function CardFace({
           {card.references.blocks > 0 && (
             <p>{plural(card.references.blocks, "blocking reference", "blocking references")}</p>
           )}
-          <p>Last movement {age(Date.parse(card.lastMovementAt), now)} ago</p>
+          <p>Last moved {age(Date.parse(card.lastMovementAt), now)} ago</p>
         </div>
       </KanbanItemHandle>
       <DropdownMenu>

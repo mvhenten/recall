@@ -72,9 +72,9 @@ function AddColumnForm({
       </label>
       <div className="grid grid-cols-2 gap-3">
         <div className="grid gap-1 text-sm">
-          Class
+          Holds
           <Choice
-            label="Class"
+            label="Holds"
             value={holds}
             onChange={(value) => setHolds(value === "Done" ? "Done" : "Open")}
             options={[
@@ -127,7 +127,7 @@ export function ColumnsPanel({ columns, onClose }: { columns: WorkColumn[]; onCl
     save.mutate({ kind: "move", columnIds: ids });
   };
   return (
-    <RightPanel title="Columns" description="The columns shared by every row." onClose={onClose}>
+    <RightPanel title="Columns" onClose={onClose}>
       {save.error && <Problem error={save.error} what="That change" />}
       <ol className="grid">
         {columns.map((column, index) => (
@@ -231,9 +231,9 @@ export function AddWorkPanel({ project, onClose }: { project: Schemas["Project"]
   return (
     <RightPanel title={`Add work to ${name}`} onClose={onClose}>
       <Input
-        aria-label="Search epics, stories and tasks"
+        aria-label="Search items"
         type="search"
-        placeholder="Search epics, stories and tasks"
+        placeholder="Search items"
         maxLength={2000}
         value={search}
         onChange={(event) => setSearch(event.currentTarget.value)}
@@ -310,10 +310,7 @@ export function ArchivePanel({ project, onClose }: { project: Schemas["Project"]
   });
   return (
     <RightPanel title={`Archive ${project.name}?`} onClose={onClose}>
-      <p className="text-sm text-muted-foreground">
-        An archived project is final: it leaves Active and Not active, refuses new work and keeps its items. To park it
-        for a while, mark it not active instead.
-      </p>
+      <p className="text-sm text-muted-foreground">Archiving is final.</p>
       {archive.error && <Problem error={archive.error} what="The archive" />}
       <TypedConfirm
         word={project.name}

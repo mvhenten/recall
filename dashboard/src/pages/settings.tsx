@@ -13,15 +13,15 @@ type Section = { label: string; description: string; empty: string; hint: string
 const SECTIONS: Record<Kind, Section> = {
   hosts: {
     label: "Hosts",
-    description: "The name shows wherever a page or the CLI prints the host.",
-    empty: "No host is on record yet.",
-    hint: "A host appears here once it syncs a session.",
+    description: "Names for hosts.",
+    empty: "No hosts yet.",
+    hint: "",
   },
   accounts: {
     label: "Accounts",
-    description: "The name shows wherever a page prints the account that paid.",
-    empty: "No account is on record yet.",
-    hint: "An account appears here once usage is recorded under it.",
+    description: "Names for paying accounts.",
+    empty: "No accounts yet.",
+    hint: "",
   },
 };
 

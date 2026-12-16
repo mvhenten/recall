@@ -79,8 +79,7 @@ export function Dot({ color }: { color: string }) {
 
 // A cursor list's foot: the API answers a page at a time, and the next page's cursor rides the link.
 export function NextPage({ cursor, cut, noun }: { cursor: string; cut: boolean; noun: string }) {
-  if (cut)
-    return <p className="text-sm text-faint">These are the best matches. Narrow the search to find more {noun}.</p>;
+  if (cut) return <p className="text-sm text-faint">Narrow the search for more {noun}.</p>;
   if (cursor === "") return null;
   return (
     <Button

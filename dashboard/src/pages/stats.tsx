@@ -40,7 +40,7 @@ const Trend = ({
   against: string;
   size: (n: number) => string;
 }): ReactNode => {
-  if (change === null) return <span className="text-faint">nothing earlier to compare</span>;
+  if (change === null) return <span className="text-faint">no earlier data</span>;
   const rising = change >= 0;
   return (
     <span className="text-faint">
@@ -97,12 +97,10 @@ const SplitTable = ({
 const Unpriced = ({ models }: { models: Priced[] }) => {
   const missing = models.filter((model) => model.cost === null);
   if (missing.length === 0) return null;
-  const single = missing.length === 1;
   return (
     <p className="tint rounded-md px-3 py-2 text-sm [--c:var(--fabric-warn)]">
-      {tokens(missing.reduce((sum, model) => sum + countedTokens(model), 0))} tokens carry no price:{" "}
-      {missing.map((model) => model.model).join(", ")} {single ? "has" : "have"} no entry in the price table, so{" "}
-      {single ? "its" : "their"} tokens are counted and {single ? "its" : "their"} cost is left out rather than guessed.
+      {tokens(missing.reduce((sum, model) => sum + countedTokens(model), 0))} tokens unpriced:{" "}
+      {missing.map((model) => model.model).join(", ")}.
     </p>
   );
 };
@@ -128,10 +126,7 @@ export function StatsPage() {
     return (
       <div className="grid gap-5">
         <PageHeader title="Stats" />
-        <Blank
-          title="No usage is recorded yet."
-          hint="A session reports the tokens it spent as it runs, and the first reading fills this page."
-        />
+        <Blank title="No usage yet." />
       </div>
     );
   }
@@ -179,14 +174,12 @@ export function StatsPage() {
         <Tile
           label="Cost today"
           value={money(todayCost)}
-          note={
-            <Trend change={relative(todayCost, weekCost / weekDays)} against="vs the 7-day average" size={asPercent} />
-          }
+          note={<Trend change={relative(todayCost, weekCost / weekDays)} against="vs 7-day avg" size={asPercent} />}
         />
         <Tile
-          label={`Cost · ${weekDays} days`}
+          label="Cost"
           value={money(weekCost)}
-          note={<Trend change={relative(weekCost, priorCost)} against="vs the week before" size={asPercent} />}
+          note={<Trend change={relative(weekCost, priorCost)} against="vs last week" size={asPercent} />}
         />
         <Tile
           label="Tokens today"
@@ -198,21 +191,15 @@ export function StatsPage() {
           }
         />
         <Tile
-          label="Cache hit · 7 days"
+          label="Cache hit"
           value={percent(weekHit, 0)}
-          note={
-            <Trend change={priorHit === 0 ? null : weekHit - priorHit} against="vs the week before" size={asPoints} />
-          }
+          note={<Trend change={priorHit === 0 ? null : weekHit - priorHit} against="vs last week" size={asPoints} />}
         />
         <Tile
           label="Sessions today"
           value={String(sessionsToday)}
           note={
-            <Trend
-              change={relative(sessionsToday, sessionsWeek / weekDays)}
-              against="vs the 7-day average"
-              size={asPercent}
-            />
+            <Trend change={relative(sessionsToday, sessionsWeek / weekDays)} against="vs 7-day avg" size={asPercent} />
           }
         />
       </div>
@@ -221,10 +208,10 @@ export function StatsPage() {
         <span>
           Showing {shown[0]} to {shown.at(-1)}
         </span>
-        <span className="text-muted-foreground">Drag across a time chart to zoom every time chart to those days.</span>
+        <span className="text-muted-foreground">Drag a chart to zoom.</span>
         {zoomed && (
           <Button size="sm" variant="secondary" render={<Link to="/stats" search={{}} replace />} nativeButton={false}>
-            Reset the range
+            Reset
           </Button>
         )}
       </div>
@@ -235,17 +222,17 @@ export function StatsPage() {
             rows={costRows(shownRows, shown, bands)}
             bands={bands}
             format={money}
-            label="Cost per day, stacked by model"
+            label="Cost per day"
             onZoom={zoom}
           />
         </Panel>
-        <Panel title="Cost over time" description="stacked by model">
+        <Panel title="Cost over time">
           <Legend bands={bands} />
           <StackedArea
             rows={costRows(shownRows, shown, bands)}
             bands={bands}
             format={money}
-            label="Cost over the range, stacked by model"
+            label="Cost over time"
             onZoom={zoom}
           />
         </Panel>
@@ -253,9 +240,9 @@ export function StatsPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {(
           [
-            ["Tokens in", "fresh input, without cache reads", (row: Priced) => row.inputTokens],
-            ["Tokens out", "what the models wrote", (row: Priced) => row.outputTokens],
-            ["Cache reads", "priced at a tenth of fresh input", (row: Priced) => row.cacheReadTokens],
+            ["Tokens in", "fresh input", (row: Priced) => row.inputTokens],
+            ["Tokens out", "model output", (row: Priced) => row.outputTokens],
+            ["Cache reads", "at 1/10 of input", (row: Priced) => row.cacheReadTokens],
           ] as const
         ).map(([title, foot, pick]) => {
           const rows = perDay(pick);
@@ -268,12 +255,12 @@ export function StatsPage() {
         })}
       </div>
       <div className="grid gap-6 xl:grid-cols-3">
-        <Panel title="Model mix" description="30 days, by cost">
+        <Panel title="Model mix" description="30 days">
           <Donut
             slices={bands.map((band) => ({ ...band, value: bandCost(band, bands, monthModels) }))}
             hero={dollars(monthCost)}
             sub="30 days"
-            label="Model mix by cost over 30 days"
+            label="Model mix by cost"
             format={money}
           />
           <table className="w-full text-sm">
