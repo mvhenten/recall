@@ -8,30 +8,30 @@
 
 ## Summary
 
-The Work board is the main view of the dashboard's project-management layer. It lists the projects, and each project opens its own board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by epic. A card names its assignee and shows a badge when the item stalls or waits on a question. Opening a card shows the item with its timeline, its references, its bound sessions and its transitions. Two more views sit beside the board. The question inbox holds the reader's threads. The decision queue holds the entries that wait on you. Each control's intent is listed in the appendix.
+The Work board is the main view of the dashboard's project-management layer. It lists the projects, and each project opens its own board, a left-to-right Kanban overview: configurable columns carry the flow, and rows group the project's cards by their parent. A card names its assignee and shows a badge when the item stalls or waits on a question. Opening a card shows the item in a right-hand panel with its timeline, its references, its bound sessions and its transitions. The decision queue sits beside the board and holds the entries that wait on you. Each control's intent is listed in the appendix.
 
-The views are pages of recall's existing dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The project board is called Work everywhere: in the tab, the URL and the operation names.
+The views are pages of recall's dashboard, behind the same Access sign-in, and they read and write through the same API the MCP tools call. The project board is called Work everywhere: in the sidebar, the URL and the operation names. The look, the app shell and the components come from [Fabric](https://fabric.technischepartij.nl/); its rules for layouts, panels, editing and saving apply to every view.
 
 ## Wide first
 
-The tracker is designed for a wide screen first. It fills the page width, gives every element plenty of space and air, and shows information only when it is relevant: a card stays calm, and the rest appears on hover, on focus or when the item is opened. A phone still works, but it does not drive the layout. The visual reference is the recall artifact [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), version 3. Where it and this doc disagree on layout, this doc follows the mock and says so. Three later decisions are newer than the mock, and this doc keeps them: an item opens in a side panel (the mock draws a page), the Done column starts collapsed (the mock draws it open), and the inbox and queue are triage views (the mock draws a list with a reply form). The inbox and the decision queue are the one exception: they are dense triage views built for speed (see Triage), and the airy rules V1 to V4 do not bind them.
+The tracker is designed for a wide screen first. It fills the page from the left, gives every element plenty of space and air, and shows information only when it is relevant: a card stays calm, and the rest appears on hover, on focus or when the item is opened. A phone still works, but it does not drive the layout.
 
 A reviewer checks these rules on the screenshots a dashboard pull request attaches:
 
 - V1. At 1440 x 900 and 1920 x 1080 the board fills the page width. No fixed-width column leaves empty margins beside it.
-- V2. The board's columns (the product doc's F1 to F7) run left to right, Kanban style, and its project or epic rows run across them, each row's name sticking at the left edge. When the columns are wider than the screen, the board scrolls horizontally inside its own area, and the header, level control and filters stay in place. The Done column is collapsed by default to a narrow strip that shows its name and count. Its expander, reachable by keyboard, opens it, and the browser keeps that choice.
-- V3. A card's face is calm and follows the mock. It shows the kind tag and any stall or Blocked flag, the title, and the assignee, plus the rollup on a story or epic. The column it sits in is its status. Nothing else sits on the card face.
-- V4. Everything else about a card (stall reason and age, parent, the other projects that hold it, the reference rollup, open questions and last movement) appears on hover, on keyboard focus, or when the item is opened. Every card can be reached with Tab and shows the same detail on focus as on hover, and Enter opens it. Nothing can be reached by hover alone.
-- V5. On a phone (390 x 844) every view stays usable and no action is lost: Transfer, Open again, Decide, Reply and Assign all work there. The detail of V4 opens on tap.
-- V6. Every dashboard pull request for this layer attaches screenshots at 1440 x 900 and 1920 x 1080 of the screens and states it affects, one with a card's detail shown on focus and one with the item panel open over the board, and one phone sanity screenshot at 390 x 844.
+- V2. The board's columns (the product doc's F1 to F7) run left to right, Kanban style, and its rows run across them. Each row is the parent of its cards (F1). When the columns are wider than the screen, a row scrolls horizontally inside its own area, and the title bar, level control and filters stay in place. The Done column starts as a folded strip that shows its count. Its button, reachable by keyboard, opens it, and the browser keeps that choice.
+- V3. A card's face is calm. It shows the kind tag and any stall or Blocked flag, the title, and the assignee, plus the rollup on a story or epic. The column it sits in is its status. Nothing else sits on the card face.
+- V4. Everything else about a card (stall reason and age, the reference rollup and last movement) appears on hover and on keyboard focus, and the rest when the item is opened. Every card can be reached with Tab and shows the same detail on focus as on hover, and Enter opens it. Nothing can be reached by hover alone.
+- V5. On a phone (390 x 844) every view stays usable and no action is lost. The sidebar gives way to a floating tab bar with Work, Decisions, Sessions, New and More, and the item panel opens as a full screen.
+- V6. Every dashboard pull request for this layer attaches screenshots in light and dark mode at 1440 x 900 and 1920 x 1080 of the screens and states it affects, and one phone screenshot at 390 x 844.
 
 Not Jira. The tracker must not look or feel like Jira, and a reviewer checks these don'ts:
 
-- V7. Don't open an item as a full page. On a wide screen an item opens in the side panel over the board, and on a phone in a sheet over it (Item panel). A deep link to an item opens the board with that panel open.
-- V8. Don't use field-heavy forms. Every field of an item is edited inline in the panel, one field at a time, in place. There is no Edit item page and no modal form listing an item's fields.
-- V9. Don't show a field where it isn't relevant. A field shows only when it holds a value or applies to the item's kind and state: a reason only on a Blocked or Dropped item, and no empty section headers. An absent value is offered as one quiet action, such as Add reference.
-- V10. Don't lead with the ticket key. The title is the largest text in the panel and on a card; only the kind tag, the state and the flags sit above it, as in the mock. The item id never shows on a card or near the title; it appears only behind Copy link in the panel's menu.
-- V11. Don't add admin chrome: no settings sidebar, no screens to configure workflows, schemes, fields or permissions, and no admin navigation. The only configuration in the tracker is the column editor in the board header (F4).
+- V7. Don't open an item as a full page. On a wide screen an item opens in the right-hand panel beside the board. A deep link to an item opens the board with that panel open.
+- V8. Don't use field-heavy forms. A section of the panel opens read-only and has its own Edit button; a field saves when it loses focus. There is no Edit item page and no modal form.
+- V9. Don't show a field where it isn't relevant. A field shows only when it holds a value or applies to the item's kind and state: a reason only on a Blocked or Dropped item. An absent value is offered as one quiet action, such as Add reference.
+- V10. Don't lead with the ticket key. The title is the largest text in the panel and on a card; only the kind tag, the state and the flags sit above it. The item id never shows on a card or near the title.
+- V11. Don't add admin chrome: no screens to configure workflows, schemes, fields or permissions. The only configuration in the tracker is the Columns panel in the board's title bar (F4).
 
 ## Scope
 
@@ -42,269 +42,139 @@ This doc owns layout, navigation, breadcrumbs, URLs and the mapping of each cont
 3. [Projects](pm-layer-product.md#projects): membership, inherited membership and the values that follow a shared item.
 4. [Parties](pm-layer-product.md#parties), [decisions](pm-layer-product.md#decisions), the [decision queue](pm-layer-product.md#decision-queue) and [grants](pm-layer-product.md#grants).
 5. [Binding a session](pm-layer-product.md#binding-a-session).
-6. [Questions](pm-layer-product.md#questions): who answers, who replies, and the inbox lists.
+6. [Questions](pm-layer-product.md#questions): who answers, who replies, and the decision queue.
 7. [Notes](pm-layer-product.md#notes) and [references](pm-layer-product.md#references).
 8. [Operations by intent](pm-layer-product.md#operations-by-intent).
 
-Sign-in, the page frame and the error page follow the dashboard refactor's single-page app, which uses the Tumpel dashboard's shadcn/ui component set. Every control calls a `/v2` operation through the generated client’s `/api/v2` lane, the same operation the CLI and the MCP tools call. A gesture such as a long press still has a visible control instead. The views stay current from the spec's events (K30), with no polling.
+Every control calls a `/v2` operation through the generated client's `/api/v2` lane, the same operation the CLI and the MCP tools call. The views stay current from the spec's events (K30): one SharedWorker per browser holds the socket and tells every tab to read again.
 
 ## Layout
 
-The views are laid out for a wide screen and fill its width (V1). There, the dashboard's tab row gains Work, Inbox and Decisions after Sessions. Under 640 px the views stay usable (V5): inside these views Work, Inbox and Decisions sit in a bottom tab bar, and the full tab row stays one tap away in the header menu. Inbox counts the To me list. Decisions counts the open queue entries. A theme switch in the header offers Light, Dark and System (Theme). As in the mock, single actions (New project, Ask, Assign, Add reference, a Blocked or Drop reason, the column editor) open as a sheet from the right edge, one action each, never a form listing an item's fields (V8).
+The app shell is Fabric's. A full-height sidebar on the left lists Work, Decisions, Sessions, History, Memory, Artifacts, Stats and Insights, with Settings pinned at the bottom; Decisions shows the count of waiting entries, and the sidebar collapses to icons. The top bar holds the one app-wide search, New project and the account menu. The sidebar, the top bar and the collapsed panel strip paint nothing, so the page's gradient runs behind them in light and dark mode, and only the page below the top bar scrolls. Under 768 px the sidebar gives way to the floating tab bar (V5).
+
+A project's board is a detail page. Its title bar holds the project's name with its state, the breadcrumb back to Work, the level control as the view switch, and Columns, Add work and the project menu on the right. The view header under it holds the card count, Search cards, Stalled only and Open questions.
 
 ## Work board
 
-![Work board, wide screen](pm-layer/pm-board-desktop.svg)
+Work opens on the project list, with no cards. It groups the projects under Active, Not active and Archived; Archived starts folded and shows its count. A project row shows the name, a progress bar of the rollup, the stalled and open question counters and the project menu. The menu holds Add work, Mark not active or Mark active, and Archive project, which asks for the project's name. An archived project's menu says that archiving is final.
 
-Work opens on the project list, with no cards. It groups the projects under Active, Not active and Archived; Archived starts collapsed and shows its count. A project row shows the name, a progress bar of the rollup, the stalled and open question counters and the project menu. The menu holds Add work, Mark not active or Mark active, and Archive project. An archived project's menu says that archiving is final. New project sits in the header.
+The name opens the project's board. The board's columns carry the flow: To do, Planned, In progress, Review and Done by default, or the set configured for the account (F2). A level control picks the card kind: epics, stories or tasks. Each row is one Kanban and the parent of the cards in it (F1):
 
-The name opens the project's board. Its header shows the breadcrumb back to Work, the project's name with its state, Columns and the same project menu. The board's columns carry the flow: To do, Planned, In progress, Review and Done by default, or the set configured for the account (F2). A level control picks the card kind: epics, stories or tasks. At the Epics level the board has one row with the project's epics. At the Stories and Tasks levels it has one row per epic of the project, then a No epic row (F1). Stalled only and Open questions filter every row. An epic row shows its title, which opens the epic, its rollup, its stalled count and a hidden count that opens the cards in hidden columns (F6). The columns fill the width, and the board scrolls horizontally when they do not fit (V2). A card moves by drag, or by Move to in its menu, which the keyboard reaches (F5). Each card shows the face of V3, and the rest appears on hover, on focus or when it is opened (V4). Done starts collapsed (V2). On a phone the rows stack, each row's header sticks while its cards scroll, and each column shows as a labelled group of cards. Columns, which names how many columns are hidden, sits in the board's header at both widths.
+- Epics: one row, the project, holding its epics.
+- Stories: one row per epic of the project, then No epic.
+- Tasks: one row per story of the project, with the story's epic's name in small text before its title, then No story. A story with no epic shows its title alone.
 
-Changed on the phone: the Tumpel mockup opened the card menu with a long press. Here each card has a menu cell at its top right, which opens the same menu; on a wide screen it appears on hover or focus, and on a phone it is always shown. The phone mockup is redrawn with that cell in the first dashboard pull request.
+A row's header shows its parent's title, which opens that parent, its rollup, its stalled count and a hidden count that opens the cards in hidden columns (F6). Every parent gets a row, empty ones included. Stalled only, Open questions and Search cards are filters the server applies to the cards. A card moves by drag, or by Move to in its menu, which the keyboard reaches (F5). Each card shows the face of V3, and the rest appears on hover and on focus (V4). Done starts folded (V2).
 
-### Column editor
+### Columns panel
 
-Columns, in the board header, opens the column editor as a sheet, as in the mock. It lists the columns in board order with their class (Open or Done). Each row has Rename, Hide or Show, and Move left and Move right besides drag. Add column asks for the name, the class and the position. A refused edit, such as hiding the last visible Done column, shows the rule in words (F4).
+Columns, in the title bar, opens the columns in a right-hand panel. It lists the columns in board order with their class (Open or Done). A name saves when its field loses focus. Each row has Move left and Move right, and a menu with Hide or Show. Add column asks for the name, the class and the position. A refused edit, such as hiding the last visible Done column, shows the rule in words (F4).
 
-## Color
+## Look
 
-Color tells things apart: per state, per row (lane) and per item kind. It is never the only signal. Every role is a token on the shared shadcn/Tailwind theme: #210's palette in `src/tokens.ts`, exposed through the `@theme inline` block of `web/src/styles.css`. Each role is defined there for light and dark; `--chart-1` to `--chart-8` are pastel tokens the first PM pull request adds beside the existing ones, and no component holds a hex value. Each `--pm-*` role is exposed as `--color-pm-*`, so Tailwind makes `bg-pm-lane-1` and `text-pm-state-blocked`.
+The look is Fabric's. `dashboard/src/styles/tokens.css` is Fabric's token file, copied as it is, and the shell and the right-hand panel are Fabric's source. The tracker's own colour roles are in `dashboard/src/styles/roles.css` and only alias Fabric tokens: item state (Open, Blocked, Met, Dropped, Stalled), item kind (Epic, Story, Task), board column (by position, with Done in the success colour), memory type and artifact type. A role colour marks a tag or a dot; it is never the only signal, and a tag always carries its word. Light, dark and the three colour themes (Fabric, Normandy, Santorini) come from the tokens; the account menu picks them.
 
-| Role                                             | Token                                                                                        | Defined as                                                                                        | Always paired with                        |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| State Open                                       | `--pm-state-open`                                                                            | `var(--primary)`                                                                                  | The word Open                             |
-| State Blocked                                    | `--pm-state-blocked`                                                                         | `var(--warning)`                                                                                  | The word Blocked                          |
-| State Done, Met                                  | `--pm-state-met`                                                                             | `var(--success)`                                                                                  | The word Met                              |
-| State Done, Dropped                              | `--pm-state-dropped`                                                                         | `var(--muted-foreground)`                                                                         | The word Dropped                          |
-| Stalled                                          | `--pm-state-stalled`                                                                         | `var(--destructive)`                                                                              | The word stalled, and its reason on hover |
-| Row (lane) 1 to 8, cycling                       | `--pm-lane-1` to `--pm-lane-8`                                                               | `var(--chart-1)` to `var(--chart-8)`                                                              | The project or epic name                  |
-| Kind Epic, Story, Task                           | `--pm-kind-epic`, `--pm-kind-story`, `--pm-kind-task`                                        | `var(--chart-7)`, `var(--chart-1)`, `var(--chart-3)`                                              | The kind's name, on its tag               |
-| Column To do, Planned, In progress, Review, Done | `--pm-col-todo`, `--pm-col-planned`, `--pm-col-progress`, `--pm-col-review`, `--pm-col-done` | `var(--muted-foreground)`, `var(--chart-1)`, `var(--chart-4)`, `var(--chart-2)`, `var(--success)` | The column's name in its header           |
-| Added column, cycling                            | `--pm-col-extra-1` to `--pm-col-extra-5`                                                     | `var(--chart-3)`, `var(--chart-5)`, `var(--chart-6)`, `var(--chart-7)`, `var(--chart-8)`          | The column's name in its header           |
-
-A role color marks a dot, a stripe, a border, or a tint of at most 12% behind foreground text. It is never the color of body text. Text stays `--foreground` or `--muted-foreground` on `--background` or `--card`, at a contrast of at least 4.5:1, and a color mark keeps at least 3:1 against its surface. On the card face, the kind tag carries the kind color with the kind's name, and a flag carries its state color with its word (V3). As in the mock, each column header is a pill in its column's color, and each cell is a soft tray of the same color.
-
-## Theme
-
-The tracker has a pastel light and a pastel dark theme, as the mock draws them. They are shadcn/Tailwind tokens beside the color roles above, in the theme #210 sets up. The header's switch offers Light, Dark and System. System follows `prefers-color-scheme`; the others set shadcn's `dark` class, so the first PM pull request turns #210's `dark` variant, which follows `prefers-color-scheme` only, into that class. A role color is never used at full strength on a surface. Each surface mixes it in:
-
-| Token            | Light                                                                                                  | Dark     | Use                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------- |
-| `--pm-tint`      | 15%                                                                                                    | 24%      | Fill of a pill, tag, column header or chip: `color-mix(in srgb, <role> var(--pm-tint), var(--card))` |
-| `--pm-tint-soft` | 6%                                                                                                     | 9%       | Fill of a column tray behind cards                                                                   |
-| `--pm-deep`      | 78%                                                                                                    | 70%      | Text on a tinted fill: `color-mix(in srgb, <role> var(--pm-deep), var(--foreground))`                |
-| `--pm-radius`    | 18px                                                                                                   | 18px     | Cards, panels, trays                                                                                 |
-| `--pm-radius-sm` | 12px                                                                                                   | 12px     | Rows, chips, fields                                                                                  |
-| `--pm-wash`      | Three radial washes of `--chart-1`, `--chart-7` and `--chart-3` at 20%, 13% and 8% over `--background` | The same | Page background                                                                                      |
-
-Buttons and segmented controls are fully rounded, and cards carry a soft two-layer shadow instead of a border, as in the mock. Text on a tint stays at least 4.5:1 in both themes (Color). Where a mix falls short, `--pm-deep` rises for that theme; the role never changes.
-
-## Typography
-
-These pages drop recall's current dashboard fonts (system-ui and the icon font) and its heavy bold. The mock sets system-ui as a stand-in; the build adds Inter, which #210 does not ship. Its weights and spacing follow the mock. They use the shared theme's modern sans, lighter weights, and more line and letter spacing. The tokens sit on the same theme:
-
-| Token                      | Value                                                 | Use                                                |
-| -------------------------- | ----------------------------------------------------- | -------------------------------------------------- |
-| `--font-sans`              | `"Inter Variable"`, as in Tumpel's dashboard          | All text                                           |
-| `--font-mono`              | `"JetBrains Mono Variable"`, as in Tumpel's dashboard | Ids and URLs                                       |
-| `--font-weight-pm-body`    | 400                                                   | Body text and cards                                |
-| `--font-weight-pm-label`   | 500                                                   | Small uppercase labels                             |
-| `--font-weight-pm-title`   | 300                                                   | Page and item titles                               |
-| `--font-weight-pm-heading` | 400                                                   | Row names, card titles, sheet titles, column names |
-| `--leading-pm-body`        | 1.7                                                   | Body text                                          |
-| `--leading-pm-title`       | 1.35                                                  | Titles                                             |
-| `--tracking-pm-body`       | 0.012em                                               | Body text                                          |
-| `--tracking-pm-title`      | 0.005em                                               | Titles                                             |
-| `--tracking-pm-label`      | 0.1em                                                 | Small uppercase labels                             |
-| `--text-pm-dense`          | 13px                                                  | Inbox and queue rows (Triage)                      |
-| `--leading-pm-dense`       | 1.4                                                   | Inbox and queue rows                               |
-| `--tracking-pm-dense`      | 0                                                     | Inbox and queue rows                               |
-
-The base size stays the shared 15 px. No text on these pages is heavier than 500: emphasis comes from size, spacing and a color role, never from bold. Tailwind's `--font-weight-*`, `--leading-*` and `--tracking-*` namespaces make the utilities `font-pm-title`, `leading-pm-body` and `tracking-pm-label`.
+The panel is square and flush against the right edge, with Fabric's small dark shadow, and it paints a background because it floats. The base layer does not.
 
 ## Project membership
 
-![Add work and references, wide screen](pm-layer/pm-edit-desktop.svg)
+Add work, in the title bar and the project menu, opens a panel that searches items for that project. Add to project in the item panel's Projects section fixes the item and asks for the destination among the active and inactive projects. A project that already holds the item reads In. A line names the ancestor that brings an inherited item in. Its remove button, and Remove from this project on a card menu, can hit the refusal for an item held through an ancestor. That refusal names the ancestor and links to it, and the chip stays.
 
-![New project, Add work and references, phone](pm-layer/pm-edit-phone.svg)
+## Item panel
 
-![Picking a destination project, wide screen](pm-layer/pm-membership-desktop.svg)
+The drill-down is a right-hand panel, never a full page (V7). Opening an item, from a card, a child row, a breadcrumb, a reference or a link, shows it in the panel beside the board. The panel is a third of the page wide by default, and the reader drags its left edge to resize it or collapses it to a strip. The board stays usable behind it: it scrolls, filters, moves cards and opens other items, and nothing dims it.
 
-![Add to project and the inherited membership refusal, phone](pm-layer/pm-membership-phone.svg)
+- **Link.** Opened from a project's board, the panel's URL is `/projects/<projectId>/items/<itemId>`, with the board's `?level=` and filters kept. The item's own address, `/items/<itemId>`, opens the panel over the project list. A deep link opens the page with that panel open.
+- **Closing.** Close (x) at the panel's top right, `Esc` or the browser's Back closes it and returns to the board or the project list under it, with the same query. A click on the board does not close it.
+- **Moving between items.** With the panel open, clicking another card, a child row or a breadcrumb shows that item in the same panel. Each item shown pushes one history entry, so Back steps to the item before and then closes the panel.
+- **Phone.** Under 768 px the panel opens as a full screen, and the same link opens it.
 
-Add work, in the project menu, searches items for that project. Add to project on the drill-down fixes the item and asks for the destination among the active and inactive projects. A project that already holds the item reads In and names the ancestor. A chip names the ancestor that brings the item in. Its x, and Remove from this project on a card menu, can hit the refusal for an item held through an ancestor. That refusal names the ancestor and links to it, and the chip stays.
+The header holds the title, then the kind tag, state and flags in one line, then the transition buttons (Meet, Block, Drop, Unblock) and Ask. When the item is stuck, the why-stuck block comes first, with what clears each reason and the steps on you. The sections follow, each read-only with its own Edit (V8): Statement (the title and the kind's statement), Questions (answered by choosing an option), Status (the column and the assignee, with the bound sessions), Projects, References, the children (a story's tasks, an epic's stories) and the Timeline with its note box. A section shows only when it has something to show (V9).
 
-## Item panel (drill-down)
+The timeline lists notes and every change, newest first, with kind chips. Each note box opens on the author's default kind and shows it beside Add note (N3). Under References, each link sits below its type, with its live state, and Edit shows Remove and Add reference. Add reference asks for the type, then the target: a search field that finds items and artifacts, and, below it, a kind control (Issue, Pull request, Doc or File) beside a URL field. The picked row or the URL field sets the target kind and id that Add reference sends (K27). The Assign picker offers the choices the spec's K33a names: you and the live sessions on every kind. The Ask target picker offers you, the item's assignee (Item assignee), and the live sessions. Live sessions are the ones the Sessions page lists.
 
-The drill-down is a side panel, never a full page (V7). Opening an item, from a card, a child row, a breadcrumb, a reference, Open item in the inbox or a link, shows it in a right-hand panel over the board. The panel is 40% of the window wide, between 480 and 720 px. The board stays usable behind it: it scrolls, filters, moves cards and opens other items, and nothing dims it.
-
-- **Link.** Opened from a project's board, the panel's URL is `/projects/<projectId>/items/<itemId>`, with the board's `?level=` and `?filter=` kept. The item's own address, `/items/<itemId>`, opens the panel over the project list. A deep link opens the page with that panel open.
-- **Closing.** Close (x) at the panel's top right, `Esc` or the browser's Back closes it and returns to the board or the project list under it, with the same query. `Esc` first cancels an open inline edit; the next `Esc` closes the panel. A click on the board does not close it.
-- **Focus.** Opening moves focus to the panel's title. The panel is a labelled region, not a modal, so focus is never trapped: `F6` moves focus between the board and the panel. Closing returns focus to the card that opened the panel, or to the board's heading when that card is no longer shown.
-- **Moving between items.** With the panel open, clicking another card, a child row or a breadcrumb shows that item in the same panel. With focus in the panel, `j` and `k` show the next and previous card of the board in its order. Each item shown pushes one history entry, so Back steps to the item before and then closes the panel. An inline edit in progress saves on blur, as any inline edit does, before the panel moves on.
-- **Phone.** Under 640 px the panel is a sheet over the board, rising to 90% of the screen height and leaving the top of the board in view. It is never a full-page form: every field still edits inline in the sheet. Swiping it down, Close or Back closes it, and the same link opens the board with the sheet up.
-
-Every level uses one layout, the mock's item layout in a panel. The header has the kind tag, state and flags in one line over the title, the largest text (V10). Under it come the kind's statement with its label, and the Blocked, Dropped or Waiting on line when one applies. A side block of the mock becomes the panel's lower section: Status (the column, a Move; F5), Assignee with Transfer and the bound sessions, Projects, References and Questions. Each shows only when it has something to show (V9). Transition buttons sit under the header. Every field edits inline where it shows: select the title, statement or assignee to edit it, `Enter` or blur saves it, and `Esc` cancels (V8). A story lists its tasks and an epic its stories, and a row shows that child in the panel. In the phone sheet, story and epic open on that list, and a task opens on its timeline.
-
-The drill mockups below were drawn as full pages. They still hold for the panel's content and its order, apart from the title-first header, and the first item panel pull request redraws them as a panel and a sheet over the board.
-
-![Task, content of the panel](pm-layer/pm-drill-desktop.svg)
-
-![Task, content of the phone sheet](pm-layer/pm-drill-phone.svg)
-
-![Story, content of the panel](pm-layer/pm-drill-story-desktop.svg)
-
-![Story, content of the phone sheet](pm-layer/pm-drill-story-phone.svg)
-
-![Epic, content of the panel](pm-layer/pm-drill-epic-desktop.svg)
-
-![Epic, content of the phone sheet](pm-layer/pm-drill-epic-phone.svg)
-
-Added since the Tumpel mockups: under the Assignee row, one row per bound session (B3) names the session as recall lists it (its label, its agent name or its handle), its host and its state, and opens `/sessions/<sessionId>`. A session assignee links there too. The mockups do not draw this row.
-
-On a project's board, the first breadcrumb is that project, and it links to its board. Opened from Inbox or a link, the trail starts at the top ancestor. A breadcrumb shows that ancestor in the same panel, and Back steps through the items shown, then closes the panel.
-
-The timeline lists notes and transitions, newest first, with kind chips. Each composer opens on the author's default kind and shows it beside Add (N3). Under References, each link sits below its type, with its live state and Remove. Add reference asks for the type, then the target: a search field that finds items and artifacts, and, below it, a kind control (Issue, Pull request, Doc or File) beside a URL field. The phone mockup draws them at both widths with the keyboard open on the URL field, and the desktop mockup draws the same row. The picked row or the URL field sets the target kind and id that Add reference sends (K27).
-
-The forms with the keyboard open hold as the Tumpel mockup drew them, with two changes, so that mockup is not copied. The Assign and Transfer picker offers the choices the spec's K33a names: you and the live sessions on every kind, so an assignee is set from the phone. The Ask target picker offers you, the item's assignee (Item assignee), you about an item, which enters the decision queue (D8), and the live sessions. Live sessions are the ones the Sessions tab lists.
-
-## Question inbox
-
-![Question inbox, wide screen](pm-layer/pm-inbox-desktop.svg)
-
-![Inbox list, phone](pm-layer/pm-inbox-list-phone.svg)
-
-![Open question: Answer, Reply and Withdraw, or Decide on a question to you about an item, phone](pm-layer/pm-inbox-phone.svg)
-
-![Open question, phone](pm-layer/pm-inbox-waiting-phone.svg)
-
-The inbox is a triage tool, not an email client: see Triage below. As in the mock, the list (320 to 420 px) sits beside the thread's preview on a wide screen, and the decision queue has the same split. To me, From me, Answered and Archived hold the threads as Q8 and Q10 assign them. Opening a thread row marks the thread read for the reader and then shows the thread (K31). A dot marks an unread thread, and New reply marks an answered thread with an unread reply. A thread shows the question, the answer, then replies, oldest first. On a phone the list and each thread are full screens. These are the same threads `recall inbox` and the inbox tools read; a plain inbox message with no target shows in none of the four lists. The composer follows the thread's state:
-
-| Thread                             | Composer                                 |
-| ---------------------------------- | ---------------------------------------- |
-| Open question to you about an item | Decide, Reply, Withdraw, as in the queue |
-| Any other open question            | Answer, Reply, Withdraw                  |
-| Answered                           | Reply                                    |
-| Withdrawn                          | Withdrawn line, no composer              |
+On a project's board, the first parent shown in the panel is that project's own row of ancestors, and each ancestor shows in the same panel.
 
 ## Decision queue
 
-Changed: the Tumpel queue and Driver mockups are not copied, and recall has no Driver seat. Decide is one transaction here (D9 to D11), so the Deciding mark, the bound text and Finish deciding are gone. The first dashboard pull request for the queue draws both widths fresh, to the text below.
-
-The queue lists its entries in the order of D7, with the oldest open entry expanded. A question entry shows the asker, the item and the linked references with live state, at both widths, with Decide and Reply. A Decide that is refused for different text shows the decided text and its author in place. History, last 7 days lists the recent decisions.
+The queue lists its entries in the order of D7, oldest first, beside the focused entry. A question entry shows the asker, the item and the linked references with live state, with its options as buttons that carry their keys, and Reply for an answer in the reader's own words. An answer that is refused for different text shows the decided text and its author in place. History, last 7 days lists the recent decisions under the list.
 
 A chat agent and a session reach the queue through the MCP tools only, so the dashboard has no row for them.
 
-## Triage
+## Keys
 
-The inbox and the decision queue are triage tools built for speed. They are the one dense exception to the airy, calm style of the board (V1 to V4): rows are tight, type is small, and the decision's context sits inline or in a side preview instead of behind a click. Both directions hold, each on its own pages, with the same Color and Typography tokens.
+Single-key shortcuts work on Decisions and Sessions whenever focus is not in a field, and `?` lists them.
 
-- **Answer in place.** Each open question shows its options on the row: the question's options (Q9), or Yes and No when it offers none. One press answers, or decides for a question to you about an item (D9). Reply opens an inline composer on the row.
-- **Dismiss, archive and delete.** Dismiss is archive for the reader (Q10). Archive and delete work on the focused row or on a selection of up to 100 (Q12). Delete asks once for confirmation and is offered only on closed threads (Q11).
-- **Filters and search always visible.** The box tabs (To me, From me, Answered, Archived), the filters (unread, to you, about an item: `listThreads`' `unread`, `target` and `about`) and the search field stay above the list at every scroll position.
-- **Context.** A row shows sender, subject item, age and the question's first line. The focused row's thread, item state and linked references show in a side preview on a wide screen and expand in place on a phone. The queue shows the same for its entries.
-- **Dense type.** Triage rows use `--text-pm-dense` (13 px), `--leading-pm-dense` (1.4) and `--tracking-pm-dense` (0), with the weights of Typography and rows 36 px tall. The phone keeps 44 px rows (V5).
-
-Default keys, active whenever focus is not in a text field, and listed by `?`:
-
-| Key                      | Action                                                 |
-| ------------------------ | ------------------------------------------------------ |
-| `j`, `k` or `Down`, `Up` | Next, previous row                                     |
-| `Enter` or `o`           | Open the focused thread in the preview                 |
-| `y`, `n`                 | Answer Yes, No; Decide on a question about an item     |
-| `1` to `6`               | Pick that option                                       |
-| `r`                      | Reply on the row                                       |
-| `e`                      | Dismiss (archive); `Shift`+`e` unarchive               |
-| `#`                      | Delete, after one confirmation                         |
-| `x`                      | Select the row; `Shift`+`j`, `Shift`+`k` extend        |
-| `*`                      | Select every row shown                                 |
-| `/`                      | Focus search                                           |
-| `w`                      | Withdraw, for the sender                               |
-| `g` then `i`, `d`, `w`   | Go to Inbox, Decisions, Work                           |
-| `Ctrl`+`k` or `Cmd`+`k`  | Command menu: every action above, and filters, by name |
-| `Esc`                    | Close the preview, clear the selection                 |
+| Key                      | Action                                |
+| ------------------------ | ------------------------------------- |
+| `j`, `k` or `Down`, `Up` | Next, previous row                    |
+| `1` to `9`               | On Decisions, answer with that option |
+| `r`                      | On Decisions, reply in your own words |
+| `Enter` or `o`           | On Sessions, open the focused session |
+| `/`                      | Put the cursor in the search          |
+| `Cmd`+`k` or `Ctrl`+`k`  | Put the cursor in the search          |
+| `Esc`                    | Close the panel                       |
 
 ## States
 
-Every view follows the dashboard refactor's loading and error states, and Report an issue links to the deployment's issue tracker. The Tumpel state mockups are not copied; the first dashboard pull request draws the loading, empty, error and stalled states at both widths.
+Every view follows Fabric's rules for errors and saving. A failed read shows a banner with Try again, a failed save shows on its field with Retry, and nothing shows a success message. A lapsed sign-in shows a banner that stays, with a button that signs in again.
 
-| View         | Empty                                 | Try again reads                 |
-| ------------ | ------------------------------------- | ------------------------------- |
-| Work board   | What a project is, and New project    | The page, same level and filter |
-| Drill-down   | No notes yet; the composer works      | The same item                   |
-| Inbox list   | No open questions for you             | The same list                   |
-| Inbox thread | Not reachable                         | The same thread                 |
-| Decisions    | No decisions waiting, and the history | The queue                       |
+| View       | Empty                                 | Try again reads                 |
+| ---------- | ------------------------------------- | ------------------------------- |
+| Work board | What a project is, and New project    | The page, same level and filter |
+| Item panel | No notes yet; the note box works      | The same item                   |
+| Decisions  | No decisions waiting, and the history | The queue                       |
 
-Stalled only keeps the level and the rows, oldest stall first. Every card names its last movement and carries Ask the assignee and Add a supervisor note, which open the composers with the item and the target or kind set.
+Stalled only keeps the level and the rows, oldest stall first. Every card names its last movement.
 
 ## URL
 
-Every view is a route of the single-page app, and the account is the one signed in, so no URL names it. The project list sits at `/`. A project's board sits at `/projects/<projectId>`, with `?level=` and `?filter=`, and an item opened from it at `/projects/<projectId>/items/<itemId>`. An item sits at `/items/<itemId>`, which renders the project list with that item's panel open (Item panel); that path is also the item's address in a reference and in a session's spine reference. The inbox list sits at `/inbox?box=to-me`, `from-me`, `answered` or `archived`, and a thread at `/inbox/<questionId>`. The queue sits at `/decisions`.
-
-## Mockups
-
-| View                         | Wide screen                                                                                                                                                                                                       | Phone                                                                                             |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Work board                   | Superseded by [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), except the collapsed Done column (V2)                                                                                    | Changed: card menu cell replaces the long press; not copied                                       |
-| Project membership and edit  | Holds; reference picker redrawn for item and artifact search plus a URL field                                                                                                                                     | Holds; picker redrawn the same way                                                                |
-| Drill-down, task story epic  | Changed: drawn as a full page; holds for the panel's content and order, apart from the title-first header (V10) and the bound session row; the first item panel pull request redraws it as a panel over the board | Changed: drawn as a full screen; holds for the sheet's content; redrawn as a sheet over the board |
-| Forms with the keyboard open | -                                                                                                                                                                                                                 | Changed: Assign and Ask pickers; not copied                                                       |
-| Question inbox               | Holds                                                                                                                                                                                                             | Holds                                                                                             |
-| Decision queue               | Changed: no Deciding, no seat; not copied                                                                                                                                                                         | Changed; not copied                                                                               |
-| States                       | Changed: the refactor's states; not copied                                                                                                                                                                        | Changed; not copied                                                                               |
-| Visual reference             | [pm-tracker-mock](https://artifact.recall.kattebak.fyi/a/pm-tracker-mock), version 3: board, columns, cards, theme, sheets, inbox and queue split                                                                 | The mock's phone layout                                                                           |
-
-The phone mockups no longer drive the layout. They stay only as the phone sanity reference for V5, and none of them draws a board card, so none contradicts V1 to V4. The copied mockups carry the Tumpel sample data unchanged apart from the product name; names such as `agent-7` and `foreman-1` read as session names here.
+Every view is a route of the single-page app, and the account is the one signed in, so no URL names it. The project list sits at `/`. A project's board sits at `/projects/<projectId>`, with `?level=`, `?stalled=1`, `?questions=1` and `?q=`, and an item opened from it at `/projects/<projectId>/items/<itemId>`. An item sits at `/items/<itemId>`, which renders the project list with that item's panel open (Item panel); that path is also the item's address in a reference and in a session's spine reference. The queue sits at `/decisions`. A new project is made at `/projects/new`.
 
 ## FAQ
 
-**Why are states the columns and projects the rows?** A row per project keeps each working set together. State columns put stalled and blocked work side by side across projects.
+**Why are states the columns and parents the rows?** A row per parent keeps each working set together. State columns put stalled and blocked work side by side across a project.
 
 **Why does Stalled only keep the rows?** The reader keeps the project context and the level while acting on a stall.
+
+**Why does a task sit in No story?** A task's parent is a story or an epic (S1). The Tasks level has a row per story, so a task placed straight under an epic has no row of its own.
 
 ## Appendix of controls and operations
 
 Each intent is a row of the product doc's Operations by intent. Controls grouped in one row use the same intent, each with its own inputs and its own call.
 
-| Controls                                                                          | Intent                                                                                         |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Project list, project rollups, project counters                                   | List projects with rollups and counters                                                        |
-| Mark not active, Mark active                                                      | Mark a project active or inactive                                                              |
-| Board columns, column editor list                                                 | List the board's columns                                                                       |
-| Add column, Rename, Move left, Move right, Hide, Show                             | Add, rename, reorder, hide or show a column                                                    |
-| Drag a card, Move to                                                              | Move a card to a column                                                                        |
-| Cards at a level, Stalled only, Open questions, Add work search, child rows, tree | List items, by kind, text, parent, state, badge, project                                       |
-| Drill-down header, reference rollup, References column, bound sessions, Open item | Get an item with rollup, live references and bound sessions                                    |
-| Membership chips, Projects crumb                                                  | List the projects that hold an item                                                            |
-| Add to project picker                                                             | List projects with rollups and counters                                                        |
-| Add work, Add to project                                                          | Add items to a project                                                                         |
-| Remove from this project, chip x                                                  | Remove an item from a project                                                                  |
-| New project                                                                       | Create a project                                                                               |
-| Archive                                                                           | Archive a project                                                                              |
-| Timeline, kind chips                                                              | List an item's timeline, by kind                                                               |
-| Done, met; Blocked; Drop; Open again                                              | Transition an item                                                                             |
-| Add a note, Add a supervisor note                                                 | Append a note                                                                                  |
-| Reference target search                                                           | Search reference targets                                                                       |
-| Add reference                                                                     | Add a reference                                                                                |
-| Remove on a reference                                                             | Remove a reference                                                                             |
-| Ask a question, Ask the assignee                                                  | Ask a question                                                                                 |
-| Inbox lists, Inbox tab count, Questions tab                                       | List threads, by inbox list, subject or target                                                 |
-| Opening a thread                                                                  | For its sender or target, Mark a thread read, then Get a thread; for anyone else, Get a thread |
-| Answer                                                                            | Answer a question                                                                              |
-| Reply                                                                             | Reply in a thread                                                                              |
-| Withdraw                                                                          | Withdraw a question                                                                            |
-| Dismiss, Archive, Unarchive, bulk Archive                                         | Archive or unarchive threads (dismiss)                                                         |
-| Delete, bulk Delete                                                               | Delete threads                                                                                 |
-| Yes, No, an option on the row                                                     | Answer a question, or Decide                                                                   |
-| Queue, History last 7 days, Decisions tab count                                   | Get the decision queue                                                                         |
-| Decide                                                                            | Decide                                                                                         |
-| Assign, Transfer                                                                  | Assign or transfer an assignee                                                                 |
-| Try again                                                                         | The read that failed, per the States table                                                     |
+| Controls                                                                          | Intent                                                      |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Project list, project rollups, project counters                                   | List projects with rollups and counters                     |
+| Mark not active, Mark active                                                      | Mark a project active or inactive                           |
+| Board columns, column editor list                                                 | List the board's columns                                    |
+| Add column, Rename, Move left, Move right, Hide, Show                             | Add, rename, reorder, hide or show a column                 |
+| Drag a card, Move to                                                              | Move a card to a column                                     |
+| Cards at a level, Stalled only, Open questions, Add work search, child rows, tree | List items, by kind, text, parent, state, badge, project    |
+| Drill-down header, reference rollup, References column, bound sessions, Open item | Get an item with rollup, live references and bound sessions |
+| Membership chips, Projects crumb                                                  | List the projects that hold an item                         |
+| Add to project picker                                                             | List projects with rollups and counters                     |
+| Add work, Add to project                                                          | Add items to a project                                      |
+| Remove from this project, chip x                                                  | Remove an item from a project                               |
+| New project                                                                       | Create a project                                            |
+| Archive                                                                           | Archive a project                                           |
+| Timeline, kind chips                                                              | List an item's timeline, by kind                            |
+| Done, met; Blocked; Drop; Open again                                              | Transition an item                                          |
+| Add a note, Add a supervisor note                                                 | Append a note                                               |
+| Reference target search                                                           | Search reference targets                                    |
+| Add reference                                                                     | Add a reference                                             |
+| Remove on a reference                                                             | Remove a reference                                          |
+| Ask a question, Ask the assignee                                                  | Ask a question                                              |
+| Withdraw                                                                          | Withdraw a question                                         |
+| An option of a question, Answer in your own words                                 | Answer a question, or Decide                                |
+| Queue, History last 7 days, Decisions tab count                                   | Get the decision queue                                      |
+| Decide                                                                            | Decide                                                      |
+| Assign, Transfer                                                                  | Assign or transfer an assignee                              |
+| Try again                                                                         | The read that failed, per the States table                  |
 
 ## Appendix of terms
 
-| Term       | Meaning                                                                            |
-| ---------- | ---------------------------------------------------------------------------------- |
-| Row (lane) | One row of a project's board, holding one epic's cards, or the cards under no epic |
-| Composer   | The text field and buttons under a thread or a timeline                            |
+| Term     | Meaning                                                                                                                                               |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Row      | One row of a project's board: a parent (the project, an epic or a story) and the cards under it, or the last row of cards with no parent of that kind |
+| Note box | The text field and buttons at the head of an item's timeline                                                                                          |

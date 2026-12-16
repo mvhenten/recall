@@ -1,0 +1,30 @@
+:root {
+  --state-open: var(--fabric-primary);
+  --state-blocked: var(--fabric-warn);
+  --state-met: var(--fabric-good);
+  --state-dropped: var(--fabric-dim);
+  --state-stalled: var(--fabric-bad);
+
+  --kind-epic: var(--fabric-chart-7);
+  --kind-story: var(--fabric-chart-1);
+  --kind-task: var(--fabric-chart-3);
+
+  --column-1: var(--fabric-dim);
+  --column-2: var(--fabric-chart-1);
+  --column-3: var(--fabric-chart-4);
+  --column-4: var(--fabric-chart-2);
+  --column-5: var(--fabric-good);
+  --column-6: var(--fabric-chart-3);
+  --column-7: var(--fabric-chart-5);
+  --column-8: var(--fabric-chart-6);
+
+  --memory-user: var(--fabric-accent);
+  --memory-project: var(--fabric-chart-3);
+  --memory-reference: var(--fabric-chart-7);
+  --memory-feedback: var(--fabric-chart-2);
+
+  --artifact-site: var(--fabric-chart-1);
+  --artifact-document: var(--fabric-chart-7);
+  --artifact-audio: var(--fabric-chart-2);
+  --artifact-podcast: var(--fabric-chart-3);
+}

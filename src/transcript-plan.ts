@@ -26,10 +26,10 @@ export const MAX_PLANNED_READS = 500;
 // snapshots — is what the fetch pays for and the prose is what survives it.
 export const TRANSCRIPT_STEP_BYTES = 65_536;
 
-// How often the box asks a session still being written how far its file now reaches. It matches
-// the beat a host archives on, so a turn shows about as soon as the archive holds it, and a beat
-// that finds nothing new costs one indexed row read and opens no object.
-export const TRANSCRIPT_FOLLOW_MS = 10_000;
+// How often the box asks a session still being written how far its file now reaches. A beat that
+// finds nothing new costs one indexed row read and opens no object, so a turn shows within a second
+// of the archive holding it.
+export const TRANSCRIPT_FOLLOW_MS = 1_000;
 
 // Where the box starts following a file still being written, and how often it beats. `from` is
 // the end of the manifest the page was handed, counted in ordinals: a record is a line of the

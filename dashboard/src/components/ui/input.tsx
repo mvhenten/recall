@@ -1,13 +1,19 @@
-import type { ComponentProps } from "react";
-import { cn } from "../../lib";
+import { Input as InputPrimitive } from "@base-ui/react/input";
+import { cn } from "cn";
+import type * as React from "react";
 
-export const fieldClass =
-  "w-full rounded-md border border-input bg-field px-3.5 text-sm placeholder:text-faint focus-visible:outline-2 focus-visible:-outline-offset-1 disabled:opacity-60";
+function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+  return (
+    <InputPrimitive
+      type={type}
+      data-slot="input"
+      className={cn(
+        "h-8 w-full min-w-0 rounded-md border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
 
-export const Input = ({ className, ...props }: ComponentProps<"input">) => (
-  <input className={cn(fieldClass, "h-10", className)} {...props} />
-);
-
-export const NativeSelect = ({ className, ...props }: ComponentProps<"select">) => (
-  <select className={cn(fieldClass, "h-10 w-auto pr-8", className)} {...props} />
-);
+export { Input };

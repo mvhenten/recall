@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+
+import { Heatmap, HorizontalBars, Legend, StackedBars } from "@/components/app/charts";
+import { Blank, Facts, Loading, Note, Panel, Problem } from "@/components/app/parts";
+import { PageHeader } from "@/components/shell/page-header";
+import { api, type Schemas, settled } from "@/lib/api.ts";
+import { money, percent, plural, tokens } from "@/lib/format.ts";
+import { bandsOf, byModel, costRows, inBucket, type Priced, pricedSum, spent, within } from "@/usage.ts";
 import { monthsBetween, repoLabel, STALE_AFTER_DAYS } from "../../../src/model";
 import { cacheHit, countedTokens, priceOf, totalled } from "../../../src/usage";
-import { api, type Schemas, settled } from "../api";
-import { Heatmap, HorizontalBars, Legend, StackedBars } from "../components/charts";
-import { EmptyState, Facts, Loading, Note, PageHeader, Panel, Problem } from "../components/parts";
-import { money, percent, plural, tokens } from "../format";
-import { bandsOf, byModel, costRows, inBucket, type Priced, pricedSum, spent, within } from "../usage";
 
 const MILLION = 1_000_000;
 const DAY_MS = 86_400_000;
@@ -45,17 +47,15 @@ const RepoBars = ({ repos, label }: { repos: Schemas["RepoHours"][]; label: stri
 const MonthByMonth = ({ months, monthly }: { months: string[]; monthly: Bucketed[] }) => {
   if (monthly.length === 0) {
     return (
-      <EmptyState
-        headline="No month of usage is on record yet."
+      <Blank
+        title="No month of usage is on record yet."
         hint="A month appears as soon as a session reports the tokens it spent."
       />
     );
   }
   const models = byModel(monthly);
   if (models.every((model) => model.cost === null)) {
-    return (
-      <EmptyState headline="No model on record carries a price." hint="These months are counted and never priced." />
-    );
+    return <Blank title="No model on record carries a price." hint="These months are counted and never priced." />;
   }
   const bands = bandsOf(models);
   const peak = months
@@ -84,10 +84,7 @@ const CacheDrift = ({ months, monthly }: { months: string[]; monthly: Bucketed[]
   const last = rows.at(-1);
   if (first === undefined || last === undefined) {
     return (
-      <EmptyState
-        headline="No month has any input to grade."
-        hint="A month earns a hit rate once a session reports input."
-      />
+      <Blank title="No month has any input to grade." hint="A month earns a hit rate once a session reports input." />
     );
   }
   return (
@@ -113,9 +110,12 @@ const CacheDrift = ({ months, monthly }: { months: string[]; monthly: Bucketed[]
 
 // The last fortnight and everything the rollups hold: which memories carry the recalls and which
 // are going stale, what the cache saved, when sessions run and where their hours went.
-export const InsightsPage = () => {
-  const read = useQuery({ queryKey: ["insights"], queryFn: () => settled(api.GET("/api/v2/insights")) });
-  if (read.error) return <Problem error={read.error} />;
+export function InsightsPage() {
+  const read = useQuery({
+    queryKey: ["insights"],
+    queryFn: ({ signal }) => settled(api.GET("/api/v2/insights", { signal })),
+  });
+  if (read.error) return <Problem error={read.error} what="The insights" retry={() => void read.refetch()} />;
   if (read.data === undefined) return <Loading />;
   const insights = read.data;
   const now = Date.now();
@@ -140,14 +140,16 @@ export const InsightsPage = () => {
   const allLeader = insights.allTime[0];
   const days = insights.fortnight.days.length;
   return (
-    <>
-      <PageHeader title="Insights" description={`The last ${days} days, and everything on record`} />
+    <div className="grid gap-6">
+      <PageHeader title="Insights">
+        <span className="text-sm text-muted-foreground">The last {days} days, and everything on record</span>
+      </PageHeader>
       <div className="grid gap-6">
         <div className="grid gap-6 lg:grid-cols-3">
           <Panel title="The working set" description="most recalled in the last 30 days">
             {insights.working.entries.length === 0 ? (
-              <EmptyState
-                headline="No memory has been recalled lately."
+              <Blank
+                title="No memory has been recalled lately."
                 hint="A memory lands here once a session recalls it."
               />
             ) : (
@@ -174,8 +176,8 @@ export const InsightsPage = () => {
           </Panel>
           <Panel title="Going stale" description={`not recalled in ${STALE_AFTER_DAYS} days, or never`}>
             {insights.stale.entries.length === 0 ? (
-              <EmptyState
-                headline="Nothing is going stale."
+              <Blank
+                title="Nothing is going stale."
                 hint="Every memory was recalled recently enough to earn its place."
               />
             ) : (
@@ -183,7 +185,6 @@ export const InsightsPage = () => {
                 <Facts
                   items={insights.stale.entries.map((entry) => ({
                     name: entry.name,
-                    tone: "warn" as const,
                     value: entry.recalled
                       ? `${daysAgo(entry.lastRecalledAt, now)}d since a recall`
                       : `never, saved ${daysAgo(entry.createdAt, now)}d ago`,
@@ -198,8 +199,8 @@ export const InsightsPage = () => {
           </Panel>
           <Panel title="Cache economics" description={`${days} days`}>
             {counts.cacheReadTokens === 0 ? (
-              <EmptyState
-                headline="No cache read is recorded yet."
+              <Blank
+                title="No cache read is recorded yet."
                 hint="This fills in once a session reuses a prompt prefix."
               />
             ) : (
@@ -207,7 +208,7 @@ export const InsightsPage = () => {
                 <Facts
                   items={[
                     { name: "Cache reads", value: `${tokens(counts.cacheReadTokens)} tokens` },
-                    { name: "Saved against fresh input", value: `≈ ${money(savings)}`, tone: "good" as const },
+                    { name: "Saved against fresh input", value: `≈ ${money(savings)}` },
                     ...(best === undefined || worst === undefined || best.bucket === worst.bucket
                       ? []
                       : [
@@ -227,7 +228,7 @@ export const InsightsPage = () => {
         <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
           <Panel title="The rhythm" description={`sessions started by hour and weekday · ${days} days`}>
             {insights.rhythm.length === 0 ? (
-              <EmptyState headline="No session has been recorded yet." hint="The week fills in as sessions sync." />
+              <Blank title="No session has been recorded yet." hint="The week fills in as sessions sync." />
             ) : (
               <>
                 <Heatmap cells={insights.rhythm} label="Sessions by hour of day and weekday" />
@@ -240,7 +241,7 @@ export const InsightsPage = () => {
           </Panel>
           <Panel title="Where the hours went" description={`estimated time in turns by repo · ${days} days`}>
             {leader === undefined ? (
-              <EmptyState headline="No session ran in this window." hint="A session's span lands here once it syncs." />
+              <Blank title="No session ran in this window." hint="A session's span lands here once it syncs." />
             ) : (
               <>
                 <RepoBars repos={insights.repos} label="Estimated time in turns by repo" />
@@ -259,10 +260,7 @@ export const InsightsPage = () => {
           </Panel>
           <Panel title="Busiest repos" description="estimated time in turns · every session on record">
             {allLeader === undefined ? (
-              <EmptyState
-                headline="No session has ever synced."
-                hint="Every session that syncs lands here, and stays."
-              />
+              <Blank title="No session has ever synced." hint="Every session that syncs lands here, and stays." />
             ) : (
               <>
                 <RepoBars repos={insights.allTime} label="Estimated time in turns by repo, all time" />
@@ -279,6 +277,6 @@ export const InsightsPage = () => {
           </Panel>
         </div>
       </div>
-    </>
+    </div>
   );
-};
+}

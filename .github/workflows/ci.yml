@@ -41,3 +41,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run build:dashboard
       - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

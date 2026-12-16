@@ -1,0 +1,373 @@
+/*
+  Fabric design tokens.
+
+  The palette's names carry a `--fabric-` prefix, so they never collide with shadcn/ui's own
+  variable names (`--accent`, `--primary`, `--chart-1`, ...).
+
+  The file has three parts:
+  1. The palette, with independent colour themes and light/dark modes.
+  2. shadcn/ui's semantic variables, named from the palette.
+  3. The Tailwind theme that turns both into utilities.
+
+  Dark mode turns on with a `dark` class or a `data-theme="dark"` attribute on
+  any ancestor, usually <html>. `data-color-theme` selects a palette independently.
+*/
+
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+/* 1. The palette. */
+:root {
+  color-scheme: light;
+  --fabric-bg: #f5f6f8;
+  --fabric-surface: #fff;
+  --fabric-surface2: #edeff4;
+  --fabric-ink: #171a20;
+  --fabric-dim: #5a6373;
+  --fabric-faint: #636c7c;
+  --fabric-line: #e2e5eb;
+  --fabric-line2: #d2d7e0;
+  --fabric-accent: #3451b2;
+  --fabric-on-accent: #fff;
+  --fabric-live: #157a42;
+  --fabric-good: #157a42;
+  --fabric-warn: #96670a;
+  --fabric-bad: #b63e34;
+  --fabric-grid: #e7eaef;
+  --fabric-axis: #c6ccd6;
+  --fabric-chart-1: #2866b1;
+  --fabric-chart-2: #a74720;
+  --fabric-chart-3: #087858;
+  --fabric-chart-4: #8d6308;
+  --fabric-chart-5: #14735f;
+  --fabric-chart-6: #a33a68;
+  --fabric-chart-7: #7047a8;
+  --fabric-chart-8: #287381;
+  --fabric-primary: color-mix(in srgb, var(--fabric-accent) 78%, var(--fabric-ink));
+  --fabric-tint: 15%;
+  --fabric-tint-soft: 6%;
+  --fabric-deep: 78%;
+  /* The scrim dims the page behind a panel or sheet, in both modes. */
+  --fabric-scrim: rgb(0 0 0 / 8%);
+  --fabric-wash:
+    radial-gradient(1100px 520px at 8% -8%, color-mix(in srgb, var(--fabric-chart-1) 20%, transparent), transparent 70%),
+    radial-gradient(900px 480px at 96% -4%, color-mix(in srgb, var(--fabric-chart-7) 13%, transparent), transparent 70%),
+    radial-gradient(800px 600px at 60% 110%, color-mix(in srgb, var(--fabric-chart-3) 8%, transparent), transparent 70%),
+    var(--fabric-bg);
+}
+
+:root.dark,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --fabric-bg: #111318;
+  --fabric-surface: #1a1d24;
+  --fabric-surface2: #232733;
+  --fabric-ink: #e7eaf0;
+  --fabric-dim: #9aa3b2;
+  --fabric-faint: #868f9e;
+  --fabric-line: #2a2f3a;
+  --fabric-line2: #394050;
+  --fabric-accent: #93aaff;
+  --fabric-on-accent: #121419;
+  --fabric-live: #56c988;
+  --fabric-good: #56c988;
+  --fabric-warn: #d9a441;
+  --fabric-bad: #e4766c;
+  --fabric-grid: #232833;
+  --fabric-axis: #394050;
+  --fabric-chart-1: #80b5f5;
+  --fabric-chart-2: #eea386;
+  --fabric-chart-3: #65cda8;
+  --fabric-chart-4: #dec077;
+  --fabric-chart-5: #6ccdba;
+  --fabric-chart-6: #ee9bc0;
+  --fabric-chart-7: #bea6ee;
+  --fabric-chart-8: #7dccdb;
+  --fabric-primary: color-mix(in srgb, var(--fabric-accent) 62%, var(--fabric-ink));
+  --fabric-tint: 24%;
+  --fabric-tint-soft: 9%;
+  --fabric-deep: 70%;
+  --fabric-scrim: rgb(0 0 0 / 30%);
+}
+
+/* Normandy keeps the same roles in both modes. The night palette darkens the sand,
+   grass, sea and sunset colours; it does not invert the day palette. */
+:root[data-color-theme="normandy"],
+[data-color-theme="normandy"] {
+  color-scheme: light;
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
+  --fabric-bg: #f3ebdd;
+  --fabric-surface: #fff9ef;
+  --fabric-surface2: #e7dcc8;
+  --fabric-ink: #1f382f;
+  --fabric-dim: #475c50;
+  --fabric-faint: #526257;
+  --fabric-line: #d7cab5;
+  --fabric-line2: #b9a98f;
+  --fabric-accent: #9e432c;
+  --fabric-on-accent: #fff9ef;
+  --fabric-live: #276445;
+  --fabric-good: #276445;
+  --fabric-warn: #76520a;
+  --fabric-bad: #a9342c;
+  --fabric-grid: #ded2bf;
+  --fabric-axis: #aa9c84;
+  --fabric-chart-1: #386481;
+  --fabric-chart-2: #b85c3b;
+  --fabric-chart-3: #28766b;
+  --fabric-chart-4: #8a650e;
+  --fabric-chart-5: #3e7253;
+  --fabric-chart-6: #9c4c58;
+  --fabric-chart-7: #626e87;
+  --fabric-chart-8: #337781;
+  --fabric-primary: #27676d;
+  --fabric-tint: 15%;
+  --fabric-tint-soft: 6%;
+  --fabric-deep: 78%;
+  --fabric-scrim: rgb(31 56 47 / 12%);
+}
+
+:root[data-color-theme="normandy"].dark,
+:root[data-color-theme="normandy"][data-theme="dark"],
+[data-color-theme="normandy"].dark,
+[data-color-theme="normandy"][data-theme="dark"] {
+  color-scheme: dark;
+  --fabric-bg: #242823;
+  --fabric-surface: #30352e;
+  --fabric-surface2: #40463b;
+  --fabric-ink: #eee6d5;
+  --fabric-dim: #bcc1af;
+  --fabric-faint: #b0b7a4;
+  --fabric-line: #3b4238;
+  --fabric-line2: #606a59;
+  --fabric-accent: #f5a584;
+  --fabric-on-accent: #19312d;
+  --fabric-live: #96cba2;
+  --fabric-good: #96cba2;
+  --fabric-warn: #ddbb73;
+  --fabric-bad: #f99a88;
+  --fabric-grid: #343a31;
+  --fabric-axis: #626b5c;
+  --fabric-chart-1: #8fb7cf;
+  --fabric-chart-2: #e59a77;
+  --fabric-chart-3: #82bcae;
+  --fabric-chart-4: #d3b77c;
+  --fabric-chart-5: #9ec49b;
+  --fabric-chart-6: #da9492;
+  --fabric-chart-7: #b0a7c8;
+  --fabric-chart-8: #8cc1c5;
+  --fabric-primary: #83bdb8;
+  --fabric-tint: 24%;
+  --fabric-tint-soft: 9%;
+  --fabric-deep: 60%;
+  --fabric-scrim: rgb(10 18 14 / 42%);
+}
+
+/* Santorini keeps the same roles in both modes. Day is whitewash, cobalt and
+   volcanic rock; night is the caldera under a navy sky with lamp-lit houses. The
+   iron-oxide brick red is danger in both. */
+:root[data-color-theme="santorini"],
+[data-color-theme="santorini"] {
+  color-scheme: light;
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --fabric-bg: #f2f5f8;
+  --fabric-surface: #ffffff;
+  --fabric-surface2: #e2e8ee;
+  --fabric-ink: #2b2522;
+  --fabric-dim: #544c47;
+  --fabric-faint: #5e5650;
+  --fabric-line: #d6dde4;
+  --fabric-line2: #aeb8c3;
+  --fabric-accent: #a3236f;
+  --fabric-on-accent: #ffffff;
+  --fabric-live: #2b6a46;
+  --fabric-good: #2b6a46;
+  --fabric-warn: #8a4b00;
+  --fabric-bad: #a3361d;
+  --fabric-grid: #e1e7ed;
+  --fabric-axis: #a7b1bc;
+  --fabric-chart-1: #1c6a99;
+  --fabric-chart-2: #b0452a;
+  --fabric-chart-3: #2e7a68;
+  --fabric-chart-4: #b97412;
+  --fabric-chart-5: #a8327a;
+  --fabric-chart-6: #3459ad;
+  --fabric-chart-7: #6d6560;
+  --fabric-chart-8: #3f8fb8;
+  --fabric-primary: #1f4fa3;
+  --fabric-tint: 15%;
+  --fabric-tint-soft: 6%;
+  --fabric-deep: 78%;
+  --fabric-scrim: rgb(43 37 34 / 12%);
+}
+
+:root[data-color-theme="santorini"].dark,
+:root[data-color-theme="santorini"][data-theme="dark"],
+[data-color-theme="santorini"].dark,
+[data-color-theme="santorini"][data-theme="dark"] {
+  color-scheme: dark;
+  --fabric-bg: #0f1526;
+  --fabric-surface: #182136;
+  --fabric-surface2: #232e47;
+  --fabric-ink: #f2e9d6;
+  --fabric-dim: #c6bea9;
+  --fabric-faint: #b9b2a1;
+  --fabric-line: #27324b;
+  --fabric-line2: #4a5874;
+  --fabric-accent: #f2c76a;
+  --fabric-on-accent: #0f1526;
+  --fabric-live: #8fcf9f;
+  --fabric-good: #8fcf9f;
+  --fabric-warn: #f2a65e;
+  --fabric-bad: #f49a80;
+  --fabric-grid: #1e2840;
+  --fabric-axis: #4a5874;
+  --fabric-chart-1: #7fb6dc;
+  --fabric-chart-2: #e8876d;
+  --fabric-chart-3: #7cc2ae;
+  --fabric-chart-4: #f2c76a;
+  --fabric-chart-5: #dd8cc2;
+  --fabric-chart-6: #9db6ec;
+  --fabric-chart-7: #bdb3a3;
+  --fabric-chart-8: #5fb0c9;
+  --fabric-primary: #9db6ec;
+  --fabric-tint: 24%;
+  --fabric-tint-soft: 9%;
+  --fabric-deep: 60%;
+  --fabric-scrim: rgb(4 8 18 / 50%);
+}
+
+/* 2. shadcn/ui's semantic variables, named from the palette. */
+:root {
+  --background: var(--fabric-bg);
+  --foreground: var(--fabric-ink);
+  --card: var(--fabric-surface);
+  --card-foreground: var(--fabric-ink);
+  --popover: var(--fabric-surface);
+  --popover-foreground: var(--fabric-ink);
+  --primary: var(--fabric-primary);
+  --primary-foreground: var(--fabric-on-accent);
+  --secondary: var(--fabric-surface2);
+  --secondary-foreground: var(--fabric-ink);
+  --muted: var(--fabric-surface2);
+  --muted-foreground: var(--fabric-dim);
+  --accent: var(--fabric-surface2);
+  --accent-foreground: var(--fabric-ink);
+  --destructive: var(--fabric-bad);
+  --border: color-mix(in srgb, var(--fabric-line) 55%, transparent);
+  --input: color-mix(in srgb, var(--fabric-line2) 80%, transparent);
+  --ring: var(--fabric-accent);
+  --chart-1: var(--fabric-chart-1);
+  --chart-2: var(--fabric-chart-2);
+  --chart-3: var(--fabric-chart-3);
+  --chart-4: var(--fabric-chart-4);
+  --chart-5: var(--fabric-chart-5);
+  --radius: 5px;
+  --sidebar: var(--fabric-bg);
+  --sidebar-foreground: var(--fabric-ink);
+  --sidebar-primary: var(--fabric-primary);
+  --sidebar-primary-foreground: var(--fabric-on-accent);
+  --sidebar-accent: var(--fabric-surface);
+  --sidebar-accent-foreground: var(--fabric-ink);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--fabric-accent);
+}
+
+/* 3. The Tailwind theme. */
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --text-dense: 13px;
+  --text-dense--line-height: 1.4;
+  --text-body: 15px;
+  --text-body--line-height: 1.7;
+  --font-weight-body: 400;
+  --font-weight-label: 500;
+  --font-weight-title: 300;
+  --font-weight-heading: 400;
+  --leading-body: 1.7;
+  --leading-title: 1.35;
+  --tracking-body: 0.012em;
+  --tracking-title: 0.005em;
+  --tracking-label: 0.1em;
+
+  --radius-*: initial;
+  --radius-md: 5px;
+  --radius-lg: 7px;
+  --radius-xl: 11px;
+  --radius-2xl: 15px;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Fabric's own colours, beyond shadcn's set. */
+  --color-faint: var(--fabric-faint);
+  --color-link: var(--fabric-accent);
+  --color-success: var(--fabric-good);
+  --color-warning: var(--fabric-warn);
+  --color-live: var(--fabric-live);
+  --color-field: color-mix(in srgb, var(--fabric-surface2) 40%, var(--fabric-surface));
+  --color-scrim: var(--fabric-scrim);
+
+  --shadow-soft:
+    0 1px 2px color-mix(in srgb, var(--fabric-ink) 4%, transparent),
+    0 8px 28px color-mix(in srgb, var(--fabric-ink) 6%, transparent);
+  --shadow-lift:
+    0 2px 4px color-mix(in srgb, var(--fabric-ink) 5%, transparent),
+    0 12px 30px color-mix(in srgb, var(--fabric-ink) 8%, transparent);
+  --shadow-float:
+    0 1px 2px rgb(0 0 0 / 0.1),
+    0 2px 4px rgb(0 0 0 / 0.06);
+}
+
+/* A pastel tint of whatever colour --c names: a soft fill with deep text over it. */
+@utility tint {
+  background: color-mix(in srgb, var(--c, var(--fabric-faint)) var(--fabric-tint), var(--fabric-surface));
+  color: color-mix(in srgb, var(--c, var(--fabric-faint)) var(--fabric-deep), var(--fabric-ink));
+}
+
+@utility wash {
+  background: var(--fabric-wash);
+  background-attachment: fixed;
+}
+
+/* Cuts motion to nothing when the system asks for reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

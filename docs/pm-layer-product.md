@@ -162,7 +162,7 @@ W7: A project's stalled counter counts the items in its content that carry a sta
 
 ## Board columns
 
-F1: The Work page lists the projects under Active, Not active and Archived, with no cards. Each project has a board, a left-to-right Kanban overview of where its work stands, and its columns carry the flow. At the Epics level the board has one row with the project's epics. At the Stories and Tasks levels it has one row per epic in the project and a No epic row for the cards under no epic of the project. A card sits in exactly one column, the same one on every board that shows it (W6).
+F1: The Work page lists the projects under Active, Not active and Archived, with no cards. Each project has a board, a left-to-right Kanban overview of where its work stands, and its columns carry the flow. Each row is the parent of the cards in it. At the Epics level the board has one row, the project, holding its epics. At the Stories level it has one row per epic of the project, then a No epic row. At the Tasks level it has one row per story of the project, then a No story row, which also holds the tasks placed straight under an epic. A card sits in exactly one column, the same one on every board that shows it (W6).
 
 F2: The account has one column set, shared by every board and every row, so the columns line up across projects and epics. The default set is To do, Planned, In progress, Review and Done. Until the set is first edited, the board shows the defaults.
 
