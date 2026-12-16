@@ -97,3 +97,23 @@ test("the top-bar search opens an item in the panel", async ({ page, context }, 
   await expect(page.getByRole("complementary", { name: title })).toBeVisible();
   await expect(page).toHaveURL(/\/items\/itm_/);
 });
+
+test("the card and board links of an item open its panel and its board", async ({ page, context }, info) => {
+  const account = await accountFor(info.project.name);
+  await signIn(context, account);
+  const name = unique("Linked project");
+  const project = await seedProject(account, name);
+  const title = unique("Linked epic");
+  const itemId = await seedItem(account, project.projectId, epic(title));
+  const detail = await account.v2<{ item: { url: string }; memberships: Array<{ url: string }> }>(
+    "GET",
+    `/work/items/${itemId}`,
+  );
+  const [membership] = detail.memberships;
+  if (membership === undefined) throw new Error("the item answered no membership");
+
+  await page.goto(detail.item.url);
+  await expect(page.getByRole("complementary", { name: title })).toBeVisible();
+  await page.goto(membership.url);
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+});

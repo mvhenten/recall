@@ -745,6 +745,10 @@ pub struct ProjectListQuery {
     #[arg(long, value_enum)]
     #[serde(skip_serializing_if = "Option::is_none")]
     level: Option<ItemLevel>,
+    /// One project by id, whatever its state.
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<String>,
     /// Session context. Work reads are account-wide.
     #[arg(long)]
     #[serde(rename = "session_id", skip_serializing)]
@@ -1094,6 +1098,7 @@ pub struct WorkBrief {
     pub item_id: String,
     pub text: String,
     pub omitted_choice_notes: u32,
+    pub url: String,
 }
 
 pub struct Client {

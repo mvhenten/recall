@@ -4507,6 +4507,10 @@
         },
         "createdAt": {
           "type": "integer"
+        },
+        "url": {
+          "$ref": "DashboardUrl.json",
+          "description": "The item's card, /items/<itemId>. It opens the item in the panel over the project list."
         }
       },
       "required": [
@@ -4518,7 +4522,8 @@
         "assignee",
         "state",
         "itemVersion",
-        "createdAt"
+        "createdAt",
+        "url"
       ],
       "additionalProperties": false
     },
@@ -4556,6 +4561,12 @@
         }
       ]
     },
+    "DashboardUrl": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "DashboardUrl.json",
+      "type": "string",
+      "description": "An absolute address of a dashboard page on the origin the request reached. An item's is <origin>/items/<itemId>. A project's is <origin>/projects/<projectId>."
+    },
     "StoryItem": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "StoryItem.json",
@@ -4588,9 +4599,24 @@
         },
         "createdAt": {
           "type": "integer"
+        },
+        "url": {
+          "$ref": "DashboardUrl.json",
+          "description": "The item's card, /items/<itemId>. It opens the item in the panel over the project list."
         }
       },
-      "required": ["kind", "title", "outcome", "parent", "itemId", "assignee", "state", "itemVersion", "createdAt"],
+      "required": [
+        "kind",
+        "title",
+        "outcome",
+        "parent",
+        "itemId",
+        "assignee",
+        "state",
+        "itemVersion",
+        "createdAt",
+        "url"
+      ],
       "additionalProperties": false
     },
     "EpicItem": {
@@ -4622,9 +4648,13 @@
         },
         "createdAt": {
           "type": "integer"
+        },
+        "url": {
+          "$ref": "DashboardUrl.json",
+          "description": "The item's card, /items/<itemId>. It opens the item in the panel over the project list."
         }
       },
-      "required": ["kind", "title", "endCondition", "itemId", "assignee", "state", "itemVersion", "createdAt"],
+      "required": ["kind", "title", "endCondition", "itemId", "assignee", "state", "itemVersion", "createdAt", "url"],
       "additionalProperties": false
     },
     "ItemRef": {
@@ -4640,9 +4670,13 @@
         },
         "title": {
           "$ref": "ItemTitle.json"
+        },
+        "url": {
+          "$ref": "DashboardUrl.json",
+          "description": "The item's card, /items/<itemId>."
         }
       },
-      "required": ["itemId", "kind", "title"],
+      "required": ["itemId", "kind", "title", "url"],
       "additionalProperties": false
     },
     "ItemLevel": {
@@ -4764,9 +4798,13 @@
         },
         "state": {
           "$ref": "ProjectState.json"
+        },
+        "url": {
+          "$ref": "DashboardUrl.json",
+          "description": "The board of the project that holds the item, /projects/<projectId>."
         }
       },
-      "required": ["kind", "projectId", "name", "state"],
+      "required": ["kind", "projectId", "name", "state", "url"],
       "additionalProperties": false
     },
     "ProjectState": {
@@ -4795,9 +4833,13 @@
         },
         "ancestorItemId": {
           "$ref": "ItemId.json"
+        },
+        "url": {
+          "$ref": "DashboardUrl.json",
+          "description": "The board of the project that holds the item, /projects/<projectId>."
         }
       },
-      "required": ["kind", "projectId", "name", "state", "ancestorItemId"],
+      "required": ["kind", "projectId", "name", "state", "ancestorItemId", "url"],
       "additionalProperties": false
     },
     "BoundSession": {
@@ -5931,9 +5973,13 @@
         },
         "createdAt": {
           "type": "integer"
+        },
+        "url": {
+          "$ref": "DashboardUrl.json",
+          "description": "The project's board, /projects/<projectId>."
         }
       },
-      "required": ["name", "projectId", "state", "createdAt"],
+      "required": ["name", "projectId", "state", "createdAt", "url"],
       "additionalProperties": false
     },
     "ProjectLane": {
@@ -6352,9 +6398,13 @@
           "type": "integer",
           "minimum": -2147483648,
           "maximum": 2147483647
+        },
+        "url": {
+          "$ref": "DashboardUrl.json",
+          "description": "The item's card, /items/<itemId>."
         }
       },
-      "required": ["itemId", "text", "omittedChoiceNotes"],
+      "required": ["itemId", "text", "omittedChoiceNotes", "url"],
       "additionalProperties": false
     },
     "ItemPick": {
@@ -6468,9 +6518,13 @@
         },
         "title": {
           "$ref": "ItemTitle.json"
+        },
+        "url": {
+          "$ref": "DashboardUrl.json",
+          "description": "The item's card, /items/<itemId>."
         }
       },
-      "required": ["kind", "itemId", "title"],
+      "required": ["kind", "itemId", "title", "url"],
       "additionalProperties": false
     },
     "ReferenceTargetList": {

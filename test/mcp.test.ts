@@ -168,6 +168,9 @@ describe("the connector handshake", () => {
       "When you judge or record a card's movement, count only activity on its linked pull requests and issues and deploys of that work, never notes or chatter.",
     );
     expect(result.instructions).toContain("read the answer with recall_work_item, passing the item and the questionId");
+    expect(result.instructions).toContain(
+      "Every item and project in a recall_work answer carries url, its dashboard address. Give the user that link with the title, never a bare id.",
+    );
     expect(result.instructions).not.toContain("inbox");
 
     const listed = await mcp.call("tools/list");
@@ -400,6 +403,28 @@ describe("what the connector endpoint refuses", () => {
 });
 
 describe("the connector's tools", () => {
+  it("answers dashboard links to cards and boards", async () => {
+    const { mcp } = await signedIn();
+    const project = await mcp.json("recall_work_project_create", { name: "Release" });
+    const { itemId } = await mcp.json("recall_work_item_create", {
+      item: { kind: "Epic", title: "Release", endCondition: "The release is published" },
+    });
+    await mcp.json("recall_work_project_add", { projectId: project.projectId, itemIds: [itemId] });
+    const card = `${ORIGIN}/items/${itemId}`;
+    const board = `${ORIGIN}/projects/${project.projectId}`;
+
+    const detail = await mcp.json("recall_work_item", { itemId });
+    expect(detail.item.url).toBe(card);
+    expect(detail.memberships.map((membership: { url: string }) => membership.url)).toEqual([board]);
+    const page = await mcp.json("recall_work_items", { project: project.projectId });
+    expect(page.items.map((entry: { item: { url: string } }) => entry.item.url)).toEqual([card]);
+
+    expect((await mcp.json("recall_work_project_archive", { projectId: project.projectId })).url).toBe(board);
+    expect((await mcp.json("recall_work_projects")).projects).toEqual([]);
+    const one = await mcp.json("recall_work_projects", { project: project.projectId });
+    expect(one.projects.map((lane: { project: { url: string } }) => lane.project.url)).toEqual([board]);
+  });
+
   it("asks, answers, reads and withdraws questions on a work item", async () => {
     const { mcp } = await signedIn();
     const { itemId } = await mcp.json("recall_work_item_create", {

@@ -1304,6 +1304,7 @@ export const TaskItemSchema = z.strictObject({
   ]),
   itemVersion: z.int(),
   createdAt: z.int(),
+  url: z.string(),
 });
 
 export const StoryItemSchema = z.strictObject({
@@ -1321,6 +1322,7 @@ export const StoryItemSchema = z.strictObject({
   ]),
   itemVersion: z.int(),
   createdAt: z.int(),
+  url: z.string(),
 });
 
 export const EpicItemSchema = z.strictObject({
@@ -1337,12 +1339,14 @@ export const EpicItemSchema = z.strictObject({
   ]),
   itemVersion: z.int(),
   createdAt: z.int(),
+  url: z.string(),
 });
 
 export const ItemRefSchema = z.strictObject({
   itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
   kind: ItemLevelSchema,
   title: z.string().min(1).max(200),
+  url: z.string(),
 });
 
 export const RollupSchema = z.strictObject({
@@ -1376,6 +1380,7 @@ export const DirectMembershipSchema = z.strictObject({
   projectId: z.string().regex(/^prj_[0-9a-f]{32}$/),
   name: z.string().max(500),
   state: ProjectStateSchema,
+  url: z.string(),
 });
 
 export const InheritedMembershipSchema = z.strictObject({
@@ -1384,6 +1389,7 @@ export const InheritedMembershipSchema = z.strictObject({
   name: z.string().max(500),
   state: ProjectStateSchema,
   ancestorItemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
+  url: z.string(),
 });
 
 export const BoundSessionSchema = z.strictObject({
@@ -1685,6 +1691,7 @@ export const ProjectSchema = z.strictObject({
   projectId: z.string().regex(/^prj_[0-9a-f]{32}$/),
   state: ProjectStateSchema,
   createdAt: z.int(),
+  url: z.string(),
 });
 
 export const ProjectLaneSchema = z.strictObject({
@@ -1804,6 +1811,7 @@ export const BriefSchema = z.strictObject({
   itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
   text: z.string(),
   omittedChoiceNotes: z.int(),
+  url: z.string(),
 });
 
 export const ItemPickSchema = z.strictObject({
@@ -1834,6 +1842,7 @@ export const ItemTargetMatchSchema = z.strictObject({
   kind: z.literal("Item"),
   itemId: z.string().regex(/^itm_[0-9a-f]{32}$/),
   title: z.string().min(1).max(200),
+  url: z.string(),
 });
 
 export const ReferenceTargetListSchema = z.strictObject({

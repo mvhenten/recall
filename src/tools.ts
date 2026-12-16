@@ -328,8 +328,9 @@ const itemWrite = (variants: z.ZodObject[], discriminator: Record<string, unknow
 const TRACKER_TOOLS: ToolDefinition[] = [
   {
     name: "recall_work_projects",
-    description: "List projects with rollups and counters. Every party can read them.",
-    inputSchema: trackerRead({ state: z.toJSONSchema(ProjectStateSchema), level: itemKind }),
+    description:
+      "List projects with rollups and counters. Every party can read them. With project set, answer that one project whatever its state.",
+    inputSchema: trackerRead({ state: z.toJSONSchema(ProjectStateSchema), level: itemKind, project: projectId }),
   },
   {
     name: "recall_work_items",

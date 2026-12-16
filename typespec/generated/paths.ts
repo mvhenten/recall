@@ -708,6 +708,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description List projects with rollups and counters. With project set, answer that one project whatever its state, or 404 when the account has no such project. */
     get: operations["dashboardListProjects"];
     put?: never;
     /** @description Create a project. */
@@ -1694,6 +1695,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description List projects with rollups and counters. With project set, answer that one project whatever its state, or 404 when the account has no such project. */
     get: operations["listProjects"];
     put?: never;
     /** @description Create a project. */
@@ -2489,6 +2491,8 @@ export interface components {
       text: string;
       /** Format: int32 */
       omittedChoiceNotes: number;
+      /** @description The item's card, /items/<itemId>. */
+      url: components["schemas"]["DashboardUrl"];
     };
     BusMessage: {
       messageId: string;
@@ -2547,6 +2551,8 @@ export interface components {
       name: components["schemas"]["SessionText"];
       sessionId?: string;
     };
+    /** @description An absolute address of a dashboard page on the origin the request reached. An item's is <origin>/items/<itemId>. A project's is <origin>/projects/<projectId>. */
+    DashboardUrl: string;
     DaySessions: {
       /** Format: date */
       day: string;
@@ -2605,6 +2611,8 @@ export interface components {
       projectId: components["schemas"]["ProjectId"];
       name: components["schemas"]["SessionText"];
       state: components["schemas"]["ProjectState"];
+      /** @description The board of the project that holds the item, /projects/<projectId>. */
+      url: components["schemas"]["DashboardUrl"];
     };
     DocTarget: {
       /** @enum {string} */
@@ -2697,6 +2705,8 @@ export interface components {
       itemVersion: number;
       /** Format: int64 */
       createdAt: number;
+      /** @description The item's card, /items/<itemId>. It opens the item in the panel over the project list. */
+      url: components["schemas"]["DashboardUrl"];
     };
     EpicPatch: {
       /** @enum {string} */
@@ -2763,6 +2773,8 @@ export interface components {
       name: components["schemas"]["SessionText"];
       state: components["schemas"]["ProjectState"];
       ancestorItemId: components["schemas"]["ItemId"];
+      /** @description The board of the project that holds the item, /projects/<projectId>. */
+      url: components["schemas"]["DashboardUrl"];
     };
     /**
      * @description What the prompt hook asks for on every prompt. It searches every memory and never filters:
@@ -2934,6 +2946,8 @@ export interface components {
       itemId: components["schemas"]["ItemId"];
       kind: components["schemas"]["ItemLevel"];
       title: components["schemas"]["ItemTitle"];
+      /** @description The item's card, /items/<itemId>. */
+      url: components["schemas"]["DashboardUrl"];
     };
     ItemState:
       | components["schemas"]["OpenState"]
@@ -2952,6 +2966,8 @@ export interface components {
       kind: "Item";
       itemId: components["schemas"]["ItemId"];
       title: components["schemas"]["ItemTitle"];
+      /** @description The item's card, /items/<itemId>. */
+      url: components["schemas"]["DashboardUrl"];
     };
     ItemTargetState: {
       /** @enum {string} */
@@ -3312,6 +3328,8 @@ export interface components {
       state: components["schemas"]["ProjectState"];
       /** Format: int64 */
       createdAt: number;
+      /** @description The project's board, /projects/<projectId>. */
+      url: components["schemas"]["DashboardUrl"];
     };
     ProjectCreate: {
       name: components["schemas"]["SessionText"];
@@ -3746,6 +3764,8 @@ export interface components {
       itemVersion: number;
       /** Format: int64 */
       createdAt: number;
+      /** @description The item's card, /items/<itemId>. It opens the item in the panel over the project list. */
+      url: components["schemas"]["DashboardUrl"];
     };
     StoryParent: components["schemas"]["UnderEpic"] | components["schemas"]["TopLevel"];
     StoryPatch: {
@@ -3788,6 +3808,8 @@ export interface components {
       itemVersion: number;
       /** Format: int64 */
       createdAt: number;
+      /** @description The item's card, /items/<itemId>. It opens the item in the panel over the project list. */
+      url: components["schemas"]["DashboardUrl"];
     };
     TaskPatch: {
       /** @enum {string} */
@@ -8024,6 +8046,8 @@ export interface operations {
       query?: {
         state?: components["schemas"]["ProjectState"];
         level?: components["schemas"]["ItemLevel"];
+        /** @description One project by id. The state filter does not apply. */
+        project?: components["schemas"]["ProjectId"];
       };
       header?: never;
       path?: never;
@@ -13086,6 +13110,8 @@ export interface operations {
       query?: {
         state?: components["schemas"]["ProjectState"];
         level?: components["schemas"]["ItemLevel"];
+        /** @description One project by id. The state filter does not apply. */
+        project?: components["schemas"]["ProjectId"];
       };
       header?: never;
       path?: never;

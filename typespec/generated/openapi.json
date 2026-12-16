@@ -4938,6 +4938,7 @@
     "/api/v2/work/projects": {
       "get": {
         "operationId": "dashboardListProjects",
+        "description": "List projects with rollups and counters. With project set, answer that one project whatever its state, or 404 when the account has no such project.",
         "parameters": [
           {
             "name": "state",
@@ -4955,6 +4956,16 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ItemLevel"
+            },
+            "explode": false
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "One project by id. The state filter does not apply.",
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
             },
             "explode": false
           }
@@ -11604,6 +11615,7 @@
     "/v2/work/projects": {
       "get": {
         "operationId": "listProjects",
+        "description": "List projects with rollups and counters. With project set, answer that one project whatever its state, or 404 when the account has no such project.",
         "parameters": [
           {
             "name": "state",
@@ -11621,6 +11633,16 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/ItemLevel"
+            },
+            "explode": false
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "One project by id. The state filter does not apply.",
+            "schema": {
+              "$ref": "#/components/schemas/ProjectId"
             },
             "explode": false
           }
@@ -13529,7 +13551,7 @@
       },
       "Brief": {
         "type": "object",
-        "required": ["itemId", "text", "omittedChoiceNotes"],
+        "required": ["itemId", "text", "omittedChoiceNotes", "url"],
         "properties": {
           "itemId": {
             "$ref": "#/components/schemas/ItemId"
@@ -13541,6 +13563,10 @@
           "omittedChoiceNotes": {
             "type": "integer",
             "format": "int32"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DashboardUrl",
+            "description": "The item's card, /items/<itemId>."
           }
         },
         "additionalProperties": false
@@ -13710,6 +13736,10 @@
         },
         "additionalProperties": false
       },
+      "DashboardUrl": {
+        "type": "string",
+        "description": "An absolute address of a dashboard page on the origin the request reached. An item's is <origin>/items/<itemId>. A project's is <origin>/projects/<projectId>."
+      },
       "DaySessions": {
         "type": "object",
         "required": ["day", "sessions"],
@@ -13863,7 +13893,7 @@
       },
       "DirectMembership": {
         "type": "object",
-        "required": ["kind", "projectId", "name", "state"],
+        "required": ["kind", "projectId", "name", "state", "url"],
         "properties": {
           "kind": {
             "type": "string",
@@ -13877,6 +13907,10 @@
           },
           "state": {
             "$ref": "#/components/schemas/ProjectState"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DashboardUrl",
+            "description": "The board of the project that holds the item, /projects/<projectId>."
           }
         },
         "additionalProperties": false
@@ -14076,7 +14110,7 @@
       },
       "EpicItem": {
         "type": "object",
-        "required": ["kind", "title", "endCondition", "itemId", "assignee", "state", "itemVersion", "createdAt"],
+        "required": ["kind", "title", "endCondition", "itemId", "assignee", "state", "itemVersion", "createdAt", "url"],
         "properties": {
           "kind": {
             "type": "string",
@@ -14104,6 +14138,10 @@
           "createdAt": {
             "type": "integer",
             "format": "int64"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DashboardUrl",
+            "description": "The item's card, /items/<itemId>. It opens the item in the panel over the project list."
           }
         },
         "additionalProperties": false
@@ -14284,7 +14322,7 @@
       },
       "InheritedMembership": {
         "type": "object",
-        "required": ["kind", "projectId", "name", "state", "ancestorItemId"],
+        "required": ["kind", "projectId", "name", "state", "ancestorItemId", "url"],
         "properties": {
           "kind": {
             "type": "string",
@@ -14301,6 +14339,10 @@
           },
           "ancestorItemId": {
             "$ref": "#/components/schemas/ItemId"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DashboardUrl",
+            "description": "The board of the project that holds the item, /projects/<projectId>."
           }
         },
         "additionalProperties": false
@@ -14883,7 +14925,7 @@
       },
       "ItemRef": {
         "type": "object",
-        "required": ["itemId", "kind", "title"],
+        "required": ["itemId", "kind", "title", "url"],
         "properties": {
           "itemId": {
             "$ref": "#/components/schemas/ItemId"
@@ -14893,6 +14935,10 @@
           },
           "title": {
             "$ref": "#/components/schemas/ItemTitle"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DashboardUrl",
+            "description": "The item's card, /items/<itemId>."
           }
         },
         "additionalProperties": false
@@ -14947,7 +14993,7 @@
       },
       "ItemTargetMatch": {
         "type": "object",
-        "required": ["kind", "itemId", "title"],
+        "required": ["kind", "itemId", "title", "url"],
         "properties": {
           "kind": {
             "type": "string",
@@ -14958,6 +15004,10 @@
           },
           "title": {
             "$ref": "#/components/schemas/ItemTitle"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DashboardUrl",
+            "description": "The item's card, /items/<itemId>."
           }
         },
         "additionalProperties": false
@@ -15964,7 +16014,7 @@
       },
       "Project": {
         "type": "object",
-        "required": ["name", "projectId", "state", "createdAt"],
+        "required": ["name", "projectId", "state", "createdAt", "url"],
         "properties": {
           "name": {
             "$ref": "#/components/schemas/SessionText"
@@ -15978,6 +16028,10 @@
           "createdAt": {
             "type": "integer",
             "format": "int64"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DashboardUrl",
+            "description": "The project's board, /projects/<projectId>."
           }
         },
         "additionalProperties": false
@@ -17208,7 +17262,18 @@
       },
       "StoryItem": {
         "type": "object",
-        "required": ["kind", "title", "outcome", "parent", "itemId", "assignee", "state", "itemVersion", "createdAt"],
+        "required": [
+          "kind",
+          "title",
+          "outcome",
+          "parent",
+          "itemId",
+          "assignee",
+          "state",
+          "itemVersion",
+          "createdAt",
+          "url"
+        ],
         "properties": {
           "kind": {
             "type": "string",
@@ -17239,6 +17304,10 @@
           "createdAt": {
             "type": "integer",
             "format": "int64"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DashboardUrl",
+            "description": "The item's card, /items/<itemId>. It opens the item in the panel over the project list."
           }
         },
         "additionalProperties": false
@@ -17340,7 +17409,8 @@
           "assignee",
           "state",
           "itemVersion",
-          "createdAt"
+          "createdAt",
+          "url"
         ],
         "properties": {
           "kind": {
@@ -17372,6 +17442,10 @@
           "createdAt": {
             "type": "integer",
             "format": "int64"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DashboardUrl",
+            "description": "The item's card, /items/<itemId>. It opens the item in the panel over the project list."
           }
         },
         "additionalProperties": false

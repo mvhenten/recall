@@ -91,6 +91,7 @@ const HISTORY_RANKING = `SELECT h.session_id FROM session_history h
 const FILTER: HistoryInput = { hosts: [], repos: [], cursor: "", limit: 10, sort: "", query: "" };
 
 const NOW = 1_700_000_120_000;
+const ORIGIN = "https://recall.test";
 
 // The prose one session's chunks hold. `session_chunks_fts` is an external-content table: it holds
 // no copy of a chunk and its terms are the insert trigger's to write, so a store that carried the
@@ -175,7 +176,7 @@ describe("the tenant store", () => {
     await runInDurableObject(storeOf(userId), async (_instance, { storage }) => {
       const db = tenantStoreOf(storage);
       const createEpic = (title: string) =>
-        value(createItem(db, author, { item: { kind: "Epic", title, endCondition: "Done" } }, NOW));
+        value(createItem(db, author, { item: { kind: "Epic", title, endCondition: "Done" } }, NOW, ORIGIN));
       const { itemId } = createEpic("Release");
       for (let i = 1; i < 100; i++) createEpic(`Unblocked ${i}`);
       const createBlocker = (title: string) => {
@@ -185,9 +186,10 @@ describe("the tenant store", () => {
             author,
             { item: { kind: "Task", title, definitionOfDone: "Done", parentItemId: itemId } },
             NOW,
+            ORIGIN,
           ),
         );
-        return { itemId: task.itemId, kind: task.kind, title: task.title };
+        return { itemId: task.itemId, kind: task.kind, title: task.title, url: task.url };
       };
       const met = createBlocker("Met");
       const dropped = createBlocker("Dropped");
@@ -205,8 +207,8 @@ describe("the tenant store", () => {
           ),
         );
       }
-      value(transitionItem(db, author, met.itemId, { to: "DoneMet" }, NOW));
-      value(transitionItem(db, author, dropped.itemId, { to: "DoneDropped", reason: "Cancelled" }, NOW));
+      value(transitionItem(db, author, met.itemId, { to: "DoneMet" }, NOW, ORIGIN));
+      value(transitionItem(db, author, dropped.itemId, { to: "DoneDropped", reason: "Cancelled" }, NOW, ORIGIN));
 
       const plan: string[] = [];
       const planner = drizzle(storage, {
@@ -222,7 +224,7 @@ describe("the tenant store", () => {
           },
         },
       });
-      const page = listItems(planner, userId, { kind: "Epic" }, startCursor("desc"), NOW);
+      const page = listItems(planner, userId, { kind: "Epic" }, startCursor("desc"), NOW, ORIGIN);
       expect(page.items).toHaveLength(100);
       expect(page.nextCursor).toBe("");
       const summary = { count: 150, first: open[0] };
@@ -235,7 +237,7 @@ describe("the tenant store", () => {
       );
       expect(plan.join("\n")).not.toMatch(/\bSCAN (?:r|work_references)\b/);
 
-      const detail = await getItem(db, account, userId, itemId, NOW);
+      const detail = await getItem(db, account, userId, itemId, NOW, ORIGIN);
       expect(detail?.blockedBy).toEqual(summary);
       expect(detail?.waitingOn).toEqual(open.slice(0, 100));
     });
@@ -742,7 +744,7 @@ describe("item questions", () => {
     await inStore(userId, async (db) => {
       await putSession(db, author, sessionId, session, NOW);
       const parent = value(
-        createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW),
+        createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW, ORIGIN),
       );
       const { itemId } = value(
         createItem(
@@ -753,6 +755,7 @@ describe("item questions", () => {
             assignee: { kind: "Session", sessionId },
           },
           NOW,
+          ORIGIN,
         ),
       );
       const question = value(
@@ -766,7 +769,7 @@ describe("item questions", () => {
       };
       const idle = { at: iso(NOW + 60 * minute), stall: { reason: "NoMovement", since: iso(NOW) } };
       const read = async (minutes: number) => {
-        const detail = await getItem(db, account, userId, itemId, NOW + minutes * minute);
+        const detail = await getItem(db, account, userId, itemId, NOW + minutes * minute, ORIGIN);
         if (detail === null) throw new Error("Missing task");
         return detail;
       };
@@ -789,7 +792,9 @@ describe("item questions", () => {
     const userId = "work-event-decision";
     const author = caller(userId);
     await inStore(userId, async (db) => {
-      const item = value(createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW));
+      const item = value(
+        createItem(db, author, { item: { kind: "Epic", title: "Work", endCondition: "Done" } }, NOW, ORIGIN),
+      );
       for (const sessionId of [undefined, "asker"]) {
         const question = value(askItem(db, author, item.itemId, { text: "Ready for review", sessionId }, NOW));
         const { answer } = value(

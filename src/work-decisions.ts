@@ -5,12 +5,12 @@ import { DAY_MS } from "./model";
 import { partiesOf } from "./oauth";
 import { workDecisions } from "./schema/work";
 import { openInboxQuestion } from "./store";
-import { resolveTargets } from "./work";
+import { itemUrl, resolveTargets } from "./work";
 
 type Decision = components["schemas"]["Decision"];
 type DecisionRow = typeof workDecisions.$inferSelect;
 type ItemRef = components["schemas"]["ItemRef"];
-type QueueRow = ItemRef & { questionId: number; enteredAt: number; partyKind: string; partyId: string };
+type QueueRow = Omit<ItemRef, "url"> & { questionId: number; enteredAt: number; partyKind: string; partyId: string };
 
 const QUEUE_LIMIT = 100;
 
@@ -26,6 +26,7 @@ export const readDecisionQueue = async (
   account: AccountDb,
   userId: string,
   now: number,
+  origin: string,
 ): Promise<components["schemas"]["DecisionQueue"]> => {
   const rows = db.all<QueueRow>(sql`
     SELECT q.id AS questionId, q.created_at AS enteredAt, q.party_kind AS partyKind, q.party_id AS partyId,
@@ -61,7 +62,7 @@ export const readDecisionQueue = async (
         questionId,
         enteredAt,
         asker,
-        about: { itemId, kind, title },
+        about: { itemId, kind, title, url: itemUrl(origin, itemId) },
         links: targets.get(itemId) ?? [],
       };
     }),

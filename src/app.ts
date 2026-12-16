@@ -3544,7 +3544,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const input = referenceTargetQuery.safeParse(Object.fromEntries(url.searchParams));
     if (!input.success) return error(400, firstIssue(input.error.issues));
     const { q, type } = input.data;
-    return json(await searchReferenceTargets(env.DB, caller.userId, q, type, deps.artifacts !== null));
+    return json(await searchReferenceTargets(env.DB, caller.userId, q, type, deps.artifacts !== null, url.origin));
   };
 
   const workColumns = async (
@@ -3603,6 +3603,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   ): Promise<Response> => {
     const [rawItemId, subresource, rawEntryId, action] = path;
     const { method } = request;
+    const { origin } = url;
     const db = env.DB;
     if (rawItemId === undefined) {
       if (method === "GET") {
@@ -3611,12 +3612,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         const { cursor: rawCursor = "", ...filters } = query.data;
         const cursor = decodeCursor(rawCursor, "desc");
         if (cursor === null) return error(400, "invalid item cursor");
-        return json(listItems(db, caller.userId, filters, cursor, deps.now()));
+        return json(listItems(db, caller.userId, filters, cursor, deps.now(), origin));
       }
       if (method !== "POST") return error(405, "method not allowed");
       const input = CreateItemRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answerWork(env, caller, createItem(db, caller, input.data, deps.now()), 201);
+      return answerWork(env, caller, createItem(db, caller, input.data, deps.now(), origin), 201);
     }
 
     if (
@@ -3649,28 +3650,28 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (question !== undefined && !isInteger(question, 1, Number.MAX_SAFE_INTEGER)) {
         return error(400, "question must be an inbox id");
       }
-      const item = await getItem(db, env.ACCOUNT, caller.userId, itemId.data, deps.now(), question);
+      const item = await getItem(db, env.ACCOUNT, caller.userId, itemId.data, deps.now(), origin, question);
       return item === null ? error(404, `no item ${itemId.data}`) : json(item);
     }
     if (subresource === undefined && method === "PATCH") {
       const input = itemPatchSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answerWork(env, caller, patchItem(db, caller, itemId.data, input.data, deps.now()));
+      return answerWork(env, caller, patchItem(db, caller, itemId.data, input.data, deps.now(), origin));
     }
     if (subresource === "transitions" && method === "POST") {
       const input = itemTransitionSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answerWork(env, caller, transitionItem(db, caller, itemId.data, input.data, deps.now()));
+      return answerWork(env, caller, transitionItem(db, caller, itemId.data, input.data, deps.now(), origin));
     }
     if (subresource === "assignment" && method === "PUT") {
       const input = AssignItemRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answerWork(env, caller, assignItem(db, caller, itemId.data, input.data, deps.now()));
+      return answerWork(env, caller, assignItem(db, caller, itemId.data, input.data, deps.now(), origin));
     }
     if (subresource === "column" && method === "PUT") {
       const input = ItemPlacementSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answerWork(env, caller, placeItem(db, caller, itemId.data, input.data, deps.now()));
+      return answerWork(env, caller, placeItem(db, caller, itemId.data, input.data, deps.now(), origin));
     }
     if (subresource === "notes" && method === "POST") {
       const input = NoteCreateSchema.safeParse(await readJson(request));
@@ -3737,7 +3738,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return json({ entries, nextCursor: page.nextCursor });
     }
     if (subresource === "brief" && method === "GET") {
-      const brief = buildBrief(db, caller.userId, itemId.data);
+      const brief = buildBrief(db, caller.userId, itemId.data, origin);
       return brief.ok ? json(brief.value) : error(brief.status, brief.error);
     }
     return error(405, "method not allowed");
@@ -3751,6 +3752,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     rest: readonly string[],
   ): Promise<Response> => {
     const db = env.DB;
+    const { origin } = url;
 
     if (rest.length === 0) {
       if (request.method === "GET") {
@@ -3760,12 +3762,22 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         if (!level.success) {
           return error(400, "level must be Epic, Story or Task");
         }
-        return json({ projects: listProjects(db, caller.userId, { state: state.data }, deps.now(), level.data) });
+        const project = ProjectSchema.shape.projectId
+          .optional()
+          .safeParse(url.searchParams.get("project") ?? undefined);
+        if (!project.success) return error(400, "project must be a project id");
+        if (project.data === undefined) {
+          return json({
+            projects: listProjects(db, caller.userId, { state: state.data }, deps.now(), origin, level.data),
+          });
+        }
+        const projects = listProjects(db, caller.userId, { projectId: project.data }, deps.now(), origin, level.data);
+        return projects.length === 0 ? error(404, `no project ${project.data}`) : json({ projects });
       }
       if (request.method !== "POST") return error(405, "method not allowed");
       const input = CreateProjectRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answerWork(env, caller, createProject(db, caller, input.data, deps.now()), 201);
+      return answerWork(env, caller, createProject(db, caller, input.data, deps.now(), origin), 201);
     }
 
     const [rawProjectId, action, rawItemId] = rest;
@@ -3778,7 +3790,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (action === "state") {
       const input = ProjectStateRequestSchema.safeParse(await readJson(request));
       if (!input.success) return error(400, firstIssue(input.error.issues));
-      return answerWork(env, caller, setProjectState(db, caller, projectId.data, input.data, deps.now()));
+      return answerWork(env, caller, setProjectState(db, caller, projectId.data, input.data, deps.now(), origin));
     }
     if (action === "items" && rawItemId === undefined) {
       const input = AddProjectItemsRequestSchema.safeParse(await readJson(request));
@@ -3792,6 +3804,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
           projectId.data,
           { add: input.data.itemIds, sessionId: input.data.sessionId },
           deps.now(),
+          origin,
         ),
       );
     }
@@ -3799,7 +3812,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const context = WorkWriteContextSchema.safeParse(body === "" ? {} : jsonOrNull(body));
     if (!context.success) return error(400, firstIssue(context.error.issues));
     if (rawItemId === undefined) {
-      return answerWork(env, caller, archiveProject(db, caller, projectId.data, context.data.sessionId, deps.now()));
+      return answerWork(
+        env,
+        caller,
+        archiveProject(db, caller, projectId.data, context.data.sessionId, deps.now(), origin),
+      );
     }
     const itemId = TaskCreateSchema.shape.parentItemId.safeParse(decodeSegment(rawItemId));
     if (!itemId.success) return error(400, "itemId must be an item id");
@@ -3812,6 +3829,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         projectId.data,
         { remove: itemId.data, sessionId: context.data.sessionId },
         deps.now(),
+        origin,
       ),
     );
   };
@@ -3832,7 +3850,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "devices") return v2Devices(request, env, caller, rawName);
     if (collection === "work" && rawName === "decisions" && rest.length === 0) {
       if (request.method !== "GET") return error(405, "method not allowed");
-      return json(await readDecisionQueue(db, env.ACCOUNT, caller.userId, deps.now()));
+      return json(await readDecisionQueue(db, env.ACCOUNT, caller.userId, deps.now(), url.origin));
     }
     if (collection === "work" && rawName === "items") return workItems(request, url, env, caller, rest);
     if (collection === "work" && rawName === "reference-targets" && rest.length === 0)
