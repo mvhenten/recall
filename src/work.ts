@@ -274,9 +274,21 @@ const assigneeView = (assignee: StoredAssignee): ItemAssignee => {
 export const workSessionIsLive = (lastActivityAt: number | null, now: number): boolean =>
   lastActivityAt !== null && lastActivityAt > now - SESSION_TTL_MS;
 
-export const itemView = (row: ItemRow): Item => {
+export const itemUrl = (origin: string, itemId: string): string => `${origin}/items/${itemId}`;
+
+export const projectUrl = (origin: string, projectId: string): string => `${origin}/projects/${projectId}`;
+
+export const itemView = (row: ItemRow, origin: string): Item => {
   const { itemId, kind, title, statement, itemVersion, createdAt } = row;
-  const common = { itemId, title, itemVersion, createdAt, state: stateOf(row), assignee: assigneeView(row.assignee) };
+  const common = {
+    itemId,
+    title,
+    itemVersion,
+    createdAt,
+    state: stateOf(row),
+    assignee: assigneeView(row.assignee),
+    url: itemUrl(origin, itemId),
+  };
   if (kind === "Story") {
     return {
       ...common,
@@ -380,12 +392,13 @@ const writtenItem = (
   type: components["schemas"]["WorkEventBellType"],
   actor: ResolvedParty,
   now: number,
+  origin: string,
 ): WorkWrite<Item> => {
   const row = readItem(tx, key);
   if (row === undefined) throw new Error(`item ${key.itemId} vanished inside its write`);
   return {
     ok: true,
-    value: itemView(row),
+    value: itemView(row, origin),
     change: recordWorkEvent(
       tx,
       key.userId,
@@ -480,7 +493,13 @@ export const editableItem = (
   return { ok: true, item, actor } as const;
 };
 
-export const createItem = (db: TenantDb, caller: Caller, input: CreateItemRequest, now: number): WorkWrite<Item> =>
+export const createItem = (
+  db: TenantDb,
+  caller: Caller,
+  input: CreateItemRequest,
+  now: number,
+  origin: string,
+): WorkWrite<Item> =>
   db.transaction((tx): WorkWrite<Item> => {
     const { item, assignee, sessionId } = input;
     const { kind } = item;
@@ -526,7 +545,7 @@ export const createItem = (db: TenantDb, caller: Caller, input: CreateItemReques
       sessionId === undefined || parentDirected ? undefined : { kind: "Session", sessionId };
     const chosen = assignee ?? creatorAssignee;
     if (chosen !== undefined) assign(tx, key, null, actor, chosen, now);
-    return writtenItem(tx, key, "item.created", actor.party, now);
+    return writtenItem(tx, key, "item.created", actor.party, now, origin);
   });
 
 export const assignItem = (
@@ -535,6 +554,7 @@ export const assignItem = (
   itemId: string,
   input: AssignItemRequest,
   now: number,
+  origin: string,
 ): WorkWrite<Item> =>
   db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
@@ -547,7 +567,7 @@ export const assignItem = (
       .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))
       .run();
-    return writtenItem(tx, key, "item.assigned", actor.party, now);
+    return writtenItem(tx, key, "item.assigned", actor.party, now, origin);
   });
 
 export const patchItem = (
@@ -556,6 +576,7 @@ export const patchItem = (
   itemId: string,
   patch: ItemPatch,
   now: number,
+  origin: string,
 ): WorkWrite<Item> =>
   db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
@@ -599,13 +620,13 @@ export const patchItem = (
       if (item.epicItemId !== epicId) setStoryParent(tx, key, epicId);
     }
 
-    if (edits.length === 0) return { ok: true, value: itemView(item), change: null };
+    if (edits.length === 0) return { ok: true, value: itemView(item, origin), change: null };
     tx.update(workItems)
       .set({ title: patch.title, statement, itemVersion: item.itemVersion + 1, lastMovementAt: now })
       .where(forItem(workItems, key))
       .run();
     appendTimeline(tx, key, actor, now, edits);
-    return writtenItem(tx, key, "item.edited", actor.party, now);
+    return writtenItem(tx, key, "item.edited", actor.party, now, origin);
   });
 
 const transitions: Partial<Record<ItemState["state"], readonly ItemTransition["to"][]>> = {
@@ -641,6 +662,7 @@ export const transitionItem = (
   itemId: string,
   transition: ItemTransition,
   now: number,
+  origin: string,
 ): WorkWrite<Item> =>
   db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
@@ -651,7 +673,7 @@ export const transitionItem = (
     if (transition.to === "DoneMet" || transition.to === "DoneDropped") {
       tx.delete(workItemColumns).where(forItem(workItemColumns, key)).run();
     }
-    return writtenItem(tx, key, "item.transitioned", editable.actor.party, now);
+    return writtenItem(tx, key, "item.transitioned", editable.actor.party, now, origin);
   });
 
 type BoardColumn = components["schemas"]["BoardColumn"];
@@ -772,6 +794,7 @@ export const placeItem = (
   itemId: string,
   input: components["schemas"]["ItemPlacement"],
   now: number,
+  origin: string,
 ): WorkWrite<Item> =>
   db.transaction((tx): WorkWrite<Item> => {
     const key = { userId: caller.userId, itemId };
@@ -801,7 +824,7 @@ export const placeItem = (
         ${column.join}
         WHERE items.user_id = ${key.userId} AND items.item_id = ${itemId}
       `);
-      if (oldValue === columnId) return { ok: true, value: itemView(item), change: null };
+      if (oldValue === columnId) return { ok: true, value: itemView(item, origin), change: null };
       tx.update(workItems)
         .set({ itemVersion: item.itemVersion + 1, lastMovementAt: now })
         .where(forItem(workItems, key))
@@ -815,7 +838,7 @@ export const placeItem = (
       .values({ ...key, columnId })
       .onConflictDoUpdate({ target: [workItemColumns.userId, workItemColumns.itemId], set: { columnId } })
       .run();
-    return writtenItem(tx, key, "item.placed", actor.party, now);
+    return writtenItem(tx, key, "item.placed", actor.party, now, origin);
   });
 
 type StoredNote = Omit<Note, "author"> & { author: ResolvedParty };
@@ -958,7 +981,7 @@ export const referenceRollup = (links: readonly ReferenceView[], itemState: Item
   };
 };
 
-export const buildBrief = (db: TenantDb, userId: string, itemId: string) => {
+export const buildBrief = (db: TenantDb, userId: string, itemId: string, origin: string) => {
   const links = resolveTargets(db, userId, [itemId]).get(itemId) ?? [];
 
   return db.transaction((tx): { ok: true; value: Brief } | { ok: false; status: 404 | 413; error: string } => {
@@ -966,7 +989,7 @@ export const buildBrief = (db: TenantDb, userId: string, itemId: string) => {
     const row = readItem(tx, key);
     if (row === undefined) return { ok: false, status: 404, error: `no item ${itemId}` };
 
-    const item = itemView(row);
+    const item = itemView(row, origin);
     const state = "reason" in item.state ? `${item.state.state} (${item.state.reason})` : item.state.state;
     const assignee = `Assignee: ${item.assignee.kind === "Session" ? item.assignee.sessionId : item.assignee.kind}`;
     const sections = [
@@ -1039,7 +1062,7 @@ export const buildBrief = (db: TenantDb, userId: string, itemId: string) => {
           (id === itemId ? omittedNotice(omittedChoiceNotes) : ""),
       )
       .join("");
-    return { ok: true, value: { itemId, text, omittedChoiceNotes } };
+    return { ok: true, value: { itemId, text, omittedChoiceNotes, url: item.url } };
   });
 };
 
@@ -1056,7 +1079,7 @@ type ReferenceSite = {
   artifactHostname: string | undefined;
 };
 
-export const itemUri = (hostname: string, itemId: string): string => `https://${hostname}/items/${itemId}`;
+export const itemUri = (hostname: string, itemId: string): string => itemUrl(`https://${hostname}`, itemId);
 
 const referenceTarget = (
   type: ReferenceType,

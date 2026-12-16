@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Schemas } from "@/lib/api.ts";
 import { one, type Search } from "@/lib/search-params.ts";
-import { columnsQuery, projectsQuery } from "@/queries.ts";
+import { columnsQuery, projectQuery, projectsQuery } from "@/queries.ts";
 import { type BoardRowData, BoardRows, type Level, useBoard } from "./board";
 import { ItemPanel } from "./item-panel";
 import { ProjectList } from "./overview";
@@ -44,16 +44,14 @@ export function WorkPage() {
     questions: one(search.questions) === "1" || undefined,
   };
   const columns = useQuery(columnsQuery);
+  const onList = projectId === undefined;
   const lists = {
-    Open: useQuery(projectsQuery("Open")),
-    Inactive: useQuery(projectsQuery("Inactive")),
-    Archived: useQuery(projectsQuery("Archived")),
+    Open: useQuery({ ...projectsQuery("Open"), enabled: onList }),
+    Inactive: useQuery({ ...projectsQuery("Inactive"), enabled: onList }),
+    Archived: useQuery({ ...projectsQuery("Archived"), enabled: onList }),
   };
-  const current = Object.values(lists)
-    .flatMap((list) => list.data?.projects ?? [])
-    .find((lane) => lane.project.projectId === projectId);
-  const listsError = lists.Open.error ?? lists.Inactive.error ?? lists.Archived.error;
-  const listsPending = lists.Open.isPending || lists.Inactive.isPending || lists.Archived.isPending;
+  const lane = useQuery({ ...projectQuery(projectId ?? ""), enabled: !onList });
+  const current = lane.data ?? undefined;
   const board = useBoard({
     level,
     filters,
@@ -198,19 +196,9 @@ export function WorkPage() {
           </>
         )}
       </PageHeader>
-      {listsError && (
-        <Problem
-          error={listsError}
-          what="The projects"
-          retry={() =>
-            void Object.values(lists)
-              .find((list) => list.error)
-              ?.refetch()
-          }
-        />
-      )}
-      {listsPending && <Loading />}
-      {!listsPending && !listsError && !current && (
+      {lane.error && <Problem error={lane.error} what="The project" retry={() => void lane.refetch()} />}
+      {lane.isPending && <Loading />}
+      {lane.data === null && (
         <Blank
           title="No such project"
           hint="This account has no project at this address."

@@ -107,9 +107,9 @@ union Assignee { You: YouParty, Session: SessionParty }                         
 union ItemAssignee { You: YouParty, Session: SessionParty, None: Unassigned }   // Unassigned is { kind: "None" }
 union StoryParent { Epic: UnderEpic /* { kind: "Epic"; epicItemId: ItemId } */, None: TopLevel }
 
-model TaskItem  { kind: "Task";  itemId: ItemId; title: ItemTitle; definitionOfDone: ItemStatement; parentItemId: ItemId; assignee: ItemAssignee; state: ItemState; itemVersion: safeint; createdAt: safeint; }
-model StoryItem { kind: "Story"; itemId: ItemId; title: ItemTitle; outcome: ItemStatement; parent: StoryParent; assignee: ItemAssignee; state: ItemState; itemVersion: safeint; createdAt: safeint; }
-model EpicItem  { kind: "Epic";  itemId: ItemId; title: ItemTitle; endCondition: ItemStatement; assignee: ItemAssignee; state: ItemState; itemVersion: safeint; createdAt: safeint; }
+model TaskItem  { kind: "Task";  itemId: ItemId; title: ItemTitle; definitionOfDone: ItemStatement; parentItemId: ItemId; assignee: ItemAssignee; state: ItemState; itemVersion: safeint; createdAt: safeint; url: DashboardUrl; }
+model StoryItem { kind: "Story"; itemId: ItemId; title: ItemTitle; outcome: ItemStatement; parent: StoryParent; assignee: ItemAssignee; state: ItemState; itemVersion: safeint; createdAt: safeint; url: DashboardUrl; }
+model EpicItem  { kind: "Epic";  itemId: ItemId; title: ItemTitle; endCondition: ItemStatement; assignee: ItemAssignee; state: ItemState; itemVersion: safeint; createdAt: safeint; url: DashboardUrl; }
 union Item { Task: TaskItem, Story: StoryItem, Epic: EpicItem }
 
 model Rollup { metTasks: int32; allTasks: int32; } // S11, W5
@@ -123,8 +123,8 @@ union Stall {
 union NextStall { None: NoNextStall, At: StallAt /* { kind: "At"; at: offsetDateTime; reason } */ }
 
 union ProjectMembership {
-  Direct: DirectMembership,       // { kind: "Direct"; projectId; name; state }
-  Inherited: InheritedMembership, // { kind: "Inherited"; projectId; name; state; ancestorItemId: ItemId }
+  Direct: DirectMembership,       // { kind: "Direct"; projectId; name; state; url }
+  Inherited: InheritedMembership, // { kind: "Inherited"; projectId; name; state; ancestorItemId: ItemId; url }
 }
 
 model BoundSession { sessionId: string; label: SessionText; host: SessionText; live: boolean; boundAt: safeint; }
@@ -177,14 +177,14 @@ K11: `transitionItem` takes one `ItemTransition`. A transition the state table d
 ```typespec
 @pattern("^prj_[0-9a-f]{32}$") scalar ProjectId extends string;
 enum ProjectState { Open, Inactive, Archived }
-model Project { projectId: ProjectId; name: SessionText; state: ProjectState; createdAt: safeint; }
+model Project { projectId: ProjectId; name: SessionText; state: ProjectState; createdAt: safeint; url: DashboardUrl; }
 model ProjectCreate { name: SessionText; }
 model ProjectStateRequest { state: ProjectState.Open | ProjectState.Inactive; sessionId?: string; }
 model ProjectLane { project: Project; rollup: Rollup; stalledCards: int32; openQuestions: int32; hiddenCards: int32; }
 enum ItemLevel { Epic, Story, Task }
 ```
 
-K12: `listProjects` takes `state` (default `Open`) and `level`, which W7's stalled counter counts at. The projects that hold an item come with `getItem`'s `memberships`, so no second read serves them. `addProjectItems` takes up to 100 ids and answers the lane; an item already in the content changes nothing. `removeProjectItem` on an item held through an ancestor answers 409 naming the ancestor's title. Both take an open or an inactive project and answer 409 on an archived one. `archiveProject` on an archived project answers it unchanged. `setProjectState` switches a project between `Open` and `Inactive` and records `project.changed`. Asking for the state the project already has answers it unchanged and records nothing. An archived project answers 409 `project is archived`.
+K12: `listProjects` takes `state` (default `Open`) and `level`, which W7's stalled counter counts at. With `project`, it answers that one project whatever its state and ignores `state`, or 404 `no project <projectId>`. The projects that hold an item come with `getItem`'s `memberships`, so no second read serves them. `addProjectItems` takes up to 100 ids and answers the lane; an item already in the content changes nothing. `removeProjectItem` on an item held through an ancestor answers 409 naming the ancestor's title. Both take an open or an inactive project and answer 409 on an archived one. `archiveProject` on an archived project answers it unchanged. `setProjectState` switches a project between `Open` and `Inactive` and records `project.changed`. Asking for the state the project already has answers it unchanged and records nothing. An archived project answers 409 `project is archived`.
 
 ## Board columns
 
@@ -317,7 +317,7 @@ union TimelineEntry {
   Reference: ReferenceEntry,   // { entry: "Reference"; seq; change: "Added" | "Removed"; reference; actor; at }
   Bind: BindEntry,             // { entry: "Bind"; seq; sessionId; became: "Assignee" | "Bound"; at }
 }
-model Brief { itemId: ItemId; text: string; omittedChoiceNotes: int32; }
+model Brief { itemId: ItemId; text: string; omittedChoiceNotes: int32; url: DashboardUrl; }
 ```
 
 K26: One append-only primitive with a kind. `appendNote` has no update or delete route, and no operation names a note for writing (N1). Every timeline entry is one row of `work_timeline`, numbered by the item's next `seq` in the transaction that writes it; a note's text sits in its row, as an inbox body or an artifact comment does. The timeline has no lifetime cap, so an append-only trail can never lock an item: each entry's text is bounded (a note at 20,000 characters, a reason at 1,000), and `listTimeline` reads by `seq` descending, 50 a page, filtered by `entry` and note `kind`.
@@ -371,13 +371,17 @@ Every surface reads live state through one function, `resolveTargets`, in the sa
 
 `searchReferenceTargets` searches items by title through `work_items_fts` and the account’s artifacts by name through the artifact search the Artifacts tab already runs. It returns one bounded page of at most 50 matches of each kind. Issues, pull requests, docs and files are entered in the URL field.
 
+## Links
+
+K37: Recall adds `url` to every work read and write response, on each item and each project it names. An item's `url` is `<origin>/items/<itemId>` and opens its card. A project's `url`, and each project membership's `url`, is `<origin>/projects/<projectId>` and opens that board. The origin is the origin of the request the Worker answers, and in a deployment that is always the `RECALL_HOSTNAME` host. `TaskItem`, `StoryItem`, `EpicItem`, `ItemRef`, `ItemTargetMatch`, `Brief`, `Project`, `DirectMembership` and `InheritedMembership` carry it. Entries on an item (`Note`, `Reference`, `ItemQuestion`, timeline entries and `Decision`) carry none. Links are built on read and never stored. A reference keeps the `uri` it was saved with (K27).
+
 ## Operations
 
 All routes sit behind the `/v2` bearer auth and the dashboard's Access sign-in (K34). Each is one `op` in a `@route("/v2/work")` namespace of `main.tsp` (or the inbox's), with an `operationId`, a `Problem` on every refusal, and an MCP tool that calls the route.
 
 | Intent                                     | `operationId`            | Route                                                                     | MCP tool                       | CLI                      |
 | ------------------------------------------ | ------------------------ | ------------------------------------------------------------------------- | ------------------------------ | ------------------------ |
-| List projects with rollups and counters    | `listProjects`           | `GET /v2/work/projects?state&level`                                       | `recall_work_projects`         |                          |
+| List projects with rollups and counters    | `listProjects`           | `GET /v2/work/projects?state&level&project`                               | `recall_work_projects`         |                          |
 | List items                                 | `listItems`              | `GET /v2/work/items?kind&q&parent&state&stalled&questions&project&cursor` | `recall_work_items`            | `recall work items`      |
 | Get an item (memberships, links, sessions) | `getItem`                | `GET /v2/work/items/{itemId}`                                             | `recall_work_item`             | `recall work item`       |
 | List an item's timeline                    | `listTimeline`           | `GET /v2/work/items/{itemId}/timeline?entry&kind&cursor`                  | `recall_work_timeline`         |                          |
@@ -429,7 +433,7 @@ K28: `0009_work.sql` adds these tables to the account's Durable Object. Each car
 | `work_project_items`     | `project_id`, `item_id`                                                                                         | PK both. Direct members only, at most 200 a project                                                  |
 | `work_timeline`          | `item_id`, `seq`, `entry`, `kind`, `text`, `actor_kind`, `actor_id`, `detail`, `at`                             | PK item and seq. `detail` is the entry's small JSON (from, to, field, reference id)                  |
 | `work_references`        | `reference_id`, `item_id`, `type`, `target_id`, `created_by_kind`, `created_by_id`, `client_name`, `created_at` | PK reference. `UNIQUE (item_id, type, target_id)`                                                    |
-| `work_reference_targets` | `target_id`, `target`                                                                                           | PK target, the SHA-256 of the URI                                                                    |
+| `work_reference_targets` | `target_id`, `target`                                                                                           | PK target: the target item id for an item, the SHA-256 of the URI for any other target               |
 | `work_decisions`         | `question_id`, `answer_id`, `item_id`, `note_seq`, `text`, `author_kind`, `author_id`, `decided_at`             | PK question (D10)                                                                                    |
 | `work_items_fts`         | FTS5 over `work_items.title` and `statement`                                                                    | Kept by triggers on `work_items`                                                                     |
 | `work_change_seq`        | `seq`                                                                                                           | PK `user_id`: one row an account, bumped by every write K30 names                                    |

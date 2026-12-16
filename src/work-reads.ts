@@ -12,9 +12,11 @@ import {
   boundOutcomes,
   type ItemRow,
   itemColumn,
+  itemUrl,
   itemView,
   listBoardColumns,
   needsAssignment,
+  projectUrl,
   referenceRollup,
   resolveTargets,
   workAncestry,
@@ -29,6 +31,10 @@ type ItemPage = components["schemas"]["ItemPage"];
 type ItemRef = components["schemas"]["ItemRef"];
 type BoundSession = components["schemas"]["BoundSession"];
 type ProjectMembership = components["schemas"]["ProjectMembership"];
+type StoredMembership =
+  | Omit<components["schemas"]["DirectMembership"], "url">
+  | Omit<components["schemas"]["InheritedMembership"], "url">;
+type StoredItemRef = Omit<ItemRef, "url">;
 type ListFilters = NonNullable<operations["listItems"]["parameters"]["query"]>;
 
 type CardRow = Omit<ItemRow, "assignee"> & {
@@ -60,7 +66,7 @@ type ReadCard = CardRow & {
     | { waitingId: null; waitingSince: null; waitingTargetKind: null }
     | { waitingId: number; waitingSince: number; waitingTargetKind: typeof inboxMessages.$inferSelect.targetKind }
   );
-type Blockers = { count: number; items: ItemRef[] };
+type Blockers = { count: number; items: StoredItemRef[] };
 type DetailRow = ReadCard & { ancestors: string; boundSessions: string };
 type DetailKey = { itemId: string };
 
@@ -287,10 +293,17 @@ const itemDetailColumns = (userId: string) => sql`
      )) AS boundSessions
 `;
 
-const cardOf = (row: ReadCard & { blockers: Blockers }, now: number, links: ItemDetail["links"]): ItemCard => {
+const itemRef = (origin: string, ref: StoredItemRef): ItemRef => ({ ...ref, url: itemUrl(origin, ref.itemId) });
+
+const cardOf = (
+  row: ReadCard & { blockers: Blockers },
+  now: number,
+  links: ItemDetail["links"],
+  origin: string,
+): ItemCard => {
   const assignee =
     row.assigneeKind !== null && row.assigneeId !== null ? { kind: row.assigneeKind, id: row.assigneeId } : null;
-  const item = itemView({ ...row, assignee });
+  const item = itemView({ ...row, assignee }, origin);
   const { aggregateMovementAt, waitingId, waitingSince, waitingTargetKind } = row;
   const lastMovementAt = isoOf(aggregateMovementAt);
 
@@ -329,6 +342,7 @@ const cardOf = (row: ReadCard & { blockers: Blockers }, now: number, links: Item
     question.text = Array.from(firstLine).slice(0, 200).join("");
   }
 
+  const [first] = row.blockers.items;
   return {
     item,
     rollup: { metTasks: row.metTasks, allTasks: row.allTasks },
@@ -340,8 +354,10 @@ const cardOf = (row: ReadCard & { blockers: Blockers }, now: number, links: Item
     stalledDescendants: row.stalledDescendants,
     lastMovementAt,
     references: referenceRollup(links, row.state),
-    blockedBy: { count: row.blockers.count, first: row.blockers.items[0] ?? null },
-    memberships: JSON.parse(row.memberships) as ProjectMembership[],
+    blockedBy: { count: row.blockers.count, first: first === undefined ? null : itemRef(origin, first) },
+    memberships: (JSON.parse(row.memberships) as StoredMembership[]).map(
+      (membership): ProjectMembership => ({ ...membership, url: projectUrl(origin, membership.projectId) }),
+    ),
     column: row.column,
   };
 };
@@ -352,6 +368,7 @@ export const listItems = (
   filters: Omit<ListFilters, "cursor">,
   before: Cursor,
   now: number,
+  origin: string,
 ): ItemPage => {
   const rows = readCards<ReadCard>(db, userId, now, filters, before);
   const page = rows.slice(0, ITEM_PAGE);
@@ -362,7 +379,7 @@ export const listItems = (
   );
   const last = page.at(-1);
   return {
-    items: page.map((row) => cardOf(row, now, targets.get(row.itemId) ?? [])),
+    items: page.map((row) => cardOf(row, now, targets.get(row.itemId) ?? [], origin)),
     nextCursor: rows.length > ITEM_PAGE && last !== undefined ? encodeCursor(last.itemSeq, last.itemId) : "",
   };
 };
@@ -435,6 +452,7 @@ export const getItem = async (
   userId: string,
   itemId: string,
   now: number,
+  origin: string,
   questionId?: number,
 ): Promise<ItemDetail | null> => {
   const [row] = readCards<DetailRow>(db, userId, now, {}, undefined, { itemId });
@@ -442,10 +460,10 @@ export const getItem = async (
   const sessions: SessionRow[] = JSON.parse(row.boundSessions);
   const links = resolveTargets(db, userId, [itemId]).get(itemId) ?? [];
   return {
-    ...cardOf(row, now, links),
+    ...cardOf(row, now, links, origin),
     questions: await itemQuestions(db, account, userId, itemId, questionId),
-    ancestors: JSON.parse(row.ancestors) as ItemRef[],
-    waitingOn: row.blockers.items,
+    ancestors: (JSON.parse(row.ancestors) as StoredItemRef[]).map((ref) => itemRef(origin, ref)),
+    waitingOn: row.blockers.items.map((ref) => itemRef(origin, ref)),
     sessions: sessions.map(({ sessionId, label, agentName, deviceName, host, liveActivityAt, boundAt }) => ({
       sessionId,
       label: label || agentName || sessionHandle(deviceName, sessionId),

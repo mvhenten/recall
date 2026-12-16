@@ -9,6 +9,7 @@ import {
   itemColumn,
   listBoardColumns,
   newId,
+  projectUrl,
   recordWorkEvent,
   resolveParty,
   type WorkWrite,
@@ -21,11 +22,12 @@ type Project = components["schemas"]["Project"];
 type ProjectLane = components["schemas"]["ProjectLane"];
 type ProjectRow = typeof workProjects.$inferSelect;
 
-const projectView = ({ projectId, name, state, createdAt }: ProjectRow): Project => ({
+const projectView = ({ projectId, name, state, createdAt }: ProjectRow, origin: string): Project => ({
   projectId,
   name,
   state,
   createdAt,
+  url: projectUrl(origin, projectId),
 });
 
 const contentOf = (tx: TenantTx, userId: string, roots: string[]): string[] =>
@@ -41,6 +43,7 @@ export const listProjects = (
   userId: string,
   filter: { state: Project["state"] } | { projectId: string },
   now: number,
+  origin: string,
   level?: components["schemas"]["ItemLevel"],
 ): ProjectLane[] => {
   const projectFilter =
@@ -79,7 +82,7 @@ export const listProjects = (
       ORDER BY projects.created_at DESC, projects.project_id
     `)
     .map((row) => ({
-      project: projectView(row),
+      project: projectView(row, origin),
       rollup: { metTasks: row.metTasks, allTasks: row.allTasks },
       stalledCards: row.stalledCards,
       openQuestions: row.openQuestions,
@@ -87,8 +90,8 @@ export const listProjects = (
     }));
 };
 
-const laneOf = (tx: TenantTx, { userId, projectId }: ProjectRow, now: number): ProjectLane => {
-  const [lane] = listProjects(tx, userId, { projectId }, now);
+const laneOf = (tx: TenantTx, { userId, projectId }: ProjectRow, now: number, origin: string): ProjectLane => {
+  const [lane] = listProjects(tx, userId, { projectId }, now, origin);
   if (lane === undefined) throw new Error(`project ${projectId} vanished inside its write`);
   return lane;
 };
@@ -104,6 +107,7 @@ export const createProject = (
   caller: Caller,
   input: components["schemas"]["CreateProjectRequest"],
   now: number,
+  origin: string,
 ): WorkWrite<Project> =>
   db.transaction((tx) => {
     const { userId } = caller;
@@ -120,7 +124,7 @@ export const createProject = (
       .get();
     return {
       ok: true,
-      value: projectView(project),
+      value: projectView(project, origin),
       change: recordWorkEvent(
         tx,
         userId,
@@ -142,13 +146,14 @@ export const archiveProject = (
   projectId: string,
   sessionId: string | undefined,
   now: number,
+  origin: string,
 ): WorkWrite<Project> =>
   db.transaction((tx) => {
     const { userId } = caller;
     const key = projectKey(userId, projectId);
     const project = tx.select().from(workProjects).where(key).get();
     if (project === undefined) return refusal(404, `no project ${projectId}`);
-    if (project.state === "Archived") return { ok: true, value: projectView(project), change: null };
+    if (project.state === "Archived") return { ok: true, value: projectView(project, origin), change: null };
 
     const archived = tx.update(workProjects).set({ state: "Archived" }).where(key).returning().get();
     const members = tx
@@ -163,7 +168,7 @@ export const archiveProject = (
     );
     return {
       ok: true,
-      value: projectView(archived),
+      value: projectView(archived, origin),
       change: recordWorkEvent(
         tx,
         userId,
@@ -185,6 +190,7 @@ export const setProjectState = (
   projectId: string,
   input: components["schemas"]["ProjectStateRequest"],
   now: number,
+  origin: string,
 ): WorkWrite<Project> =>
   db.transaction((tx) => {
     const { userId } = caller;
@@ -192,12 +198,12 @@ export const setProjectState = (
     const project = tx.select().from(workProjects).where(key).get();
     if (project === undefined) return refusal(404, `no project ${projectId}`);
     if (project.state === "Archived") return refusal(409, "project is archived");
-    if (project.state === input.state) return { ok: true, value: projectView(project), change: null };
+    if (project.state === input.state) return { ok: true, value: projectView(project, origin), change: null };
 
     const changed = tx.update(workProjects).set({ state: input.state }).where(key).returning().get();
     return {
       ok: true,
-      value: projectView(changed),
+      value: projectView(changed, origin),
       change: recordWorkEvent(
         tx,
         userId,
@@ -233,6 +239,7 @@ export const editProjectItems = (
   projectId: string,
   edit: MembershipEdit & components["schemas"]["WorkWriteContext"],
   now: number,
+  origin: string,
 ): WorkWrite<ProjectLane> =>
   db.transaction((tx) => {
     const { userId } = caller;
@@ -280,7 +287,7 @@ export const editProjectItems = (
       editedIds = [edit.remove];
     }
 
-    const value = laneOf(tx, project, now);
+    const value = laneOf(tx, project, now, origin);
     if (editedIds.length === 0) return { ok: true, value, change: null };
     const items = contentOf(tx, userId, editedIds);
     return {

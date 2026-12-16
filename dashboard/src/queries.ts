@@ -36,6 +36,17 @@ export const projectsQuery = (state: "Open" | "Inactive" | "Archived") =>
     queryFn: ({ signal }) => settled(api.GET("/api/v2/work/projects", { params: { query: { state } }, signal })),
   });
 
+export const projectQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ["pm", "projects", "one", projectId],
+    queryFn: async ({ signal }): Promise<Schemas["ProjectLane"] | null> => {
+      const sent = await api.GET("/api/v2/work/projects", { params: { query: { project: projectId } }, signal });
+      if (sent.response.status === 404) return null;
+      const { projects } = await settled(Promise.resolve(sent));
+      return projects[0] ?? null;
+    },
+  });
+
 type Level = Schemas["ItemLevel"];
 
 export const cardsQuery = (

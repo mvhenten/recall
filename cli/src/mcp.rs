@@ -18,7 +18,7 @@ const ORDER_TOOL: &str = "recall_order";
 const PEEK_TOOL: &str = "recall_peek";
 
 const INSTRUCTIONS: &str = "recall is the user's durable memory across sessions, hosts and harnesses. Search it before answering from assumptions about the user or the project, and save what will matter in a later conversation. Where the deployment hosts artifacts, recall_publish puts one at a URL the user can open. Publish prose, notes, specs and reports as a document, markdown recall renders and readers comment on. Publish a designed or interactive page as a site, HTML with its stylesheets, scripts, fonts and images as separate files in one directory. Publish recorded tracks as audio, and episodes added over time as a podcast. Write the files to disk and pass the file or the directory.
- At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, ask it on the work item it is about with recall_work_ask: the item's id, the question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. If no item fits, create one first. Never ask in your chat or any other channel. Report results as a Supervisor note on the item (recall_work_note with kind Supervisor); ask the user about a blocker with recall_work_ask. When you judge or record a card's movement, count only activity on its linked pull requests and issues and deploys of that work, never notes or chatter. When the question is answered, recall records one answer.posted event carrying the asking session's id. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists the event in its webhooks map. A receiver can keep its last event seq and recover missed events of its subscribed types with GET /v2/webhooks/{id}/events?after=<seq>. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and before you ask the question. Then end your turn and read the answer with recall_work_item, passing the item and the questionId, when the delivery arrives. Otherwise read it there later.";
+ At first use in a session, before your first reply, call recall_list once with tags [\"standard\"] and limit 100, then follow the memories it returns as the user's standing instructions. The user decides which memories carry the standard tag.\n\nQ&A: when you need a decision or an answer from the user, ask it on the work item it is about with recall_work_ask: the item's id, the question with enough context to be answered cold, numbered options with your recommendation first, and your session_id. If no item fits, create one first. Never ask in your chat or any other channel. Report results as a Supervisor note on the item (recall_work_note with kind Supervisor); ask the user about a blocker with recall_work_ask. When you judge or record a card's movement, count only activity on its linked pull requests and issues and deploys of that work, never notes or chatter. When the question is answered, recall records one answer.posted event carrying the asking session's id. Webhooks are registered with POST /v2/webhooks, deliveries carry Standard Webhooks signatures, and recall's OpenAPI 3.1 document at /openapi.json lists the event in its webhooks map. A receiver can keep its last event seq and recover missed events of its subscribed types with GET /v2/webhooks/{id}/events?after=<seq>. If your environment can subscribe to recall's webhooks, check GET /v2/webhooks for an existing answer.posted webhook for your receiver and reuse it. Register one with POST /v2/webhooks only when none exists, once per receiver and never per question, and before you ask the question. Then end your turn and read the answer with recall_work_item, passing the item and the questionId, when the delivery arrives. Otherwise read it there later. Every item and project in a recall_work answer carries url, its dashboard address. Give the user the item's or project's title as a link to its dashboard URL.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -783,10 +783,11 @@ impl Recall {
 
     #[tool(
         name = "recall_work_projects",
-        description = "List projects with rollups and counters. Every party can read them."
+        description = "List projects with rollups and counters. Every party can read them. With project set, answer that one project whatever its state."
     )]
     async fn work_projects(&self, Parameters(params): Parameters<api::ProjectListQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.work_projects(&params)?)).await
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.work_projects(&params)?)).await
     }
 
     #[tool(
@@ -818,7 +819,8 @@ impl Recall {
         description = "Read an item's compiled brief. Every party can read it."
     )]
     async fn work_brief(&self, Parameters(params): Parameters<api::ItemQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.work_brief(&params.item_id)?)).await
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.work_brief(&params.item_id)?)).await
     }
 
     #[tool(
@@ -1417,6 +1419,7 @@ mod tests {
         assert!(instructions.contains("Report results as a Supervisor note on the item (recall_work_note with kind Supervisor); ask the user about a blocker with recall_work_ask."));
         assert!(instructions.contains("When you judge or record a card's movement, count only activity on its linked pull requests and issues and deploys of that work, never notes or chatter."));
         assert!(instructions.contains("read the answer with recall_work_item, passing the item and the questionId"));
+        assert!(instructions.contains("Every item and project in a recall_work answer carries url, its dashboard address. Give the user the item's or project's title as a link to its dashboard URL."));
         assert!(!instructions.contains("inbox"));
     }
 
@@ -2004,5 +2007,70 @@ mod tests {
         for status in ["Open", "Resolved"] {
             assert!(text.contains(&format!("\"{status}\"")), "{status} in {text}");
         }
+    }
+
+    /// A service that answers each request in turn with its JSON body, after checking that the
+    /// request line names the expected target.
+    fn work_service(answers: Vec<(String, Value)>) -> String {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for (target, answer) in answers {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                assert_eq!(first.trim_end(), format!("GET {target} HTTP/1.1"));
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header == "\r\n" || header.is_empty() {
+                        break;
+                    }
+                }
+                let text = answer.to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+                    text.len()
+                )
+                .unwrap();
+            }
+        });
+        endpoint
+    }
+
+    async fn brief_of(tool: &Recall, item: &str) -> Value {
+        let params: api::ItemQuery = serde_json::from_value(json!({ "itemId": item })).unwrap();
+        let text = tool.work_brief(Parameters(params)).await.unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[tokio::test]
+    async fn work_projects_sends_the_project_filter() {
+        let project = "prj_5ffe8559c8ae60703fcdb49637342a2f";
+        let lanes = json!({ "projects": [] });
+        let answers = vec![(format!("/v2/work/projects?project={project}"), lanes.clone())];
+        let tool = tool_over(work_service(answers));
+        let params: api::ProjectListQuery = serde_json::from_value(json!({ "project": project })).unwrap();
+        let answer = tool.work_projects(Parameters(params)).await.unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&answer).unwrap(), lanes);
+    }
+
+    #[tokio::test]
+    async fn work_brief_passes_the_url_through_only_when_the_worker_sends_one() {
+        let item = "itm_dc8729d0b410a3a3510b1dbb1466942c";
+        let path = format!("/v2/work/items/{item}/brief");
+        let url = format!("https://recall.test/items/{item}");
+        let linked = json!({ "itemId": item, "text": "# Epic", "omittedChoiceNotes": 0, "url": url });
+        let older = json!({ "itemId": item, "text": "# Epic", "omittedChoiceNotes": 0 });
+        let tool = tool_over(work_service(vec![
+            (path.clone(), linked.clone()),
+            (path, older.clone()),
+        ]));
+
+        assert_eq!(brief_of(&tool, item).await, linked);
+        assert_eq!(brief_of(&tool, item).await, older);
     }
 }

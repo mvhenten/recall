@@ -129,7 +129,7 @@ Stalled only keeps the level and the rows, oldest stall first. Every card names 
 
 ## URL
 
-Every view is a route of the single-page app, and the account is the one signed in, so no URL names it. The project list sits at `/`. A project's board sits at `/projects/<projectId>`, with `?level=`, `?stalled=1`, `?questions=1` and `?q=`, and an item opened from it at `/projects/<projectId>/items/<itemId>`. An item sits at `/items/<itemId>`, which renders the project list with that item's panel open (Item panel); that path is also the item's address in a reference and in a session's spine reference. The queue sits at `/decisions`. A new project is made at `/projects/new`.
+Every view is a route of the single-page app, and the account is the one signed in, so no URL names it. The project list sits at `/`. A project's board sits at `/projects/<projectId>`, with `?level=`, `?stalled=1`, `?questions=1` and `?q=`, and an item opened from it at `/projects/<projectId>/items/<itemId>`. An item sits at `/items/<itemId>`, which renders the project list with that item's panel open (Item panel); that path is also the item's address in a reference and in a session's spine reference. The API answers an item's address and a board's address as `url` (K37). The queue sits at `/decisions`. A new project is made at `/projects/new`.
 
 ## FAQ
 
