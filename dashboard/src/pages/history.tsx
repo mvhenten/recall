@@ -35,11 +35,10 @@ const offered = (values: string[], active: string[]): string[] => {
 };
 
 const emptyOf = (search: Search): { title: string; hint: string } => {
-  if ((search.q ?? "") !== "")
-    return { title: "No session matches this search.", hint: "Clear the search to read every session." };
+  if ((search.q ?? "") !== "") return { title: "No matches.", hint: "Clear the search." };
   if (all(search.host).length > 0 || all(search.repo).length > 0)
-    return { title: "No session matches this filter.", hint: "Clear the filter to read every host and every repo." };
-  return { title: "No session is in your history yet.", hint: "A session lands here as soon as it syncs, and stays." };
+    return { title: "No matches.", hint: "Clear the filters." };
+  return { title: "No sessions yet.", hint: "Sessions land here once they sync." };
 };
 
 // Every session ever synced, by UTC day, narrowed by host and repo or searched by what it was about.
@@ -185,7 +184,7 @@ export function HistoryPage() {
                 <PanelLeftOpenIcon /> Filters
               </Button>
             )}
-            <ListSearch search={search} placeholder="Search what sessions were about" className="w-full max-w-sm" />
+            <ListSearch search={search} placeholder="Search sessions" className="w-full max-w-sm" />
             <SortPicker search={search} sorts={HISTORY_SORTS} />
             {chosen.map(({ param, value, active }) => (
               <Badge

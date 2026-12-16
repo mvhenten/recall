@@ -100,9 +100,8 @@ const Unpriced = ({ models }: { models: Priced[] }) => {
   const single = missing.length === 1;
   return (
     <p className="tint rounded-md px-3 py-2 text-sm [--c:var(--fabric-warn)]">
-      {tokens(missing.reduce((sum, model) => sum + countedTokens(model), 0))} tokens carry no price:{" "}
-      {missing.map((model) => model.model).join(", ")} {single ? "has" : "have"} no entry in the price table, so{" "}
-      {single ? "its" : "their"} tokens are counted and {single ? "its" : "their"} cost is left out rather than guessed.
+      {tokens(missing.reduce((sum, model) => sum + countedTokens(model), 0))} tokens unpriced:{" "}
+      {missing.map((model) => model.model).join(", ")} {single ? "is" : "are"} not in the price table.
     </p>
   );
 };
@@ -128,10 +127,7 @@ export function StatsPage() {
     return (
       <div className="grid gap-5">
         <PageHeader title="Stats" />
-        <Blank
-          title="No usage is recorded yet."
-          hint="A session reports the tokens it spent as it runs, and the first reading fills this page."
-        />
+        <Blank title="No usage yet." hint="The first session reading fills this page." />
       </div>
     );
   }
@@ -221,10 +217,10 @@ export function StatsPage() {
         <span>
           Showing {shown[0]} to {shown.at(-1)}
         </span>
-        <span className="text-muted-foreground">Drag across a time chart to zoom every time chart to those days.</span>
+        <span className="text-muted-foreground">Drag across a chart to zoom all charts.</span>
         {zoomed && (
           <Button size="sm" variant="secondary" render={<Link to="/stats" search={{}} replace />} nativeButton={false}>
-            Reset the range
+            Reset
           </Button>
         )}
       </div>
@@ -235,7 +231,7 @@ export function StatsPage() {
             rows={costRows(shownRows, shown, bands)}
             bands={bands}
             format={money}
-            label="Cost per day, stacked by model"
+            label="Cost per day"
             onZoom={zoom}
           />
         </Panel>
@@ -245,7 +241,7 @@ export function StatsPage() {
             rows={costRows(shownRows, shown, bands)}
             bands={bands}
             format={money}
-            label="Cost over the range, stacked by model"
+            label="Cost over the range"
             onZoom={zoom}
           />
         </Panel>
@@ -253,9 +249,9 @@ export function StatsPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {(
           [
-            ["Tokens in", "fresh input, without cache reads", (row: Priced) => row.inputTokens],
-            ["Tokens out", "what the models wrote", (row: Priced) => row.outputTokens],
-            ["Cache reads", "priced at a tenth of fresh input", (row: Priced) => row.cacheReadTokens],
+            ["Tokens in", "fresh input", (row: Priced) => row.inputTokens],
+            ["Tokens out", "model output", (row: Priced) => row.outputTokens],
+            ["Cache reads", "at a tenth of fresh input", (row: Priced) => row.cacheReadTokens],
           ] as const
         ).map(([title, foot, pick]) => {
           const rows = perDay(pick);
@@ -273,7 +269,7 @@ export function StatsPage() {
             slices={bands.map((band) => ({ ...band, value: bandCost(band, bands, monthModels) }))}
             hero={dollars(monthCost)}
             sub="30 days"
-            label="Model mix by cost over 30 days"
+            label="Model mix by cost"
             format={money}
           />
           <table className="w-full text-sm">

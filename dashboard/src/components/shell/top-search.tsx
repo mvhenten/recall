@@ -209,7 +209,7 @@ export function TopSearch() {
                 onClick={close}
                 className="px-2 py-1 text-xs text-link hover:underline"
               >
-                Every match in {EVERY[group.source].label}
+                All in {EVERY[group.source].label}
               </Link>
             </section>
           ))}

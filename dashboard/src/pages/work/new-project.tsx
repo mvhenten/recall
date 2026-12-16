@@ -12,8 +12,8 @@ import { api, settled, useSignedOut } from "@/lib/api.ts";
 import { plural } from "@/lib/format.ts";
 
 const STEPS = [
-  { title: "Name", description: "Name the project. It starts active." },
-  { title: "Add work", description: "Bring in epics, stories and tasks that already exist. You can skip this." },
+  { title: "Name", description: "Name the project." },
+  { title: "Add work", description: "Pick existing items to add." },
 ] as const;
 
 // The full-screen wizard that creates a project: its name, then work to bring in. Create calls
@@ -52,7 +52,7 @@ export function NewProject() {
       void navigate({ to: "/projects/$projectId", params: { projectId: project.projectId } });
     },
   });
-  const nameError = name.trim() === "" ? "Enter a name, for example Website relaunch." : undefined;
+  const nameError = name.trim() === "" ? "Enter a name." : undefined;
   const toggle = (itemId: string, title: string): void =>
     setPicked((now) => {
       const next = new Map(now);
@@ -106,7 +106,7 @@ export function NewProject() {
                 onChange={(event) => setName(event.target.value)}
                 onBlur={() => setTouched(true)}
               />
-              <FieldDescription>The name shows on the Work page and in the sidebar of every item.</FieldDescription>
+              <FieldDescription>Shown on the Work page and on every item.</FieldDescription>
               {touched && nameError && <FieldError>{nameError}</FieldError>}
             </Field>
           )}
@@ -146,7 +146,7 @@ export function NewProject() {
                   More
                 </Button>
               )}
-              <p className="text-sm text-muted-foreground">{plural(picked.size, "item", "items")} picked.</p>
+              <p className="text-sm text-muted-foreground">{plural(picked.size, "item", "items")} picked</p>
             </div>
           )}
           {create.error && <Problem error={create.error} what="The project" />}

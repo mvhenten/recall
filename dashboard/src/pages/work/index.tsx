@@ -95,13 +95,13 @@ export function WorkPage() {
       {openSide?.panel.kind === "hidden" && (
         <RightPanel
           title={`Hidden cards · ${openSide.panel.row.title}`}
-          description="Cards placed in hidden columns."
+          description="Cards in hidden columns."
           onClose={closeSide}
         >
           {(openSide.panel.row.cards ?? []).filter(
             (card) => columns.data?.columns.find((column) => column.columnId === card.column)?.hidden,
           ).length === 0 ? (
-            <p className="text-sm text-muted-foreground">No hidden cards at this level.</p>
+            <p className="text-sm text-muted-foreground">No hidden cards here.</p>
           ) : (
             <ul className="grid gap-2">
               {(openSide.panel.row.cards ?? [])
@@ -201,7 +201,7 @@ export function WorkPage() {
       {lane.data === null && (
         <Blank
           title="No such project"
-          hint="This account has no project at this address."
+          hint="No project at this address."
           action={
             <Link to="/" className="text-link hover:underline">
               Back to Work
@@ -251,8 +251,8 @@ export function WorkPage() {
               title={`No ${level === "Epic" ? "epics" : level === "Story" ? "stories" : "tasks"} in ${current.project.name} yet`}
               hint={
                 current.project.state === "Archived"
-                  ? "An archived project takes no new work."
-                  : "Use Add work to bring items in."
+                  ? "Archived projects take no new work."
+                  : "Add work to bring items in."
               }
             />
           ) : (

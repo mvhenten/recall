@@ -11,7 +11,7 @@ export const COMMON_KEYS: Shortcut[] = [
 
 export function ShortcutsPanel({ shortcuts, onClose }: { shortcuts: Shortcut[]; onClose: () => void }) {
   return (
-    <RightPanel title="Keyboard shortcuts" description="Ctrl stands in for Cmd on Windows and Linux." onClose={onClose}>
+    <RightPanel title="Keyboard shortcuts" description="Ctrl replaces Cmd on Windows and Linux." onClose={onClose}>
       <dl className="grid gap-1">
         {[...shortcuts, ...COMMON_KEYS].map((shortcut) => (
           <div key={shortcut.does} className="flex items-center justify-between gap-6 py-2 text-sm">

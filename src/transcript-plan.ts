@@ -213,25 +213,25 @@ const kb = (bytes: number): string => (bytes < 1_024 ? `${bytes} B` : `${Math.ro
 // session that has ended is said to have ended rather than leaving a box that simply stops moving.
 export const tailNote = (tail: Tail): string => {
   if (tail.newer > 0) {
-    return `${tail.newer} newer ${tail.newer === 1 ? "turn has" : "turns have"} arrived below.`;
+    return `${tail.newer} new ${tail.newer === 1 ? "turn" : "turns"} below.`;
   }
-  return tail.ended ? "This session has ended, so nothing more will arrive." : "";
+  return tail.ended ? "Session ended; nothing more will arrive." : "";
 };
 
 // What the walk has to say for itself, so what the reader is told and what the reader can see
 // cannot disagree.
 export const walkNote = (walk: Walk): string => {
-  const whole = `The whole of ${walk.file} is here, ${kb(walk.bytes)} of it`;
+  const whole = `All of ${walk.file} loaded, ${kb(walk.bytes)}`;
   if (walk.through) {
     if (walk.shown > 0) return `${whole}.`;
-    return `${whole}, and none of it is prose this reader knows how to show, so the box above is empty.`;
+    return `${whole}, and none of it renders as turns, so the box is empty.`;
   }
   const read = `${kb(walk.loaded)} of ${kb(walk.bytes)}`;
   if (walk.shown === 0) {
-    return `${read} of ${walk.file} read, and none of it is prose this reader knows how to show, so the box above is still empty. Load earlier to keep reading.`;
+    return `${read} of ${walk.file} read, none of it renders as turns. Load earlier.`;
   }
   if (walk.dry > 0) {
-    return `${read} read, and the last ${kb(walk.dry)} of it holds no prose at all. Load earlier to keep reading.`;
+    return `${read} read, the last ${kb(walk.dry)} holds no turns. Load earlier.`;
   }
   return `${read} read. Scroll up for more.`;
 };

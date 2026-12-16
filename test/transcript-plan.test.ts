@@ -23,7 +23,7 @@ describe("saying how the walk went", () => {
   });
 
   it("says the file was read whole, and what was in it, when something rendered", () => {
-    expect(walkNote(walk({}))).toBe("The whole of agent-7f21 is here, 74 kB of it.");
+    expect(walkNote(walk({}))).toBe("All of agent-7f21 loaded, 74 kB.");
   });
 
   // The bug this is here for: a file read end to end that rendered no turn was reported as the
@@ -33,21 +33,19 @@ describe("saying how the walk went", () => {
 
     expect(note).toContain("agent-7f21");
     expect(note).toContain("74 kB");
-    expect(note).toContain("none of it is prose this reader knows how to show");
-    expect(note).toContain("the box above is empty");
+    expect(note).toContain("none of it renders as turns");
+    expect(note).toContain("the box is empty");
   });
 
   it("says the same of a walk still short of the start of the file", () => {
     const note = walkNote(walk({ loaded: 20_480, shown: 0, dry: 20_480, through: false }));
 
-    expect(note).toBe(
-      "20 kB of 74 kB of agent-7f21 read, and none of it is prose this reader knows how to show, so the box above is still empty. Load earlier to keep reading.",
-    );
+    expect(note).toBe("20 kB of 74 kB of agent-7f21 read, none of it renders as turns. Load earlier.");
   });
 
   it("names the dry stretch only once something is on screen to read", () => {
     expect(walkNote(walk({ loaded: 40_960, dry: 20_480, through: false }))).toBe(
-      "40 kB of 74 kB read, and the last 20 kB of it holds no prose at all. Load earlier to keep reading.",
+      "40 kB of 74 kB read, the last 20 kB holds no turns. Load earlier.",
     );
     expect(walkNote(walk({ loaded: 40_960, through: false }))).toBe("40 kB of 74 kB read. Scroll up for more.");
   });
@@ -59,9 +57,9 @@ describe("saying what following has to say", () => {
   // so, rather than leaving a box that simply stops moving; and a reader at the foot watching
   // turns arrive is told nothing at all.
   it("counts what landed below a reader, and gives way to the end of the session", () => {
-    expect(tailNote({ newer: 1, ended: false })).toBe("1 newer turn has arrived below.");
-    expect(tailNote({ newer: 2, ended: true })).toBe("2 newer turns have arrived below.");
-    expect(tailNote({ newer: 0, ended: true })).toBe("This session has ended, so nothing more will arrive.");
+    expect(tailNote({ newer: 1, ended: false })).toBe("1 new turn below.");
+    expect(tailNote({ newer: 2, ended: true })).toBe("2 new turns below.");
+    expect(tailNote({ newer: 0, ended: true })).toBe("Session ended; nothing more will arrive.");
     expect(tailNote({ newer: 0, ended: false })).toBe("");
   });
 });

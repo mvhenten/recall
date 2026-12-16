@@ -32,9 +32,9 @@ const TYPE_COLOR: Record<ArtifactType, string> = {
 };
 
 const emptyOf = (q: string, type: string): { title: string; hint: string } => {
-  if (q !== "") return { title: "No artifact matches this search.", hint: "Clear the search to read every artifact." };
-  if (type !== "") return { title: `No ${type} is published.`, hint: "Clear the filter to read every artifact." };
-  return { title: "No artifact is published yet.", hint: "Publish one with recall publish." };
+  if (q !== "") return { title: "No matches.", hint: "Clear the search." };
+  if (type !== "") return { title: `No ${type} published.`, hint: "Clear the filter." };
+  return { title: "Nothing published yet.", hint: "Publish with recall publish." };
 };
 
 type Minted = { shareId: string; address: string; recipient: string | null; expiresAt: number };
@@ -46,8 +46,8 @@ function MintedAddress({ minted }: { minted: Minted }) {
     <div className="tint grid gap-3 rounded-lg p-4 [--c:var(--fabric-good)]">
       <p className="text-xs tracking-label uppercase">Copy it now</p>
       <p className="text-sm">
-        {minted.recipient === null ? "Anyone with this link" : `${minted.recipient}, once signed in,`} can open it until{" "}
-        {day(minted.expiresAt)}. This panel cannot show the link again.
+        {minted.recipient === null ? "Anyone with the link" : `${minted.recipient}, once signed in,`} can open it until{" "}
+        {day(minted.expiresAt)}. The link shows once.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <code className="min-w-0 flex-1 rounded-md bg-card px-3 py-2 font-mono text-xs break-all text-foreground select-all">
@@ -152,7 +152,7 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
       {sharing && (
         <section className="grid gap-2" aria-label="Share by link">
           <h3 className="text-sm font-label">Share by link</h3>
-          <p className="text-sm text-muted-foreground">Anyone holding the address opens it, with no sign-in.</p>
+          <p className="text-sm text-muted-foreground">Anyone with the link opens it.</p>
           {link === undefined ? (
             <Button
               className="justify-self-start"
@@ -163,7 +163,7 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
             </Button>
           ) : asking?.kind === "relink" ? (
             <div className="grid gap-2">
-              <Note tone="warn">A new link retires the one in use: whoever holds the old address loses it.</Note>
+              <Note tone="warn">A new link replaces the old one. Its holders lose access.</Note>
               <div className="flex gap-2">
                 <Button
                   onClick={() => share.mutate({ mode: "link", replace: true })}
@@ -186,7 +186,7 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
       {sharing && (
         <form onSubmit={submitEmail} className="grid gap-2" aria-label="Share with an email">
           <h3 className="text-sm font-label">Share with an email</h3>
-          <p className="text-sm text-muted-foreground">Only that address opens it, after a one-time PIN.</p>
+          <p className="text-sm text-muted-foreground">Opens only for that address, after a one-time PIN.</p>
           <div className="flex flex-wrap gap-2">
             <Input
               type="email"
@@ -204,17 +204,12 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
         </form>
       )}
       {!sharing && (
-        <Note>
-          This recall shares no artifacts: its deployment binds no share audience, so no link or email share can be
-          made. Invites still work through the API, the CLI and the tools.
-        </Note>
+        <Note>Sharing is off on this deployment. Invites still work via the API, the CLI and the tools.</Note>
       )}
       <section className="grid gap-2" aria-label="Shares">
         <h3 className="text-sm font-label">Shares</h3>
         {held.shares.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {name} is not shared. A share opens it to someone outside this recall, for thirty days.
-          </p>
+          <p className="text-sm text-muted-foreground">{name} is not shared. Shares last 30 days.</p>
         ) : (
           <ol>
             {held.shares.map((target) => (
@@ -280,7 +275,7 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
       {held.invites.length > 0 && (
         <section className="grid gap-2" aria-label="Invited accounts">
           <h3 className="text-sm font-label">Invited accounts</h3>
-          <p className="text-sm text-muted-foreground">They read and comment through the API, the CLI and the tools.</p>
+          <p className="text-sm text-muted-foreground">They read and comment via the API, the CLI and the tools.</p>
           <ol>
             {held.invites.map((invite) => (
               <li key={invite.artifactInviteId} className="grid gap-2 border-b py-2.5 text-sm last:border-0">
@@ -347,7 +342,7 @@ function ArtifactPanel({ name, onClose }: { name: string; onClose: () => void })
         </div>
       )}
       {refused?.status === 403 ? (
-        <Blank title="Only an artifact's owner shares it." hint={`${name} is published by another account.`} />
+        <Blank title="Only an artifact's owner shares it." hint="Published by another account." />
       ) : refused?.status === 404 ? (
         <Blank title="Nothing to share here." hint={refused.message} />
       ) : listed.error ? (
@@ -460,10 +455,7 @@ export function ArtifactsPage() {
     return (
       <div className="grid gap-5">
         <PageHeader title="Artifacts" />
-        <Blank
-          title="This recall publishes no artifacts."
-          hint="Its deployment names no artifact hostname, so there is nothing to browse here."
-        />
+        <Blank title="This recall publishes no artifacts." hint="Its deployment names no artifact hostname." />
       </div>
     );
   }
@@ -472,9 +464,7 @@ export function ArtifactsPage() {
     <div className="grid gap-5">
       <PageHeader title="Artifacts">
         {listed.data !== undefined && (
-          <span className="text-sm text-muted-foreground">
-            {plural(listed.data.total, "artifact", "artifacts")} published from this account
-          </span>
+          <span className="text-sm text-muted-foreground">{plural(listed.data.total, "artifact", "artifacts")}</span>
         )}
       </PageHeader>
       <div className="flex flex-col gap-6 sm:flex-row">
@@ -505,12 +495,7 @@ export function ArtifactsPage() {
         </aside>
         <section className="grid min-w-0 flex-1 content-start gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <ListSearch
-              key={q}
-              search={search}
-              placeholder="Search names, titles and descriptions"
-              className="w-full max-w-sm"
-            />
+            <ListSearch key={q} search={search} placeholder="Search artifacts" className="w-full max-w-sm" />
             {q === "" && <SortPicker search={search} sorts={ARTIFACT_SORTS} />}
           </div>
           {listed.data === undefined ? (

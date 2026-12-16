@@ -22,7 +22,7 @@ const KEYS = [
   { keys: ["J", "Down"], does: "Next session" },
   { keys: ["K", "Up"], does: "Previous session" },
   { keys: ["Enter", "O"], does: "Open the session" },
-  { keys: ["/"], does: "Filter the sessions" },
+  { keys: ["/"], does: "Filter" },
 ];
 
 // The sessions live on any host. /sessions answers the whole live list in one read, so the filter and
@@ -151,10 +151,7 @@ export function Sessions() {
     <div className="grid gap-5">
       <PageHeader title="Sessions" />
       {sessions.length === 0 ? (
-        <Blank
-          title="No session is running on any of your hosts."
-          hint="A session appears here within a minute of its first prompt."
-        />
+        <Blank title="No live sessions." hint="Sessions appear within a minute of their first prompt." />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-3">
@@ -191,7 +188,7 @@ export function Sessions() {
             />
             <span className="ml-auto text-sm text-muted-foreground">
               {plural(sessions.length, "session", "sessions")} live, {busyCount} busy
-              {shown.length < sessions.length ? ` · showing ${shown.length}` : ""} · <Kbd>?</Kbd> shortcuts
+              {shown.length < sessions.length ? ` · ${shown.length} shown` : ""} · <Kbd>?</Kbd> shortcuts
             </span>
           </div>
           <DataTable
@@ -210,7 +207,7 @@ export function Sessions() {
             onRowClick={(row) => void navigate({ to: "/sessions/$sessionId", params: { sessionId: row.sessionId } })}
             empty={
               <span className="text-muted-foreground">
-                No session matches the filter.{" "}
+                No matches.{" "}
                 <Link to="." search={{}} replace className="text-link hover:underline">
                   Clear filter
                 </Link>

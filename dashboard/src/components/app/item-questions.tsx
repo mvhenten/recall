@@ -130,7 +130,7 @@ const AnswerCard = ({ itemId, question, nameOf, ref, keys = false }: CardProps) 
       {writing || options.length === 0 ? (
         <Composer
           label={`Answer ${nameOf(asker)}`}
-          placeholder={options.length ? "Answer in your own words…" : "Write your answer…"}
+          placeholder={options.length ? "Your own answer…" : "Write your answer…"}
           limit={MAX_QUESTION_TEXT_BYTES}
           memory={`answer:${questionId}`}
           busy={answer.isPending}
@@ -148,7 +148,7 @@ const AnswerCard = ({ itemId, question, nameOf, ref, keys = false }: CardProps) 
           disabled={disabled}
           onClick={() => setWriting(true)}
         >
-          Answer in your own words {keys && <Kbd>r</Kbd>}
+          Own words {keys && <Kbd>r</Kbd>}
         </Button>
       )}
     </article>
@@ -283,9 +283,7 @@ export const ItemQuestions = ({
       )}
       {open.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          {openCount > 0
-            ? `${openCount} open ${openCount === 1 ? "question" : "questions"} on descendants.`
-            : "Nothing is waiting on an answer."}
+          {openCount > 0 ? `${openCount} open on descendants.` : "Nothing waiting on an answer."}
         </p>
       )}
       {[...addressedToYou, ...waiting].map((question) => (

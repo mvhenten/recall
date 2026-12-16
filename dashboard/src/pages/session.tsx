@@ -38,14 +38,12 @@ function Transcript({ sessionId, file, running }: { sessionId: string; file: str
     <div className="grid gap-3">
       {listing !== null && listing.from > 0 && (
         <p className="text-sm text-muted-foreground">
-          This file holds {state.records} records and the newest {listing.readable} are listed, so the reader stops
-          short of the start of the session.
+          {listing.readable} of {state.records} records shown.
         </p>
       )}
       {gaps.records > 0 && (
         <p className="tint rounded-md px-3 py-2 text-sm [--c:var(--fabric-warn)]">
-          The archive never got {plural(gaps.records, "record", "records")} of this file, in{" "}
-          {plural(gaps.places, "place", "places")}. Whatever each gap holds is not shown.
+          {plural(gaps.records, "record", "records")} missing in {plural(gaps.places, "place", "places")}.
         </p>
       )}
       <MessageScrollerProvider>
@@ -129,8 +127,7 @@ function Send({ session }: { session: Schemas["PastSession"] }) {
   if (!session.running) {
     return (
       <p className="text-sm text-muted-foreground">
-        No host is running this session any more, so there is nowhere to deliver a message. A session takes messages
-        until a day after its last prompt, while its host still holds it.
+        This session is no longer running, so messages cannot be delivered.
       </p>
     );
   }
@@ -138,7 +135,7 @@ function Send({ session }: { session: Schemas["PastSession"] }) {
     <div className="grid gap-2">
       <Composer
         label="Message to this session"
-        placeholder="What should this session read next?"
+        placeholder="Message this session…"
         limit={MAX_MESSAGE_BYTES}
         busy={send.isPending}
         memory={`send-${session.sessionId}`}
@@ -146,7 +143,7 @@ function Send({ session }: { session: Schemas["PastSession"] }) {
       />
       {send.error && (
         <Alert variant="destructive">
-          <AlertDescription>{send.error.message}. Nothing was sent. Your text is still in the box.</AlertDescription>
+          <AlertDescription>{send.error.message}. Nothing was sent.</AlertDescription>
         </Alert>
       )}
     </div>
@@ -190,7 +187,7 @@ export function SessionPage() {
     { name: "Directory", value: <span className="font-mono text-xs">{session.cwd}</span> },
     { name: "Started", value: `${moment(started)}, ${age(started, now)} ago` },
     session.openMs === null
-      ? { name: "Estimated time in turns", value: `~${sessionDuration(session.estimatedTurnMs ?? 0)}` }
+      ? { name: "Est. time in turns", value: `~${sessionDuration(session.estimatedTurnMs ?? 0)}` }
       : { name: "Open time", value: sessionDuration(session.openMs) },
     { name: "Prompts", value: String(session.prompts) },
     { name: "Session id", value: <span className="font-mono text-xs">{session.sessionId}</span> },
@@ -231,12 +228,9 @@ export function SessionPage() {
               </nav>
             )}
             {names.length === 0 ? (
-              <Blank
-                title="No transcript is archived for this session."
-                hint="A host archives a session's transcript as it runs, and the records land here within a minute of the prose."
-              />
+              <Blank title="No transcript archived." hint="Transcripts archive as the session runs." />
             ) : !names.includes(file) ? (
-              <Blank title={`This session has no ${file} on record.`} hint="Pick one of the files it did archive." />
+              <Blank title={`No ${file} on record.`} hint="Pick an archived file." />
             ) : (
               <Transcript
                 key={`${session.sessionId}/${file}`}
@@ -248,10 +242,7 @@ export function SessionPage() {
           </TabsContent>
           <TabsContent value="peeks" className="mt-4">
             {peeks.length === 0 ? (
-              <Blank
-                title="Nobody has peeked at this session."
-                hint="A peek is asked from a host, and its digest lands here."
-              />
+              <Blank title="No peeks." hint="Digests from hosts land here." />
             ) : (
               <ol className="rounded-2xl bg-card shadow-soft">
                 {peeks.map((peek) => (
@@ -270,7 +261,7 @@ export function SessionPage() {
           </TabsContent>
         </Tabs>
         <aside className="grid gap-5">
-          <Panel title="Send a message" description="The host hands it over as the session's next turn.">
+          <Panel title="Send a message" description="Delivered as the session's next turn.">
             <Send session={session} />
           </Panel>
           <Panel title="About">
@@ -280,10 +271,7 @@ export function SessionPage() {
             {used === undefined ? (
               <p className="text-sm text-faint">Reading…</p>
             ) : used.models.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No usage is on record for this session. A raw reading is kept for two weeks, and longer only where it
-                was read back out of the transcript.
-              </p>
+              <p className="text-sm text-muted-foreground">No usage recorded for this session.</p>
             ) : (
               <>
                 <p className="text-2xl font-title">{cost(used.cost, used.costIsFloor)}</p>

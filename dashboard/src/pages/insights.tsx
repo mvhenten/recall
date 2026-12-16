@@ -22,7 +22,7 @@ const roundHours = (ms: number): string => {
   return minutes < 60 ? `${minutes}m` : `${Math.round(minutes / 60)}h`;
 };
 
-const openTime = (ms: number): string => (ms > 0 ? ` (${roundHours(ms)} open time)` : "");
+const openTime = (ms: number): string => (ms > 0 ? ` (${roundHours(ms)} open)` : "");
 
 type Bucketed = Schemas["PricedBucket"];
 
@@ -46,16 +46,11 @@ const RepoBars = ({ repos, label }: { repos: Schemas["RepoHours"][]; label: stri
 
 const MonthByMonth = ({ months, monthly }: { months: string[]; monthly: Bucketed[] }) => {
   if (monthly.length === 0) {
-    return (
-      <Blank
-        title="No month of usage is on record yet."
-        hint="A month appears as soon as a session reports the tokens it spent."
-      />
-    );
+    return <Blank title="No usage yet." hint="Months appear as sessions report tokens." />;
   }
   const models = byModel(monthly);
   if (models.every((model) => model.cost === null)) {
-    return <Blank title="No model on record carries a price." hint="These months are counted and never priced." />;
+    return <Blank title="No priced models." hint="Counted, never priced." />;
   }
   const bands = bandsOf(models);
   const peak = months
@@ -64,15 +59,10 @@ const MonthByMonth = ({ months, monthly }: { months: string[]; monthly: Bucketed
   return (
     <>
       <Legend bands={bands} />
-      <StackedBars
-        rows={costRows(monthly, months, bands)}
-        bands={bands}
-        format={money}
-        label="Cost by month, stacked by model"
-      />
+      <StackedBars rows={costRows(monthly, months, bands)} bands={bands} format={money} label="Cost by month" />
       <p className="text-sm text-muted-foreground">
-        {pricedSum(monthly)} and {tokens(countedTokens(totalled(monthly)))} tokens over{" "}
-        {plural(months.length, "month", "months")}, the most in {peak.month} at {pricedSum(peak.rows)}.
+        {pricedSum(monthly)}, {tokens(countedTokens(totalled(monthly)))} tokens over{" "}
+        {plural(months.length, "month", "months")}. Peak: {peak.month} at {pricedSum(peak.rows)}.
       </p>
     </>
   );
@@ -83,9 +73,7 @@ const CacheDrift = ({ months, monthly }: { months: string[]; monthly: Bucketed[]
   const first = rows[0];
   const last = rows.at(-1);
   if (first === undefined || last === undefined) {
-    return (
-      <Blank title="No month has any input to grade." hint="A month earns a hit rate once a session reports input." />
-    );
+    return <Blank title="No input yet." hint="Hit rates appear once sessions report input." />;
   }
   return (
     <>
@@ -101,7 +89,7 @@ const CacheDrift = ({ months, monthly }: { months: string[]; monthly: Bucketed[]
       />
       <p className="text-sm text-muted-foreground">
         {first.bucket === last.bucket
-          ? `${first.bucket} is the only month with input to grade, at ${percent(first.hit, 1)}.`
+          ? `Only ${first.bucket} has input, at ${percent(first.hit, 1)}.`
           : `From ${percent(first.hit, 1)} in ${first.bucket} to ${percent(last.hit, 1)} in ${last.bucket}.`}
       </p>
     </>
@@ -142,16 +130,13 @@ export function InsightsPage() {
   return (
     <div className="grid gap-6">
       <PageHeader title="Insights">
-        <span className="text-sm text-muted-foreground">The last {days} days, and everything on record</span>
+        <span className="text-sm text-muted-foreground">Last {days} days and all time</span>
       </PageHeader>
       <div className="grid gap-6">
         <div className="grid gap-6 lg:grid-cols-3">
-          <Panel title="The working set" description="most recalled in the last 30 days">
+          <Panel title="The working set" description="most recalled, last 30 days">
             {insights.working.entries.length === 0 ? (
-              <Blank
-                title="No memory has been recalled lately."
-                hint="A memory lands here once a session recalls it."
-              />
+              <Blank title="No recalls lately." hint="Recalled memories land here." />
             ) : (
               <>
                 <Facts
@@ -168,18 +153,14 @@ export function InsightsPage() {
                   {insights.working.entries.length === 1
                     ? "This one carries"
                     : `These ${insights.working.entries.length} carry`}{" "}
-                  {percent(insights.working.recalls === 0 ? 0 : carried / insights.working.recalls, 0)} of every recall.
-                  They are the ones worth keeping sharp.
+                  {percent(insights.working.recalls === 0 ? 0 : carried / insights.working.recalls, 0)} of all recalls.
                 </Note>
               </>
             )}
           </Panel>
           <Panel title="Going stale" description={`not recalled in ${STALE_AFTER_DAYS} days, or never`}>
             {insights.stale.entries.length === 0 ? (
-              <Blank
-                title="Nothing is going stale."
-                hint="Every memory was recalled recently enough to earn its place."
-              />
+              <Blank title="Nothing is going stale." hint="Every memory was recalled recently." />
             ) : (
               <>
                 <Facts
@@ -191,18 +172,14 @@ export function InsightsPage() {
                   }))}
                 />
                 <Note tone="warn">
-                  {insights.stale.atRisk} of {insights.stale.total} memories are at risk. Prune them or fold them into
-                  ones that do get recalled: a smaller store ranks better.
+                  {insights.stale.atRisk} of {insights.stale.total} memories at risk.
                 </Note>
               </>
             )}
           </Panel>
           <Panel title="Cache economics" description={`${days} days`}>
             {counts.cacheReadTokens === 0 ? (
-              <Blank
-                title="No cache read is recorded yet."
-                hint="This fills in once a session reuses a prompt prefix."
-              />
+              <Blank title="No cache reads yet." hint="Fills in when a session reuses a prompt prefix." />
             ) : (
               <>
                 <Facts
@@ -218,35 +195,34 @@ export function InsightsPage() {
                   ]}
                 />
                 <Note tone="good">
-                  {percent(cacheHit(counts), 0)} of the fortnight's input came back out of the cache, at a tenth of the
-                  price of a fresh read.
+                  {percent(cacheHit(counts), 0)} of input came from cache, at a tenth of the price.
                 </Note>
               </>
             )}
           </Panel>
         </div>
         <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
-          <Panel title="The rhythm" description={`sessions started by hour and weekday · ${days} days`}>
+          <Panel title="The rhythm" description={`sessions by hour and weekday · ${days} days`}>
             {insights.rhythm.length === 0 ? (
-              <Blank title="No session has been recorded yet." hint="The week fills in as sessions sync." />
+              <Blank title="No sessions yet." hint="Fills in as sessions sync." />
             ) : (
               <>
-                <Heatmap cells={insights.rhythm} label="Sessions by hour of day and weekday" />
+                <Heatmap cells={insights.rhythm} label="Sessions by hour and weekday" />
                 <p className="text-sm text-muted-foreground">
-                  The busiest hour is {String(busiest.hour).padStart(2, "0")}:00 on {WEEKDAYS[busiest.weekday]}, with{" "}
-                  {plural(busiest.sessions, "session", "sessions")} started.
+                  Busiest: {String(busiest.hour).padStart(2, "0")}:00 {WEEKDAYS[busiest.weekday]},{" "}
+                  {plural(busiest.sessions, "session", "sessions")}.
                 </p>
               </>
             )}
           </Panel>
-          <Panel title="Where the hours went" description={`estimated time in turns by repo · ${days} days`}>
+          <Panel title="Where the hours went" description={`time by repo · ${days} days`}>
             {leader === undefined ? (
-              <Blank title="No session ran in this window." hint="A session's span lands here once it syncs." />
+              <Blank title="No sessions in this window." hint="Spans land here as sessions sync." />
             ) : (
               <>
-                <RepoBars repos={insights.repos} label="Estimated time in turns by repo" />
+                <RepoBars repos={insights.repos} label="Time by repo" />
                 <p className="text-sm text-muted-foreground">
-                  {repoLabel(leader.repo)} took ~{roundHours(leader.estimatedTurnMs)} of ~
+                  {repoLabel(leader.repo)}: ~{roundHours(leader.estimatedTurnMs)} of ~
                   {roundHours(fortnightTotal.estimatedTurnMs)}
                   {openTime(fortnightTotal.openMs)}.
                 </p>
@@ -255,24 +231,24 @@ export function InsightsPage() {
           </Panel>
         </div>
         <div className="grid gap-6 lg:grid-cols-3">
-          <Panel title="Month by month" description="cost by model · every month on record">
+          <Panel title="Month by month" description="cost by model · all time">
             <MonthByMonth months={months} monthly={monthly} />
           </Panel>
-          <Panel title="Busiest repos" description="estimated time in turns · every session on record">
+          <Panel title="Busiest repos" description="time by repo · all time">
             {allLeader === undefined ? (
-              <Blank title="No session has ever synced." hint="Every session that syncs lands here, and stays." />
+              <Blank title="No sessions yet." />
             ) : (
               <>
-                <RepoBars repos={insights.allTime} label="Estimated time in turns by repo, all time" />
+                <RepoBars repos={insights.allTime} label="Time by repo, all time" />
                 <p className="text-sm text-muted-foreground">
-                  {repoLabel(allLeader.repo)} took ~{roundHours(allLeader.estimatedTurnMs)} of ~
+                  {repoLabel(allLeader.repo)}: ~{roundHours(allLeader.estimatedTurnMs)} of ~
                   {roundHours(allTimeTotal.estimatedTurnMs)}
                   {openTime(allTimeTotal.openMs)}, over {plural(allTimeTotal.sessions, "session", "sessions")}.
                 </p>
               </>
             )}
           </Panel>
-          <Panel title="Cache drift" description="hit rate by month · every month on record">
+          <Panel title="Cache drift" description="hit rate by month · all time">
             <CacheDrift months={months} monthly={monthly} />
           </Panel>
         </div>

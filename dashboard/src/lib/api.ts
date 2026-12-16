@@ -51,7 +51,7 @@ export class ApiFailure extends Error {
 api.use({
   onRequest({ request }) {
     if (sendsNothing(lapsed, request.method, request.url)) {
-      throw new ApiFailure(401, "Your sign-in expired, so nothing was sent. Sign in again, then send it.");
+      throw new ApiFailure(401, "Your sign-in expired. Nothing was sent.");
     }
     return request;
   },

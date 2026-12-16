@@ -11,8 +11,8 @@ import { plural } from "@/lib/format.ts";
 import { ProjectMenu, type ProjectSide } from "./project-menu";
 
 const EMPTY: Record<Schemas["ProjectState"], string> = {
-  Open: "No active projects. Create one, or mark a project active from its menu.",
-  Inactive: "No projects are parked. Mark one not active from its menu.",
+  Open: "No active projects.",
+  Inactive: "No parked projects.",
   Archived: "No archived projects.",
 };
 

@@ -50,7 +50,7 @@ export function PanelSection({
       </div>
       {editing && edit !== undefined ? (
         <>
-          <p className="text-xs text-faint">Changes save when you leave a field or make a choice.</p>
+          <p className="text-xs text-faint">Changes save on their own.</p>
           {edit}
         </>
       ) : (

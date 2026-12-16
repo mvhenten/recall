@@ -158,7 +158,7 @@ function ReasonAction({
       }}
     >
       <label className="grid gap-1.5 text-sm" htmlFor={`item-${to}-reason`}>
-        Reason to {action.toLowerCase()} this item
+        Reason
         <Input id={`item-${to}-reason`} name="reason" required autoFocus maxLength={1000} readOnly={write.isPending} />
       </label>
       <Failure error={write.error} />
@@ -247,7 +247,7 @@ function AskForm({ item, close }: { item: Schemas["Item"]; close: () => void }) 
           disabled={write.isPending || signedOut}
           options={[
             { value: "you", label: "You" },
-            { value: "assignee", label: "Item assignee" },
+            { value: "assignee", label: "Assignee" },
             ...sessionOptions(sessions.data?.sessions ?? []),
           ]}
           onChange={setPicked}
@@ -509,7 +509,7 @@ function References({
   return (
     <PanelSection
       title="References"
-      description="What this item implements, blocks, reviews or mentions."
+      description="Implements, blocks, reviews, mentions."
       view={list(false)}
       edit={
         <div className="grid gap-3">
@@ -587,7 +587,7 @@ function Memberships({
   return (
     <PanelSection
       title="Projects"
-      description="The working sets this item belongs to."
+      description="Projects this item belongs to."
       view={
         memberships.length === 0 ? (
           <p className="text-sm text-muted-foreground">In no project.</p>
@@ -604,7 +604,7 @@ function Memberships({
           <Input
             type="search"
             aria-label="Search projects"
-            placeholder="Search projects to add it to"
+            placeholder="Search projects"
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
           />
@@ -710,7 +710,7 @@ function Timeline({ item, sessionName }: { item: Schemas["Item"]; sessionName: (
     <section aria-label="Timeline" className="grid min-w-0 gap-3 pt-4">
       <div>
         <h3 className="font-label">Timeline</h3>
-        <p className="text-xs text-faint">Notes and every change, newest first.</p>
+        <p className="text-xs text-faint">Notes and changes, newest first.</p>
       </div>
       <NoteComposer item={item} />
       {timeline.isPending && <Loading rows={2} />}
@@ -864,7 +864,7 @@ function ItemBody({
       <StuckSection detail={detail} projectId={projectId} />
       <PanelSection
         title="Statement"
-        description={`${STATEMENTS[item.kind]}, and the title.`}
+        description={STATEMENTS[item.kind]}
         view={
           <div className="grid gap-2">
             <p className="text-sm font-label wrap-anywhere">{item.title}</p>
@@ -909,22 +909,20 @@ function ItemBody({
               />
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              A met or dropped item is final, so its text no longer changes.
-            </p>
+            <p className="text-sm text-muted-foreground">Met or dropped items are final.</p>
           )
         }
       />
       <PanelSection
         title="Questions"
-        description="Questions asked on this item. Answer one by choosing an option."
+        description="Pick an option or write your own answer."
         view={
           <ItemQuestions itemId={itemId} questions={questions} openCount={openQuestions} sessionName={sessionName} />
         }
       />
       <PanelSection
         title="Status"
-        description="Where the item sits on the board, and who works on it."
+        description="Column and assignee."
         view={
           <div className="grid gap-3">
             <Facts

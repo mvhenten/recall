@@ -80,7 +80,6 @@ function Detail({ name }: { name: string }) {
         {memory.lastRecalledAt === null
           ? "never recalled"
           : `recalled ${plural(memory.recallCount, "time", "times")}, last ${age(memory.lastRecalledAt, now)} ago`}
-        . Reading it here does not count as a recall.
       </p>
     </article>
   );
@@ -148,8 +147,8 @@ export function MemoryPage() {
       <PageHeader title="Memory">
         {counts.data !== undefined && (
           <span className="text-sm text-muted-foreground">
-            {plural(total, "memory", "memories")} · {counts.data.recalled} recalled · {total - counts.data.recalled}{" "}
-            never recalled · {counts.data.fresh} new in {FRESH_DAYS} days
+            {plural(total, "memory", "memories")} · {counts.data.recalled} recalled · {counts.data.fresh} new in{" "}
+            {FRESH_DAYS} days
           </span>
         )}
       </PageHeader>
@@ -182,10 +181,8 @@ export function MemoryPage() {
             <Loading />
           ) : rows.length === 0 ? (
             <Blank
-              title={q === "" ? "No memory matches." : "No memory matches this search."}
-              hint={
-                q === "" ? "Save one with recall save, or clear the filters." : "Clear the search to read every memory."
-              }
+              title="No matches."
+              hint={q === "" ? "Save one with recall save, or clear the filters." : "Clear the search."}
             />
           ) : (
             <ol className="grid gap-1">

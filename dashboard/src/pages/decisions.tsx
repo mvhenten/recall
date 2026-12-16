@@ -22,7 +22,7 @@ const KEYS = [
   { keys: ["J", "Down"], does: "Next entry" },
   { keys: ["K", "Up"], does: "Previous entry" },
   { keys: ["1-9"], does: "Answer with that option" },
-  { keys: ["R"], does: "Reply in your own words" },
+  { keys: ["R"], does: "Answer in your own words" },
 ];
 
 function EntryPreview({ entry, waiting }: { entry: Entry; waiting: boolean }) {
@@ -90,10 +90,10 @@ function History({ history }: { history: Schemas["Decision"][] }) {
   return (
     <section aria-label="History" className="grid content-start gap-2 rounded-2xl bg-card/70 p-4">
       <h2 className="text-sm font-label">
-        History, last 7 days <span className="text-muted-foreground">· {history.length}</span>
+        Last 7 days <span className="text-muted-foreground">· {history.length}</span>
       </h2>
       {history.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No decisions in the last 7 days.</p>
+        <p className="text-sm text-muted-foreground">No decisions this week.</p>
       ) : (
         <ul className="divide-y">
           {history.map(({ answerId, text, decidedBy, decidedAt }) => (
@@ -136,7 +136,7 @@ function Queue({ entries, history }: Schemas["DecisionQueue"]) {
     <div className="grid gap-6 text-[13px] lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)] lg:items-start">
       <div className="grid content-start gap-4">
         {entries.length === 0 ? (
-          <Blank title="Nothing is waiting." hint="A question for you lands here the moment a session asks it." />
+          <Blank title="Nothing is waiting." hint="Questions land here when a session asks." />
         ) : (
           <ul className="grid gap-1" aria-label="Waiting">
             {entries.map((entry) => {
@@ -189,7 +189,7 @@ export function DecisionsPage() {
   return (
     <div className="grid gap-5">
       <PageHeader title="Decisions">
-        {waiting && <span className="text-sm text-muted-foreground">{waiting} waiting, oldest first</span>}
+        {waiting && <span className="text-sm text-muted-foreground">{waiting} waiting</span>}
       </PageHeader>
       {queue.isError && <Problem error={queue.error} what="The decisions" retry={() => void queue.refetch()} />}
       {queue.isPending && <Loading />}
