@@ -21,7 +21,7 @@ const entryKey = (entry: Entry) => `question-${entry.questionId}`;
 const KEYS = [
   { keys: ["J", "Down"], does: "Next entry" },
   { keys: ["K", "Up"], does: "Previous entry" },
-  { keys: ["1", "2", "3"], does: "Answer with that option" },
+  { keys: ["1-9"], does: "Answer with that option" },
   { keys: ["R"], does: "Reply in your own words" },
 ];
 

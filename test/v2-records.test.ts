@@ -2,7 +2,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { Embedder } from "../src/model";
 import { BINARY_RECORD, MAX_RECORDS_BYTES, MAX_RECORDS_PER_APPEND, RECORDS_PREFIX } from "../src/records";
-import { type Client, harness, tenantRows, wordEmbedder } from "./harness";
+import { type Client, harness, tenantRows } from "./harness";
+import { wordEmbedder } from "./word-embedder";
 
 const line = (entry: Record<string, unknown>): string => JSON.stringify(entry);
 

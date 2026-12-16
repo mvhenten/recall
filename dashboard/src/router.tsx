@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter, Link, redirect } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, Link } from "@tanstack/react-router";
 
 import { Shell } from "@/components/shell/shell";
 import { parseSearch, searchOf, stringifySearch } from "@/lib/search-params.ts";
@@ -49,15 +49,8 @@ const memoryBodyRoute = page("/memory/$memoryName", MemoryPage);
 const artifactsRoute = page("/artifacts", ArtifactsPage);
 const statsRoute = page("/stats", StatsPage);
 const insightsRoute = page("/insights", InsightsPage);
-const settingsRoute = createRoute({
-  getParentRoute: () => root,
-  path: "/settings",
-  beforeLoad: () => {
-    throw redirect({ to: "/settings/hosts" });
-  },
-});
-const settingsHostsRoute = page("/settings/hosts", Settings);
-const settingsAccountsRoute = page("/settings/accounts", Settings);
+const settingsHostsRoute = page("/settings/hosts", () => <Settings kind="hosts" />);
+const settingsAccountsRoute = page("/settings/accounts", () => <Settings kind="accounts" />);
 
 export const router = createRouter({
   routeTree: root.addChildren([
@@ -72,7 +65,6 @@ export const router = createRouter({
     artifactsRoute,
     statsRoute,
     insightsRoute,
-    settingsRoute,
     settingsHostsRoute,
     settingsAccountsRoute,
   ]),

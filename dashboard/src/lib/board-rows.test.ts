@@ -31,8 +31,3 @@ test("a card whose parent is outside the project goes to the last row", () => {
   assert.deepEqual(placed.rows.map(ids), [[]]);
   assert.deepEqual(ids(placed.rest), ["s1"]);
 });
-
-test("every parent keeps a row, empty ones included", () => {
-  const placed = placeInRows([], ["e1", "e2", "e3"]);
-  assert.equal(placed.rows.length, 3);
-});

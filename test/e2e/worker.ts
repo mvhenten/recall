@@ -2,8 +2,7 @@ import { accessVerifier, localKeys } from "../../src/access";
 import { createApp } from "../../src/app";
 import { DEVICE_CODE_LIMITS } from "../../src/device";
 import type { Env } from "../../src/index";
-import type { Embedder } from "../../src/model";
-import { DIMENSIONS, normalize } from "../../src/rank";
+import { wordEmbedder } from "../word-embedder";
 
 export { Mailbox } from "../../src/mailbox";
 export { Tenant } from "../../src/tenant";
@@ -11,22 +10,6 @@ export { Tenant } from "../../src/tenant";
 interface E2eEnv extends Env {
   E2E_JWKS: string;
 }
-
-// Words hashed into one dimension each: the end-to-end run needs an embedder that answers without a
-// model, and one that ranks a shared word higher than a stranger.
-const wordEmbedder: Embedder = {
-  async embed(texts: string[]): Promise<Float32Array[]> {
-    return texts.map((text) => {
-      const vector = new Array<number>(DIMENSIONS).fill(0);
-      for (const word of text.toLowerCase().match(/[a-z]+/g) ?? []) {
-        let hash = 0;
-        for (const char of word) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-        vector[hash % DIMENSIONS] = (vector[hash % DIMENSIONS] ?? 0) + 1;
-      }
-      return normalize(vector);
-    });
-  },
-};
 
 const appFor = (env: E2eEnv): ReturnType<typeof createApp> => {
   const keys = localKeys(JSON.parse(env.E2E_JWKS));

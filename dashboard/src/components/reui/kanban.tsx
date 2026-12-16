@@ -53,6 +53,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+const itemsOf = <T,>(columns: Record<string, T[]>, key: string): T[] => columns[key] ?? [];
+
 interface KanbanContextProps<T> {
   columns: Record<string, T[]>;
   setColumns: (columns: Record<string, T[]>) => void;
@@ -223,7 +225,7 @@ function Kanban<T>({
     if (process.env.NODE_ENV !== "production") {
       const seen = new Set<string>();
       for (const key of keys) {
-        for (const item of columns[key]) {
+        for (const item of itemsOf(columns, key)) {
           const itemId = getItemValue(item);
           if (seen.has(itemId)) {
             console.warn(
@@ -243,7 +245,7 @@ function Kanban<T>({
   const findContainer = useCallback(
     (id: UniqueIdentifier) => {
       if (isColumn(id)) return id as string;
-      return columnIds.find((key) => columns[key].some((item) => getItemValue(item) === id));
+      return columnIds.find((key) => itemsOf(columns, key).some((item) => getItemValue(item) === id));
     },
     [columns, columnIds, getItemValue, isColumn],
   );
@@ -268,7 +270,7 @@ function Kanban<T>({
       if (overId != null) {
         // Over a column's empty space: resolve to its closest item, if any.
         if (isColumn(overId)) {
-          const itemIds = new Set(columns[overId as string].map(getItemValue));
+          const itemIds = new Set(itemsOf(columns, overId as string).map(getItemValue));
           overId =
             closestCenter({
               ...args,
@@ -313,7 +315,7 @@ function Kanban<T>({
       let overContainer: string | undefined;
       let overIndex = -1;
       for (const key of Object.keys(finalValue)) {
-        const found = finalValue[key].findIndex((item) => getId(item) === id);
+        const found = itemsOf(finalValue, key).findIndex((item) => getId(item) === id);
         if (found !== -1) {
           overContainer = key;
           overIndex = found;
@@ -358,7 +360,7 @@ function Kanban<T>({
           let container: string | undefined;
           let index = -1;
           for (const key of keys) {
-            const found = snapshot[key].findIndex((item) => getId(item) === id);
+            const found = itemsOf(snapshot, key).findIndex((item) => getId(item) === id);
             if (found !== -1) {
               container = key;
               index = found;
@@ -391,8 +393,8 @@ function Kanban<T>({
       }
 
       if (activeContainer !== overContainer) {
-        const activeItems = columns[activeContainer];
-        const overItems = columns[overContainer];
+        const activeItems = itemsOf(columns, activeContainer);
+        const overItems = itemsOf(columns, overContainer);
 
         const activeIndex = activeItems.findIndex((item: T) => getItemValue(item) === active.id);
         let overIndex = overItems.findIndex((item: T) => getItemValue(item) === over.id);
@@ -405,6 +407,7 @@ function Kanban<T>({
         const newActiveItems = [...activeItems];
         const newOverItems = [...overItems];
         const [movedItem] = newActiveItems.splice(activeIndex, 1);
+        if (movedItem === undefined) return;
         newOverItems.splice(overIndex, 0, movedItem);
 
         setColumns({
@@ -414,13 +417,13 @@ function Kanban<T>({
         });
       } else {
         const container = activeContainer;
-        const activeIndex = columns[container].findIndex((item: T) => getItemValue(item) === active.id);
-        const overIndex = columns[container].findIndex((item: T) => getItemValue(item) === over.id);
+        const activeIndex = itemsOf(columns, container).findIndex((item: T) => getItemValue(item) === active.id);
+        const overIndex = itemsOf(columns, container).findIndex((item: T) => getItemValue(item) === over.id);
 
         if (activeIndex !== overIndex) {
           setColumns({
             ...columns,
-            [container]: arrayMove(columns[container], activeIndex, overIndex),
+            [container]: arrayMove(itemsOf(columns, container), activeIndex, overIndex),
           });
         }
       }
@@ -469,10 +472,12 @@ function Kanban<T>({
         const overContainer = findContainer(over.id);
 
         if (activeContainer && overContainer) {
-          const activeIndex = columns[activeContainer].findIndex((item: T) => getItemValue(item) === active.id);
+          const activeIndex = itemsOf(columns, activeContainer).findIndex(
+            (item: T) => getItemValue(item) === active.id,
+          );
           const overIndex = isColumn(over.id)
-            ? columns[overContainer].length
-            : columns[overContainer].findIndex((item: T) => getItemValue(item) === over.id);
+            ? itemsOf(columns, overContainer).length
+            : itemsOf(columns, overContainer).findIndex((item: T) => getItemValue(item) === over.id);
 
           onMove({
             event,
@@ -496,7 +501,7 @@ function Kanban<T>({
           const newOrder = arrayMove(Object.keys(columns), activeIndex, overIndex);
           const newColumns: Record<string, T[]> = {};
           newOrder.forEach((key) => {
-            newColumns[key] = columns[key];
+            newColumns[key] = itemsOf(columns, key);
           });
           setColumns(newColumns);
           commitChange(newColumns, event, "column");
@@ -517,13 +522,13 @@ function Kanban<T>({
       // Handle item reordering within the same column
       if (activeContainer && overContainer && activeContainer === overContainer) {
         const container = activeContainer;
-        const activeIndex = columns[container].findIndex((item: T) => getItemValue(item) === active.id);
-        const overIndex = columns[container].findIndex((item: T) => getItemValue(item) === over.id);
+        const activeIndex = itemsOf(columns, container).findIndex((item: T) => getItemValue(item) === active.id);
+        const overIndex = itemsOf(columns, container).findIndex((item: T) => getItemValue(item) === over.id);
 
         if (activeIndex !== overIndex) {
           const newColumns = {
             ...columns,
-            [container]: arrayMove(columns[container], activeIndex, overIndex),
+            [container]: arrayMove(itemsOf(columns, container), activeIndex, overIndex),
           };
           setColumns(newColumns);
           commitChange(newColumns, event, "item");
@@ -811,7 +816,7 @@ function KanbanColumnContent({ value, className, render, ...props }: KanbanColum
   const { columns, getItemId } = useContext(KanbanContext);
 
   const itemIds = useMemo(() => {
-    const items = columns[value];
+    const items = itemsOf(columns, value);
     if (!items) {
       throw new Error(
         `KanbanColumnContent: column "${value}" was not found in the Kanban value. ` +

@@ -33,7 +33,7 @@ const useSearchHits = (q: string, artifacts: boolean) => {
     queryFn: ({ signal }) =>
       settled(
         api.POST("/api/v2/memories/search", {
-          body: { query: q, scope: [], preferScope: [], limit: 25, minScore: 0.55, mode: "Hybrid" },
+          body: { query: q, scope: [], preferScope: [], limit: PER_GROUP, minScore: 0.55, mode: "Hybrid" },
           signal,
         }),
       ),
@@ -210,7 +210,6 @@ export function TopSearch() {
                 className="px-2 py-1 text-xs text-link hover:underline"
               >
                 Every match in {EVERY[group.source].label}
-                {group.hidden > 0 ? ` (${group.hidden} more here)` : ""}
               </Link>
             </section>
           ))}

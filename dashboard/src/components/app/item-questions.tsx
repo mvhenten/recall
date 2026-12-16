@@ -7,6 +7,7 @@ import { singleKey } from "@/components/app/keys.ts";
 import { Tag } from "@/components/app/parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import { api, type Schemas, settled, useSignedOut } from "@/lib/api.ts";
 import { age, partyName } from "@/lib/format.ts";
 import { MAX_QUESTION_TEXT_BYTES } from "@/lib/limits.ts";
@@ -147,7 +148,7 @@ const AnswerCard = ({ itemId, question, nameOf, ref, keys = false }: CardProps) 
           disabled={disabled}
           onClick={() => setWriting(true)}
         >
-          Answer in your own words {keys && <kbd className="rounded-sm bg-muted px-1 text-xs">r</kbd>}
+          Answer in your own words {keys && <Kbd>r</Kbd>}
         </Button>
       )}
     </article>

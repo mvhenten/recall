@@ -10,6 +10,7 @@ import { busyAt } from "@/components/app/session-parts";
 import { ShortcutsPanel } from "@/components/app/shortcuts";
 import { PageHeader } from "@/components/shell/page-header";
 import { Input } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
 import { emojify } from "@/lib/emoji.ts";
 import { age, focusLine, LIVE_WITHIN_MS, plural, repoAtBranch } from "@/lib/format.ts";
 import { one } from "@/lib/search-params.ts";
@@ -190,8 +191,7 @@ export function Sessions() {
             />
             <span className="ml-auto text-sm text-muted-foreground">
               {plural(sessions.length, "session", "sessions")} live, {busyCount} busy
-              {shown.length < sessions.length ? ` · showing ${shown.length}` : ""} ·{" "}
-              <kbd className="rounded-sm bg-muted px-1 text-xs">?</kbd> shortcuts
+              {shown.length < sessions.length ? ` · showing ${shown.length}` : ""} · <Kbd>?</Kbd> shortcuts
             </span>
           </div>
           <DataTable

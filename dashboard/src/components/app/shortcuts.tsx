@@ -1,4 +1,5 @@
 import { RightPanel } from "@/components/shell/right-panel";
+import { Kbd } from "@/components/ui/kbd";
 
 export type Shortcut = { keys: string[]; does: string };
 
@@ -17,9 +18,7 @@ export function ShortcutsPanel({ shortcuts, onClose }: { shortcuts: Shortcut[]; 
             <dt className="text-muted-foreground">{shortcut.does}</dt>
             <dd className="flex shrink-0 gap-1">
               {shortcut.keys.map((key) => (
-                <kbd key={key} className="min-w-7 rounded-sm bg-muted px-2 py-0.5 text-center text-xs">
-                  {key}
-                </kbd>
+                <Kbd key={key}>{key}</Kbd>
               ))}
             </dd>
           </div>

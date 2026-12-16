@@ -61,3 +61,12 @@ test("a tab joining while the socket waits to reconnect opens no second socket",
   timers[0]?.run();
   assert.equal(sockets.length, 2);
 });
+
+test("a tab joining with a new token while the socket waits to reconnect makes the next socket use it", () => {
+  const { relay, sockets, timers, port } = harness();
+  relay.join(port(), "old");
+  sockets[0]?.onclose?.();
+  relay.join(port(), "new");
+  timers[0]?.run();
+  assert.equal(sockets[1]?.csrf, "new");
+});

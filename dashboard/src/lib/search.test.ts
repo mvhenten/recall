@@ -17,11 +17,10 @@ test("a type with no hit has no group", () => {
   assert.deepEqual(groupHits([], 5), []);
 });
 
-test("a group is cut to its limit and counts what it left out", () => {
+test("a group is cut to its limit", () => {
   const groups = groupHits([hit("Items", "1"), hit("Items", "2"), hit("Items", "3")], 2);
   assert.deepEqual(
     groups[0]?.hits.map((one) => one.id),
     ["1", "2"],
   );
-  assert.equal(groups[0]?.hidden, 1);
 });

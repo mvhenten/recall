@@ -43,7 +43,7 @@ export const createRelay = ({
   return {
     join(port: RelayPort, token: string): void {
       ports.add(port);
-      csrf ??= token;
+      csrf = token;
       if (!connected) connect();
     },
     leave(port: RelayPort): void {
