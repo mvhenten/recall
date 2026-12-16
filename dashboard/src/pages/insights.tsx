@@ -8,7 +8,7 @@ import { api, type Schemas, settled } from "@/lib/api.ts";
 import { money, percent, plural, tokens } from "@/lib/format.ts";
 import { bandsOf, byModel, costRows, inBucket, type Priced, pricedSum, spent, within } from "@/usage.ts";
 import { monthsBetween, repoLabel, STALE_AFTER_DAYS } from "../../../src/model";
-import { cacheHit, countedTokens, priceOf, totalled } from "../../../src/usage";
+import { cacheHit, priceOf, totalled } from "../../../src/usage";
 
 const MILLION = 1_000_000;
 const DAY_MS = 86_400_000;
@@ -46,11 +46,11 @@ const RepoBars = ({ repos, label }: { repos: Schemas["RepoHours"][]; label: stri
 
 const MonthByMonth = ({ months, monthly }: { months: string[]; monthly: Bucketed[] }) => {
   if (monthly.length === 0) {
-    return <Blank title="No usage yet." hint="Months appear as sessions report tokens." />;
+    return <Blank title="No usage yet." />;
   }
   const models = byModel(monthly);
   if (models.every((model) => model.cost === null)) {
-    return <Blank title="No priced models." hint="Counted, never priced." />;
+    return <Blank title="No priced models." />;
   }
   const bands = bandsOf(models);
   const peak = months
@@ -61,8 +61,7 @@ const MonthByMonth = ({ months, monthly }: { months: string[]; monthly: Bucketed
       <Legend bands={bands} />
       <StackedBars rows={costRows(monthly, months, bands)} bands={bands} format={money} label="Cost by month" />
       <p className="text-sm text-muted-foreground">
-        {pricedSum(monthly)}, {tokens(countedTokens(totalled(monthly)))} tokens over{" "}
-        {plural(months.length, "month", "months")}. Peak: {peak.month} at {pricedSum(peak.rows)}.
+        {pricedSum(monthly)} over {plural(months.length, "month", "months")}. Peak {peak.month}: {pricedSum(peak.rows)}.
       </p>
     </>
   );
@@ -73,7 +72,7 @@ const CacheDrift = ({ months, monthly }: { months: string[]; monthly: Bucketed[]
   const first = rows[0];
   const last = rows.at(-1);
   if (first === undefined || last === undefined) {
-    return <Blank title="No input yet." hint="Hit rates appear once sessions report input." />;
+    return <Blank title="No input yet." />;
   }
   return (
     <>
@@ -82,7 +81,7 @@ const CacheDrift = ({ months, monthly }: { months: string[]; monthly: Bucketed[]
         max={1}
         rows={rows.map((entry) => ({
           label: entry.bucket,
-          title: `${entry.bucket} · ${tokens(entry.counts.cacheReadTokens)} cached of ${tokens(entry.counts.inputTokens + entry.counts.cacheReadTokens)}`,
+          title: `${entry.bucket} · ${tokens(entry.counts.cacheReadTokens)} cached`,
           value: entry.hit,
           text: percent(entry.hit, 1),
         }))}
@@ -126,17 +125,14 @@ export function InsightsPage() {
   const months = monthsBetween(insights.monthly[0]?.bucket ?? "", new Date(now).toISOString().slice(0, 7));
   const monthly = within(insights.monthly, months[0] ?? "", months.at(-1) ?? "");
   const allLeader = insights.allTime[0];
-  const days = insights.fortnight.days.length;
   return (
     <div className="grid gap-6">
-      <PageHeader title="Insights">
-        <span className="text-sm text-muted-foreground">Last {days} days and all time</span>
-      </PageHeader>
+      <PageHeader title="Insights" />
       <div className="grid gap-6">
         <div className="grid gap-6 lg:grid-cols-3">
           <Panel title="The working set" description="most recalled, last 30 days">
             {insights.working.entries.length === 0 ? (
-              <Blank title="No recalls lately." hint="Recalled memories land here." />
+              <Blank title="No recalls lately." />
             ) : (
               <>
                 <Facts
@@ -150,9 +146,6 @@ export function InsightsPage() {
                   }))}
                 />
                 <Note tone="accent">
-                  {insights.working.entries.length === 1
-                    ? "This one carries"
-                    : `These ${insights.working.entries.length} carry`}{" "}
                   {percent(insights.working.recalls === 0 ? 0 : carried / insights.working.recalls, 0)} of all recalls.
                 </Note>
               </>
@@ -160,7 +153,7 @@ export function InsightsPage() {
           </Panel>
           <Panel title="Going stale" description={`not recalled in ${STALE_AFTER_DAYS} days, or never`}>
             {insights.stale.entries.length === 0 ? (
-              <Blank title="Nothing is going stale." hint="Every memory was recalled recently." />
+              <Blank title="Nothing is going stale." />
             ) : (
               <>
                 <Facts
@@ -177,15 +170,15 @@ export function InsightsPage() {
               </>
             )}
           </Panel>
-          <Panel title="Cache economics" description={`${days} days`}>
+          <Panel title="Cache economics">
             {counts.cacheReadTokens === 0 ? (
-              <Blank title="No cache reads yet." hint="Fills in when a session reuses a prompt prefix." />
+              <Blank title="No cache reads yet." />
             ) : (
               <>
                 <Facts
                   items={[
                     { name: "Cache reads", value: `${tokens(counts.cacheReadTokens)} tokens` },
-                    { name: "Saved against fresh input", value: `≈ ${money(savings)}` },
+                    { name: "Saved", value: `≈ ${money(savings)}` },
                     ...(best === undefined || worst === undefined || best.bucket === worst.bucket
                       ? []
                       : [
@@ -194,17 +187,15 @@ export function InsightsPage() {
                         ]),
                   ]}
                 />
-                <Note tone="good">
-                  {percent(cacheHit(counts), 0)} of input came from cache, at a tenth of the price.
-                </Note>
+                <Note tone="good">{percent(cacheHit(counts), 0)} of input from cache.</Note>
               </>
             )}
           </Panel>
         </div>
         <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
-          <Panel title="The rhythm" description={`sessions by hour and weekday · ${days} days`}>
+          <Panel title="The rhythm">
             {insights.rhythm.length === 0 ? (
-              <Blank title="No sessions yet." hint="Fills in as sessions sync." />
+              <Blank title="No sessions yet." />
             ) : (
               <>
                 <Heatmap cells={insights.rhythm} label="Sessions by hour and weekday" />
@@ -215,9 +206,9 @@ export function InsightsPage() {
               </>
             )}
           </Panel>
-          <Panel title="Where the hours went" description={`time by repo · ${days} days`}>
+          <Panel title="Where the hours went">
             {leader === undefined ? (
-              <Blank title="No sessions in this window." hint="Spans land here as sessions sync." />
+              <Blank title="No sessions in this window." />
             ) : (
               <>
                 <RepoBars repos={insights.repos} label="Time by repo" />
@@ -231,10 +222,10 @@ export function InsightsPage() {
           </Panel>
         </div>
         <div className="grid gap-6 lg:grid-cols-3">
-          <Panel title="Month by month" description="cost by model · all time">
+          <Panel title="Month by month">
             <MonthByMonth months={months} monthly={monthly} />
           </Panel>
-          <Panel title="Busiest repos" description="time by repo · all time">
+          <Panel title="Busiest repos">
             {allLeader === undefined ? (
               <Blank title="No sessions yet." />
             ) : (
@@ -248,7 +239,7 @@ export function InsightsPage() {
               </>
             )}
           </Panel>
-          <Panel title="Cache drift" description="hit rate by month · all time">
+          <Panel title="Cache drift">
             <CacheDrift months={months} monthly={monthly} />
           </Panel>
         </div>

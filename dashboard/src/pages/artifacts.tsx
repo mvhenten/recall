@@ -46,8 +46,8 @@ function MintedAddress({ minted }: { minted: Minted }) {
     <div className="tint grid gap-3 rounded-lg p-4 [--c:var(--fabric-good)]">
       <p className="text-xs tracking-label uppercase">Copy it now</p>
       <p className="text-sm">
-        {minted.recipient === null ? "Anyone with the link" : `${minted.recipient}, once signed in,`} can open it until{" "}
-        {day(minted.expiresAt)}. The link shows once.
+        {minted.recipient === null ? "Anyone with the link" : minted.recipient} can open it until{" "}
+        {day(minted.expiresAt)}. Shows once.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <code className="min-w-0 flex-1 rounded-md bg-card px-3 py-2 font-mono text-xs break-all text-foreground select-all">
@@ -152,7 +152,6 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
       {sharing && (
         <section className="grid gap-2" aria-label="Share by link">
           <h3 className="text-sm font-label">Share by link</h3>
-          <p className="text-sm text-muted-foreground">Anyone with the link opens it.</p>
           {link === undefined ? (
             <Button
               className="justify-self-start"
@@ -163,7 +162,7 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
             </Button>
           ) : asking?.kind === "relink" ? (
             <div className="grid gap-2">
-              <Note tone="warn">A new link replaces the old one. Its holders lose access.</Note>
+              <Note tone="warn">A new link replaces the old one.</Note>
               <div className="flex gap-2">
                 <Button
                   onClick={() => share.mutate({ mode: "link", replace: true })}
@@ -186,7 +185,6 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
       {sharing && (
         <form onSubmit={submitEmail} className="grid gap-2" aria-label="Share with an email">
           <h3 className="text-sm font-label">Share with an email</h3>
-          <p className="text-sm text-muted-foreground">Opens only for that address, after a one-time PIN.</p>
           <div className="flex flex-wrap gap-2">
             <Input
               type="email"
@@ -203,13 +201,11 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
           </div>
         </form>
       )}
-      {!sharing && (
-        <Note>Sharing is off on this deployment.</Note>
-      )}
+      {!sharing && <Note>Sharing is off on this deployment.</Note>}
       <section className="grid gap-2" aria-label="Shares">
         <h3 className="text-sm font-label">Shares</h3>
         {held.shares.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{name} is not shared. Shares last 30 days.</p>
+          <p className="text-sm text-muted-foreground">{name} is not shared.</p>
         ) : (
           <ol>
             {held.shares.map((target) => (
@@ -324,7 +320,7 @@ function ArtifactPanel({ name, onClose }: { name: string; onClose: () => void })
   return (
     <RightPanel
       title={name}
-      description={view !== undefined && view.title !== "" && view.title !== name ? view.title : "Shares and invites"}
+      description={view !== undefined && view.title !== "" && view.title !== name ? view.title : undefined}
       onClose={onClose}
     >
       {view !== undefined && (
@@ -433,7 +429,7 @@ export function ArtifactsPage() {
     },
     {
       id: "access",
-      header: "Who reads · writes",
+      header: "Read · write",
       enableSorting: false,
       cell: ({ row }) => `${row.original.read} · ${row.original.write}`,
     },

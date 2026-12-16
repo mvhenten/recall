@@ -80,9 +80,7 @@ export function Composer({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <span className="ml-auto hidden text-xs text-faint sm:inline">
-          Cmd+Enter sends · Up recalls the last · : for emoji
-        </span>
+        <span className="ml-auto hidden text-xs text-faint sm:inline">Cmd+Enter sends</span>
         {actions}
         <Button type="submit" disabled={!ready}>
           {submitLabel ?? (

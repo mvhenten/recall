@@ -215,7 +215,7 @@ export const tailNote = (tail: Tail): string => {
   if (tail.newer > 0) {
     return `${tail.newer} new ${tail.newer === 1 ? "turn" : "turns"} below.`;
   }
-  return tail.ended ? "Session ended; nothing more will arrive." : "";
+  return tail.ended ? "Session ended." : "";
 };
 
 // What the walk has to say for itself, so what the reader is told and what the reader can see
@@ -224,14 +224,14 @@ export const walkNote = (walk: Walk): string => {
   const whole = `All of ${walk.file} loaded, ${kb(walk.bytes)}`;
   if (walk.through) {
     if (walk.shown > 0) return `${whole}.`;
-    return `${whole}, and none of it renders as turns, so the box is empty.`;
+    return `${whole}, no turns shown.`;
   }
   const read = `${kb(walk.loaded)} of ${kb(walk.bytes)}`;
   if (walk.shown === 0) {
-    return `${read} of ${walk.file} read, none of it renders as turns. Load earlier.`;
+    return `${read} of ${walk.file} read, no turns. Load earlier.`;
   }
   if (walk.dry > 0) {
-    return `${read} read, the last ${kb(walk.dry)} holds no turns. Load earlier.`;
+    return `${read} read, last ${kb(walk.dry)} has no turns. Load earlier.`;
   }
   return `${read} read. Scroll up for more.`;
 };

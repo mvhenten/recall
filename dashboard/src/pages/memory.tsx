@@ -43,7 +43,6 @@ const memoryAsk = (search: Search) => {
 // What the search runs at: the CLI's own defaults, the most the contract takes at its floor score.
 const SEARCH_LIMIT = 25;
 const MIN_SCORE = 0.55;
-const FRESH_DAYS = 30;
 
 function Detail({ name }: { name: string }) {
   const read = useQuery({
@@ -147,8 +146,7 @@ export function MemoryPage() {
       <PageHeader title="Memory">
         {counts.data !== undefined && (
           <span className="text-sm text-muted-foreground">
-            {plural(total, "memory", "memories")} · {counts.data.recalled} recalled · {counts.data.fresh} new in{" "}
-            {FRESH_DAYS} days
+            {plural(total, "memory", "memories")} · {counts.data.recalled} recalled · {counts.data.fresh} new
           </span>
         )}
       </PageHeader>
@@ -180,10 +178,7 @@ export function MemoryPage() {
           {pending ? (
             <Loading />
           ) : rows.length === 0 ? (
-            <Blank
-              title="No matches."
-              hint={q === "" ? "Save one with recall save, or clear the filters." : "Clear the search."}
-            />
+            <Blank title="No matches." hint={q === "" ? "Save one with recall save." : "Clear the search."} />
           ) : (
             <ol className="grid gap-1">
               {rows.map(({ memory, score }) => (
@@ -225,7 +220,7 @@ export function MemoryPage() {
           className={cn("rounded-2xl bg-card p-7 shadow-soft sm:p-10", memoryName === undefined && "max-lg:hidden")}
         >
           {memoryName === undefined ? (
-            <p className="py-10 text-muted-foreground">Pick a memory to read it.</p>
+            <p className="py-10 text-muted-foreground">Pick a memory.</p>
           ) : (
             <Detail key={memoryName} name={memoryName} />
           )}

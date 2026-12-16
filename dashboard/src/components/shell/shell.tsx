@@ -157,7 +157,7 @@ function SignedOutBanner() {
       role="alert"
       className="tint mx-4 mb-2 flex flex-wrap items-center gap-3 rounded-md px-4 py-2.5 text-sm [--c:var(--fabric-warn)] md:mx-10"
     >
-      Your sign-in expired. Nothing typed is lost.
+      Your sign-in expired.
       <Button size="sm" onClick={() => window.location.reload()}>
         Sign in again
       </Button>

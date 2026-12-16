@@ -136,7 +136,7 @@ function Queue({ entries, history }: Schemas["DecisionQueue"]) {
     <div className="grid gap-6 text-[13px] lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)] lg:items-start">
       <div className="grid content-start gap-4">
         {entries.length === 0 ? (
-          <Blank title="Nothing is waiting." hint="Questions land here when a session asks." />
+          <Blank title="Nothing is waiting." />
         ) : (
           <ul className="grid gap-1" aria-label="Waiting">
             {entries.map((entry) => {

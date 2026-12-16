@@ -33,19 +33,18 @@ describe("saying how the walk went", () => {
 
     expect(note).toContain("agent-7f21");
     expect(note).toContain("74 kB");
-    expect(note).toContain("none of it renders as turns");
-    expect(note).toContain("the box is empty");
+    expect(note).toContain("no turns shown");
   });
 
   it("says the same of a walk still short of the start of the file", () => {
     const note = walkNote(walk({ loaded: 20_480, shown: 0, dry: 20_480, through: false }));
 
-    expect(note).toBe("20 kB of 74 kB of agent-7f21 read, none of it renders as turns. Load earlier.");
+    expect(note).toBe("20 kB of 74 kB of agent-7f21 read, no turns. Load earlier.");
   });
 
   it("names the dry stretch only once something is on screen to read", () => {
     expect(walkNote(walk({ loaded: 40_960, dry: 20_480, through: false }))).toBe(
-      "40 kB of 74 kB read, the last 20 kB holds no turns. Load earlier.",
+      "40 kB of 74 kB read, last 20 kB has no turns. Load earlier.",
     );
     expect(walkNote(walk({ loaded: 40_960, through: false }))).toBe("40 kB of 74 kB read. Scroll up for more.");
   });
@@ -59,7 +58,7 @@ describe("saying what following has to say", () => {
   it("counts what landed below a reader, and gives way to the end of the session", () => {
     expect(tailNote({ newer: 1, ended: false })).toBe("1 new turn below.");
     expect(tailNote({ newer: 2, ended: true })).toBe("2 new turns below.");
-    expect(tailNote({ newer: 0, ended: true })).toBe("Session ended; nothing more will arrive.");
+    expect(tailNote({ newer: 0, ended: true })).toBe("Session ended.");
     expect(tailNote({ newer: 0, ended: false })).toBe("");
   });
 });

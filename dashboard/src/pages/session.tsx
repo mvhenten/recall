@@ -125,11 +125,7 @@ function Send({ session }: { session: Schemas["PastSession"] }) {
       ),
   });
   if (!session.running) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        This session is no longer running, so messages cannot be delivered.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">Session ended; messages cannot be delivered.</p>;
   }
   return (
     <div className="grid gap-2">
@@ -187,7 +183,7 @@ export function SessionPage() {
     { name: "Directory", value: <span className="font-mono text-xs">{session.cwd}</span> },
     { name: "Started", value: `${moment(started)}, ${age(started, now)} ago` },
     session.openMs === null
-      ? { name: "Est. time in turns", value: `~${sessionDuration(session.estimatedTurnMs ?? 0)}` }
+      ? { name: "Est. time", value: `~${sessionDuration(session.estimatedTurnMs ?? 0)}` }
       : { name: "Open time", value: sessionDuration(session.openMs) },
     { name: "Prompts", value: String(session.prompts) },
     { name: "Session id", value: <span className="font-mono text-xs">{session.sessionId}</span> },
@@ -228,9 +224,9 @@ export function SessionPage() {
               </nav>
             )}
             {names.length === 0 ? (
-              <Blank title="No transcript archived." hint="Transcripts archive as the session runs." />
+              <Blank title="No transcript archived." />
             ) : !names.includes(file) ? (
-              <Blank title={`No ${file} on record.`} hint="Pick an archived file." />
+              <Blank title={`No ${file} on record.`} />
             ) : (
               <Transcript
                 key={`${session.sessionId}/${file}`}
@@ -242,7 +238,7 @@ export function SessionPage() {
           </TabsContent>
           <TabsContent value="peeks" className="mt-4">
             {peeks.length === 0 ? (
-              <Blank title="No peeks." hint="Digests from hosts land here." />
+              <Blank title="No peeks." />
             ) : (
               <ol className="rounded-2xl bg-card shadow-soft">
                 {peeks.map((peek) => (
@@ -261,7 +257,7 @@ export function SessionPage() {
           </TabsContent>
         </Tabs>
         <aside className="grid gap-5">
-          <Panel title="Send a message" description="Delivered as the session's next turn.">
+          <Panel title="Send a message">
             <Send session={session} />
           </Panel>
           <Panel title="About">

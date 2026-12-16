@@ -180,7 +180,7 @@ export function TopSearch() {
         <div className="absolute top-full right-0 left-0 z-30 mt-1 grid max-h-[70svh] gap-3 overflow-y-auto rounded-lg bg-popover p-3 text-sm shadow-float">
           {failures.map((failure) => (
             <p key={failure} role="alert" className="text-destructive">
-              Search failed. {failure}
+              Search failed.
             </p>
           ))}
           {enabled && !pending && groups.length === 0 && failures.length === 0 && (

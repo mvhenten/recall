@@ -87,7 +87,7 @@ const AnswerCard = ({ itemId, question, nameOf, ref, keys = false }: CardProps) 
       id={`question-${questionId}`}
       ref={ref}
       tabIndex={-1}
-      aria-label={`Question from ${nameOf(asker)}`}
+      aria-label="Question"
       className="grid min-w-0 gap-3 rounded-lg bg-card p-4 shadow-soft"
     >
       <QuestionHeader question={question} nameOf={nameOf} />
@@ -103,7 +103,6 @@ const AnswerCard = ({ itemId, question, nameOf, ref, keys = false }: CardProps) 
               variant="outline"
               className="grid h-auto min-h-9 w-full max-w-full grid-cols-[auto_minmax(0,1fr)] justify-start gap-3 px-3 py-2 text-left whitespace-normal wrap-anywhere"
               disabled={disabled}
-              aria-label={`Answer ${index + 1}: ${option}`}
               onClick={() => answer.mutate(option)}
             >
               <span
@@ -130,7 +129,7 @@ const AnswerCard = ({ itemId, question, nameOf, ref, keys = false }: CardProps) 
       {writing || options.length === 0 ? (
         <Composer
           label={`Answer ${nameOf(asker)}`}
-          placeholder={options.length ? "Your own answer…" : "Write your answer…"}
+          placeholder="Answer…"
           limit={MAX_QUESTION_TEXT_BYTES}
           memory={`answer:${questionId}`}
           busy={answer.isPending}
@@ -172,7 +171,7 @@ const WaitingCard = ({ itemId, question, nameOf, ref }: CardProps) => {
       id={`question-${questionId}`}
       ref={ref}
       tabIndex={-1}
-      aria-label={`Question from ${nameOf(asker)}`}
+      aria-label="Question"
       className="grid min-w-0 gap-2 rounded-lg border border-dashed p-4"
     >
       <QuestionHeader question={question} nameOf={nameOf} />
@@ -206,7 +205,7 @@ const AnsweredQuestion = ({
   answer: Schemas["ItemAnswer"];
   nameOf: NameOf;
 }) => {
-  const { asker, target, text, askedAt } = question;
+  const { asker, text, askedAt } = question;
   return (
     <div className="grid gap-1.5 py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
@@ -217,7 +216,6 @@ const AnsweredQuestion = ({
       <div className="tint grid gap-1 rounded-md px-3.5 py-2.5 [--c:var(--fabric-good)]">
         <span className="text-xs wrap-anywhere">
           {nameOf(answer.by)} answered {age(answer.at, Date.now())} ago
-          {target.kind === "You" && " · recorded as a decision"}
         </span>
         <p className="whitespace-pre-wrap text-foreground wrap-anywhere">{answer.text}</p>
       </div>
@@ -283,7 +281,7 @@ export const ItemQuestions = ({
       )}
       {open.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          {openCount > 0 ? `${openCount} open on descendants.` : "Nothing waiting on an answer."}
+          {openCount > 0 ? `${openCount} open on descendants.` : "None waiting."}
         </p>
       )}
       {[...addressedToYou, ...waiting].map((question) => (

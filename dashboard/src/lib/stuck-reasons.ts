@@ -29,7 +29,7 @@ const movementReason = (item: Card["item"], elapsed: string): Omit<Reason, "kind
   return {
     why: `No movement for ${elapsed}`,
     clearsShort: "Clears with any change or bound-session activity",
-    clears: "Clears with any change to it or its tasks, or activity from a bound session. A note alone doesn't count.",
+    clears: "Clears with any change or bound-session activity.",
   };
 };
 
@@ -56,7 +56,7 @@ export const stuckReasons = (card: Card, now: number) => {
       kind: "dependency",
       why: `Waiting on ${first.title}${count > 1 ? ` and ${count - 1} more` : ""}`,
       clearsShort: count === 1 ? "Clears when it is met or dropped" : `Clears when all ${count} are met or dropped`,
-      clears: "Clears when every blocker is met or dropped.",
+      clears: "Clears when all blockers are met or dropped.",
       color: "--state-blocked",
     });
   }
@@ -70,7 +70,7 @@ export const stuckReasons = (card: Card, now: number) => {
           ? `${waiting} for an answer to your question`
           : `${waiting} on an answer to the assignee's question`,
       clearsShort: "Clears when it is answered or withdrawn",
-      clears: "Clears when it is answered or withdrawn, or on a new assignee.",
+      clears: "Clears when answered or withdrawn.",
       color: "--state-stalled",
       questionId: stall.questionId,
     });

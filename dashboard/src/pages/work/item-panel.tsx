@@ -490,7 +490,6 @@ function References({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          aria-label={`Remove ${label}`}
                           disabled={remove.isPending}
                           onClick={() => remove.mutate(reference.referenceId)}
                         >
@@ -509,7 +508,6 @@ function References({
   return (
     <PanelSection
       title="References"
-      description="Implements, blocks, reviews, mentions."
       view={list(false)}
       edit={
         <div className="grid gap-3">
@@ -587,7 +585,6 @@ function Memberships({
   return (
     <PanelSection
       title="Projects"
-      description="Projects this item belongs to."
       view={
         memberships.length === 0 ? (
           <p className="text-sm text-muted-foreground">In no project.</p>
@@ -710,7 +707,6 @@ function Timeline({ item, sessionName }: { item: Schemas["Item"]; sessionName: (
     <section aria-label="Timeline" className="grid min-w-0 gap-3 pt-4">
       <div>
         <h3 className="font-label">Timeline</h3>
-        <p className="text-xs text-faint">Notes and changes, newest first.</p>
       </div>
       <NoteComposer item={item} />
       {timeline.isPending && <Loading rows={2} />}
@@ -915,14 +911,12 @@ function ItemBody({
       />
       <PanelSection
         title="Questions"
-        description="Pick an option or write your own answer."
         view={
           <ItemQuestions itemId={itemId} questions={questions} openCount={openQuestions} sessionName={sessionName} />
         }
       />
       <PanelSection
         title="Status"
-        description="Column and assignee."
         view={
           <div className="grid gap-3">
             <Facts

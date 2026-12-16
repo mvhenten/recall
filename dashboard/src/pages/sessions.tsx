@@ -151,7 +151,7 @@ export function Sessions() {
     <div className="grid gap-5">
       <PageHeader title="Sessions" />
       {sessions.length === 0 ? (
-        <Blank title="No live sessions." hint="Sessions appear within a minute of their first prompt." />
+        <Blank title="No live sessions." />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-3">

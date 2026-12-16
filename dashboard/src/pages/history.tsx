@@ -34,11 +34,11 @@ const offered = (values: string[], active: string[]): string[] => {
   return [...present].sort();
 };
 
-const emptyOf = (search: Search): { title: string; hint: string } => {
+const emptyOf = (search: Search): { title: string; hint?: string } => {
   if ((search.q ?? "") !== "") return { title: "No matches.", hint: "Clear the search." };
   if (all(search.host).length > 0 || all(search.repo).length > 0)
     return { title: "No matches.", hint: "Clear the filters." };
-  return { title: "No sessions yet.", hint: "Sessions land here once they sync." };
+  return { title: "No sessions yet." };
 };
 
 // Every session ever synced, by UTC day, narrowed by host and repo or searched by what it was about.

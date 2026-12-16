@@ -93,11 +93,7 @@ export function WorkPage() {
       {openSide?.panel.kind === "add" && <AddWorkPanel project={openSide.panel.project} onClose={closeSide} />}
       {openSide?.panel.kind === "archive" && <ArchivePanel project={openSide.panel.project} onClose={closeSide} />}
       {openSide?.panel.kind === "hidden" && (
-        <RightPanel
-          title={`Hidden cards · ${openSide.panel.row.title}`}
-          description="Cards in hidden columns."
-          onClose={closeSide}
-        >
+        <RightPanel title={`Hidden cards · ${openSide.panel.row.title}`} onClose={closeSide}>
           {(openSide.panel.row.cards ?? []).filter(
             (card) => columns.data?.columns.find((column) => column.columnId === card.column)?.hidden,
           ).length === 0 ? (
