@@ -373,7 +373,7 @@ Every surface reads live state through one function, `resolveTargets`, in the sa
 
 ## Links
 
-K37: Every work answer carries `url` on each item and each project it names. An item's `url` is `<origin>/items/<itemId>` and opens its card. A project's `url`, and each project membership's `url`, is `<origin>/projects/<projectId>` and opens that board. The origin is the origin of the request the Worker answers, and in a deployment that is always the `RECALL_HOSTNAME` host. `TaskItem`, `StoryItem`, `EpicItem`, `ItemRef`, `ItemTargetMatch`, `Brief`, `Project`, `DirectMembership` and `InheritedMembership` carry it. Entries on an item (`Note`, `Reference`, `ItemQuestion`, timeline entries and `Decision`) carry none. Links are built on read and never stored. A reference keeps the `uri` it was saved with (K27).
+K37: Recall adds `url` to every work read and write response, on each item and each project it names. An item's `url` is `<origin>/items/<itemId>` and opens its card. A project's `url`, and each project membership's `url`, is `<origin>/projects/<projectId>` and opens that board. The origin is the origin of the request the Worker answers, and in a deployment that is always the `RECALL_HOSTNAME` host. `TaskItem`, `StoryItem`, `EpicItem`, `ItemRef`, `ItemTargetMatch`, `Brief`, `Project`, `DirectMembership` and `InheritedMembership` carry it. Entries on an item (`Note`, `Reference`, `ItemQuestion`, timeline entries and `Decision`) carry none. Links are built on read and never stored. A reference keeps the `uri` it was saved with (K27).
 
 ## Operations
 

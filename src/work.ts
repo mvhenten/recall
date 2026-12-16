@@ -1062,7 +1062,7 @@ export const buildBrief = (db: TenantDb, userId: string, itemId: string, origin:
           (id === itemId ? omittedNotice(omittedChoiceNotes) : ""),
       )
       .join("");
-    return { ok: true, value: { itemId, text, omittedChoiceNotes, url: itemUrl(origin, itemId) } };
+    return { ok: true, value: { itemId, text, omittedChoiceNotes, url: item.url } };
   });
 };
 

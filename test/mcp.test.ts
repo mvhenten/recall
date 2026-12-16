@@ -419,6 +419,8 @@ describe("the connector's tools", () => {
     const page = await mcp.json("recall_work_items", { project: project.projectId });
     expect(page.items.map((entry: { item: { url: string } }) => entry.item.url)).toEqual([card]);
 
+    const listed = await mcp.json("recall_work_projects");
+    expect(listed.projects.map((lane: { project: { url: string } }) => lane.project.url)).toEqual([board]);
     expect((await mcp.json("recall_work_project_archive", { projectId: project.projectId })).url).toBe(board);
     expect((await mcp.json("recall_work_projects")).projects).toEqual([]);
     const one = await mcp.json("recall_work_projects", { project: project.projectId });
