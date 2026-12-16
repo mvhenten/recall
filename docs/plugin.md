@@ -7,7 +7,7 @@ In Claude Code:
 /plugin install recall@recall
 ```
 
-The plugin is five hooks and registers no MCP server: a Claude Code session has a shell, so it reaches recall through the CLI. A client with no shell and no working copy, such as the desktop app or the browser, uses [the connector](connector.md#custom-connector) instead. The hooks need `node` 22 or later and find `recall` on `PATH` or in `~/.cargo/bin`.
+The plugin is five hooks and registers no MCP server: a Claude Code session has a shell, so it reaches recall through the CLI. A client with no shell, such as the desktop app or the browser, uses [the connector](connector.md#custom-connector) instead. The hooks need `node` 22 or later and find `recall` on `PATH` or in `~/.cargo/bin`.
 
 - Before a `Write` to an auto-memory file, it saves the content to recall under the file name as a kebab-case slug (`agent_dispatch.md` becomes `agent-dispatch`) and blocks the write, so the local memory folder stops growing. When the save fails or takes over 5 seconds, the write goes ahead locally as a fallback and a message shows the first error line. An `Edit` or `MultiEdit` to a memory file is blocked with a pointer to `recall edit <name>`, and any write to `MEMORY.md` is blocked because recall finds memories by search, not by index.
 - After a `Write` or `Edit` to an auto-memory file, it runs `recall save` under the same slug. `user` and `feedback` memories are saved as global; `project` and `reference` memories get the repo tag of the session's directory, or `global` outside a repo. When the save fails, a message says the memory was saved locally but not synced.
