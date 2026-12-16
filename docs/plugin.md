@@ -58,18 +58,18 @@ One row per operation. "stdio" is `recall mcp`; "connector" is [the custom conne
 | Comment, reply to a comment            | `recall comment post`, `comment reply`                     | `recall_comment`, `recall_comment_reply`     |
 | Resolve or reopen a comment            | `recall comment resolve`, `comment reopen`                 | `recall_comment_status`                      |
 | List devices                           | `recall devices`                                           | `recall_devices` (connector)                 |
-| Revoke a device                        | `recall devices --revoke`                                   | `recall_device_revoke` (connector)           |
+| Revoke a device                        | `recall devices --revoke`                                  | `recall_device_revoke` (connector)           |
 | List live sessions                     | `recall sessions`                                          | `recall_sessions` (connector)                |
 | Print one stored session               | `recall sessions --find`                                   | `recall_session_find` (connector)            |
 | Search stored sessions                 | `recall sessions --search`                                 | `recall_session_search` (connector)          |
 | Name a session                         | `recall sessions --label --as`                             | `recall_session_label` (connector)           |
-| Peek at a session                      | `recall sessions --peek`                                  | `recall_peek`                                |
-| Restore a transcript onto this host    | `recall sessions --restore`                               | none: host-local                             |
+| Peek at a session                      | `recall sessions --peek`                                   | `recall_peek`                                |
+| Restore a transcript onto this host    | `recall sessions --restore`                                | none: host-local                             |
 | Sync, end, adopt and backfill sessions | `recall sessions --sync`, `--end`, `--adopt`, `--backfill` | none: host-local                             |
 | Send news                              | `recall send`                                              | `recall_send`                                |
 | Send an order                          | `recall order`                                             | `recall_order` (stdio)                       |
 | Usage by bucket, repository and model  | `recall usage`                                             | `recall_usage` (connector)                   |
 | Usage per session                      | `recall session-usage`                                     | `recall_session_usage` (connector)           |
 | Sign in, sign out                      | `recall login`, `logout`                                   | none: host-local                             |
-| Listen, summarise a peek               | `recall listen`, `peek-run`                               | none: host-local                             |
-| Repo tag, settings, update, serve MCP  | `recall repo`, `config`, `update`, `mcp`                  | none: host-local                             |
+| Listen, summarise a peek               | `recall listen`, `peek-run`                                | none: host-local                             |
+| Repo tag, settings, update, serve MCP  | `recall repo`, `config`, `update`, `mcp`                   | none: host-local                             |
