@@ -708,7 +708,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description List projects with rollups and counters. With project set, answer that one project whatever its state, or 404 when the account has no such project. */
+    /** @description List projects with rollups and counters. When the caller supplies `project`, return a `ProjectList` containing one lane for the requested ID, regardless of state, or 404 when the account has no such project. */
     get: operations["dashboardListProjects"];
     put?: never;
     /** @description Create a project. */
@@ -1695,7 +1695,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description List projects with rollups and counters. With project set, answer that one project whatever its state, or 404 when the account has no such project. */
+    /** @description List projects with rollups and counters. When the caller supplies `project`, return a `ProjectList` containing one lane for the requested ID, regardless of state, or 404 when the account has no such project. */
     get: operations["listProjects"];
     put?: never;
     /** @description Create a project. */
@@ -2491,7 +2491,7 @@ export interface components {
       text: string;
       /** Format: int32 */
       omittedChoiceNotes: number;
-      /** @description The item's card, /items/<itemId>. */
+      /** @description URL of the item's dashboard card. */
       url: components["schemas"]["DashboardUrl"];
     };
     BusMessage: {
@@ -2551,7 +2551,7 @@ export interface components {
       name: components["schemas"]["SessionText"];
       sessionId?: string;
     };
-    /** @description An absolute address of a dashboard page on the origin the request reached. An item's is <origin>/items/<itemId>. A project's is <origin>/projects/<projectId>. */
+    /** @description An absolute address of a dashboard page on the origin the request reached. A card URL is <origin>/items/<itemId>. A board URL is <origin>/projects/<projectId>. */
     DashboardUrl: string;
     DaySessions: {
       /** Format: date */
@@ -2611,7 +2611,7 @@ export interface components {
       projectId: components["schemas"]["ProjectId"];
       name: components["schemas"]["SessionText"];
       state: components["schemas"]["ProjectState"];
-      /** @description The board of the project that holds the item, /projects/<projectId>. */
+      /** @description URL of the project's board. */
       url: components["schemas"]["DashboardUrl"];
     };
     DocTarget: {
@@ -2705,7 +2705,7 @@ export interface components {
       itemVersion: number;
       /** Format: int64 */
       createdAt: number;
-      /** @description The item's card, /items/<itemId>. It opens the item in the panel over the project list. */
+      /** @description URL of the item's dashboard card. */
       url: components["schemas"]["DashboardUrl"];
     };
     EpicPatch: {
@@ -2773,7 +2773,7 @@ export interface components {
       name: components["schemas"]["SessionText"];
       state: components["schemas"]["ProjectState"];
       ancestorItemId: components["schemas"]["ItemId"];
-      /** @description The board of the project that holds the item, /projects/<projectId>. */
+      /** @description URL of the project's board. */
       url: components["schemas"]["DashboardUrl"];
     };
     /**
@@ -2946,7 +2946,7 @@ export interface components {
       itemId: components["schemas"]["ItemId"];
       kind: components["schemas"]["ItemLevel"];
       title: components["schemas"]["ItemTitle"];
-      /** @description The item's card, /items/<itemId>. */
+      /** @description URL of the item's dashboard card. */
       url: components["schemas"]["DashboardUrl"];
     };
     ItemState:
@@ -2966,7 +2966,7 @@ export interface components {
       kind: "Item";
       itemId: components["schemas"]["ItemId"];
       title: components["schemas"]["ItemTitle"];
-      /** @description The item's card, /items/<itemId>. */
+      /** @description URL of the item's dashboard card. */
       url: components["schemas"]["DashboardUrl"];
     };
     ItemTargetState: {
@@ -3328,7 +3328,7 @@ export interface components {
       state: components["schemas"]["ProjectState"];
       /** Format: int64 */
       createdAt: number;
-      /** @description The project's board, /projects/<projectId>. */
+      /** @description URL of the project's board. */
       url: components["schemas"]["DashboardUrl"];
     };
     ProjectCreate: {
@@ -3764,7 +3764,7 @@ export interface components {
       itemVersion: number;
       /** Format: int64 */
       createdAt: number;
-      /** @description The item's card, /items/<itemId>. It opens the item in the panel over the project list. */
+      /** @description URL of the item's dashboard card. */
       url: components["schemas"]["DashboardUrl"];
     };
     StoryParent: components["schemas"]["UnderEpic"] | components["schemas"]["TopLevel"];
@@ -3808,7 +3808,7 @@ export interface components {
       itemVersion: number;
       /** Format: int64 */
       createdAt: number;
-      /** @description The item's card, /items/<itemId>. It opens the item in the panel over the project list. */
+      /** @description URL of the item's dashboard card. */
       url: components["schemas"]["DashboardUrl"];
     };
     TaskPatch: {

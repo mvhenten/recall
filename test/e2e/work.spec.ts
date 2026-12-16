@@ -98,13 +98,17 @@ test("the top-bar search opens an item in the panel", async ({ page, context }, 
   await expect(page).toHaveURL(/\/items\/itm_/);
 });
 
-test("the card and board links of an item open its panel and its board", async ({ page, context }, info) => {
+test("the card and board links of an item open its panel and a board outside the newest 100", async ({
+  page,
+  context,
+}, info) => {
   const account = await accountFor(info.project.name);
   await signIn(context, account);
   const name = unique("Linked project");
   const project = await seedProject(account, name);
   const title = unique("Linked epic");
   const itemId = await seedItem(account, project.projectId, epic(title));
+  for (let newer = 0; newer < 100; newer++) await seedProject(account, unique("Newer project"));
   const detail = await account.v2<{ item: { url: string }; memberships: Array<{ url: string }> }>(
     "GET",
     `/work/items/${itemId}`,

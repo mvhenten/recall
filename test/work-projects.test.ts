@@ -170,8 +170,21 @@ describe("dashboard links", () => {
       [cardUrl(epicId), cardUrl(story.itemId)].toSorted(),
     );
 
+    const blocking = await client.request("POST", "/v2/work/items", {
+      item: { kind: "Task", title: "Pick a host", definitionOfDone: "A host is picked", parentItemId: epicId },
+    });
+    const blocker: components["schemas"]["Item"] = await blocking.json();
+    const referenced = await client.request("POST", `/v2/work/items/${blocker.itemId}/references`, {
+      type: "Blocks",
+      target: { kind: "Item", itemId: story.itemId },
+    });
+    expect(referenced.status).toBe(200);
+    const blockerRef = { itemId: blocker.itemId, kind: "Task", title: "Pick a host", url: cardUrl(blocker.itemId) };
+
     const detail = await read<components["schemas"]["ItemDetail"]>(`/v2/work/items/${story.itemId}`);
     expect(detail.item.url).toBe(cardUrl(story.itemId));
+    expect(detail.blockedBy.first).toEqual(blockerRef);
+    expect(detail.waitingOn).toEqual([blockerRef]);
     expect(detail.ancestors).toEqual([{ itemId: epicId, kind: "Epic", title: "Ship links", url: cardUrl(epicId) }]);
     expect(detail.memberships.toSorted((a, b) => a.kind.localeCompare(b.kind))).toEqual([
       { kind: "Direct", projectId: launch.projectId, name: "Launch", state: "Open", url: boardUrl(launch.projectId) },

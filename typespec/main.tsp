@@ -685,7 +685,7 @@ union WebhookEvent {
 @pattern("^https://[A-Za-z0-9.-]+(:[0-9]+)?(/\\S*)?$")
 scalar WebhookUrl extends string;
 
-@doc("An absolute address of a dashboard page on the origin the request reached. An item's is <origin>/items/<itemId>. A project's is <origin>/projects/<projectId>.")
+@doc("An absolute address of a dashboard page on the origin the request reached. A card URL is <origin>/items/<itemId>. A board URL is <origin>/projects/<projectId>.")
 scalar DashboardUrl extends string;
 
 @doc("A Standard Webhooks signing secret: whsec_ and the base64 of the key.")
@@ -2247,7 +2247,7 @@ model TaskItem {
   itemVersion: safeint;
   createdAt: safeint;
 
-  @doc("The item's card, /items/<itemId>. It opens the item in the panel over the project list.")
+  @doc("URL of the item's dashboard card.")
   url: DashboardUrl;
 }
 
@@ -2261,7 +2261,7 @@ model StoryItem {
   itemVersion: safeint;
   createdAt: safeint;
 
-  @doc("The item's card, /items/<itemId>. It opens the item in the panel over the project list.")
+  @doc("URL of the item's dashboard card.")
   url: DashboardUrl;
 }
 
@@ -2275,7 +2275,7 @@ model EpicItem {
   itemVersion: safeint;
   createdAt: safeint;
 
-  @doc("The item's card, /items/<itemId>. It opens the item in the panel over the project list.")
+  @doc("URL of the item's dashboard card.")
   url: DashboardUrl;
 }
 
@@ -2298,7 +2298,7 @@ model ItemRef {
   kind: ItemLevel;
   title: ItemTitle;
 
-  @doc("The item's card, /items/<itemId>.")
+  @doc("URL of the item's dashboard card.")
   url: DashboardUrl;
 }
 
@@ -2363,7 +2363,7 @@ model DirectMembership {
   name: SessionText;
   state: ProjectState;
 
-  @doc("The board of the project that holds the item, /projects/<projectId>.")
+  @doc("URL of the project's board.")
   url: DashboardUrl;
 }
 
@@ -2376,7 +2376,7 @@ model InheritedMembership {
   state: ProjectState;
   ancestorItemId: ItemId;
 
-  @doc("The board of the project that holds the item, /projects/<projectId>.")
+  @doc("URL of the project's board.")
   url: DashboardUrl;
 }
 
@@ -2646,7 +2646,7 @@ model Project {
   state: ProjectState;
   createdAt: safeint;
 
-  @doc("The project's board, /projects/<projectId>.")
+  @doc("URL of the project's board.")
   url: DashboardUrl;
 }
 
@@ -2952,7 +2952,7 @@ model Brief {
 
   omittedChoiceNotes: int32;
 
-  @doc("The item's card, /items/<itemId>.")
+  @doc("URL of the item's dashboard card.")
   url: DashboardUrl;
 }
 
@@ -2997,7 +2997,7 @@ model ItemTargetMatch {
   ...ItemPick;
   title: ItemTitle;
 
-  @doc("The item's card, /items/<itemId>.")
+  @doc("URL of the item's dashboard card.")
   url: DashboardUrl;
 }
 
@@ -3144,7 +3144,7 @@ interface WorkOperations<Mount = void> {
   @route("/work/columns/{columnId}/hidden")
   op hideBoardColumn(@path columnId: ColumnId, @body input: ColumnVisibility): BoardColumn | Refusal;
 
-  @doc("List projects with rollups and counters. With project set, answer that one project whatever its state, or 404 when the account has no such project.")
+  @doc("List projects with rollups and counters. When the caller supplies `project`, return a `ProjectList` containing one lane for the requested ID, regardless of state, or 404 when the account has no such project.")
   @get
   @route("/work/projects")
   op listProjects(

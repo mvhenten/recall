@@ -8,7 +8,7 @@ printf '%s\n' 'Which backend should this task use for local development?' |
 recall work item "$ITEM" --question "$QUESTION_ID"
 ```
 
-Every item and project in a `recall_work` answer carries `url`, its dashboard address. Give the user that link with the title, never a bare ID.
+Every item and project in a `recall_work` answer carries `url`, its dashboard address. Give the user the item's or project's title as a link to its dashboard URL.
 
 Read the answer with `recall_work_item` and pass the item ID and the returned `questionId`. With a webhook receiver, end your turn and read the answer when the delivery arrives. Otherwise, read it there later.
 

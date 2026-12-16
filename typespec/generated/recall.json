@@ -4510,7 +4510,7 @@
         },
         "url": {
           "$ref": "DashboardUrl.json",
-          "description": "The item's card, /items/<itemId>. It opens the item in the panel over the project list."
+          "description": "URL of the item's dashboard card."
         }
       },
       "required": [
@@ -4565,7 +4565,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "$id": "DashboardUrl.json",
       "type": "string",
-      "description": "An absolute address of a dashboard page on the origin the request reached. An item's is <origin>/items/<itemId>. A project's is <origin>/projects/<projectId>."
+      "description": "An absolute address of a dashboard page on the origin the request reached. A card URL is <origin>/items/<itemId>. A board URL is <origin>/projects/<projectId>."
     },
     "StoryItem": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4602,7 +4602,7 @@
         },
         "url": {
           "$ref": "DashboardUrl.json",
-          "description": "The item's card, /items/<itemId>. It opens the item in the panel over the project list."
+          "description": "URL of the item's dashboard card."
         }
       },
       "required": [
@@ -4651,7 +4651,7 @@
         },
         "url": {
           "$ref": "DashboardUrl.json",
-          "description": "The item's card, /items/<itemId>. It opens the item in the panel over the project list."
+          "description": "URL of the item's dashboard card."
         }
       },
       "required": ["kind", "title", "endCondition", "itemId", "assignee", "state", "itemVersion", "createdAt", "url"],
@@ -4673,7 +4673,7 @@
         },
         "url": {
           "$ref": "DashboardUrl.json",
-          "description": "The item's card, /items/<itemId>."
+          "description": "URL of the item's dashboard card."
         }
       },
       "required": ["itemId", "kind", "title", "url"],
@@ -4801,7 +4801,7 @@
         },
         "url": {
           "$ref": "DashboardUrl.json",
-          "description": "The board of the project that holds the item, /projects/<projectId>."
+          "description": "URL of the project's board."
         }
       },
       "required": ["kind", "projectId", "name", "state", "url"],
@@ -4836,7 +4836,7 @@
         },
         "url": {
           "$ref": "DashboardUrl.json",
-          "description": "The board of the project that holds the item, /projects/<projectId>."
+          "description": "URL of the project's board."
         }
       },
       "required": ["kind", "projectId", "name", "state", "ancestorItemId", "url"],
@@ -5976,7 +5976,7 @@
         },
         "url": {
           "$ref": "DashboardUrl.json",
-          "description": "The project's board, /projects/<projectId>."
+          "description": "URL of the project's board."
         }
       },
       "required": ["name", "projectId", "state", "createdAt", "url"],
@@ -6401,7 +6401,7 @@
         },
         "url": {
           "$ref": "DashboardUrl.json",
-          "description": "The item's card, /items/<itemId>."
+          "description": "URL of the item's dashboard card."
         }
       },
       "required": ["itemId", "text", "omittedChoiceNotes", "url"],
@@ -6521,7 +6521,7 @@
         },
         "url": {
           "$ref": "DashboardUrl.json",
-          "description": "The item's card, /items/<itemId>."
+          "description": "URL of the item's dashboard card."
         }
       },
       "required": ["kind", "itemId", "title", "url"],

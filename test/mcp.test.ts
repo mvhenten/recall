@@ -169,7 +169,7 @@ describe("the connector handshake", () => {
     );
     expect(result.instructions).toContain("read the answer with recall_work_item, passing the item and the questionId");
     expect(result.instructions).toContain(
-      "Every item and project in a recall_work answer carries url, its dashboard address. Give the user that link with the title, never a bare id.",
+      "Every item and project in a recall_work answer carries url, its dashboard address. Give the user the item's or project's title as a link to its dashboard URL.",
     );
     expect(result.instructions).not.toContain("inbox");
 

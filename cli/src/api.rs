@@ -1098,7 +1098,8 @@ pub struct WorkBrief {
     pub item_id: String,
     pub text: String,
     pub omitted_choice_notes: u32,
-    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 pub struct Client {
