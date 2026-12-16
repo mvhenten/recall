@@ -204,7 +204,7 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
         </form>
       )}
       {!sharing && (
-        <Note>Sharing is off on this deployment. Invites still work via the API, the CLI and the tools.</Note>
+        <Note>Sharing is off on this deployment.</Note>
       )}
       <section className="grid gap-2" aria-label="Shares">
         <h3 className="text-sm font-label">Shares</h3>
@@ -275,7 +275,6 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
       {held.invites.length > 0 && (
         <section className="grid gap-2" aria-label="Invited accounts">
           <h3 className="text-sm font-label">Invited accounts</h3>
-          <p className="text-sm text-muted-foreground">They read and comment via the API, the CLI and the tools.</p>
           <ol>
             {held.invites.map((invite) => (
               <li key={invite.artifactInviteId} className="grid gap-2 border-b py-2.5 text-sm last:border-0">
