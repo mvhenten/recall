@@ -119,5 +119,5 @@ test("the card and board links of an item open its panel and a board outside the
   await page.goto(detail.item.url);
   await expect(page.getByRole("complementary", { name: title })).toBeVisible();
   await page.goto(membership.url);
-  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 });
