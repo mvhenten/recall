@@ -786,7 +786,8 @@ impl Recall {
         description = "List projects with rollups and counters. Every party can read them. With project set, answer that one project whatever its state."
     )]
     async fn work_projects(&self, Parameters(params): Parameters<api::ProjectListQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.work_projects(&params)?)).await
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.work_projects(&params)?)).await
     }
 
     #[tool(
@@ -818,7 +819,8 @@ impl Recall {
         description = "Read an item's compiled brief. Every party can read it."
     )]
     async fn work_brief(&self, Parameters(params): Parameters<api::ItemQuery>) -> Result<String, String> {
-        blocking(move || to_json(&client()?.work_brief(&params.item_id)?)).await
+        let connect = self.connect.clone();
+        blocking(move || to_json(&connect()?.work_brief(&params.item_id)?)).await
     }
 
     #[tool(
