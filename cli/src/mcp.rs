@@ -2063,7 +2063,10 @@ mod tests {
         let url = format!("https://recall.test/items/{item}");
         let linked = json!({ "itemId": item, "text": "# Epic", "omittedChoiceNotes": 0, "url": url });
         let older = json!({ "itemId": item, "text": "# Epic", "omittedChoiceNotes": 0 });
-        let tool = tool_over(work_service(vec![(path.clone(), linked.clone()), (path, older.clone())]));
+        let tool = tool_over(work_service(vec![
+            (path.clone(), linked.clone()),
+            (path, older.clone()),
+        ]));
 
         assert_eq!(brief_of(&tool, item).await, linked);
         assert_eq!(brief_of(&tool, item).await, older);
