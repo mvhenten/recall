@@ -187,7 +187,12 @@ function CardFace({
             <DropdownMenuGroup>
               <DropdownMenuLabel>Move to</DropdownMenuLabel>
               {targets.map((column) => (
-                <DropdownMenuItem key={column.columnId} disabled={moving} onClick={() => move(card, column)}>
+                <DropdownMenuItem
+                  key={column.columnId}
+                  aria-label={`Move to ${column.name}`}
+                  disabled={moving}
+                  onClick={() => move(card, column)}
+                >
                   {column.name}
                 </DropdownMenuItem>
               ))}
