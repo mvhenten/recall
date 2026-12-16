@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { ListSearch } from "@/components/app/list-controls";
@@ -140,11 +139,7 @@ export function WorkPage() {
   if (projectId === undefined) {
     return (
       <div className="grid gap-6">
-        <PageHeader title="Work">
-          <Button size="sm" variant="secondary" nativeButton={false} render={<Link to="/projects/new" />}>
-            <PlusIcon /> New project
-          </Button>
-        </PageHeader>
+        <PageHeader title="Work" />
         <ProjectList lists={lists} open={open} />
         {sides}
       </div>
@@ -153,15 +148,13 @@ export function WorkPage() {
   return (
     <div className="grid gap-5">
       <PageHeader
-        title={
-          <span className="flex items-center gap-2">
-            {current?.project.name ?? "Project"}
-            {current && (
-              <Tag color={current.project.state === "Open" ? "--state-met" : "--state-dropped"}>
-                {stateLabel(current.project.state)}
-              </Tag>
-            )}
-          </span>
+        title={current?.project.name ?? "Project"}
+        badge={
+          current && (
+            <Tag color={current.project.state === "Open" ? "--state-met" : "--state-dropped"}>
+              {stateLabel(current.project.state)}
+            </Tag>
+          )
         }
         trail={[{ label: "Work", to: "/" }]}
         views={

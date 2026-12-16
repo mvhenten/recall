@@ -6,9 +6,12 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ApiFailure, useSignedOut } from "@/lib/api.ts";
 
 // A failed read: what failed, the reason the server gave and a way to try again.
 export function Problem({ error, what = "This page", retry }: { error: unknown; what?: string; retry?: () => void }) {
+  const signedOut = useSignedOut();
+  if (signedOut && error instanceof ApiFailure && error.status === 401) return null;
   return (
     <Alert variant="destructive" className="max-w-2xl">
       <AlertCircleIcon />
@@ -39,12 +42,12 @@ export function Loading({ rows = 4 }: { rows?: number }) {
 
 export function Blank({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
-    <Empty>
-      <EmptyHeader>
+    <Empty className="items-start justify-start p-0 text-left">
+      <EmptyHeader className="items-start text-left">
         <EmptyTitle>{title}</EmptyTitle>
         {hint && <EmptyDescription>{hint}</EmptyDescription>}
       </EmptyHeader>
-      {action && <EmptyContent>{action}</EmptyContent>}
+      {action && <EmptyContent className="items-start">{action}</EmptyContent>}
     </Empty>
   );
 }

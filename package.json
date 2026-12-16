@@ -17,7 +17,7 @@
     "pretypecheck": "npm run build:browser",
     "fix": "biome check --write .",
     "pretest": "npm run build:browser",
-    "test": "vitest run && node --test --test-timeout=10000 hooks/*.test.mjs npm-scripts/*.test.mjs",
+    "test": "vitest run && node --test --test-timeout=10000 hooks/*.test.mjs npm-scripts/*.test.mjs \"dashboard/src/**/*.test.ts\"",
     "predeploy": "npm run build:browser && npm run build:dashboard",
     "deploy": "node npm-scripts/deploy.mjs",
     "transcripts:delete-legacy": "node npm-scripts/delete-legacy-transcripts.mjs",
@@ -27,7 +27,9 @@
     "release": "node npm-scripts/release.mjs",
     "doctor": "node -e \"console.log('Node version:', process.version); console.log('node_modules installed:', require('fs').existsSync('node_modules'));\"",
     "build:dashboard": "vite build --config dashboard/vite.config.ts",
-    "dev": "vite --config dashboard/vite.config.ts"
+    "dev": "vite --config dashboard/vite.config.ts",
+    "pretest:e2e": "npm run build:browser && npm run build:dashboard",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

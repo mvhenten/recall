@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
@@ -183,7 +184,7 @@ function CardFace({
             <DropdownMenuItem onClick={() => remove(card)}>Remove from this project</DropdownMenuItem>
           )}
           {targets.length > 0 && (
-            <>
+            <DropdownMenuGroup>
               <DropdownMenuLabel>Move to</DropdownMenuLabel>
               {targets.map((column) => (
                 <DropdownMenuItem
@@ -195,7 +196,7 @@ function CardFace({
                   {column.name}
                 </DropdownMenuItem>
               ))}
-            </>
+            </DropdownMenuGroup>
           )}
           {targets.length === 0 && membership?.kind !== "Direct" && (
             <DropdownMenuItem disabled>No actions</DropdownMenuItem>
@@ -249,7 +250,8 @@ function BoardRow({
   }
   const byId = new Map((source ?? []).map((card) => [card.item.itemId, card]));
   const stalled = (source ?? []).filter((card) => shownStall(card) !== undefined).length;
-  const template = visible.map((column) => (folded(column) ? "3.5rem" : "minmax(13rem, 1fr)")).join(" ");
+  const template = visible.map((column) => (folded(column) ? "3.5rem" : "minmax(15rem, 1fr)")).join(" ");
+  const minWidth = `${visible.filter((column) => !folded(column)).length * 15 + visible.filter(folded).length * 3.5 + Math.max(0, visible.length - 1) * 0.75}rem`;
   return (
     <section aria-label={row.title} className="grid gap-2">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -293,7 +295,7 @@ function BoardRow({
               if (card && column) move(card, column);
             }}
           >
-            <KanbanBoard className="grid min-w-max gap-3 sm:grid-cols-none" style={{ gridTemplateColumns: template }}>
+            <KanbanBoard className="grid gap-3 sm:grid-cols-none" style={{ gridTemplateColumns: template, minWidth }}>
               {visible.map((column) => {
                 const closed = folded(column);
                 const cards = value[column.columnId] ?? [];

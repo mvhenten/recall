@@ -17,12 +17,14 @@ export type Crumb = { label: string; to: string };
 // leave the trail out and put the views on their own line.
 export function PageHeader({
   title,
+  badge,
   trail = [],
   views,
   className,
   children,
 }: {
-  title: ReactNode;
+  title: string;
+  badge?: ReactNode;
   trail?: Crumb[];
   views?: ReactNode;
   className?: string;
@@ -31,7 +33,10 @@ export function PageHeader({
   return (
     <div className={cn("flex flex-wrap items-center gap-x-6 gap-y-3 @md:flex-nowrap", className)}>
       <div className="grid min-w-0 gap-0.5">
-        <h1 className="truncate text-base font-title @md:text-xl">{title}</h1>
+        <h1 className="flex items-center gap-2 text-base font-title @md:text-xl">
+          <span className="truncate">{title}</span>
+          {badge}
+        </h1>
         {trail.length > 0 && (
           <Breadcrumb className="hidden overflow-hidden @md:block">
             <BreadcrumbList className="flex-nowrap text-xs whitespace-nowrap">

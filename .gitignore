@@ -9,3 +9,5 @@ node_modules/
 src/*.generated.ts
 target/
 wrangler.deploy.json
+test-results/
+playwright-report/
