@@ -76,3 +76,18 @@ test("a host name saves when the field loses focus", async ({ page, context }, i
 
   await expect(page.getByLabel(host)).toHaveValue(label);
 });
+
+test("typing a colon and a few letters offers emoji in the message box", async ({ page, context }, info) => {
+  const account = await accountFor(info.project.name);
+  await signIn(context, account);
+  const id = `e2e-emoji-${crypto.randomUUID().slice(0, 8)}`;
+  await syncSession(account, id, "emoji-host");
+
+  await page.goto(`/sessions/${id}`);
+  const box = page.getByLabel("Message to this session");
+  await box.fill("done :tad");
+  await expect(page.getByRole("option", { name: /:tada:/ })).toBeVisible();
+  await box.press("Enter");
+
+  await expect(box).toHaveValue("done :tada: ");
+});

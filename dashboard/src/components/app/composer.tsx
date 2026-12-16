@@ -1,8 +1,7 @@
 import { SendHorizonalIcon } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type ReactNode, type Ref, useState } from "react";
-
+import { EmojiTextarea } from "@/components/app/emoji-textarea";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { useSignedOut } from "@/lib/api.ts";
 
 // The last message each box sent, for the up arrow to bring back while the tab is open.
@@ -64,10 +63,10 @@ export function Composer({
   };
   return (
     <form onSubmit={submit} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-      <Textarea
+      <EmojiTextarea
         ref={fieldRef}
         value={body}
-        onChange={(event) => setBody(event.target.value)}
+        onValueChange={setBody}
         onKeyDown={key}
         rows={3}
         disabled={disabled}
@@ -82,7 +81,7 @@ export function Composer({
       )}
       <div className="flex flex-wrap items-center gap-3">
         <span className="ml-auto hidden text-xs text-faint sm:inline">
-          Cmd+Enter sends · Up brings back the last one
+          Cmd+Enter sends · Up brings back the last one · : offers emoji
         </span>
         {actions}
         <Button type="submit" disabled={!ready}>
