@@ -1160,14 +1160,15 @@ describe("a site's form origins", () => {
       "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline' https://a.example/view/t/; " +
         "style-src 'unsafe-inline' https://a.example/view/t/; img-src data: blob: https://a.example/view/t/; " +
         "font-src data: https://a.example/view/t/; media-src data: https://a.example/view/t/; " +
-        "connect-src https://a.example/view/t/; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+        "connect-src https://a.example/view/t/; frame-src https://a.example/view/t/; form-action 'none'; " +
+        "frame-ancestors https://a.example/view/t/; base-uri 'none'",
     );
     expect(viewCsp(base, ["https://github.com", "https://forms.example.org:8443"])).toBe(
       "sandbox allow-scripts allow-downloads allow-forms; default-src 'none'; script-src 'unsafe-inline' https://a.example/view/t/; " +
         "style-src 'unsafe-inline' https://a.example/view/t/; img-src data: blob: https://a.example/view/t/; " +
         "font-src data: https://a.example/view/t/; media-src data: https://a.example/view/t/; " +
-        "connect-src https://a.example/view/t/; form-action https://github.com https://forms.example.org:8443; " +
-        "frame-ancestors 'none'; base-uri 'none'",
+        "connect-src https://a.example/view/t/; frame-src https://a.example/view/t/; " +
+        "form-action https://github.com https://forms.example.org:8443; frame-ancestors https://a.example/view/t/; base-uri 'none'",
     );
   });
 
@@ -1192,7 +1193,7 @@ describe("a site's form origins", () => {
     const open = await servedPolicy();
     expect(open.policy).toBe(viewCsp(open.base, ["https://github.com"]));
     expect(open.policy).toContain("sandbox allow-scripts allow-downloads allow-forms;");
-    expect(open.policy).toContain("; form-action https://github.com; frame-ancestors 'none'; base-uri 'none'");
+    expect(open.policy).toContain(`; form-action https://github.com; frame-ancestors ${open.base}; base-uri 'none'`);
     expect(open.cache).toBe("private, no-store");
 
     const closed = await alice.publishArtifact("signup", { replace: true });
