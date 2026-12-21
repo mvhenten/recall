@@ -1132,7 +1132,7 @@ describe("publishing from the connector", () => {
     const served = await h.openArtifact(new URL(first.url).pathname, assertion);
     expect(await served.text()).toBe(content);
     expect(served.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    expect(served.headers.get("content-security-policy")).toContain("sandbox allow-scripts allow-downloads");
+    expect(served.headers.get("content-security-policy")).not.toContain("sandbox");
     expect(await mcp.json("recall_artifacts")).toEqual({ artifacts: [first], nextCursor: "", total: 1, cut: false });
     h.advance(1000);
     const second = (await mcp.json("recall_publish", { name: "my-page", content: "<p>updated</p>" })) as ArtifactView;
@@ -1815,7 +1815,6 @@ describe("a site's form origins over the connector", () => {
     })) as ArtifactView;
     expect(view.formOrigins).toEqual(GITHUB);
     const policy = await policyOf(h, email, name);
-    expect(policy).toContain("sandbox allow-scripts allow-downloads allow-forms;");
     expect(policy).toContain("; form-action https://github.com; base-uri 'none'");
     await expect(
       mcp.tool("recall_publish", { name: unique("notes"), type: "document", content: "# n", form_origins: GITHUB }),

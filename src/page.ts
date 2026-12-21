@@ -129,17 +129,14 @@ export const ARTIFACT_CSP =
   "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data:; " +
   "form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
 
-// A file served under a view address. The page keeps the sandbox, and every source a site loads its
-// own files from is the address's base, which a host source with a path matches by URL even from
-// the opaque origin the sandbox gives the page. A site that names form origins may submit a form to
-// those and nowhere else; one that names none gets the locked policy unchanged. A site may frame its
-// own files, as Storybook frames iframe.html. The sandbox gives the framing page an opaque origin,
-// which no frame-ancestors source matches, so a view file names no ancestors: the token is the
-// credential, and whoever holds it may read the file anyway.
+// A file served under a view address. Every source a site loads its own files from is the address's
+// base, so a site may frame its own files, as Storybook frames iframe.html. A site that names form
+// origins may submit a form to those and nowhere else. The artifact hostname is apart from the
+// recall app, and that is the isolation, so a view file carries no sandbox and names no ancestors.
 export const viewCsp = (base: string, formOrigins: readonly string[]): string => {
   const forms = formOrigins.length > 0;
   return (
-    `sandbox allow-scripts allow-downloads${forms ? " allow-forms" : ""}; default-src 'none'; ` +
+    "default-src 'none'; " +
     `script-src 'unsafe-inline' ${base}; style-src 'unsafe-inline' ${base}; img-src data: blob: ${base}; ` +
     `font-src data: ${base}; media-src data: ${base}; connect-src ${base}; frame-src ${base}; ` +
     `form-action ${forms ? formOrigins.join(" ") : "'none'"}; base-uri 'none'`
