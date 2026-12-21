@@ -879,7 +879,7 @@ const artifactFile = async (
   record: ArtifactRecord,
   path: string,
   lost: () => Response,
-  overrides: Record<string, string> = {},
+  policy: Record<string, string> = { "content-security-policy": ARTIFACT_CSP, "x-frame-options": "DENY" },
 ): Promise<Response> => {
   const asked = parseFilePath(path);
   if (!asked.ok) return lost();
@@ -896,12 +896,10 @@ const artifactFile = async (
     ...(saved ? { "content-disposition": `attachment; filename*=UTF-8''${attrChars(fileName)}` } : {}),
     "content-type": entry.contentType,
     "cache-control": "private, no-cache",
-    "content-security-policy": ARTIFACT_CSP,
     "x-content-type-options": "nosniff",
-    "x-frame-options": "DENY",
     "referrer-policy": "no-referrer",
     "accept-ranges": "bytes",
-    ...overrides,
+    ...policy,
   };
   if (!("body" in object)) return new Response(null, { status: 304, headers });
   if (!request.headers.has("range")) return new Response(object.body, { headers });

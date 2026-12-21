@@ -68,7 +68,7 @@ describe("publishing", () => {
     expect(await (await alice.request("GET", "/v2/artifacts/notes/files/notes.md")).text()).toBe("# original");
   });
 
-  it("redirects a site to a view address that serves the stored bytes in the sandbox", async () => {
+  it("redirects a site to a view address that serves the stored bytes without a sandbox", async () => {
     const { h, alice, assertion } = await publisher();
     expect((await alice.publish("burn-up", PAGE)).status).toBe(200);
 
@@ -85,7 +85,7 @@ describe("publishing", () => {
     expect(response.headers.get("cache-control")).toBe("private, max-age=43200, immutable");
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
     const csp = response.headers.get("content-security-policy") ?? "";
-    expect(csp).toContain("sandbox allow-scripts allow-downloads");
+    expect(csp).not.toContain("sandbox");
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain(`script-src 'unsafe-inline' ${base};`);
     expect(csp).toContain(`font-src data: ${base};`);
@@ -1157,17 +1157,18 @@ describe("a site's form origins", () => {
   it("serves the locked policy byte for byte to a site that names none", () => {
     const base = "https://a.example/view/t/";
     expect(viewCsp(base, [])).toBe(
-      "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline' https://a.example/view/t/; " +
+      "default-src 'none'; script-src 'unsafe-inline' https://a.example/view/t/; " +
         "style-src 'unsafe-inline' https://a.example/view/t/; img-src data: blob: https://a.example/view/t/; " +
         "font-src data: https://a.example/view/t/; media-src data: https://a.example/view/t/; " +
-        "connect-src https://a.example/view/t/; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+        "connect-src https://a.example/view/t/; frame-src https://a.example/view/t/; " +
+        "form-action 'none'; base-uri 'none'",
     );
     expect(viewCsp(base, ["https://github.com", "https://forms.example.org:8443"])).toBe(
-      "sandbox allow-scripts allow-downloads allow-forms; default-src 'none'; script-src 'unsafe-inline' https://a.example/view/t/; " +
+      "default-src 'none'; script-src 'unsafe-inline' https://a.example/view/t/; " +
         "style-src 'unsafe-inline' https://a.example/view/t/; img-src data: blob: https://a.example/view/t/; " +
         "font-src data: https://a.example/view/t/; media-src data: https://a.example/view/t/; " +
-        "connect-src https://a.example/view/t/; form-action https://github.com https://forms.example.org:8443; " +
-        "frame-ancestors 'none'; base-uri 'none'",
+        "connect-src https://a.example/view/t/; frame-src https://a.example/view/t/; " +
+        "form-action https://github.com https://forms.example.org:8443; base-uri 'none'",
     );
   });
 
@@ -1191,8 +1192,7 @@ describe("a site's form origins", () => {
     expect(openedView.artifact.formOrigins).toEqual(["https://github.com"]);
     const open = await servedPolicy();
     expect(open.policy).toBe(viewCsp(open.base, ["https://github.com"]));
-    expect(open.policy).toContain("sandbox allow-scripts allow-downloads allow-forms;");
-    expect(open.policy).toContain("; form-action https://github.com; frame-ancestors 'none'; base-uri 'none'");
+    expect(open.policy).toContain("; form-action https://github.com; base-uri 'none'");
     expect(open.cache).toBe("private, no-store");
 
     const closed = await alice.publishArtifact("signup", { replace: true });
@@ -1230,6 +1230,7 @@ describe("a site's form origins", () => {
     const location = new URL(kept.url).pathname;
     const base = `https://${ARTIFACT_HOSTNAME}${location.slice(0, -"page.html".length)}`;
     expect(served.headers.get("content-security-policy")).toBe(viewCsp(base, []));
+    expect(served.headers.get("x-frame-options")).toBeNull();
     expect(served.headers.get("cache-control")).toBe("private, max-age=43200, immutable");
   });
 
