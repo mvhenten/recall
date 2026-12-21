@@ -133,14 +133,16 @@ export const ARTIFACT_CSP =
 // own files from is the address's base, which a host source with a path matches by URL even from
 // the opaque origin the sandbox gives the page. A site that names form origins may submit a form to
 // those and nowhere else; one that names none gets the locked policy unchanged. A site may frame its
-// own files, as Storybook frames iframe.html, and only a page under the same base may frame one.
+// own files, as Storybook frames iframe.html. The sandbox gives the framing page an opaque origin,
+// which no frame-ancestors source matches, so a view file names no ancestors: the token is the
+// credential, and whoever holds it may read the file anyway.
 export const viewCsp = (base: string, formOrigins: readonly string[]): string => {
   const forms = formOrigins.length > 0;
   return (
     `sandbox allow-scripts allow-downloads${forms ? " allow-forms" : ""}; default-src 'none'; ` +
     `script-src 'unsafe-inline' ${base}; style-src 'unsafe-inline' ${base}; img-src data: blob: ${base}; ` +
     `font-src data: ${base}; media-src data: ${base}; connect-src ${base}; frame-src ${base}; ` +
-    `form-action ${forms ? formOrigins.join(" ") : "'none'"}; frame-ancestors ${base}; base-uri 'none'`
+    `form-action ${forms ? formOrigins.join(" ") : "'none'"}; base-uri 'none'`
   );
 };
 

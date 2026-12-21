@@ -1816,9 +1816,7 @@ describe("a site's form origins over the connector", () => {
     expect(view.formOrigins).toEqual(GITHUB);
     const policy = await policyOf(h, email, name);
     expect(policy).toContain("sandbox allow-scripts allow-downloads allow-forms;");
-    expect(policy).toMatch(
-      /; form-action https:\/\/github.com; frame-ancestors https:\/\/\S+\/view\/\S+\/; base-uri 'none'$/,
-    );
+    expect(policy).toContain("; form-action https://github.com; base-uri 'none'");
     await expect(
       mcp.tool("recall_publish", { name: unique("notes"), type: "document", content: "# n", form_origins: GITHUB }),
     ).rejects.toThrow("formOrigins applies to a site, and this manifest names a document");
