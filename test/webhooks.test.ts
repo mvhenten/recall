@@ -527,11 +527,62 @@ describe("an answer.posted delivery", () => {
     expect(delivered).toHaveLength(2);
     expect(retry?.headers["webhook-id"]).toBe(first?.headers["webhook-id"]);
     expect(retry?.body).toBe(first?.body);
+    expect(Number(retry?.headers["webhook-timestamp"])).toBe(Number(first?.headers["webhook-timestamp"]) + 1);
     expect(new StandardWebhook(secret).verify(retry?.body ?? "", retry?.headers ?? {})).toBeTruthy();
     const { deliveries } = (await (await client.request("GET", `/v2/webhooks/${id}/deliveries`)).json()) as {
       deliveries: WebhookDelivery[];
     };
     expect(deliveries).toMatchObject([{ id: first?.headers["webhook-id"], status: "delivered", responseCode: 204 }]);
+  });
+
+  it("does not retry a delivery that a redelivery delivered during the wait", async () => {
+    const h = await harness();
+    const client = await h.user("owner");
+    const { id } = await register(client);
+    const { delivered, state } = hooked(h.now());
+    state.statuses = [500];
+    const settle = await watchDeliveries(client);
+    const { ask, answer } = await itemQuestions(client);
+    await answer(await ask({ sessionId: "session-7" }));
+    const path = `/v2/webhooks/${id}/deliveries`;
+    const logged = async () =>
+      ((await (await client.request("GET", path)).json()) as { deliveries: WebhookDelivery[] }).deliveries;
+    while ((await logged())[0]?.status !== "failed") await new Promise((resolve) => realSetTimeout(resolve, 1));
+
+    const redelivery = await client.request("POST", `${path}/${delivered[0]?.headers["webhook-id"]}/redeliver`);
+    expect(await redelivery.json()).toMatchObject({ status: "delivered" });
+    await settle();
+    expect(delivered).toHaveLength(2);
+    expect(await logged()).toMatchObject([{ status: "delivered", responseCode: 204 }]);
+  });
+
+  it("keeps a redelivery's success when an attempt already in flight fails after it", async () => {
+    const h = await harness();
+    const client = await h.user("owner");
+    const { id } = await register(client);
+    const { delivered, state } = hooked(h.now());
+    state.statuses = [204, 500];
+    const started = deferred();
+    const receiver = deferred();
+    state.beforeResponse = () => {
+      started.resolve();
+      return receiver.promise;
+    };
+    const settle = await watchDeliveries(client);
+    const { ask, answer } = await itemQuestions(client);
+    await answer(await ask({ sessionId: "session-7" }));
+    await started.promise;
+    state.beforeResponse = undefined;
+
+    const path = `/v2/webhooks/${id}/deliveries`;
+    const redelivery = await client.request("POST", `${path}/${delivered[0]?.headers["webhook-id"]}/redeliver`);
+    expect(await redelivery.json()).toMatchObject({ status: "delivered" });
+    receiver.resolve();
+    await settle();
+    expect(delivered).toHaveLength(2);
+    expect(await (await client.request("GET", path)).json()).toMatchObject({
+      deliveries: [{ status: "delivered", responseCode: 204 }],
+    });
   });
 });
 
