@@ -28,6 +28,7 @@ import {
   claimRevision,
   commentPage,
   commitArtifact,
+  createArtifact,
   type EmailShared,
   emailShare,
   finishDeletion,
@@ -46,6 +47,7 @@ import {
   type ReviewOutcome,
   type ReviewTarget,
   readArtifactVersion,
+  replaceArtifact,
   replyPage,
   retainRevisions,
   type ShareInput,
@@ -142,15 +144,14 @@ export class Tenant extends DurableObject<Env> {
     return this.inTurn(() => commitArtifact(this.db, accountStoreOf(this.env.DB), commit, from));
   }
 
-  // The two publish calls the Worker makes today, as short ways into `commitArtifact`.
-  async createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null> {
-    const outcome = await this.commitArtifact(commit, null);
-    return outcome.kind === "saved" ? outcome.record : null;
+  // The two publish calls the Worker makes today. It has claimed the name itself, so they write
+  // nothing to the account store.
+  createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null> {
+    return this.inTurn(() => createArtifact(this.db, commit));
   }
 
-  async replaceArtifact(commit: ArtifactCommit, from: ArtifactRecord): Promise<ReplaceOutcome> {
-    const outcome = await this.commitArtifact(commit, from);
-    return outcome.kind === "saved" ? { kind: "replaced", record: outcome.record } : { kind: "raced" };
+  replaceArtifact(commit: ArtifactCommit, from: ArtifactRecord): Promise<ReplaceOutcome> {
+    return this.inTurn(() => replaceArtifact(this.db, commit, from));
   }
 
   linkShare(input: ShareInput, replace: boolean): Promise<LinkOutcome> {

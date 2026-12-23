@@ -1967,8 +1967,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!addresses.some((one) => one.subject === address.value) && addresses.length >= MAX_EMAIL_SHARES) {
       return error(409, `${name} holds ${MAX_EMAIL_SHARES} email shares, the most one artifact takes`);
     }
-    // Any share under the name still opens, however old, so only an expired one is made anew.
-    const madeSince = 0;
     const input = {
       shareId: newShareId(),
       userId,
@@ -1978,7 +1976,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       at: now,
       expiresAt,
     };
-    const made = await createEmailShare(db, input, madeSince);
+    // Any share under the name still opens, whichever page it was made for, so only an expired one
+    // gets a new address.
+    const made = await createEmailShare(db, input, record);
     return json({
       share: shareViewOf(made.share),
       address: shareAddress(host, "email", made.share.shareId),

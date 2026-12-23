@@ -2009,48 +2009,63 @@ const artifactValues = (commit: ArtifactCommit) => ({
   lastWriter: commit.writer,
 });
 
+// The publish of a name that held nothing when the gates ran. `UNIQUE (user_id, name)` is what
+// decides a race between two first publishes: the second writes no row and is told the name is
+// taken rather than replacing what the first one just committed.
 export const createArtifact = async (
   db: TenantDb,
   commit: ArtifactCommit,
-  artifactId: string,
-): Promise<ArtifactRecord> =>
+  artifactId = newArtifactId(),
+): Promise<ArtifactRecord | null> =>
   db.transaction((tx) => {
     const written = tx
       .insert(artifacts)
       .values({ ...artifactValues(commit), createdAt: commit.at, artifactId })
+      .onConflictDoNothing({ target: [artifacts.userId, artifacts.name] })
       .returning(ARTIFACT_FIELDS)
       .get();
-    recordVersionSession(tx, artifactId, commit);
+    if (written === undefined) return null;
+    recordVersionSession(tx, written.artifactId, commit);
     return toArtifact(written);
   });
 
-// The replaced revision becomes a kept version in the same transaction, and every version stays
-// until the artifact is unpublished.
-const replaceArtifact = async (db: TenantDb, commit: ArtifactCommit, from: ArtifactRecord): Promise<ArtifactRecord> =>
-  db.transaction((tx) => {
+// The publish of a name that held an artifact, as a compare-and-swap on the revision and the
+// incarnation read before the write: of two publishes racing under one name, one moves the row
+// forward and the other changes nothing and is told so. A row that has since been unpublished
+// matches nothing. The replaced revision becomes a kept version in the same transaction, and every
+// version stays until the artifact is unpublished.
+export const replaceArtifact = async (
+  db: TenantDb,
+  commit: ArtifactCommit,
+  from: ArtifactRecord,
+): Promise<ReplaceOutcome> =>
+  db.transaction((tx): ReplaceOutcome => {
+    const matches = and(
+      eq(artifacts.userId, commit.userId),
+      eq(artifacts.name, commit.name),
+      eq(artifacts.rev, from.rev),
+      eq(artifacts.artifactId, from.artifactId),
+    );
+    const row = tx.select(ARTIFACT_FIELDS).from(artifacts).where(matches).get();
+    if (row === undefined) return { kind: "raced" };
     tx.insert(artifactVersions)
       .values({
-        artifactId: from.artifactId,
-        rev: from.rev,
-        userId: from.ownerUserId,
-        name: from.name,
-        type: from.type,
-        files: JSON.stringify(from.files),
-        bytes: from.bytes,
-        lastWriter: from.lastWriter,
-        createdAt: from.updatedAt,
+        artifactId: row.artifactId,
+        rev: row.rev,
+        userId: row.userId,
+        name: row.name,
+        type: row.type,
+        files: row.files,
+        bytes: row.bytes,
+        lastWriter: row.lastWriter,
+        createdAt: row.updatedAt,
       })
       .onConflictDoNothing()
       .run();
-    const written = tx
-      .update(artifacts)
-      .set(artifactValues(commit))
-      .where(and(eq(artifacts.userId, commit.userId), eq(artifacts.name, commit.name)))
-      .returning(ARTIFACT_FIELDS)
-      .get();
-    if (written === undefined) throw new Error(`replacing ${commit.name} updated no row`);
-    recordVersionSession(tx, from.artifactId, commit);
-    return toArtifact(written);
+    const written = tx.update(artifacts).set(artifactValues(commit)).where(matches).returning(ARTIFACT_FIELDS).get();
+    if (written === undefined) throw new Error(`replacing ${commit.name} matched a row and updated none`);
+    recordVersionSession(tx, row.artifactId, commit);
+    return { kind: "replaced", record: toArtifact(written) };
   });
 
 export type CommitOutcome = { kind: "saved"; record: ArtifactRecord } | { kind: "raced" } | { kind: "taken" };
@@ -2060,30 +2075,34 @@ export type CommitOutcome = { kind: "saved"; record: ArtifactRecord } | { kind: 
 // account store answers: of two publishes racing under one name, one lands and the other is told
 // so before it has written anything.
 //
-// A publish for the whole account to read needs the name, so it takes it first. A private one
-// wants the name and does not need it: it saves first, so a failure in between never hides a page
-// that is still public, and it leaves a name another account holds alone.
+// The save comes last, so a publish that was saved never fails on the account store. A publish for
+// the whole account to read needs the name. A private one wants it and does not need it, and
+// leaves a name another account holds alone.
 export const commitArtifact = async (
   db: TenantDb,
   account: AccountDb,
   commit: ArtifactCommit,
   from: ArtifactRecord | null,
 ): Promise<CommitOutcome> => {
-  const live = getArtifact(db, commit.userId, commit.name);
+  const { userId, name } = commit;
+  const live = getArtifact(db, userId, name);
   if (live?.artifactId !== from?.artifactId || live?.rev !== from?.rev) return { kind: "raced" };
   const artifactId = live?.artifactId ?? newArtifactId();
-  const claim = (): Promise<boolean> => claimArtifactName(account, commit.userId, commit.name, commit.read, artifactId);
-  if (commit.read === "account" && !(await claim())) return { kind: "taken" };
+  const claimed = await claimArtifactName(account, userId, name, commit.read, artifactId);
+  if (!claimed && commit.read === "account") return { kind: "taken" };
+  if (live !== null) {
+    const outcome = await replaceArtifact(db, commit, live);
+    if (outcome.kind === "raced") throw new Error(`${name} changed during its own publish`);
+    return { kind: "saved", record: outcome.record };
+  }
   // Nothing is live under the name of a first publish, so a share still there was made for an
   // artifact since removed.
-  if (live === null) {
-    await account
-      .delete(artifactShares)
-      .where(and(eq(artifactShares.userId, commit.userId), eq(artifactShares.name, commit.name)))
-      .run();
-  }
-  const record = live === null ? await createArtifact(db, commit, artifactId) : await replaceArtifact(db, commit, live);
-  if (commit.read === "private") await claim();
+  await account
+    .delete(artifactShares)
+    .where(and(eq(artifactShares.userId, userId), eq(artifactShares.name, name)))
+    .run();
+  const record = await createArtifact(db, commit, artifactId);
+  if (record === null) throw new Error(`${name} appeared during its own first publish`);
   return { kind: "saved", record };
 };
 
@@ -2380,17 +2399,31 @@ export interface EmailShared {
   renewed: boolean;
 }
 
+// A share that has expired opens nothing.
+const expired: SQL = sql`${artifactShares.expiresAt} <= excluded.created_at`;
+
+// Nor does one made for another artifact than the live one. A share with no id says so by its age:
+// it is older than the live artifact, whose `createdAt` a republish keeps.
+const opensNothing = (live: ArtifactRecord): SQL =>
+  sql`(${expired} OR CASE ${artifactShares.artifactId}
+    WHEN ${live.artifactId} THEN 0 WHEN '' THEN ${artifactShares.createdAt} < ${live.createdAt} ELSE 1 END)`;
+
 // One statement for a first share and a renewal both: the returned id differing from the one
 // generated is what says the address already held a live share and its expiry moved instead. A
-// dead share, expired or with no id and made before `madeSince`, gets a new id and starts its use
-// count again in the same statement. A write that fails changes nothing.
-export const createEmailShare = async (db: AccountDb, input: ShareInput, madeSince: number): Promise<EmailShared> => {
-  const dead = or(
-    lte(artifactShares.expiresAt, sql`excluded.created_at`),
-    and(eq(artifactShares.artifactId, ""), lt(artifactShares.createdAt, madeSince)),
-  );
-  const newWhenDead = (column: SQLiteColumn): SQL =>
-    sql`CASE WHEN ${dead} THEN excluded.${sql.identifier(column.name)} ELSE ${column} END`;
+// `dead` share gets a new id and starts its use count again in the same statement. A write that
+// fails changes nothing.
+//
+// `page` is the artifact the request read. A renewal binds a share older than that page to it, and
+// leaves the binding of any other: a late request for a removed page would otherwise move the
+// share of the page that took its name.
+export const createEmailShare = async (
+  db: AccountDb,
+  input: ShareInput,
+  page: ArtifactRecord,
+  dead: SQL = expired,
+): Promise<EmailShared> => {
+  const newWhen = (when: SQL, column: SQLiteColumn): SQL =>
+    sql`CASE WHEN ${when} THEN excluded.${sql.identifier(column.name)} ELSE ${column} END`;
   const row = await db
     .insert(artifactShares)
     .values({
@@ -2408,12 +2441,12 @@ export const createEmailShare = async (db: AccountDb, input: ShareInput, madeSin
     .onConflictDoUpdate({
       target: [artifactShares.userId, artifactShares.name, artifactShares.mode, artifactShares.subject],
       set: {
-        shareId: newWhenDead(artifactShares.shareId),
-        createdAt: newWhenDead(artifactShares.createdAt),
-        lastUsedAt: newWhenDead(artifactShares.lastUsedAt),
-        uses: newWhenDead(artifactShares.uses),
+        shareId: newWhen(dead, artifactShares.shareId),
+        createdAt: newWhen(dead, artifactShares.createdAt),
+        lastUsedAt: newWhen(dead, artifactShares.lastUsedAt),
+        uses: newWhen(dead, artifactShares.uses),
         expiresAt: sql`excluded.expires_at`,
-        artifactId: sql`excluded.artifact_id`,
+        artifactId: newWhen(sql`${dead} OR ${artifactShares.createdAt} < ${page.createdAt}`, artifactShares.artifactId),
       },
     })
     .returning(SHARE_FIELDS)
@@ -2459,8 +2492,12 @@ const linkUpsert = (db: AccountDb, input: ShareInput, setWhere: SQL | undefined)
 // impossible even under a race: a live row refuses the update and no row comes back, which is the
 // answer that asks the owner whether to replace the address already in use. A dead row is
 // overwritten, because it opens nothing.
-export const createLinkShare = async (db: AccountDb, input: ShareInput): Promise<ShareRecord | null> => {
-  const row = await linkUpsert(db, input, sql`${artifactShares.expiresAt} <= excluded.created_at`).get();
+export const createLinkShare = async (
+  db: AccountDb,
+  input: ShareInput,
+  dead: SQL = expired,
+): Promise<ShareRecord | null> => {
+  const row = await linkUpsert(db, input, dead).get();
   return row === undefined ? null : toShare(row);
 };
 
@@ -2482,14 +2519,17 @@ export const linkShare = async (
   input: ShareInput,
   replace: boolean,
 ): Promise<LinkOutcome> => {
-  if (getArtifact(db, input.userId, input.name)?.artifactId !== input.artifactId) return { kind: "gone" };
-  const share = replace ? await replaceLinkShare(account, input) : await createLinkShare(account, input);
+  const live = getArtifact(db, input.userId, input.name);
+  if (live?.artifactId !== input.artifactId) return { kind: "gone" };
+  const share = replace
+    ? await replaceLinkShare(account, input)
+    : await createLinkShare(account, input, opensNothing(live));
   return share === null ? { kind: "held" } : { kind: "shared", share };
 };
 
 export const emailShare = async (db: TenantDb, account: AccountDb, input: ShareInput): Promise<EmailShared | null> => {
   const live = getArtifact(db, input.userId, input.name);
-  return live?.artifactId === input.artifactId ? createEmailShare(account, input, live.createdAt) : null;
+  return live?.artifactId === input.artifactId ? createEmailShare(account, input, live, opensNothing(live)) : null;
 };
 
 // The window moved forward on a live link share. A row that is already gone changes nothing and

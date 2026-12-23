@@ -861,11 +861,11 @@ const emptyIds = async (name: string): Promise<void> => {
   await env.DB.prepare("UPDATE artifact_shares SET artifact_id = '' WHERE name = ?").bind(name).run();
 };
 
-describe("the id of an artifact on its name and its shares", () => {
+describe("the id of an artifact on its shares", () => {
   const shareWith = (who: Account, name: string, body: Record<string, unknown>): Promise<Answer> =>
     call(who, "POST", `/v2/artifacts/${name}/shares`, body);
 
-  it("is on the name and on both shares after a publish, a share and a renewal", async () => {
+  it("is on the shares and never on the name, and a renewal of an older share leaves it empty", async () => {
     const { account } = await world();
     const owner = await account("owner");
     const name = unique("plan");
@@ -873,15 +873,21 @@ describe("the id of an artifact on its name and its shares", () => {
     const email = { mode: "email", address: "reader@example.com" };
     await shareWith(owner, name, { mode: "link" });
     const first = await shareWith(owner, name, email);
-    const ids = [{ artifact_id: (await viewOf(owner, name)).artifactId }];
-    expect(await accountRows(name)).toMatchObject({ names: ids, shares: [...ids, ...ids] });
+    const id = { artifact_id: (await viewOf(owner, name)).artifactId };
+    const none = { artifact_id: "" };
+    expect(await accountRows(name)).toMatchObject({ names: [none], shares: [id, id] });
 
     await emptyIds(name);
     await publishDoc(owner, name, "# private");
     await shareWith(owner, name, { mode: "link" });
     const renewed = await shareWith(owner, name, email);
     expect(renewed.body).toMatchObject({ address: first.body.address, renewed: true });
-    expect(await accountRows(name)).toMatchObject({ names: ids, shares: [...ids, ...ids] });
+    const { names, shares } = await accountRows(name);
+    expect(names).toMatchObject([none]);
+    expect(shares.map((share) => [share.mode, share.artifact_id]).sort()).toEqual([
+      ["email", ""],
+      ["link", id.artifact_id],
+    ]);
   });
 
   it("is missing on older rows, whose page and links open, survive a republish and go with the unpublish", async () => {
@@ -901,18 +907,22 @@ describe("the id of an artifact on its name and its shares", () => {
     expect(await accountRows(name)).toEqual({ names: [], shares: [] });
   });
 
-  it("is never a removed artifact's after a refused publish", async () => {
+  it("stays the new page's when a renewal for the page removed before it lands last", async () => {
     const { account } = await world();
     const owner = await account("owner");
     const name = unique("plan");
+    const email = { mode: "email", address: "reader@example.com" };
     await publishDoc(owner, name, "# old");
-    storeCall("claimArtifactRevision", "after", async () => {
+    let made: Answer | undefined;
+    beforeD1Insert("artifact_shares", async () => {
       expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
       expect((await publishDoc(owner, name, "# new")).status).toBe(200);
+      made = await shareWith(owner, name, email);
     });
-    expect((await publishDoc(owner, name, "# late")).status).toBe(409);
-    vi.restoreAllMocks();
-    expect((await accountRows(name)).names).toMatchObject([{ artifact_id: "" }]);
+    const late = await shareWith(owner, name, email);
+    expect(late.body).toMatchObject({ address: made?.body.address, renewed: true });
+    const { artifactId } = await viewOf(owner, name);
+    expect((await accountRows(name)).shares).toMatchObject([{ artifact_id: artifactId }]);
   });
 
   it("does not decide yet which share opens or keeps its address", async () => {
@@ -928,6 +938,9 @@ describe("the id of an artifact on its name and its shares", () => {
     await env.DB.prepare("UPDATE artifact_shares SET artifact_id = 'another' WHERE name = ?").bind(name).run();
     const assertion = await h.shareAssertionFor("reader@example.com");
     expect((await h.sendToSharePrefix(new URL(address).pathname, assertion)).status).toBe(200);
+    expect((await shareWith(owner, name, email)).body).toMatchObject({ address, renewed: true });
+    const { artifactId } = await viewOf(owner, name);
+    expect((await accountRows(name)).shares).toMatchObject([{ artifact_id: artifactId }]);
   });
 });
 
@@ -1022,20 +1035,19 @@ describe("the tenant object's artifact writes", () => {
     expect(await tenantOf(other.userId).artifact(other.userId, name)).toEqual(theirs);
   });
 
-  it("commitArtifact clears the shares a removed artifact left under the name of a first publish", async () => {
-    const { h, account } = await world();
+  it("commitArtifact clears what a removed artifact left under the name of a first publish", async () => {
+    const { account } = await world();
     const owner = await account("owner");
     const name = unique("plan");
-    await publishDoc(owner, name, "# old");
-    const { address } = (await call(owner, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" })).body;
-    vi.spyOn(env.DB, "batch").mockRejectedValueOnce(new Error("D1 answered 503"));
-    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
-    vi.restoreAllMocks();
-    await publishDoc(owner, name, "# private");
-    expect((await h.sendToSharePrefix(new URL(address).pathname, null)).status).toBe(404);
+    const old = await saved(owner, commitOf(owner, name, 1, "account"), null);
+    const tenant = tenantOf(owner.userId);
+    await tenant.linkShare(shareOf(old, unique("sh"), unique("token")), true);
+    await tenant.beginUnpublish(owner.userId, name, old.artifactId, 1, 2_000);
+    const { artifactId } = await saved(owner, commitOf(owner, name, 2, "private"), null);
+    expect(await accountRows(name)).toMatchObject({ names: [{ artifact_id: artifactId }], shares: [] });
   });
 
-  it("commitArtifact keeps a page private when the account store fails after the save", async () => {
+  it("commitArtifact saves nothing when the account store fails", async () => {
     const { account } = await world();
     const owner = await account("owner");
     const name = unique("plan");
@@ -1046,11 +1058,8 @@ describe("the tenant object's artifact writes", () => {
       Promise.allSettled([tenant.commitArtifact(commitOf(owner, name, 2, "private"), made)]),
     );
     expect(answers).toMatchObject([{ status: "rejected" }]);
-    const live = await tenantOf(owner.userId).artifact(owner.userId, name);
-    expect(live).toMatchObject({ rev: 2, read: "private" });
+    expect(await tenantOf(owner.userId).artifact(owner.userId, name)).toEqual(made);
     expect(await accountRows(name)).toEqual(rows);
-    await saved(owner, commitOf(owner, name, 3, "private"), live);
-    expect((await accountRows(name)).names).toMatchObject([{ read_perm: "private" }]);
   });
 
   it("linkShare writes one link to the live artifact, replaces it only when asked, and refuses a removed one", async () => {
@@ -1081,6 +1090,15 @@ describe("the tenant object's artifact writes", () => {
       kind: "shared",
       share: share("sh_two", two),
     });
+    for (const state of ["artifact_id = 'another'", "artifact_id = '', created_at = 1"]) {
+      await env.DB.prepare(`UPDATE artifact_shares SET share_id = 'sh_dead', ${state} WHERE name = ?`).bind(name).run();
+      expect(await tenant.linkShare(shareOf(made, "sh_two", two), false)).toEqual({
+        kind: "shared",
+        share: share("sh_two", two),
+      });
+    }
+    await emptyIds(name);
+    expect(await tenant.linkShare(shareOf(made, "sh_three", unique("token")), false)).toEqual({ kind: "held" });
     const rows = await accountRows(name);
     const removed = { ...made, artifactId: "another" };
     expect(await tenant.linkShare(shareOf(removed, "sh_three", unique("token")), true)).toEqual({ kind: "gone" });
@@ -1110,12 +1128,15 @@ describe("the tenant object's artifact writes", () => {
     expect(await tenant.emailShare(shareOf(made, one, subject))).toEqual({ share, renewed: false });
     await emptyIds(name);
     const later = { ...shareOf(made, two, subject), at: 6_000, expiresAt: 10_000 };
-    expect(await tenant.emailShare(later)).toEqual({ share: { ...share, expiresAt: 10_000 }, renewed: true });
+    const kept = { ...share, artifactId: "", expiresAt: 10_000 };
+    expect(await tenant.emailShare(later)).toEqual({ share: kept, renewed: true });
 
     const fresh = { ...share, shareId: two, createdAt: 6_000, expiresAt: 10_000, lastUsedAt: 6_000 };
-    const dead = ["artifact_id = '', created_at = 1, uses = 3", "expires_at = 6000, uses = 3"];
+    const dead = ["artifact_id = '', created_at = 1", "artifact_id = 'another'", "expires_at = 6000"];
     for (const state of dead) {
-      await env.DB.prepare(`UPDATE artifact_shares SET share_id = ?, ${state} WHERE name = ?`).bind(one, name).run();
+      await env.DB.prepare(`UPDATE artifact_shares SET share_id = ?, uses = 3, ${state} WHERE name = ?`)
+        .bind(one, name)
+        .run();
       expect(await tenant.emailShare(later)).toEqual({ share: fresh, renewed: false });
     }
 
@@ -1160,24 +1181,22 @@ describe("the tenant object's artifact writes", () => {
     ]);
   });
 
-  it("answers the two publish calls that claim the name first, as before", async () => {
+  it("answers the two publish calls the Worker makes today without a write to the account store", async () => {
     const { account } = await world();
     const owner = await account("owner");
     const name = unique("plan");
-    const tenant = tenantOf(owner.userId);
-    await env.DB.prepare("INSERT INTO artifact_names (name, user_id, read_perm) VALUES (?, ?, 'account')")
-      .bind(name, owner.userId)
-      .run();
-    const made = await tenant.createArtifact(commitOf(owner, name, 1, "account"));
-    if (made === null) throw new Error("the first publish was refused");
-    expect((await accountRows(name)).names).toMatchObject([{ read_perm: "account", artifact_id: made.artifactId }]);
-    expect(await tenant.createArtifact(commitOf(owner, name, 2, "account"))).toBeNull();
-
-    await env.DB.prepare("UPDATE artifact_names SET read_perm = 'private' WHERE name = ?").bind(name).run();
-    const replaced = await tenant.replaceArtifact(commitOf(owner, name, 2, "private"), made);
-    expect(replaced).toMatchObject({ kind: "replaced", record: { artifactId: made.artifactId, read: "private" } });
-    expect((await accountRows(name)).names).toMatchObject([{ read_perm: "private", artifact_id: made.artifactId }]);
-    expect(await tenant.replaceArtifact(commitOf(owner, name, 3, "account"), made)).toEqual({ kind: "raced" });
+    const calls = await runInDurableObject(tenantOf(owner.userId), async (tenant: Tenant) => {
+      const prepare = vi.spyOn(env.DB, "prepare");
+      const batch = vi.spyOn(env.DB, "batch");
+      const made = await tenant.createArtifact(commitOf(owner, name, 1, "account"));
+      if (made === null) throw new Error("the first publish was refused");
+      expect(await tenant.createArtifact(commitOf(owner, name, 2, "account"))).toBeNull();
+      const replaced = await tenant.replaceArtifact(commitOf(owner, name, 2, "private"), made);
+      expect(replaced).toMatchObject({ kind: "replaced", record: { artifactId: made.artifactId, read: "private" } });
+      expect(await tenant.replaceArtifact(commitOf(owner, name, 3, "account"), made)).toEqual({ kind: "raced" });
+      return prepare.mock.calls.length + batch.mock.calls.length;
+    });
+    expect(calls).toBe(0);
   });
 });
 

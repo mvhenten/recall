@@ -49,9 +49,8 @@ export const devices = sqliteTable("devices", {
 // row at all and is reachable through its owner's object alone, which is how two accounts keep
 // private artifacts of one name.
 //
-// `artifact_id` names the artifact the claim was made for. A row written before the column has an
-// empty one, which means the artifact live under the name. So does one the Worker claimed for a
-// publish that never landed. The tenant object writes the id when it saves a publish.
+// `artifact_id` names the artifact the claim was made for. An empty one means the artifact live
+// under the name, and every claim the Worker makes is empty. `commitArtifact` writes the id.
 //
 // WITHOUT ROWID in `migrations/0022_artifact_names.sql`, which drizzle's schema cannot say.
 export const artifactNames = sqliteTable("artifact_names", {
