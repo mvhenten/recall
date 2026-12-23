@@ -2382,42 +2382,22 @@ export const deleteExpiredShare = async (db: AccountDb, shareId: string, at: num
     .run();
 };
 
-// A dead share for the address about to be shared again, named by its full key. Without it the
-// upsert below would revive the dead row and carry its use count into the new share. A share with
-// no id that is older than the artifact is as dead as an expired one: `opensArtifact` refuses it.
-export const deleteDeadEmailShare = async (
-  db: AccountDb,
-  userId: string,
-  name: string,
-  address: string,
-  artifactCreatedAt: number,
-  at: number,
-): Promise<void> => {
-  await db
-    .delete(artifactShares)
-    .where(
-      and(
-        eq(artifactShares.userId, userId),
-        eq(artifactShares.name, name),
-        eq(artifactShares.mode, "email"),
-        eq(artifactShares.subject, address),
-        or(
-          lte(artifactShares.expiresAt, at),
-          and(eq(artifactShares.artifactId, ""), lt(artifactShares.createdAt, artifactCreatedAt)),
-        ),
-      ),
-    )
-    .run();
-};
-
 export interface EmailShared {
   share: ShareRecord;
   renewed: boolean;
 }
 
 // One statement for a first share and a renewal both: the returned id differing from the one
-// generated is what says the address already held a live share and its expiry moved instead.
-const createEmailShare = async (db: AccountDb, input: ShareInput): Promise<EmailShared> => {
+// generated is what says the address already held a live share and its expiry moved instead. A
+// dead share, expired or with no id and older than the artifact, opens nothing, so the same
+// statement gives it a new id and starts its use count again. A write that fails changes nothing.
+const createEmailShare = async (db: AccountDb, input: ShareInput, artifactCreatedAt: number): Promise<EmailShared> => {
+  const dead = or(
+    lte(artifactShares.expiresAt, sql`excluded.created_at`),
+    and(eq(artifactShares.artifactId, ""), lt(artifactShares.createdAt, artifactCreatedAt)),
+  );
+  const newWhenDead = (column: SQLiteColumn): SQL =>
+    sql`CASE WHEN ${dead} THEN excluded.${sql.identifier(column.name)} ELSE ${column} END`;
   const row = await db
     .insert(artifactShares)
     .values({
@@ -2434,7 +2414,14 @@ const createEmailShare = async (db: AccountDb, input: ShareInput): Promise<Email
     })
     .onConflictDoUpdate({
       target: [artifactShares.userId, artifactShares.name, artifactShares.mode, artifactShares.subject],
-      set: { expiresAt: sql`excluded.expires_at`, artifactId: sql`excluded.artifact_id` },
+      set: {
+        shareId: newWhenDead(artifactShares.shareId),
+        createdAt: newWhenDead(artifactShares.createdAt),
+        lastUsedAt: newWhenDead(artifactShares.lastUsedAt),
+        uses: newWhenDead(artifactShares.uses),
+        expiresAt: sql`excluded.expires_at`,
+        artifactId: sql`excluded.artifact_id`,
+      },
     })
     .returning(SHARE_FIELDS)
     .get();
@@ -2494,9 +2481,6 @@ const replaceLinkShare = async (db: AccountDb, input: ShareInput): Promise<Share
 
 export type LinkOutcome = { kind: "shared"; share: ShareRecord } | { kind: "held" } | { kind: "gone" };
 
-const sharesLive = (db: TenantDb, input: ShareInput): boolean =>
-  getArtifact(db, input.userId, input.name)?.artifactId === input.artifactId;
-
 // Both share writes run in the tenant object's one artifact write at a time, so the artifact the
 // request read is still the live one when its share lands, or no share is written.
 export const linkShare = async (
@@ -2505,13 +2489,15 @@ export const linkShare = async (
   input: ShareInput,
   replace: boolean,
 ): Promise<LinkOutcome> => {
-  if (!sharesLive(db, input)) return { kind: "gone" };
+  if (getArtifact(db, input.userId, input.name)?.artifactId !== input.artifactId) return { kind: "gone" };
   const share = replace ? await replaceLinkShare(account, input) : await createLinkShare(account, input);
   return share === null ? { kind: "held" } : { kind: "shared", share };
 };
 
-export const emailShare = async (db: TenantDb, account: AccountDb, input: ShareInput): Promise<EmailShared | null> =>
-  sharesLive(db, input) ? createEmailShare(account, input) : null;
+export const emailShare = async (db: TenantDb, account: AccountDb, input: ShareInput): Promise<EmailShared | null> => {
+  const live = getArtifact(db, input.userId, input.name);
+  return live?.artifactId === input.artifactId ? createEmailShare(account, input, live.createdAt) : null;
+};
 
 // The window moved forward on a live link share. A row that is already gone changes nothing and
 // answers null, which the page draws as the share having been revoked by another request.

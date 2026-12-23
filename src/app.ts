@@ -285,7 +285,6 @@ import {
   type DeliveryAttempt,
   decideInboxQuestion,
   decodeCursor,
-  deleteDeadEmailShare,
   deleteExpiredShare,
   deleteMemory,
   deleteWebhook,
@@ -1952,7 +1951,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!addresses.some((one) => one.subject === address.value) && addresses.length >= MAX_EMAIL_SHARES) {
       return error(409, `${name} holds ${MAX_EMAIL_SHARES} email shares, the most one artifact takes`);
     }
-    await deleteDeadEmailShare(db, userId, name, address.value, record.createdAt, now);
     const made = await store.emailShare({
       shareId: newShareId(),
       userId,
@@ -4247,7 +4245,7 @@ export const createApp = (deps: Deps): App => {
     const share = await viewShare(env.DB, lane.shareId);
     if (share === null || share.expiresAt <= now || share.userId !== ownerUserId || share.name !== name) return null;
     const record = await store.artifact(ownerUserId, name);
-    return record === null ? null : { record, accountOnly: false };
+    return record === null || !opensArtifact(share, record) ? null : { record, accountOnly: false };
   };
 
   // One file of one revision of any artifact, outside Access. The token is the credential, and every
