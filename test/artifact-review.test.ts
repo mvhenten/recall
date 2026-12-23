@@ -847,6 +847,186 @@ describe("unpublish", () => {
   });
 });
 
+describe("a name, a share and a cleanup belong to one artifact", () => {
+  const linkTo = async (who: Account, name: string): Promise<string> => {
+    const minted = await call(who, "POST", `/v2/artifacts/${name}/shares`, { mode: "link" });
+    expect(minted.status).toBe(200);
+    return new URL(minted.body.address).pathname;
+  };
+
+  const accountRows = async (name: string) => ({
+    names: (await env.DB.prepare("SELECT * FROM artifact_names WHERE name = ?").bind(name).all()).results,
+    shares: (await env.DB.prepare("SELECT * FROM artifact_shares WHERE name = ?").bind(name).all()).results,
+  });
+
+  // The rows as they were written before either table carried an id.
+  const emptyIds = async (name: string): Promise<void> => {
+    await env.DB.prepare("UPDATE artifact_names SET artifact_id = '' WHERE name = ?").bind(name).run();
+    await env.DB.prepare("UPDATE artifact_shares SET artifact_id = '' WHERE name = ?").bind(name).run();
+  };
+
+  const failCleanup = async (owner: Account, name: string): Promise<void> => {
+    vi.spyOn(env.DB, "batch").mockRejectedValueOnce(new Error("D1 answered 503"));
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
+    vi.restoreAllMocks();
+  };
+
+  it("leaves the name and the link of a page published again before the cleanup runs", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const reader = await account("reader");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# old", { read: "account" });
+    const oldLink = await linkTo(owner, name);
+    let newLink = "";
+    storeCall("beginUnpublish", "after", async () => {
+      expect((await publishDoc(owner, name, "# new", { read: "account" })).status).toBe(200);
+      newLink = await linkTo(owner, name);
+    });
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    vi.restoreAllMocks();
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# new");
+    expect((await h.sendToSharePrefix(newLink, null)).status).toBe(200);
+    expect((await h.sendToSharePrefix(oldLink, null)).status).toBe(404);
+  });
+
+  it("refuses a share whose artifact was replaced by a newer one since the request read it", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    for (const share of [{ mode: "link" }, { mode: "email", address: "reader@example.com" }]) {
+      const name = unique("plan");
+      await publishDoc(owner, name, "# old");
+      storeCall("artifact", "after", async () => {
+        expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+        expect((await publishDoc(owner, name, "# private")).status).toBe(200);
+      });
+      const refused = await call(owner, "POST", `/v2/artifacts/${name}/shares`, share);
+      vi.restoreAllMocks();
+      expect(refused.status).toBe(404);
+      expect(refused.body.error).toBe(`no artifact named ${name}`);
+      expect((await accountRows(name)).shares).toEqual([]);
+    }
+  });
+
+  it("keeps an old link shut and a newer page whole when the cleanup fails and is retried", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# old", { read: "account" });
+    const oldLink = await linkTo(owner, name);
+    await failCleanup(owner, name);
+    await publishDoc(owner, name, "# private");
+    expect((await h.sendToSharePrefix(oldLink, null)).status).toBe(404);
+    const newLink = await linkTo(owner, name);
+    const before = await accountRows(name);
+    expect(before.names).toMatchObject([{ artifact_id: (await viewOf(owner, name)).artifactId }]);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(409);
+    expect(await accountRows(name)).toEqual(before);
+    expect((await h.sendToSharePrefix(newLink, null)).status).toBe(200);
+  });
+
+  it("changes neither the name nor the shares when a publish is refused", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const other = await account("other");
+    for (const [held, asked] of [
+      ["account", "private"],
+      ["private", "account"],
+    ]) {
+      const name = unique("plan");
+      await publishDoc(owner, name, "# one", { read: held });
+      await linkTo(owner, name);
+      storeCall("claimArtifactRevision", "after", async () => {
+        expect((await publishDoc(owner, name, "# two", { read: held })).status).toBe(200);
+      });
+      const before = await accountRows(name);
+      expect((await publishDoc(owner, name, "# three", { read: asked })).status).toBe(409);
+      vi.restoreAllMocks();
+      expect(await accountRows(name)).toEqual(before);
+      expect((await viewOf(owner, name)).read).toBe(held);
+    }
+
+    const name = unique("plan");
+    await publishDoc(owner, name, "# mine");
+    await linkTo(owner, name);
+    let before = await accountRows(name);
+    storeCall("claimArtifactRevision", "after", async () => {
+      expect((await publishDoc(other, name, "# theirs", { read: "account" })).status).toBe(200);
+      before = await accountRows(name);
+    });
+    const taken = await publishDoc(owner, name, "# mine for all", { read: "account" });
+    vi.restoreAllMocks();
+    expect(taken.status).toBe(409);
+    expect(taken.body.error).toContain(`another account publishes ${name}`);
+    expect(await accountRows(name)).toEqual(before);
+    expect((await viewOf(owner, name)).read).toBe("private");
+  });
+
+  it("reads a row with no id as the live artifact's own", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const reader = await account("reader");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# one", { read: "account" });
+    h.advance(1000);
+    const link = await linkTo(owner, name);
+    await emptyIds(name);
+    expect((await h.sendToSharePrefix(link, null)).status).toBe(200);
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# one");
+    h.advance(1000);
+    expect((await publishDoc(owner, name, "# two", { read: "account" })).status).toBe(200);
+    expect((await h.sendToSharePrefix(link, null)).status).toBe(200);
+    expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# two");
+
+    await emptyIds(name);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+    expect(await accountRows(name)).toEqual({ names: [], shares: [] });
+  });
+
+  it("shuts a share with no id that is older than the live artifact", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# plan");
+    const link = await linkTo(owner, name);
+    await emptyIds(name);
+    await env.DB.prepare("UPDATE artifact_shares SET created_at = created_at - 1 WHERE name = ?").bind(name).run();
+    expect((await h.sendToSharePrefix(link, null)).status).toBe(404);
+  });
+
+  it("leaves the rows with no id to a newer live page when an unpublish is retried", async () => {
+    const { h, account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# old", { read: "account" });
+    await failCleanup(owner, name);
+    await publishDoc(owner, name, "# newer", { read: "account" });
+    const link = await linkTo(owner, name);
+    await emptyIds(name);
+    const before = await accountRows(name);
+    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(409);
+    expect(await accountRows(name)).toEqual(before);
+    expect((await h.sendToSharePrefix(link, null)).status).toBe(200);
+  });
+
+  it("keeps the name row on the live artifact through twelve publishes at once", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, (_, at) =>
+        publishDoc(owner, name, `# ${at}`, { read: at % 2 === 0 ? "account" : "private" }),
+      ),
+    );
+    expect(answers.filter((answer) => answer.status === 200).length).toBeGreaterThan(0);
+    expect(answers.every((answer) => answer.status === 200 || answer.status === 409)).toBe(true);
+    const live = await viewOf(owner, name);
+    expect((await accountRows(name)).names).toEqual([
+      { name, user_id: owner.userId, read_perm: live.read, artifact_id: live.artifactId },
+    ]);
+  });
+});
+
 describe("comments past a hundred versions", () => {
   it("lists, replies to and resolves comments on an artifact holding 150 versions", async () => {
     const { account } = await world();

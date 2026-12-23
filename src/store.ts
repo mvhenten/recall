@@ -2046,7 +2046,7 @@ const replaceArtifact = async (db: TenantDb, commit: ArtifactCommit, from: Artif
     const written = tx
       .update(artifacts)
       .set(artifactValues(commit))
-      .where(eq(artifacts.artifactId, from.artifactId))
+      .where(and(eq(artifacts.userId, commit.userId), eq(artifacts.name, commit.name)))
       .returning(ARTIFACT_FIELDS)
       .get();
     if (written === undefined) throw new Error(`replacing ${commit.name} updated no row`);
@@ -2077,17 +2077,15 @@ export const commitArtifact = async (
   if (commit.read === "account" && !(await claim())) return { kind: "taken" };
   // Nothing is live under the name of a first publish, so a share still there was made for an
   // artifact since removed.
-  if (live === null) await deleteSharesOf(account, commit.userId, commit.name);
+  if (live === null) {
+    await account
+      .delete(artifactShares)
+      .where(and(eq(artifactShares.userId, commit.userId), eq(artifactShares.name, commit.name)))
+      .run();
+  }
   const record = live === null ? await createArtifact(db, commit, artifactId) : await replaceArtifact(db, commit, live);
   if (commit.read === "private") await claim();
   return { kind: "saved", record };
-};
-
-const deleteSharesOf = async (db: AccountDb, userId: string, name: string): Promise<void> => {
-  await db
-    .delete(artifactShares)
-    .where(and(eq(artifactShares.userId, userId), eq(artifactShares.name, name)))
-    .run();
 };
 
 // What the account store holds of an artifact once the artifact itself is gone: its shares, its

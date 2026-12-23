@@ -1648,7 +1648,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     return held === null || own || expected !== undefined ? raced() : conflict(held);
   };
 
-  // The release of the name and its shares runs once. A retry that finds it done deletes only this incarnation's invites.
+  // The release of the name and the shares runs once. A retry that finds it done deletes only this
+  // incarnation's invites. `newer` is the artifact already live under the name when a retry starts.
   const finishUnpublish = (
     account: AccountDb,
     store: ArtifactStore,
