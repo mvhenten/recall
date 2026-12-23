@@ -23,11 +23,16 @@ import {
   type Commented,
   type CommentInput,
   type CommentPageInput,
+  type CommitOutcome,
   type Cursor,
   claimRevision,
   commentPage,
-  createArtifact,
+  commitArtifact,
+  type EmailShared,
+  emailShare,
   finishDeletion,
+  type LinkOutcome,
+  linkShare,
   listArtifactPage,
   listArtifactVersions,
   markReleased,
@@ -35,15 +40,14 @@ import {
   pendingDeletion,
   postComment,
   postReply,
-  type ReplaceOutcome,
   type ReplyInput,
   type ReplyPageInput,
   type ReviewOutcome,
   type ReviewTarget,
   readArtifactVersion,
-  replaceArtifact,
   replyPage,
   retainRevisions,
+  type ShareInput,
   type StatusInput,
   searchArtifacts,
   setCommentStatus,
@@ -70,6 +74,7 @@ const release = (call: TenantCall): void => {
 // be a listing waiting on somebody else's message.
 export class Tenant extends DurableObject<Env> {
   private readonly db: TenantDb;
+  private lastTurn: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -128,16 +133,20 @@ export class Tenant extends DurableObject<Env> {
     return claimRevision(this.db, userId, name);
   }
 
-  createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null> {
-    return createArtifact(this.db, commit);
+  commitArtifact(commit: ArtifactCommit, from: ArtifactRecord | null): Promise<CommitOutcome> {
+    return this.inTurn(() => commitArtifact(this.db, accountStoreOf(this.env.DB), commit, from));
   }
 
-  replaceArtifact(commit: ArtifactCommit, from: ArtifactRecord): Promise<ReplaceOutcome> {
-    return replaceArtifact(this.db, commit, from);
+  linkShare(input: ShareInput, replace: boolean): Promise<LinkOutcome> {
+    return this.inTurn(() => linkShare(this.db, accountStoreOf(this.env.DB), input, replace));
+  }
+
+  emailShare(input: ShareInput): Promise<EmailShared | null> {
+    return this.inTurn(() => emailShare(this.db, accountStoreOf(this.env.DB), input));
   }
 
   beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<number[] | null> {
-    return beginUnpublish(this.db, userId, name, artifactId, rev, at);
+    return this.inTurn(() => beginUnpublish(this.db, userId, name, artifactId, rev, at));
   }
 
   pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null> {
@@ -204,7 +213,17 @@ export class Tenant extends DurableObject<Env> {
   adoptArtifacts(userId: string): Promise<number> {
     const bucket = this.env.ARTIFACTS;
     if (bucket === undefined) throw new Error("this deployment binds no artifact bucket");
-    return adoptArtifacts(this.db, bucket, userId);
+    return this.inTurn(() => adoptArtifacts(this.db, bucket, userId));
+  }
+
+  // Every write that decides which artifact is live, or ties a name or a share in the account
+  // store to it, runs after the one before it has ended. The account store is another database, so
+  // no transaction spans the two, and `blockConcurrencyWhile` would hold the account's every other
+  // call behind it.
+  private inTurn<T>(write: () => Promise<T>): Promise<T> {
+    const turn = this.lastTurn.then(write, write);
+    this.lastTurn = turn;
+    return turn;
   }
 
   private store(): TenantEnv {

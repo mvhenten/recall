@@ -49,11 +49,15 @@ export const devices = sqliteTable("devices", {
 // row at all and is reachable through its owner's object alone, which is how two accounts keep
 // private artifacts of one name.
 //
+// `artifact_id` names the artifact the claim was made for. A row written before the column has an
+// empty one, which means the artifact live under the name, and gets its id at the next publish.
+//
 // WITHOUT ROWID in `migrations/0022_artifact_names.sql`, which drizzle's schema cannot say.
 export const artifactNames = sqliteTable("artifact_names", {
   name: text("name").primaryKey(),
   userId: text("user_id").notNull(),
   readPerm: text("read_perm", { enum: ["private", "account"] }).notNull(),
+  artifactId: text("artifact_id").notNull().default(""),
 });
 
 // A web MCP client that registered itself under RFC 7591. It carries no secret: a client running
@@ -123,6 +127,9 @@ export const oauthTokens = sqliteTable("oauth_tokens", {
 // WITHOUT ROWID in `migrations/0016_artifact_shares.sql`. It does not follow the artifacts into
 // the tenant object: nothing joins a share to a tenant table, and splitting the routing from the
 // metadata would make one revoke two writes against two stores.
+//
+// `artifact_id` names the artifact the share opens. A row written before the column has an empty
+// one, and `opensArtifact` in `src/shares.ts` says which artifact that means.
 export const artifactShares = sqliteTable("artifact_shares", {
   shareId: text("share_id").primaryKey(),
   userId: text("user_id").notNull(),
@@ -133,6 +140,7 @@ export const artifactShares = sqliteTable("artifact_shares", {
   expiresAt: integer("expires_at").notNull(),
   lastUsedAt: integer("last_used_at").notNull(),
   uses: integer("uses").notNull(),
+  artifactId: text("artifact_id").notNull().default(""),
 });
 
 // One account invited by email to read and comment on one incarnation of an artifact through the

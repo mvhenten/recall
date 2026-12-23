@@ -717,7 +717,7 @@ describe("unpublish", () => {
     await publishDoc(owner, name, "# one");
     await publishDoc(owner, name, "# two");
     const { artifactId } = await viewOf(owner, name);
-    storeCall("replaceArtifact", "before", async () => {
+    storeCall("commitArtifact", "before", async () => {
       expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
     });
     expect((await publishDoc(owner, name, "# three")).status).toBe(409);
