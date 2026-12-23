@@ -144,8 +144,8 @@ export class Tenant extends DurableObject<Env> {
     return this.inTurn(() => commitArtifact(this.db, accountStoreOf(this.env.DB), commit, from));
   }
 
-  // The two publish calls the Worker makes today. It has claimed the name itself, so they write
-  // nothing to the account store.
+  // The publish calls of the release before, which claims the name in the Worker itself. They stay
+  // for an upload that Worker still has running, and for its return on a revert.
   createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null> {
     return this.inTurn(() => createArtifact(this.db, commit));
   }
