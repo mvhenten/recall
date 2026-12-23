@@ -68,8 +68,6 @@ export function HistoryPage() {
     queryFn: ({ signal }) => settled(api.GET("/api/v2/labels", { signal })),
   });
   const error = page.error ?? filters.error;
-  if (error)
-    return <Problem error={error} what="The history" retry={() => void (page.error ? page : filters).refetch()} />;
 
   const toggle = (param: "host" | "repo", value: string, active: string[]): void =>
     void navigate({
@@ -141,6 +139,7 @@ export function HistoryPage() {
   return (
     <div className="grid gap-5">
       <PageHeader title="History" />
+      {error && <Problem error={error} what="The history" retry={() => void (page.error ? page : filters).refetch()} />}
       <div className="flex flex-col gap-6 sm:flex-row">
         {open && (
           <aside aria-label="Filters" className="grid shrink-0 content-start gap-5 sm:w-52">
@@ -206,9 +205,8 @@ export function HistoryPage() {
               </Button>
             )}
           </div>
-          {page.data === undefined ? (
-            <Loading />
-          ) : (
+          {page.isPending && <Loading />}
+          {page.data && (
             <DataTable
               columns={columns}
               data={page.data.sessions}

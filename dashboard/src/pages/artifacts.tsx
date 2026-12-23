@@ -340,12 +340,12 @@ function ArtifactPanel({ name, onClose }: { name: string; onClose: () => void })
         <Blank title="Only an artifact's owner shares it." hint="Published by another account." />
       ) : refused?.status === 404 ? (
         <Blank title="Nothing to share here." hint={refused.message} />
-      ) : listed.error ? (
-        <Problem error={listed.error} what="The shares" retry={() => void listed.refetch()} />
-      ) : listed.data === undefined ? (
-        <Loading />
       ) : (
-        <Manage key={name} name={name} held={listed.data} sharing={me?.sharing === true} />
+        <>
+          {listed.error && <Problem error={listed.error} what="The shares" retry={() => void listed.refetch()} />}
+          {listed.isPending && <Loading />}
+          {listed.data && <Manage key={name} name={name} held={listed.data} sharing={me?.sharing === true} />}
+        </>
       )}
     </RightPanel>
   );
@@ -445,7 +445,6 @@ export function ArtifactsPage() {
         ]
       : []),
   ];
-  if (listed.error) return <Problem error={listed.error} what="The artifacts" retry={() => void listed.refetch()} />;
   if (me?.artifacts === false) {
     return (
       <div className="grid gap-5">
@@ -462,6 +461,7 @@ export function ArtifactsPage() {
           <span className="text-sm text-muted-foreground">{plural(listed.data.total, "artifact", "artifacts")}</span>
         )}
       </PageHeader>
+      {listed.error && <Problem error={listed.error} what="The artifacts" retry={() => void listed.refetch()} />}
       <div className="flex flex-col gap-6 sm:flex-row">
         <aside aria-label="Filters" className="grid shrink-0 content-start gap-2 sm:w-44">
           <h2 className="text-xs tracking-label text-faint uppercase">Type</h2>
@@ -493,9 +493,8 @@ export function ArtifactsPage() {
             <ListSearch key={q} search={search} placeholder="Search artifacts" className="w-full max-w-sm" />
             {q === "" && <SortPicker search={search} sorts={ARTIFACT_SORTS} />}
           </div>
-          {listed.data === undefined ? (
-            <Loading />
-          ) : (
+          {listed.isPending && <Loading />}
+          {listed.data && (
             <DataTable
               columns={columns}
               data={listed.data.artifacts}

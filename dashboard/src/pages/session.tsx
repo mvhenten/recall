@@ -167,10 +167,8 @@ export function SessionPage() {
     queryKey: ["labels"],
     queryFn: ({ signal }) => settled(api.GET("/api/v2/labels", { signal })),
   });
-  const error = read.error ?? spend.error;
-  if (error)
-    return <Problem error={error} what="The session" retry={() => void (read.error ? read : spend).refetch()} />;
-  if (read.data === undefined) return <Loading />;
+  const failure = read.error && <Problem error={read.error} what="The session" retry={() => void read.refetch()} />;
+  if (read.data === undefined) return failure ?? <Loading />;
   const now = Date.now();
   const { session, files, peeks } = read.data;
   const used = spend.data;
@@ -194,6 +192,7 @@ export function SessionPage() {
         <SessionState running={session.running} lastActivityAt={session.lastActivityAt} now={now} />
       </PageHeader>
       <Focus focus={session.focus} className="-mt-3 text-sm text-muted-foreground" />
+      {failure}
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
         <Tabs defaultValue="transcript">
           <TabsList>
@@ -264,8 +263,9 @@ export function SessionPage() {
             <Facts items={facts} />
           </Panel>
           <Panel title="Spend">
+            {spend.error && <Problem error={spend.error} what="The spend" retry={() => void spend.refetch()} />}
             {used === undefined ? (
-              <p className="text-sm text-faint">Reading…</p>
+              !spend.error && <p className="text-sm text-faint">Reading…</p>
             ) : used.models.length === 0 ? (
               <p className="text-sm text-muted-foreground">No usage recorded for this session.</p>
             ) : (

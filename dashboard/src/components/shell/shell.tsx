@@ -33,7 +33,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { useSignedOut } from "@/lib/api.ts";
+import { LAPSED, useSignedOut } from "@/lib/api.ts";
 import { money, plural } from "@/lib/format.ts";
 import { PM_COUNT_LIMIT } from "@/lib/limits.ts";
 import { decisionQueue, meQuery } from "@/queries.ts";
@@ -157,9 +157,9 @@ function SignedOutBanner() {
       role="alert"
       className="tint mx-4 mb-2 flex flex-wrap items-center gap-3 rounded-md px-4 py-2.5 text-sm [--c:var(--fabric-warn)] md:mx-10"
     >
-      Your sign-in expired.
+      {LAPSED}.
       <Button size="sm" onClick={() => window.location.reload()}>
-        Sign in again
+        Reload
       </Button>
     </div>
   );

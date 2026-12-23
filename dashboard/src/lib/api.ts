@@ -7,6 +7,8 @@ export type Schemas = components["schemas"];
 
 export const dashboardCsrf = document.querySelector('meta[name="recall-csrf"]')?.getAttribute("content") ?? "";
 
+export const LAPSED = "Your sign-in expired or this page is out of date";
+
 // Whether the Access sign-in behind this tab has lapsed. It is set once, by the first call that
 // says so, and only a reload clears it: the reader chooses when, so nothing typed is lost to a
 // navigation the app started on its own.
@@ -51,7 +53,7 @@ export class ApiFailure extends Error {
 api.use({
   onRequest({ request }) {
     if (sendsNothing(lapsed, request.method, request.url)) {
-      throw new ApiFailure(401, "Your sign-in expired. Nothing was sent.");
+      throw new ApiFailure(401, `${LAPSED}. Nothing was sent.`);
     }
     return request;
   },
@@ -65,7 +67,7 @@ export const settled = async <D>(sent: Promise<{ data?: D; error?: unknown; resp
   const said = problemOf(error);
   if (lapseOf(response, said)) {
     lapse();
-    throw new ApiFailure(401, "Your sign-in expired.");
+    throw new ApiFailure(401, LAPSED);
   }
   throw new ApiFailure(response.status, said ?? `${response.status} ${response.statusText}`);
 };

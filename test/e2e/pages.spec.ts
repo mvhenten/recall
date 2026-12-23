@@ -35,8 +35,35 @@ test("an expired sign-in shows the banner and sends nothing", async ({ page, con
   await page.getByRole("link", { name: "Sessions" }).first().click();
 
   await expect(page.getByRole("alert").filter({ hasText: "Your sign-in expired" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign in again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
   expect(sent).toEqual([]);
+});
+
+test("a message being typed survives a session read that fails", async ({ page, context }, info) => {
+  const account = await accountFor(info.project.name);
+  await signIn(context, account);
+  const id = unique("e2e-draft").replaceAll(" ", "-");
+  await syncSession(account, id, "draft-host");
+  await page.goto(`/sessions/${id}`);
+  const box = page.getByLabel("Message to this session");
+  await expect(box).toBeVisible();
+  await page.getByRole("link", { name: "Sessions" }).first().click();
+  await expect(page.getByRole("heading", { name: "Sessions" })).toBeVisible();
+
+  let fail = (): void => {};
+  const typed = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  await page.route(`**/api/v2/sessions/${id}`, async (route) => {
+    await typed;
+    await route.abort();
+  });
+  await page.goBack();
+  await box.fill("half a message");
+  fail();
+
+  await expect(page.getByText("The session did not load")).toBeVisible();
+  await expect(box).toHaveValue("half a message");
 });
 
 test("a new share link shows once and is revoked after typing link", async ({ page, context }, info) => {
