@@ -48,6 +48,7 @@ export interface ShareRecord {
   expiresAt: number;
   lastUsedAt: number;
   uses: number;
+  artifactId: string;
 }
 
 // What crosses to a page. A link share carries no address field at all, so neither the dashboard

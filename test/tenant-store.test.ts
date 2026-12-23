@@ -17,6 +17,7 @@ import {
   endSession,
   getMemory,
   listPeeks,
+  newArtifactId,
   putSession,
   requestPeek,
   saveMemory,
@@ -467,8 +468,10 @@ describe("the tenant store", () => {
       state.storage.sql.exec(rebuild.replace(", 'podcast'", ""));
       state.storage.sql.exec(formOrigins);
       const db = tenantStoreOf(state.storage);
-      const audio = await createArtifact(db, commit("album", "audio", "Harbour field recordings"));
-      await expect(createArtifact(db, commit("early", "podcast", "Too early"))).rejects.toThrow(/CHECK/);
+      const audio = await createArtifact(db, commit("album", "audio", "Harbour field recordings"), newArtifactId());
+      await expect(createArtifact(db, commit("early", "podcast", "Too early"), newArtifactId())).rejects.toThrow(
+        /CHECK/,
+      );
       return audio;
     });
     const after = await runInDurableObject(storeOf(userId), async (_instance, state) => {
@@ -476,7 +479,7 @@ describe("the tenant store", () => {
       state.storage.sql.exec(formOrigins);
       const db = tenantStoreOf(state.storage);
       const found = await searchArtifacts(db, userId, "", "", "harbour", 50);
-      const podcast = await createArtifact(db, commit("show", "podcast", "Weekly show"));
+      const podcast = await createArtifact(db, commit("show", "podcast", "Weekly show"), newArtifactId());
       return { found, podcast };
     });
     expect(after.found.artifacts).toEqual([before]);
@@ -662,21 +665,25 @@ describe("the tenant store", () => {
     const userId = `user-${crypto.randomUUID()}`;
     for (const [name, title, description] of ARTIFACTS) {
       const written = await inStore(userId, (db) =>
-        createArtifact(db, {
-          userId,
-          name,
-          rev: 1,
-          type: "document",
-          title,
-          description,
-          read: "private",
-          write: "owner",
-          files: [{ path: "index.md", bytes: 12, contentType: "text/markdown" }],
-          formOrigins: [],
-          at: NOW,
-          writer: "someone@example.com",
-          sessionId: null,
-        }),
+        createArtifact(
+          db,
+          {
+            userId,
+            name,
+            rev: 1,
+            type: "document",
+            title,
+            description,
+            read: "private",
+            write: "owner",
+            files: [{ path: "index.md", bytes: 12, contentType: "text/markdown" }],
+            formOrigins: [],
+            at: NOW,
+            writer: "someone@example.com",
+            sessionId: null,
+          },
+          newArtifactId(),
+        ),
       );
       expect(written).toMatchObject({ name, artifactId: expect.stringMatching(/^[0-9a-f]{32}$/) });
     }

@@ -49,6 +49,10 @@ export const devices = sqliteTable("devices", {
 // row at all and is reachable through its owner's object alone, which is how two accounts keep
 // private artifacts of one name.
 //
+// `artifact_id` names the artifact the claim was made for. A row written before the column has an
+// empty one, which means the artifact live under the name. So does one the Worker claimed for a
+// publish that never landed. The tenant object writes the id when it saves a publish.
+//
 // WITHOUT ROWID in `migrations/0022_artifact_names.sql`, which drizzle's schema cannot say.
 export const artifactNames = sqliteTable("artifact_names", {
   name: text("name").primaryKey(),
@@ -124,6 +128,9 @@ export const oauthTokens = sqliteTable("oauth_tokens", {
 // WITHOUT ROWID in `migrations/0016_artifact_shares.sql`. It does not follow the artifacts into
 // the tenant object: nothing joins a share to a tenant table, and splitting the routing from the
 // metadata would make one revoke two writes against two stores.
+//
+// `artifact_id` names the artifact the share was made for. A row written before the column has an
+// empty one. Nothing checks it yet: a share opens whatever is live under its name.
 export const artifactShares = sqliteTable("artifact_shares", {
   shareId: text("share_id").primaryKey(),
   userId: text("user_id").notNull(),
