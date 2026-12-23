@@ -2413,9 +2413,10 @@ const opensNothing = (live: ArtifactRecord): SQL =>
 // `dead` share gets a new id and starts its use count again in the same statement. A write that
 // fails changes nothing.
 //
-// `page` is the artifact the request read. A renewal binds a share older than that page to it, and
-// leaves the binding of any other: a late request for a removed page would otherwise move the
-// share of the page that took its name.
+// `page` is the artifact the request read. A renewal binds a share with no id that is older than
+// that page to it, because `opensNothing` counts it dead by its age. An id on a share that has not
+// expired stays: the request may be a late one for a removed page, and the share may belong to the
+// page that took its name.
 export const createEmailShare = async (
   db: AccountDb,
   input: ShareInput,
@@ -2424,6 +2425,7 @@ export const createEmailShare = async (
 ): Promise<EmailShared> => {
   const newWhen = (when: SQL, column: SQLiteColumn): SQL =>
     sql`CASE WHEN ${when} THEN excluded.${sql.identifier(column.name)} ELSE ${column} END`;
+  const unbound = sql`${artifactShares.artifactId} = '' AND ${artifactShares.createdAt} < ${page.createdAt}`;
   const row = await db
     .insert(artifactShares)
     .values({
@@ -2446,7 +2448,7 @@ export const createEmailShare = async (
         lastUsedAt: newWhen(dead, artifactShares.lastUsedAt),
         uses: newWhen(dead, artifactShares.uses),
         expiresAt: sql`excluded.expires_at`,
-        artifactId: newWhen(sql`${dead} OR ${artifactShares.createdAt} < ${page.createdAt}`, artifactShares.artifactId),
+        artifactId: newWhen(sql`${dead} OR ${unbound}`, artifactShares.artifactId),
       },
     })
     .returning(SHARE_FIELDS)

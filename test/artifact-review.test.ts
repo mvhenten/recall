@@ -918,6 +918,8 @@ describe("the id of an artifact on its shares", () => {
       expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
       expect((await publishDoc(owner, name, "# new")).status).toBe(200);
       made = await shareWith(owner, name, email);
+      // A share is dated when its request starts, which can be before either page was published.
+      await env.DB.prepare("UPDATE artifact_shares SET created_at = 1 WHERE name = ?").bind(name).run();
     });
     const late = await shareWith(owner, name, email);
     expect(late.body).toMatchObject({ address: made?.body.address, renewed: true });
@@ -935,12 +937,13 @@ describe("the id of an artifact on its shares", () => {
     await emptyIds(name);
     await env.DB.prepare("UPDATE artifact_shares SET created_at = 1 WHERE name = ?").bind(name).run();
     expect((await shareWith(owner, name, email)).body).toMatchObject({ address, renewed: true });
+    const { artifactId } = await viewOf(owner, name);
+    expect((await accountRows(name)).shares).toMatchObject([{ artifact_id: artifactId }]);
     await env.DB.prepare("UPDATE artifact_shares SET artifact_id = 'another' WHERE name = ?").bind(name).run();
     const assertion = await h.shareAssertionFor("reader@example.com");
     expect((await h.sendToSharePrefix(new URL(address).pathname, assertion)).status).toBe(200);
     expect((await shareWith(owner, name, email)).body).toMatchObject({ address, renewed: true });
-    const { artifactId } = await viewOf(owner, name);
-    expect((await accountRows(name)).shares).toMatchObject([{ artifact_id: artifactId }]);
+    expect((await accountRows(name)).shares).toMatchObject([{ artifact_id: "another" }]);
   });
 });
 
