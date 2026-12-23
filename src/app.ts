@@ -292,6 +292,7 @@ import {
   deleteMemory,
   deleteWebhook,
   deliveryOf,
+  deliveryStatus,
   describeMemories,
   describeSessions,
   dropPeek,
@@ -988,13 +989,11 @@ const attemptDelivery = async (
   target: WebhookTarget,
   delivery: Omit<DeliveryAttempt, "webhookId" | "responseCode" | "attemptedAt">,
   now: number,
+  keepDelivered: boolean,
 ): Promise<WebhookDelivery | null> => {
-  return recordDelivery(env.DB, userId, {
-    ...delivery,
-    webhookId: target.id,
-    responseCode: await sendDelivery(target, delivery.id, delivery.body, now),
-    attemptedAt: now,
-  });
+  const responseCode = await sendDelivery(target, delivery.id, delivery.body, now);
+  const attempt = { ...delivery, webhookId: target.id, responseCode, attemptedAt: now };
+  return recordDelivery(env.DB, userId, attempt, keepDelivered);
 };
 
 // Standard Webhooks: a delivery that fails or gets no 2xx is retried under its own `webhook-id`,
@@ -1009,12 +1008,14 @@ const deliverWithRetries = async (
   delivery: Omit<DeliveryAttempt, "webhookId" | "responseCode" | "attemptedAt">,
   now: number,
 ): Promise<void> => {
-  let recorded = await attemptDelivery(env, userId, target, delivery, now);
+  let recorded = await attemptDelivery(env, userId, target, delivery, now, true);
   for (const delay of RETRY_DELAYS_MS) {
-    // Null where the webhook is gone.
+    // Null where the webhook is gone or a redelivery succeeded while this attempt was in flight.
     if (recorded === null || recorded.status === "delivered") return;
     await new Promise((resolve) => setTimeout(resolve, delay));
-    recorded = await attemptDelivery(env, userId, target, delivery, Date.now());
+    // A redelivery may have succeeded during the wait, or the webhook may be gone.
+    if (deliveryStatus(env.DB, userId, delivery.id) !== "failed") return;
+    recorded = await attemptDelivery(env, userId, target, delivery, Date.now(), true);
   }
 };
 
@@ -1192,7 +1193,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (found === null) return error(404, "no such delivery");
     const { target, delivery } = found;
     const { event, body, createdAt } = delivery;
-    const recorded = await attemptDelivery(env, userId, target, { id: deliveryId, event, body, createdAt }, deps.now());
+    const attempt = { id: deliveryId, event, body, createdAt };
+    const recorded = await attemptDelivery(env, userId, target, attempt, deps.now(), false);
     return recorded === null ? error(404, "no such webhook") : json(recorded);
   };
 

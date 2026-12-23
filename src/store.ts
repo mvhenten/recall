@@ -3920,11 +3920,25 @@ const purgeDeliveries = (tx: TenantTx, userId: string, now: number): void => {
     .run();
 };
 
-// One delivery's latest attempt, written over any earlier one under the same id.
+// Undefined where the delivery is gone, as it is once its webhook is deleted.
+export const deliveryStatus = (
+  db: TenantDb,
+  userId: string,
+  deliveryId: string,
+): WebhookDelivery["status"] | undefined =>
+  db
+    .select({ status: webhookDeliveries.status })
+    .from(webhookDeliveries)
+    .where(and(eq(webhookDeliveries.userId, userId), eq(webhookDeliveries.id, deliveryId)))
+    .get()?.status;
+
+// One delivery's latest attempt, written over any earlier one under the same id. With
+// `keepDelivered` an earlier success stands. Null where nothing was written.
 export const recordDelivery = async (
   db: TenantDb,
   userId: string,
   attempt: DeliveryAttempt,
+  keepDelivered: boolean,
 ): Promise<WebhookDelivery | null> =>
   db.transaction((tx) => {
     purgeDeliveries(tx, userId, attempt.attemptedAt);
@@ -3941,7 +3955,10 @@ export const recordDelivery = async (
       .onConflictDoUpdate({
         target: [webhookDeliveries.userId, webhookDeliveries.id],
         set: { status, responseCode, attemptedAt },
-        setWhere: eq(webhookDeliveries.webhookId, attempt.webhookId),
+        setWhere: and(
+          eq(webhookDeliveries.webhookId, attempt.webhookId),
+          keepDelivered ? ne(webhookDeliveries.status, "delivered") : undefined,
+        ),
       })
       .returning(deliveryColumns)
       .all();
