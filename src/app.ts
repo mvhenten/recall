@@ -241,6 +241,7 @@ import {
   MAX_SHARE_DAYS,
   newShareId,
   newShareToken,
+  opensArtifact,
   PLAYER_SEGMENT,
   parseShareAddress,
   SHARE_EMAIL_PREFIX,
@@ -278,16 +279,12 @@ import {
   chunkMatches,
   chunkReach,
   chunkVectors,
-  claimArtifactName,
   commitRecords,
   countedFiles,
-  createEmailShare,
-  createLinkShare,
   createWebhook,
   type DeliveryAttempt,
   decideInboxQuestion,
   decodeCursor,
-  deleteDeadEmailShare,
   deleteExpiredShare,
   deleteMemory,
   deleteWebhook,
@@ -341,7 +338,6 @@ import {
   recordUsage,
   releaseArtifactName,
   releaseInvites,
-  replaceLinkShare,
   requestPeek,
   resolveArtifact,
   resolveReadable,
@@ -923,8 +919,9 @@ const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
     tenantOf(env, userId).artifactMatches(userId, type, sessionId, match, limit),
   artifactTally: (userId) => tenantOf(env, userId).artifactTally(userId),
   claimArtifactRevision: (userId, name) => tenantOf(env, userId).claimArtifactRevision(userId, name),
-  createArtifact: (commit) => tenantOf(env, commit.userId).createArtifact(commit),
-  replaceArtifact: (commit, from) => tenantOf(env, commit.userId).replaceArtifact(commit, from),
+  commitArtifact: (commit, from) => tenantOf(env, commit.userId).commitArtifact(commit, from),
+  linkShare: (input, replace) => tenantOf(env, input.userId).linkShare(input, replace),
+  emailShare: (input) => tenantOf(env, input.userId).emailShare(input),
 
   beginUnpublish: (userId, name, artifactId, rev, at) =>
     tenantOf(env, userId).beginUnpublish(userId, name, artifactId, rev, at),
@@ -1627,16 +1624,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       await stored;
       files.push({ path: file.path, bytes: file.bytes, contentType: file.contentType ?? contentTypeFor(file.path) });
     }
-    // The claim on the name, taken before the row that depends on it. A publish for the whole
-    // account to read takes a name no other account publishes that way, and the primary key is
-    // what decides a race between two of them rather than a read either could win. A private
-    // publish wants the name and does not need it: it loses the claim to the account that holds
-    // it and is reachable through this account's own object all the same.
-    const claimed = await claimArtifactName(account, owner, name, manifest.read);
-    if (!claimed && manifest.read === "account") {
-      await collect(host.bucket, owner, name, rev);
-      return nameTaken(name);
-    }
     const commit = {
       userId: owner,
       name,
@@ -1652,18 +1639,16 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       writer: await emailForUser(account, caller.userId),
       sessionId,
     };
-    const lost = async (): Promise<Response> => {
-      await collect(host.bucket, owner, name, rev);
-      const held = await store.artifact(owner, name);
-      return held === null || own || expected !== undefined ? raced() : conflict(held);
-    };
-    if (target === null) return (await store.createArtifact(commit)) ?? lost();
-    const replaced = await store.replaceArtifact(commit, target);
-    if (replaced.kind === "raced") return lost();
-    return replaced.record;
+    const outcome = await store.commitArtifact(commit, target);
+    if (outcome.kind === "saved") return outcome.record;
+    await collect(host.bucket, owner, name, rev);
+    if (outcome.kind === "taken") return nameTaken(name);
+    const held = await store.artifact(owner, name);
+    return held === null || own || expected !== undefined ? raced() : conflict(held);
   };
 
-  // The name-wide release runs once. A retry that finds it done deletes only this incarnation's invites.
+  // The release of the name and the shares runs once. A retry that finds it done deletes only this
+  // incarnation's invites. `newer` is the artifact already live under the name when a retry starts.
   const finishUnpublish = (
     account: AccountDb,
     store: ArtifactStore,
@@ -1671,11 +1656,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     owner: string,
     name: string,
     deletion: PendingDeletion,
+    newer: ArtifactRecord | null,
   ): Promise<Response> => {
     const [first, ...rest] = deletion.keys;
     const release = async (): Promise<void> => {
       if (deletion.released) return releaseInvites(account, owner, deletion.artifactId);
-      await releaseArtifactName(account, owner, name, deletion.artifactId);
+      await releaseArtifactName(account, owner, name, deletion.artifactId, newer === null);
       await store.markReleased(owner, deletion.artifactId);
     };
     // One request deletes a bounded number of revisions and writes the rest back to the journal
@@ -1732,7 +1718,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     // own is left published and named in the answer.
     const pending = await store.pendingDeletion(caller.userId, name);
     if (pending !== null) {
-      const finished = await finishUnpublish(account, store, bucket, caller.userId, name, pending);
+      const newer = await store.artifact(caller.userId, name);
+      const finished = await finishUnpublish(account, store, bucket, caller.userId, name, pending, newer);
       if (finished.status !== 204 || (await store.artifact(caller.userId, name)) === null) return finished;
       return error(
         409,
@@ -1760,12 +1747,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const owner = target.ownerUserId;
     const revs = await store.beginUnpublish(owner, name, target.artifactId, target.rev, deps.now());
     if (revs === null) return error(409, `${name} changed while unpublishing; run unpublish again`);
-    return finishUnpublish(account, store, bucket, owner, name, {
-      artifactId: target.artifactId,
-      revs,
-      keys: [],
-      released: false,
-    });
+    const deletion = { artifactId: target.artifactId, revs, keys: [], released: false };
+    return finishUnpublish(account, store, bucket, owner, name, deletion, null);
   };
 
   const artifactsListing = async (
@@ -1864,7 +1847,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     request: Request,
     url: URL,
     db: AccountDb,
-    store: ArtifactReads,
+    store: ArtifactStore,
     host: ArtifactSurface,
     userId: string,
     name: string,
@@ -1880,8 +1863,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!host.sharing && !inviting) {
       return error(404, "this recall shares no artifacts; its deployment binds no share audience");
     }
+    const missing = (): Response => error(404, `no artifact named ${name}`);
     const record = await resolveArtifact(db, store, userId, name);
-    if (record === null) return error(404, `no artifact named ${name}`);
+    if (record === null) return missing();
     if (record.ownerUserId !== userId) return error(403, "only an artifact's owner shares it");
     const remaining = async (): Promise<ShareView[]> =>
       (await artifactShareList(db, userId, name, now)).map(shareViewOf);
@@ -1894,7 +1878,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     if (rawShareId !== undefined) {
       if (request.method !== "DELETE") return error(405, "method not allowed");
-      const revoked = await revokeShares(db, userId, name, { kind: "one", shareId: rawShareId });
+      const revoked = await revokeShares(db, userId, name, record.artifactId, { kind: "one", shareId: rawShareId });
       if (revoked === 0) return error(404, `no share ${rawShareId} on ${name}`);
       return json({ revoked, shares: await remaining(), invites: await invites() });
     }
@@ -1909,7 +1893,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         const revoked = await revokeInvite(db, userId, record.artifactId, scope.value.address, invitee);
         return json({ revoked, shares: await remaining(), invites: await invites() });
       }
-      const revoked = await revokeShares(db, userId, name, scope.value);
+      const revoked = await revokeShares(db, userId, name, record.artifactId, scope.value);
       return json({ revoked, shares: await remaining(), invites: await invites() });
     }
     if (request.method !== "POST") return error(405, "method not allowed");
@@ -1938,13 +1922,22 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (body.mode === "link") {
       const shares = await artifactShareList(db, userId, name, now);
       const token = newShareToken();
-      const input = { shareId: newShareId(), userId, name, subject: await hashShareToken(token), at: now, expiresAt };
+      const input = {
+        shareId: newShareId(),
+        userId,
+        name,
+        artifactId: record.artifactId,
+        subject: await hashShareToken(token),
+        at: now,
+        expiresAt,
+      };
       // `replace: false` asks for the first link only, so a page drawn before another tab minted one
       // never retires it unasked: a live link refuses the create and the owner chooses.
-      const share = body.replace === false ? await createLinkShare(db, input) : await replaceLinkShare(db, input);
-      if (share === null) return error(409, `${name} already has a live link share; replace it to mint another`);
+      const made = await store.linkShare(input, body.replace !== false);
+      if (made.kind === "gone") return missing();
+      if (made.kind === "held") return error(409, `${name} already has a live link share; replace it to mint another`);
       return json({
-        share: shareViewOf(share),
+        share: shareViewOf(made.share),
         address: shareAddress(host, "link", token),
         replaced: shares.some((one) => one.mode === "link"),
         invites: await invites(),
@@ -1958,15 +1951,16 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!addresses.some((one) => one.subject === address.value) && addresses.length >= MAX_EMAIL_SHARES) {
       return error(409, `${name} holds ${MAX_EMAIL_SHARES} email shares, the most one artifact takes`);
     }
-    await deleteDeadEmailShare(db, userId, name, address.value, now);
-    const made = await createEmailShare(db, {
+    const made = await store.emailShare({
       shareId: newShareId(),
       userId,
       name,
+      artifactId: record.artifactId,
       subject: address.value,
       at: now,
       expiresAt,
     });
+    if (made === null) return missing();
     return json({
       share: shareViewOf(made.share),
       address: shareAddress(host, "email", made.share.shareId),
@@ -4251,7 +4245,7 @@ export const createApp = (deps: Deps): App => {
     const share = await viewShare(env.DB, lane.shareId);
     if (share === null || share.expiresAt <= now || share.userId !== ownerUserId || share.name !== name) return null;
     const record = await store.artifact(ownerUserId, name);
-    return record === null ? null : { record, accountOnly: false };
+    return record === null || !opensArtifact(share, record) ? null : { record, accountOnly: false };
   };
 
   // One file of one revision of any artifact, outside Access. The token is the credential, and every
@@ -4443,7 +4437,7 @@ export const createApp = (deps: Deps): App => {
     if (!resolved.ok) return shareNotice(resolved.refusal);
     const { share } = resolved;
     const record = await artifactStoreFor(env).artifact(share.userId, share.name);
-    if (record === null) return gone();
+    if (record === null || !opensArtifact(share, record)) return gone();
     const chrome: ArtifactChrome = {
       base: lane.base,
       audience: { kind: "recipient", expiresAt: share.expiresAt },

@@ -48,7 +48,14 @@ export interface ShareRecord {
   expiresAt: number;
   lastUsedAt: number;
   uses: number;
+  artifactId: string;
 }
+
+// A share opens the artifact it was made for. One with no id was written before shares carried
+// one. It opens the live artifact unless it is older, because then it was made for a removed one;
+// a republish keeps `createdAt`.
+export const opensArtifact = (share: ShareRecord, artifact: { artifactId: string; createdAt: number }): boolean =>
+  share.artifactId === "" ? share.createdAt >= artifact.createdAt : share.artifactId === artifact.artifactId;
 
 // What crosses to a page. A link share carries no address field at all, so neither the dashboard
 // nor the CLI can print one for it by accident, and the token's hash never crosses: it is a
