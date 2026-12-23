@@ -52,8 +52,8 @@ export interface ShareRecord {
 }
 
 // A share opens the artifact it was made for. One with no id was written before shares carried
-// one, and it was made for the live artifact unless it is older than that artifact, which a
-// republish leaves at the time of its first publish.
+// one. It opens the live artifact unless it is older, because then it was made for a removed one;
+// a republish keeps `createdAt`.
 export const opensArtifact = (share: ShareRecord, artifact: { artifactId: string; createdAt: number }): boolean =>
   share.artifactId === "" ? share.createdAt >= artifact.createdAt : share.artifactId === artifact.artifactId;
 
