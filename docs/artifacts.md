@@ -45,7 +45,7 @@ An invite lets one account read an artifact and comment on it through the API, t
 
 The owner creates, extends and revokes shares from the artifact's panel on the dashboard, at `/artifacts?artifact=<name>`. The connector shares and unshares through `recall_share` and `recall_unshare`, for the caller's own artifacts only. Cost: a prompt-injected session in a connected client can publish text and mint a link anyone holding it opens with no sign-in, and can invite another account to a private artifact. `recall mcp` on stdio has neither tool.
 
-A share address reaches one artifact's page and the files its manifest names, and nothing else on the host: no second artifact, no listing, no API route, no method but GET. An expired share is invisible everywhere. An unpublish takes every share and invite on the name with it.
+A share address reaches one artifact's page and the files its manifest names, and nothing else on the host: no second artifact, no listing, no API route, no method but GET. An expired share is invisible everywhere. An unpublish takes the artifact's own shares and invites with it, and an address made for it never opens a later artifact of the same name.
 
 Sharing is on where `ARTIFACT_SHARE_ACCESS_AUD` is bound, which `npm run deploy` does from the email application's audience. A deployment that publishes artifacts and binds no share audience shares none: the share controls are not drawn and the share routes answer 404.
 

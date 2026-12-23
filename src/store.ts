@@ -1850,8 +1850,9 @@ export interface ArtifactReads {
 // off one incarnation of an artifact. Every member names the owner whose object holds the rows.
 export interface ArtifactStore extends ArtifactReads {
   claimArtifactRevision(userId: string, name: string): Promise<number>;
-  createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null>;
-  replaceArtifact(commit: ArtifactCommit, from: ArtifactRecord): Promise<ReplaceOutcome>;
+  commitArtifact(commit: ArtifactCommit, from: ArtifactRecord | null): Promise<CommitOutcome>;
+  linkShare(input: ShareInput, replace: boolean): Promise<LinkOutcome>;
+  emailShare(input: ShareInput): Promise<EmailShared | null>;
 
   beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<number[] | null>;
   pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null>;
@@ -2106,19 +2107,28 @@ export const commitArtifact = async (
   return { kind: "saved", record };
 };
 
-// What the account store holds of a name once the artifact itself is gone: every share keyed to it,
-// the claim on the name and the invites to that incarnation. One batch, because a failure between
-// them would leave shares keyed to a name no artifact holds and a later publish of that name would
-// revive them.
+// What the account store holds of an artifact once the artifact itself is gone: its shares, its
+// claim on the name and its invites, in one batch. A row with no id belongs to the artifact live
+// under the name, so `emptyIds` is false where a newer artifact already is.
 export const releaseArtifactName = async (
   db: AccountDb,
   userId: string,
   name: string,
   artifactId: string,
+  emptyIds: boolean,
 ): Promise<void> => {
+  const ids = emptyIds ? [artifactId, ""] : [artifactId];
   await db.batch([
-    db.delete(artifactShares).where(and(eq(artifactShares.userId, userId), eq(artifactShares.name, name))),
-    db.delete(artifactNames).where(and(eq(artifactNames.name, name), eq(artifactNames.userId, userId))),
+    db
+      .delete(artifactShares)
+      .where(
+        and(eq(artifactShares.userId, userId), eq(artifactShares.name, name), inArray(artifactShares.artifactId, ids)),
+      ),
+    db
+      .delete(artifactNames)
+      .where(
+        and(eq(artifactNames.name, name), eq(artifactNames.userId, userId), inArray(artifactNames.artifactId, ids)),
+      ),
     db
       .delete(artifactInvites)
       .where(and(eq(artifactInvites.userId, userId), eq(artifactInvites.artifactId, artifactId))),
@@ -2154,10 +2164,7 @@ export const artifactRoute = async (db: AccountDb, name: string): Promise<Artifa
 // nobody holds is taken outright; a name this account already holds has its permission moved; and
 // a name another account holds is taken only where that account published it privately and this
 // publish is for the whole account to read. Anything else writes nothing and is refused.
-//
-// An empty `artifactId` means the artifact live under the name. The Worker claims with it, because
-// it claims before the tenant object has said which artifact that is.
-export const claimArtifactName = async (
+const claimArtifactName = async (
   db: AccountDb,
   userId: string,
   name: string,
@@ -2402,8 +2409,7 @@ export interface EmailShared {
 // A share that has expired opens nothing.
 const expired: SQL = sql`${artifactShares.expiresAt} <= excluded.created_at`;
 
-// Nor does one made for another artifact than the live one. A share with no id says so by its age:
-// it is older than the live artifact, whose `createdAt` a republish keeps.
+// Nor does one that `opensArtifact` in `src/shares.ts` refuses for the live artifact.
 const opensNothing = (live: ArtifactRecord): SQL =>
   sql`(${expired} OR CASE ${artifactShares.artifactId}
     WHEN ${live.artifactId} THEN 0 WHEN '' THEN ${artifactShares.createdAt} < ${live.createdAt} ELSE 1 END)`;
@@ -2412,20 +2418,9 @@ const opensNothing = (live: ArtifactRecord): SQL =>
 // generated is what says the address already held a live share and its expiry moved instead. A
 // `dead` share gets a new id and starts its use count again in the same statement. A write that
 // fails changes nothing.
-//
-// `page` is the artifact the request read. A renewal binds a share with no id that is older than
-// that page to it, because `opensNothing` counts it dead by its age. An id on a share that has not
-// expired stays: the request may be a late one for a removed page, and the share may belong to the
-// page that took its name.
-export const createEmailShare = async (
-  db: AccountDb,
-  input: ShareInput,
-  page: ArtifactRecord,
-  dead: SQL = expired,
-): Promise<EmailShared> => {
-  const newWhen = (when: SQL, column: SQLiteColumn): SQL =>
-    sql`CASE WHEN ${when} THEN excluded.${sql.identifier(column.name)} ELSE ${column} END`;
-  const unbound = sql`${artifactShares.artifactId} = '' AND ${artifactShares.createdAt} < ${page.createdAt}`;
+const createEmailShare = async (db: AccountDb, input: ShareInput, dead: SQL): Promise<EmailShared> => {
+  const newWhenDead = (column: SQLiteColumn): SQL =>
+    sql`CASE WHEN ${dead} THEN excluded.${sql.identifier(column.name)} ELSE ${column} END`;
   const row = await db
     .insert(artifactShares)
     .values({
@@ -2443,12 +2438,12 @@ export const createEmailShare = async (
     .onConflictDoUpdate({
       target: [artifactShares.userId, artifactShares.name, artifactShares.mode, artifactShares.subject],
       set: {
-        shareId: newWhen(dead, artifactShares.shareId),
-        createdAt: newWhen(dead, artifactShares.createdAt),
-        lastUsedAt: newWhen(dead, artifactShares.lastUsedAt),
-        uses: newWhen(dead, artifactShares.uses),
+        shareId: newWhenDead(artifactShares.shareId),
+        createdAt: newWhenDead(artifactShares.createdAt),
+        lastUsedAt: newWhenDead(artifactShares.lastUsedAt),
+        uses: newWhenDead(artifactShares.uses),
         expiresAt: sql`excluded.expires_at`,
-        artifactId: newWhen(sql`${dead} OR ${unbound}`, artifactShares.artifactId),
+        artifactId: newWhenDead(artifactShares.artifactId),
       },
     })
     .returning(SHARE_FIELDS)
@@ -2494,18 +2489,14 @@ const linkUpsert = (db: AccountDb, input: ShareInput, setWhere: SQL | undefined)
 // impossible even under a race: a live row refuses the update and no row comes back, which is the
 // answer that asks the owner whether to replace the address already in use. A dead row is
 // overwritten, because it opens nothing.
-export const createLinkShare = async (
-  db: AccountDb,
-  input: ShareInput,
-  dead: SQL = expired,
-): Promise<ShareRecord | null> => {
+const createLinkShare = async (db: AccountDb, input: ShareInput, dead: SQL): Promise<ShareRecord | null> => {
   const row = await linkUpsert(db, input, dead).get();
   return row === undefined ? null : toShare(row);
 };
 
 // The replacement the owner asked for. It retires the old token the moment the new hash lands,
 // because one row holds both and the hash is the credential.
-export const replaceLinkShare = async (db: AccountDb, input: ShareInput): Promise<ShareRecord> => {
+const replaceLinkShare = async (db: AccountDb, input: ShareInput): Promise<ShareRecord> => {
   const row = await linkUpsert(db, input, undefined).get();
   if (row === undefined) throw new Error(`replacing the link share on ${input.name} wrote no row`);
   return toShare(row);
@@ -2531,7 +2522,7 @@ export const linkShare = async (
 
 export const emailShare = async (db: TenantDb, account: AccountDb, input: ShareInput): Promise<EmailShared | null> => {
   const live = getArtifact(db, input.userId, input.name);
-  return live?.artifactId === input.artifactId ? createEmailShare(account, input, live, opensNothing(live)) : null;
+  return live?.artifactId === input.artifactId ? createEmailShare(account, input, opensNothing(live)) : null;
 };
 
 // The window moved forward on a live link share. A row that is already gone changes nothing and
@@ -2562,8 +2553,8 @@ export const extendShare = async (
   return row === undefined ? null : toShare(row);
 };
 
-// What a revoke names. Every member is scoped to the owner and the artifact, so a share id from
-// another artifact deletes nothing even where a caller names one.
+// What a revoke names. Every member is scoped to the owner and the name, so a share id from
+// another name deletes nothing even where a caller names one.
 export type RevokeScope =
   | { kind: "one"; shareId: string }
   | { kind: "link" }
@@ -2579,15 +2570,20 @@ const revokeFilter = (scope: RevokeScope): SQL | undefined => {
   return undefined;
 };
 
+// `artifactId` is the artifact the request read, so a late revoke leaves the shares of a newer one
+// under the name alone. A share id already names one share, which goes whatever it was made for:
+// the owner's list holds every share under the name.
 export const revokeShares = async (
   db: AccountDb,
   userId: string,
   name: string,
+  artifactId: string,
   scope: RevokeScope,
 ): Promise<number> => {
+  const own = scope.kind === "one" ? undefined : inArray(artifactShares.artifactId, [artifactId, ""]);
   const revoked = await db
     .delete(artifactShares)
-    .where(and(eq(artifactShares.userId, userId), eq(artifactShares.name, name), revokeFilter(scope)))
+    .where(and(eq(artifactShares.userId, userId), eq(artifactShares.name, name), own, revokeFilter(scope)))
     .returning({ shareId: artifactShares.shareId })
     .all();
   return revoked.length;
