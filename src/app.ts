@@ -287,7 +287,6 @@ import {
   type DeliveryAttempt,
   decideInboxQuestion,
   decodeCursor,
-  deleteDeadEmailShare,
   deleteExpiredShare,
   deleteMemory,
   deleteWebhook,
@@ -1634,7 +1633,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     // what decides a race between two of them rather than a read either could win. A private
     // publish wants the name and does not need it: it loses the claim to the account that holds
     // it and is reachable through this account's own object all the same.
-    const claimed = await claimArtifactName(account, owner, name, manifest.read);
+    const claimed = await claimArtifactName(account, owner, name, manifest.read, "");
     if (!claimed && manifest.read === "account") {
       await collect(host.bucket, owner, name, rev);
       return nameTaken(name);
@@ -1940,7 +1939,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (body.mode === "link") {
       const shares = await artifactShareList(db, userId, name, now);
       const token = newShareToken();
-      const input = { shareId: newShareId(), userId, name, subject: await hashShareToken(token), at: now, expiresAt };
+      const input = {
+        shareId: newShareId(),
+        userId,
+        name,
+        artifactId: record.artifactId,
+        subject: await hashShareToken(token),
+        at: now,
+        expiresAt,
+      };
       // `replace: false` asks for the first link only, so a page drawn before another tab minted one
       // never retires it unasked: a live link refuses the create and the owner chooses.
       const share = body.replace === false ? await createLinkShare(db, input) : await replaceLinkShare(db, input);
@@ -1960,15 +1967,18 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!addresses.some((one) => one.subject === address.value) && addresses.length >= MAX_EMAIL_SHARES) {
       return error(409, `${name} holds ${MAX_EMAIL_SHARES} email shares, the most one artifact takes`);
     }
-    await deleteDeadEmailShare(db, userId, name, address.value, now);
-    const made = await createEmailShare(db, {
+    const input = {
       shareId: newShareId(),
       userId,
       name,
+      artifactId: record.artifactId,
       subject: address.value,
       at: now,
       expiresAt,
-    });
+    };
+    // Any share under the name still opens, whichever page it was made for, so only an expired one
+    // gets a new address.
+    const made = await createEmailShare(db, input, record);
     return json({
       share: shareViewOf(made.share),
       address: shareAddress(host, "email", made.share.shareId),
