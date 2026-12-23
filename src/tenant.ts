@@ -137,6 +137,21 @@ export class Tenant extends DurableObject<Env> {
     return this.inTurn(() => commitArtifact(this.db, accountStoreOf(this.env.DB), commit, from));
   }
 
+  // What the Worker of the release before calls, so a publish caught between the two during a
+  // deploy still lands. The release after this one deletes both.
+  async createArtifact(commit: ArtifactCommit): Promise<ArtifactRecord | null> {
+    const outcome = await this.commitArtifact(commit, null);
+    return outcome.kind === "saved" ? outcome.record : null;
+  }
+
+  async replaceArtifact(
+    commit: ArtifactCommit,
+    from: ArtifactRecord,
+  ): Promise<{ kind: "replaced"; record: ArtifactRecord } | { kind: "raced" }> {
+    const outcome = await this.commitArtifact(commit, from);
+    return outcome.kind === "saved" ? { kind: "replaced", record: outcome.record } : { kind: "raced" };
+  }
+
   linkShare(input: ShareInput, replace: boolean): Promise<LinkOutcome> {
     return this.inTurn(() => linkShare(this.db, accountStoreOf(this.env.DB), input, replace));
   }

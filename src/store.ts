@@ -2383,12 +2383,14 @@ export const deleteExpiredShare = async (db: AccountDb, shareId: string, at: num
 };
 
 // A dead share for the address about to be shared again, named by its full key. Without it the
-// upsert below would revive the dead row and carry its use count into the new share.
+// upsert below would revive the dead row and carry its use count into the new share. A share with
+// no id that is older than the artifact is as dead as an expired one: `opensArtifact` refuses it.
 export const deleteDeadEmailShare = async (
   db: AccountDb,
   userId: string,
   name: string,
   address: string,
+  artifactCreatedAt: number,
   at: number,
 ): Promise<void> => {
   await db
@@ -2399,7 +2401,10 @@ export const deleteDeadEmailShare = async (
         eq(artifactShares.name, name),
         eq(artifactShares.mode, "email"),
         eq(artifactShares.subject, address),
-        lte(artifactShares.expiresAt, at),
+        or(
+          lte(artifactShares.expiresAt, at),
+          and(eq(artifactShares.artifactId, ""), lt(artifactShares.createdAt, artifactCreatedAt)),
+        ),
       ),
     )
     .run();

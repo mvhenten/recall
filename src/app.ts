@@ -1952,7 +1952,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!addresses.some((one) => one.subject === address.value) && addresses.length >= MAX_EMAIL_SHARES) {
       return error(409, `${name} holds ${MAX_EMAIL_SHARES} email shares, the most one artifact takes`);
     }
-    await deleteDeadEmailShare(db, userId, name, address.value, now);
+    await deleteDeadEmailShare(db, userId, name, address.value, record.createdAt, now);
     const made = await store.emailShare({
       shareId: newShareId(),
       userId,
