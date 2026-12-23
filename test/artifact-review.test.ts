@@ -901,6 +901,20 @@ describe("the id of an artifact on its name and its shares", () => {
     expect(await accountRows(name)).toEqual({ names: [], shares: [] });
   });
 
+  it("is never a removed artifact's after a refused publish", async () => {
+    const { account } = await world();
+    const owner = await account("owner");
+    const name = unique("plan");
+    await publishDoc(owner, name, "# old");
+    storeCall("claimArtifactRevision", "after", async () => {
+      expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
+      expect((await publishDoc(owner, name, "# new")).status).toBe(200);
+    });
+    expect((await publishDoc(owner, name, "# late")).status).toBe(409);
+    vi.restoreAllMocks();
+    expect((await accountRows(name)).names).toMatchObject([{ artifact_id: "" }]);
+  });
+
   it("does not decide yet which share opens or keeps its address", async () => {
     const { h, account } = await world();
     const owner = await account("owner");
@@ -1132,11 +1146,10 @@ describe("the tenant object's artifact writes", () => {
     const { account } = await world();
     const owner = await account("owner");
     const name = unique("plan");
-    const outcomes = await Promise.all(
-      Array.from({ length: 12 }, (_, at) =>
-        tenantOf(owner.userId).commitArtifact(
-          commitOf(owner, name, at + 1, at % 2 === 0 ? "account" : "private"),
-          null,
+    const outcomes = await runInDurableObject(tenantOf(owner.userId), (tenant: Tenant) =>
+      Promise.all(
+        Array.from({ length: 12 }, (_, at) =>
+          tenant.commitArtifact(commitOf(owner, name, at + 1, at % 2 === 0 ? "account" : "private"), null),
         ),
       ),
     );
