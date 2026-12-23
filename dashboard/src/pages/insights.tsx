@@ -102,8 +102,8 @@ export function InsightsPage() {
     queryKey: ["insights"],
     queryFn: ({ signal }) => settled(api.GET("/api/v2/insights", { signal })),
   });
-  if (read.error) return <Problem error={read.error} what="The insights" retry={() => void read.refetch()} />;
-  if (read.data === undefined) return <Loading />;
+  const failure = read.error && <Problem error={read.error} what="The insights" retry={() => void read.refetch()} />;
+  if (read.data === undefined) return failure ?? <Loading />;
   const insights = read.data;
   const now = Date.now();
   const counts = totalled(insights.usage);
@@ -128,6 +128,7 @@ export function InsightsPage() {
   return (
     <div className="grid gap-6">
       <PageHeader title="Insights" />
+      {failure}
       <div className="grid gap-6">
         <div className="grid gap-6 lg:grid-cols-3">
           <Panel title="The working set" description="most recalled, last 30 days">

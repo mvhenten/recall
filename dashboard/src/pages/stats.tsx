@@ -118,14 +118,15 @@ export function StatsPage() {
   });
   const search = useSearch({ from: "/stats" });
   const navigate = useNavigate({ from: "/stats" });
-  if (stats.error) return <Problem error={stats.error} what="The stats" retry={() => void stats.refetch()} />;
-  if (stats.data === undefined) return <Loading />;
+  const failure = stats.error && <Problem error={stats.error} what="The stats" retry={() => void stats.refetch()} />;
+  if (stats.data === undefined) return failure ?? <Loading />;
   const { windows, usage, splits, sessions } = stats.data;
   const { month, week, prior } = windows;
   if (usage.length === 0) {
     return (
       <div className="grid gap-5">
         <PageHeader title="Stats" />
+        {failure}
         <Blank title="No usage yet." />
       </div>
     );
@@ -170,6 +171,7 @@ export function StatsPage() {
           {month.from} to {month.to}
         </span>
       </PageHeader>
+      {failure}
       <div className="stat-row grid gap-4">
         <Tile
           label="Cost today"

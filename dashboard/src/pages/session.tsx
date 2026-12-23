@@ -124,9 +124,6 @@ function Send({ session }: { session: Schemas["PastSession"] }) {
         }),
       ),
   });
-  if (!session.running) {
-    return <p className="text-sm text-muted-foreground">Session ended; messages cannot be delivered.</p>;
-  }
   return (
     <div className="grid gap-2">
       <Composer
@@ -134,6 +131,7 @@ function Send({ session }: { session: Schemas["PastSession"] }) {
         placeholder="Message this session…"
         limit={MAX_MESSAGE_BYTES}
         busy={send.isPending}
+        closed={session.running ? undefined : "Session ended; messages cannot be delivered."}
         memory={`send-${session.sessionId}`}
         send={(body) => send.mutateAsync(body)}
       />

@@ -9,13 +9,15 @@ const lastSent = new Map<string, string>();
 
 // A message box the way a chat app has one: Cmd+Enter sends, and the up arrow in an empty box brings
 // back the last message sent from it, to change and send again. A refused send keeps the typing in
-// the box and the caller says why it was refused.
+// the box and the caller says why it was refused. A closed box takes no more typing: it gives its
+// reason, and stays only while it holds text to copy.
 export function Composer({
   label,
   placeholder,
   limit,
   busy,
   disabled = false,
+  closed,
   send,
   memory,
   submitLabel,
@@ -27,6 +29,7 @@ export function Composer({
   limit: number;
   busy: boolean;
   disabled?: boolean;
+  closed?: string;
   send: (body: string) => Promise<unknown>;
   submitLabel?: string;
   actions?: ReactNode;
@@ -36,7 +39,7 @@ export function Composer({
   const [body, setBody] = useState("");
   const lapsed = useSignedOut();
   const tooLong = new TextEncoder().encode(body).byteLength > limit;
-  const ready = body.trim() !== "" && !tooLong && !busy && !disabled && !lapsed;
+  const ready = body.trim() !== "" && !tooLong && !busy && !disabled && !lapsed && closed === undefined;
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();
     if (!ready) return;
@@ -61,6 +64,8 @@ export function Composer({
       setBody(last);
     }
   };
+  const reason = closed !== undefined && <p className="text-sm text-muted-foreground">{closed}</p>;
+  if (reason && body === "") return reason;
   return (
     <form onSubmit={submit} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       <EmojiTextarea
@@ -70,10 +75,12 @@ export function Composer({
         onKeyDown={key}
         rows={3}
         disabled={disabled}
+        readOnly={closed !== undefined}
         placeholder={placeholder}
         aria-label={label}
         className="min-h-24 resize-y leading-relaxed"
       />
+      {reason}
       {tooLong && (
         <p role="alert" className="text-sm text-destructive">
           Too long: at most {limit.toLocaleString("en-US")} bytes.

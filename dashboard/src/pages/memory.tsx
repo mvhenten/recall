@@ -50,8 +50,8 @@ function Detail({ name }: { name: string }) {
     queryFn: ({ signal }) =>
       settled(api.GET("/api/v2/memories/{memoryName}", { params: { path: { memoryName: name } }, signal })),
   });
-  if (read.error) return <Problem error={read.error} what="The memory" retry={() => void read.refetch()} />;
-  if (read.data === undefined) return <Loading />;
+  const failure = read.error && <Problem error={read.error} what="The memory" retry={() => void read.refetch()} />;
+  if (read.data === undefined) return failure ?? <Loading />;
   const { memory } = read.data;
   const now = Date.now();
   return (
@@ -63,6 +63,7 @@ function Detail({ name }: { name: string }) {
         <ArrowLeftIcon className="size-4" />
         Memories
       </Link>
+      {failure}
       <div className="flex flex-wrap items-center gap-2">
         <Tag color={TYPE_COLOR[memory.type]}>{memory.type.toLowerCase()}</Tag>
         {memory.tags.map((tag) => (
@@ -125,12 +126,12 @@ export function MemoryPage() {
         }),
       ),
   });
-  const error = counts.error ?? listed.error ?? found.error;
+  const shown = q === "" ? listed : found;
+  const error = counts.error ?? shown.error;
   const rows: Array<{ memory: Schemas["Memory"]; score: number | null }> =
     q === ""
       ? (listed.data?.memories ?? []).map((memory) => ({ memory, score: null }))
       : (found.data?.results ?? []).map((hit) => ({ memory: hit.memory, score: hit.score }));
-  const shown = q === "" ? listed : found;
   const now = Date.now();
   return (
     <div className="grid gap-5">
@@ -146,7 +147,7 @@ export function MemoryPage() {
         <Problem
           error={error}
           what="The memories"
-          retry={() => void [counts, listed, found].find((read) => read.error)?.refetch()}
+          retry={() => void [counts, shown].find((read) => read.error)?.refetch()}
         />
       )}
       <div className="grid gap-8 lg:grid-cols-[minmax(340px,440px)_minmax(0,1fr)] lg:items-start">

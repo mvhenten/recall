@@ -2,7 +2,7 @@
 
 Opening the hostname in a browser shows the Work board at `/`. The dashboard is a single-page app in `dashboard/`, built with React on [Fabric](https://fabric.technischepartij.nl/). It has a light and a dark mode that follow the system until the reader picks one from the account menu, which also picks the colour theme (Fabric, Normandy or Santorini).
 
-When the Access sign-in lapses, a banner says so, with a button that reloads. Until then the app sends no writes and keeps every form and draft. A 403 the API explains shows as that operation's error. The board and the other work pages stay current through one SharedWorker per browser holding the one `/api/v2/work/events` socket; a browser without it gets no live updates.
+When the Access sign-in lapses or the page's token goes stale, a banner above the page and its panels says so, with a button that reloads. Until then the app sends no writes and keeps every form and draft. A 403 the API explains shows as that operation's error. The board and the other work pages stay current through one SharedWorker per browser holding the one `/api/v2/work/events` socket; a browser without it gets no live updates.
 
 The top bar holds the one app-wide search, a New project button and the account menu. The search asks work items, memories, past sessions and artifacts at once, groups the hits by type and ends each group with a link to every match on that page. The keyboard works like this:
 

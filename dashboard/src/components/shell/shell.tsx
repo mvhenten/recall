@@ -36,7 +36,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { LAPSED, useSignedOut } from "@/lib/api.ts";
 import { money, plural } from "@/lib/format.ts";
 import { PM_COUNT_LIMIT } from "@/lib/limits.ts";
-import { decisionQueue, meQuery } from "@/queries.ts";
+import { decisionQueue, meQuery, useMe } from "@/queries.ts";
 import { COLOR_THEMES, type ColorTheme, type ThemeChoice, useTheme } from "@/theme.tsx";
 import { useWorkEvents } from "@/use-work-events.ts";
 
@@ -65,7 +65,7 @@ const MODES: Array<{ choice: ThemeChoice; label: string }> = [
 function AccountMenu() {
   const { choice, choose, colorTheme, chooseColorTheme } = useTheme();
   const navigate = useNavigate();
-  const me = useQuery(meQuery).data;
+  const me = useMe().data;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label="Account" />}>
@@ -155,7 +155,7 @@ function SignedOutBanner() {
   return (
     <div
       role="alert"
-      className="tint mx-4 mb-2 flex flex-wrap items-center gap-3 rounded-md px-4 py-2.5 text-sm [--c:var(--fabric-warn)] md:mx-10"
+      className="tint mx-4 mt-2 flex flex-wrap items-center gap-3 rounded-md px-4 py-2.5 text-sm [--c:var(--fabric-warn)] md:mx-10"
     >
       {LAPSED}.
       <Button size="sm" onClick={() => window.location.reload()}>
@@ -187,92 +187,101 @@ export function Shell() {
     "flex flex-1 flex-col items-center gap-0.5 rounded-md py-1.5 text-[11px] text-muted-foreground data-[status=active]:text-foreground";
   return (
     <TooltipProvider delay={300}>
-      <div className="@container relative flex h-svh">
-        <aside
-          className={cn(
-            "hidden shrink-0 flex-col gap-6 px-3 py-5 transition-[width] duration-200 md:flex",
-            collapsed ? "w-[76px]" : "w-[248px]",
-          )}
-        >
-          <header className={cn("flex items-center gap-2", collapsed && "flex-col")}>
-            <Link
-              to="/"
-              className={cn("flex h-10 items-center gap-2.5 px-3 text-[1.05rem] tracking-[.03em]", collapsed && "px-0")}
-            >
-              <Logo className="size-[22px] shrink-0" />
-              {!collapsed && "recall"}
-            </Link>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={cn(!collapsed && "ml-auto")}
-              aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
-              onClick={() => collapse(!collapsed)}
-            >
-              {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
-            </Button>
-          </header>
-          <nav aria-label="Sections" className="sidebar-nav grid gap-1">
-            {sections.map((section) => (
-              <SideLink
-                key={section.to}
-                {...section}
-                collapsed={collapsed}
-                count={section.to === "/decisions" ? count : undefined}
-              />
-            ))}
-          </nav>
-          <SideLink to="/settings/hosts" label="Settings" icon={SettingsIcon} collapsed={collapsed} />
-        </aside>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-14 shrink-0 items-center gap-2 px-4 md:px-10">
-            <TopSearch />
-            <Button nativeButton={false} render={<Link to="/projects/new" />} className="ml-auto hidden md:inline-flex">
-              <PlusIcon /> New project
-            </Button>
-            <AccountMenu />
-          </header>
-          {lapsed && <SignedOutBanner />}
-          <main className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-28 md:px-10 md:pt-6">
-            <Outlet />
-          </main>
-        </div>
-        <nav
-          aria-label="Sections"
-          className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex justify-around gap-1 rounded-lg bg-card p-1 shadow-float md:hidden"
-        >
-          {PHONE_TABS.map((tab) => (
-            <Link
-              key={tab.to}
-              to={tab.to}
-              activeOptions={{ exact: tab.to === "/", includeSearch: false }}
-              className={tabClass}
-            >
-              <tab.icon className="size-5" aria-hidden="true" />
-              {tab.label}
-            </Link>
-          ))}
-          <Link
-            to="/projects/new"
-            className="flex flex-1 flex-col items-center gap-0.5 rounded-md bg-primary py-1.5 text-[11px] text-primary-foreground [&_svg]:size-5"
+      <div className="flex h-svh flex-col">
+        {lapsed && <SignedOutBanner />}
+        <div className="@container relative flex min-h-0 flex-1">
+          <aside
+            className={cn(
+              "hidden shrink-0 flex-col gap-6 px-3 py-5 transition-[width] duration-200 md:flex",
+              collapsed ? "w-[76px]" : "w-[248px]",
+            )}
           >
-            <PlusIcon />
-            New
-          </Link>
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<button type="button" className={tabClass} />}>
-              <MoreHorizontalIcon className="size-5" aria-hidden="true" />
-              More
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side="top">
-              {PHONE_MORE.filter((tab) => tab.to !== "/artifacts" || me.data?.artifacts !== false).map((tab) => (
-                <DropdownMenuItem key={tab.to} render={<Link to={tab.to} />}>
-                  <tab.icon /> {tab.label}
-                </DropdownMenuItem>
+            <header className={cn("flex items-center gap-2", collapsed && "flex-col")}>
+              <Link
+                to="/"
+                className={cn(
+                  "flex h-10 items-center gap-2.5 px-3 text-[1.05rem] tracking-[.03em]",
+                  collapsed && "px-0",
+                )}
+              >
+                <Logo className="size-[22px] shrink-0" />
+                {!collapsed && "recall"}
+              </Link>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={cn(!collapsed && "ml-auto")}
+                aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+                onClick={() => collapse(!collapsed)}
+              >
+                {collapsed ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+              </Button>
+            </header>
+            <nav aria-label="Sections" className="sidebar-nav grid gap-1">
+              {sections.map((section) => (
+                <SideLink
+                  key={section.to}
+                  {...section}
+                  collapsed={collapsed}
+                  count={section.to === "/decisions" ? count : undefined}
+                />
               ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </nav>
+            </nav>
+            <SideLink to="/settings/hosts" label="Settings" icon={SettingsIcon} collapsed={collapsed} />
+          </aside>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <header className="flex h-14 shrink-0 items-center gap-2 px-4 md:px-10">
+              <TopSearch />
+              <Button
+                nativeButton={false}
+                render={<Link to="/projects/new" />}
+                className="ml-auto hidden md:inline-flex"
+              >
+                <PlusIcon /> New project
+              </Button>
+              <AccountMenu />
+            </header>
+            <main className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-28 md:px-10 md:pt-6">
+              <Outlet />
+            </main>
+          </div>
+          <nav
+            aria-label="Sections"
+            className="fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-10 flex justify-around gap-1 rounded-lg bg-card p-1 shadow-float md:hidden"
+          >
+            {PHONE_TABS.map((tab) => (
+              <Link
+                key={tab.to}
+                to={tab.to}
+                activeOptions={{ exact: tab.to === "/", includeSearch: false }}
+                className={tabClass}
+              >
+                <tab.icon className="size-5" aria-hidden="true" />
+                {tab.label}
+              </Link>
+            ))}
+            <Link
+              to="/projects/new"
+              className="flex flex-1 flex-col items-center gap-0.5 rounded-md bg-primary py-1.5 text-[11px] text-primary-foreground [&_svg]:size-5"
+            >
+              <PlusIcon />
+              New
+            </Link>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<button type="button" className={tabClass} />}>
+                <MoreHorizontalIcon className="size-5" aria-hidden="true" />
+                More
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" side="top">
+                {PHONE_MORE.filter((tab) => tab.to !== "/artifacts" || me.data?.artifacts !== false).map((tab) => (
+                  <DropdownMenuItem key={tab.to} render={<Link to={tab.to} />}>
+                    <tab.icon /> {tab.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </nav>
+        </div>
       </div>
     </TooltipProvider>
   );

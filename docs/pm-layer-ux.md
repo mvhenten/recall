@@ -117,7 +117,7 @@ Single-key shortcuts work on Decisions and Sessions whenever focus is not in a f
 
 ## States
 
-Every view follows Fabric's rules for errors and saving. A failed read shows a banner with Try again, a failed save shows on its field with Retry, and nothing shows a success message. A lapsed sign-in shows a banner that stays, with a button that signs in again.
+Every view follows Fabric's rules for errors and saving. A failed read shows a banner with Try again, a failed save shows on its field with Retry, and nothing shows a success message. A lapsed sign-in or a page that is out of date shows a banner that stays, with a button that reloads.
 
 | View       | Empty                                 | Try again reads                 |
 | ---------- | ------------------------------------- | ------------------------------- |

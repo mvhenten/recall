@@ -123,7 +123,7 @@ export function TopSearch() {
   const input = useRef<HTMLInputElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const q = useDeferredValue(typed.trim());
-  const me = useMe();
+  const me = useMe().data;
   const { hits, failures, pending, enabled } = useSearchHits(q, me?.artifacts !== false);
   const groups: SearchGroup[] = groupHits(hits, PER_GROUP);
 
