@@ -70,7 +70,15 @@ type Asking =
 
 // A link is created only where none is live, so a panel drawn before another tab minted one never
 // retires it unasked; replacing one is a second, explicit step.
-function Manage({ name, held, sharing }: { name: string; held: Schemas["ArtifactShares"]; sharing: boolean }) {
+function Manage({
+  name,
+  held,
+  sharing,
+}: {
+  name: string;
+  held: Schemas["ArtifactShares"];
+  sharing: boolean | undefined;
+}) {
   const client = useQueryClient();
   const lapsed = useSignedOut();
   const [minted, setMinted] = useState<Minted | null>(null);
@@ -201,7 +209,7 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
           </div>
         </form>
       )}
-      {!sharing && <Note>Sharing is off on this deployment.</Note>}
+      {sharing === false && <Note>Sharing is off on this deployment.</Note>}
       <section className="grid gap-2" aria-label="Shares">
         <h3 className="text-sm font-label">Shares</h3>
         {held.shares.length === 0 ? (
@@ -305,7 +313,7 @@ function Manage({ name, held, sharing }: { name: string; held: Schemas["Artifact
 }
 
 function ArtifactPanel({ name, onClose }: { name: string; onClose: () => void }) {
-  const me = useMe();
+  const me = useMe().data;
   const artifact = useQuery({
     queryKey: ["artifact", name],
     queryFn: ({ signal }) => settled(api.GET("/api/v2/artifacts/{name}", { params: { path: { name } }, signal })),
@@ -340,12 +348,12 @@ function ArtifactPanel({ name, onClose }: { name: string; onClose: () => void })
         <Blank title="Only an artifact's owner shares it." hint="Published by another account." />
       ) : refused?.status === 404 ? (
         <Blank title="Nothing to share here." hint={refused.message} />
-      ) : listed.error ? (
-        <Problem error={listed.error} what="The shares" retry={() => void listed.refetch()} />
-      ) : listed.data === undefined ? (
-        <Loading />
       ) : (
-        <Manage key={name} name={name} held={listed.data} sharing={me?.sharing === true} />
+        <>
+          {listed.error && <Problem error={listed.error} what="The shares" retry={() => void listed.refetch()} />}
+          {listed.isPending && <Loading />}
+          {listed.data && <Manage key={name} name={name} held={listed.data} sharing={me?.sharing} />}
+        </>
       )}
     </RightPanel>
   );
@@ -367,7 +375,7 @@ export function ArtifactsPage() {
   const me = useMe();
   const listed = useQuery({
     queryKey: ["artifacts", q, type, sort, cursor],
-    enabled: me?.artifacts === true,
+    enabled: me.data?.artifacts === true,
     queryFn: ({ signal }) =>
       settled(
         api.GET("/api/v2/artifacts", {
@@ -383,7 +391,9 @@ export function ArtifactsPage() {
         }),
       ),
   });
-  const sharing = me?.sharing === true;
+  // The list waits for the account read, so a first account read that failed is the reason there is no list.
+  const failed = me.data === undefined ? me : listed;
+  const sharing = me.data?.sharing === true;
   const now = Date.now();
   const columns: Column<Schemas["ArtifactView"]>[] = [
     {
@@ -445,8 +455,7 @@ export function ArtifactsPage() {
         ]
       : []),
   ];
-  if (listed.error) return <Problem error={listed.error} what="The artifacts" retry={() => void listed.refetch()} />;
-  if (me?.artifacts === false) {
+  if (me.data?.artifacts === false) {
     return (
       <div className="grid gap-5">
         <PageHeader title="Artifacts" />
@@ -462,6 +471,7 @@ export function ArtifactsPage() {
           <span className="text-sm text-muted-foreground">{plural(listed.data.total, "artifact", "artifacts")}</span>
         )}
       </PageHeader>
+      {failed.error && <Problem error={failed.error} what="The artifacts" retry={() => void failed.refetch()} />}
       <div className="flex flex-col gap-6 sm:flex-row">
         <aside aria-label="Filters" className="grid shrink-0 content-start gap-2 sm:w-44">
           <h2 className="text-xs tracking-label text-faint uppercase">Type</h2>
@@ -493,9 +503,8 @@ export function ArtifactsPage() {
             <ListSearch key={q} search={search} placeholder="Search artifacts" className="w-full max-w-sm" />
             {q === "" && <SortPicker search={search} sorts={ARTIFACT_SORTS} />}
           </div>
-          {listed.data === undefined ? (
-            <Loading />
-          ) : (
+          {listed.isPending && !failed.error && <Loading />}
+          {listed.data && (
             <DataTable
               columns={columns}
               data={listed.data.artifacts}

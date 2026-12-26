@@ -6,7 +6,8 @@ export const meQuery = queryOptions({
   queryFn: ({ signal }) => settled(api.GET("/api/v2/me", { signal })),
 });
 
-export const useMe = () => useQuery(meQuery).data;
+// What the shell last read about the account. Only the shell reads it, so a page that opens reads nothing.
+export const useMe = () => useQuery({ ...meQuery, enabled: false });
 
 export const decisionQueue = queryOptions({
   queryKey: ["pm", "decisions"],

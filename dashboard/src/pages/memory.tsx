@@ -50,8 +50,8 @@ function Detail({ name }: { name: string }) {
     queryFn: ({ signal }) =>
       settled(api.GET("/api/v2/memories/{memoryName}", { params: { path: { memoryName: name } }, signal })),
   });
-  if (read.error) return <Problem error={read.error} what="The memory" retry={() => void read.refetch()} />;
-  if (read.data === undefined) return <Loading />;
+  const failure = read.error && <Problem error={read.error} what="The memory" retry={() => void read.refetch()} />;
+  if (read.data === undefined) return failure ?? <Loading />;
   const { memory } = read.data;
   const now = Date.now();
   return (
@@ -63,6 +63,7 @@ function Detail({ name }: { name: string }) {
         <ArrowLeftIcon className="size-4" />
         Memories
       </Link>
+      {failure}
       <div className="flex flex-wrap items-center gap-2">
         <Tag color={TYPE_COLOR[memory.type]}>{memory.type.toLowerCase()}</Tag>
         {memory.tags.map((tag) => (
@@ -125,41 +126,40 @@ export function MemoryPage() {
         }),
       ),
   });
-  const error = counts.error ?? listed.error ?? found.error;
-  if (error)
-    return (
-      <Problem
-        error={error}
-        what="The memories"
-        retry={() => void [counts, listed, found].find((read) => read.error)?.refetch()}
-      />
-    );
+  const shown = q === "" ? listed : found;
+  const error = counts.error ?? shown.error;
   const rows: Array<{ memory: Schemas["Memory"]; score: number | null }> =
     q === ""
       ? (listed.data?.memories ?? []).map((memory) => ({ memory, score: null }))
       : (found.data?.results ?? []).map((hit) => ({ memory: hit.memory, score: hit.score }));
-  const pending = q === "" ? listed.data === undefined : found.data === undefined;
-  const total = counts.data?.total ?? 0;
   const now = Date.now();
   return (
     <div className="grid gap-5">
       <PageHeader title="Memory">
         {counts.data !== undefined && (
           <span className="text-sm text-muted-foreground">
-            {plural(total, "memory", "memories")} · {counts.data.recalled} recalled · {counts.data.fresh} new
+            {plural(counts.data.total, "memory", "memories")} · {counts.data.recalled} recalled · {counts.data.fresh}{" "}
+            new
           </span>
         )}
       </PageHeader>
+      {error && (
+        <Problem
+          error={error}
+          what="The memories"
+          retry={() => void [counts, shown].find((read) => read.error)?.refetch()}
+        />
+      )}
       <div className="grid gap-8 lg:grid-cols-[minmax(340px,440px)_minmax(0,1fr)] lg:items-start">
         <div className={cn("grid gap-4", memoryName !== undefined && "max-lg:hidden")}>
           <ListSearch key={q} search={search} placeholder="Search memories" />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <nav aria-label="Filter by type" className="flex flex-wrap gap-1">
               {[
-                { value: "", label: `All ${total}` },
+                { value: "", label: `All ${counts.data?.total ?? ""}` },
                 ...TYPES.map((one) => ({
                   value: one,
-                  label: `${one.toLowerCase()} ${counts.data?.byType.find((entry) => entry.type === one)?.count ?? 0}`,
+                  label: `${one.toLowerCase()} ${counts.data ? (counts.data.byType.find((entry) => entry.type === one)?.count ?? 0) : ""}`,
                 })),
               ].map((choice) => (
                 <Link
@@ -175,9 +175,9 @@ export function MemoryPage() {
             </nav>
             {q === "" && <SortPicker search={search} sorts={MEMORY_SORTS} />}
           </div>
-          {pending ? (
+          {shown.isPending ? (
             <Loading />
-          ) : rows.length === 0 ? (
+          ) : shown.data === undefined ? null : rows.length === 0 ? (
             <Blank title="No matches." hint={q === "" ? "Save one with recall save." : "Clear the search."} />
           ) : (
             <ol className="grid gap-1">

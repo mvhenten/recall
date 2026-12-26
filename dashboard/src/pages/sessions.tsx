@@ -144,12 +144,15 @@ export function Sessions() {
     },
   ];
 
-  if (listed.error) return <Problem error={listed.error} what="The sessions" retry={() => void listed.refetch()} />;
-  if (listed.data === undefined) return <Loading />;
+  const failure = listed.error && (
+    <Problem error={listed.error} what="The sessions" retry={() => void listed.refetch()} />
+  );
+  if (listed.data === undefined) return failure ?? <Loading />;
   const busyCount = sessions.filter((session) => session.busy).length;
   return (
     <div className="grid gap-5">
       <PageHeader title="Sessions" />
+      {failure}
       {sessions.length === 0 ? (
         <Blank title="No live sessions." />
       ) : (

@@ -60,7 +60,7 @@ export function NewProject() {
       return next;
     });
   return (
-    <div className="fixed inset-0 z-40 flex flex-col overflow-y-auto wash">
+    <div className="absolute inset-0 z-40 flex flex-col overflow-y-auto wash">
       <header className="flex items-center gap-3 px-6 py-3">
         <span className="text-sm text-muted-foreground">New project</span>
         <Button variant="ghost" size="sm" className="ml-auto" onClick={() => void navigate({ to: "/" })}>
