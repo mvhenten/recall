@@ -174,5 +174,6 @@ describe("text in the dashboard", () => {
   it("gives a preview the words alone, also when it is cut off inside a mark", () => {
     expect(plain("# Ready?\n\n- **one** & `<b>`\n- [two](https://example.com)")).toBe("Ready? one & <b> two");
     expect(plain("**Merge [the fix](https://exam")).toBe("Merge the fix");
+    expect(plain("**Merge [the f")).toBe("Merge the f");
   });
 });

@@ -19,6 +19,8 @@ The top bar holds the one app-wide search, a New project button and the account 
 
 `Ctrl` stands in for `⌘` off a Mac. A message, a transcript, a peek and a memory each show `:tada:` as the emoji it names; the text stored is the shortcode.
 
+The text of an item, a note, a question, an answer and a memory shows as markdown. A link opens in a new tab, a bare address is a link too, and a line break in plain text stays a line break. A preview and an answer's option show the words without the markdown signs, and an Edit form shows the text as it was written.
+
 A section opens read-only with its own Edit button, and a field saves when it loses focus, with no success message. A failed read shows a banner with Try again, and a failed save shows on its field with Retry. A one-way action asks the reader to type a word first: the email of a share (or `link`), `revoke N` for every share, and the name of a project to archive it.
 
 - **Work** (`/`) lists the projects grouped Active, Not active and Archived (folded), with progress, stalled and question counts and a menu per project. **New project** (`/projects/new`) is a two-step wizard: a name, then work to bring in.

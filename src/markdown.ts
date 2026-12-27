@@ -305,7 +305,7 @@ const UNESCAPED: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": "
 // The words alone, on one line, for a short preview. A preview may be cut off inside a link or before
 // the mark that closes it, so a mark left over goes too.
 export const plain = (markdown: string): string =>
-  render(markdown.replace(/\[([^\]]*)\]\([^)]*$/, "$1"), null)
+  render(markdown.replace(/\[([^\]]*)(?:\]\([^)]*)?$/, "$1"), null)
     .replace(/<\/?(?:a|strong|em|code)\b[^>]*>/g, "")
     .replace(/<[^>]*>/g, " ")
     .replace(/\*\*|`/g, "")
