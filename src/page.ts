@@ -1,4 +1,5 @@
 import { ARTIFACT_CONTENT_TYPE } from "./artifacts";
+import { escapeHtml } from "./escape";
 import { REQUEST_TTL_MS } from "./oauth";
 
 export const CSRF_COOKIE = "__Host-recall_csrf";
@@ -11,12 +12,6 @@ export const CSRF_MAX_AGE_S = 30 * 86_400;
 // forms would mean an open consent tab silently invalidating a device approval waiting in another,
 // and the user would see a refused form with nothing to tell them why.
 export const CONNECT_CSRF_COOKIE = "__Host-recall_connect";
-
-export const escapeHtml = (text: string): string =>
-  text.replace(
-    /[&<>"']/g,
-    (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char,
-  );
 
 // One palette for every page recall draws itself, on either hostname. Light and dark both come
 // from prefers-color-scheme, so a page names a token and never a colour.

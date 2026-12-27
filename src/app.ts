@@ -4143,7 +4143,7 @@ export const createApp = (deps: Deps): App => {
       });
     }
     const source = await (await entryBody(host.bucket, record)).text();
-    return documentPage(record, chrome, render(source, chrome.base));
+    return documentPage(record, chrome, render(source, `${chrome.base}/${FILE_SEGMENT}`));
   };
 
   // The player, with every entry the manifest names checked against storage as the page is drawn:

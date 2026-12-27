@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { render } from "../src/markdown";
+import { plain, render } from "../src/markdown";
 
 const BASE = "/a/spec";
 
-const rendered = (markdown: string): string => render(markdown, BASE);
+const rendered = (markdown: string): string => render(markdown, `${BASE}/f`);
 
 describe("the markdown renderer", () => {
   it("prints markup in the source as characters", () => {
@@ -84,7 +84,7 @@ describe("the markdown renderer", () => {
 
   it("writes a base holding two underscores whole rather than reading it back as bold", () => {
     const base = "/link/TyMwx1l2hC19kPLN5FQ__sLnu6N-rryD9PAPizBjW04";
-    const html = render("A [link](./appendix.md) and an image: ![cover](/cover.png)\n", base);
+    const html = render("A [link](./appendix.md) and an image: ![cover](/cover.png)\n", `${base}/f`);
     expect(html).toContain(`href="${base}/f/appendix.md"`);
     expect(html).toContain(`src="${base}/f/cover.png"`);
     expect(html).not.toContain("<strong>");
@@ -92,7 +92,7 @@ describe("the markdown renderer", () => {
 
   it("reads emphasis in a link's own text, under a base it may never read", () => {
     const base = "/link/TyMwx1l2hC19kPLN5FQ__sLnu6N-rryD9PAPizBjW04";
-    const html = render("[__bold__](./a.md)\n", base);
+    const html = render("[__bold__](./a.md)\n", `${base}/f`);
     expect(html).toBe(`<p><a href="${base}/f/a.md"><strong>bold</strong></a></p>`);
   });
 
@@ -137,5 +137,42 @@ describe("the markdown renderer", () => {
     );
     expect(listed).toContain("item 1999");
     expect(listed.match(/<ul>/g)).toHaveLength(17);
+  });
+});
+
+describe("text in the dashboard", () => {
+  const drawn = (markdown: string): string => render(markdown, null);
+  const link = (url: string, label = url): string => `<a href="${url}" target="_blank" rel="noreferrer">${label}</a>`;
+
+  it("keeps the line breaks of plain text", () => {
+    expect(drawn("one\n  two\n\nthree")).toBe("<p>one\n  two</p><p>three</p>");
+  });
+
+  it("links a bare address without the punctuation around it", () => {
+    expect(drawn("See https://example.com/a_b_c?x=1&y=2.")).toBe(
+      `<p>See ${link("https://example.com/a_b_c?x=1&amp;y=2")}.</p>`,
+    );
+    expect(drawn("(https://example.com/a_(b)), **https://example.com**")).toBe(
+      `<p>(${link("https://example.com/a_(b)")}), <strong>${link("https://example.com")}</strong></p>`,
+    );
+    expect(drawn("`https://example.com`")).toBe("<p><code>https://example.com</code></p>");
+  });
+
+  it("links a label and an image, and refuses an address that has nowhere to go", () => {
+    expect(drawn("[https://a.example](https://b.example)")).toBe(
+      `<p>${link("https://b.example", "https://a.example")}</p>`,
+    );
+    expect(drawn("![shot](https://example.com/x.png)")).toBe(`<p>${link("https://example.com/x.png", "shot")}</p>`);
+    expect(drawn("[board](/decisions)")).toBe(`<p>${link("/decisions", "board")}</p>`);
+    expect(drawn("[a](docs/a.md) [b](javascript:alert)")).toBe("<p>[a](docs/a.md) [b](javascript:alert)</p>");
+  });
+
+  it("keeps the number an answer starts with", () => {
+    expect(drawn("3. Not like this.")).toBe('<ol start="3"><li><p>Not like this.</p></li></ol>');
+  });
+
+  it("gives a preview the words alone, also when it is cut off inside a mark", () => {
+    expect(plain("# Ready?\n\n- **one** & `<b>`\n- [two](https://example.com)")).toBe("Ready? one & <b> two");
+    expect(plain("**Merge [the fix](https://exam")).toBe("Merge the fix");
   });
 });

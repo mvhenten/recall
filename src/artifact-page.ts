@@ -1,6 +1,7 @@
 import { type ArtifactFile, type ArtifactRecord, RAW_INLINE_BYTES } from "./artifacts";
 import { EDIT_VIEW, type EditorPlan } from "./editor-plan";
 import { EDITOR_SCRIPT } from "./editor-view.generated";
+import { escapeHtml } from "./escape";
 import {
   ARTIFACT_EDITOR_CSP,
   ARTIFACT_PAGE_CSP,
@@ -8,7 +9,6 @@ import {
   CSRF_COOKIE,
   EASYMDE_SCRIPT,
   EASYMDE_STYLE,
-  escapeHtml,
   htmlPage,
   ICONS_STYLE,
   sizeText,
