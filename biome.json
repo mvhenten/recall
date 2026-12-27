@@ -9,6 +9,7 @@
     "ignoreUnknown": true,
     "includes": [
       "**",
+      "!**/*.md",
       "!target",
       "!**/*.tfvars",
       "!.github/workflows/release.yml",
