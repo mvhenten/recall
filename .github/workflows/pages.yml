@@ -32,13 +32,26 @@ jobs:
         working-directory: docs-site
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+            grep -qvE '\.md$|^docs/' <<<"$changed" || code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
+        if: steps.changes.outputs.code == 'true'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: docs-site/package-lock.json
       - run: npm ci
+        if: steps.changes.outputs.code == 'true'
       - run: npm run build
+        if: steps.changes.outputs.code == 'true'
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5
         with:
