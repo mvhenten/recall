@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { Choice } from "@/components/app/choice";
 import { Composer } from "@/components/app/composer";
 import { ItemQuestions } from "@/components/app/item-questions";
+import { Markdown } from "@/components/app/markdown";
 import { PanelSection } from "@/components/app/panel-section";
 import { Facts, Loading, Problem, Tag } from "@/components/app/parts";
 import { SaveField } from "@/components/app/save-field";
@@ -28,6 +29,7 @@ import { moment } from "@/lib/format.ts";
 import { MAX_QUESTION_TEXT_BYTES } from "@/lib/limits.ts";
 import { questionLinkHash, stuckReasons } from "@/lib/stuck-reasons.ts";
 import { cardsQuery, itemQuery, projectsQuery, sessionList } from "@/queries.ts";
+import { plain } from "../../../../src/markdown";
 
 const STATEMENTS = { Task: "Definition of done", Story: "Outcome", Epic: "End condition" } as const;
 const REFERENCE_TYPES = ["Implements", "Blocks", "Reviews", "Mentions"] as const;
@@ -109,7 +111,7 @@ function StuckSection({ detail, projectId }: { detail: Schemas["ItemDetail"]; pr
                     hash={questionLinkHash(step.question.questionId)}
                     className={linkClass}
                   >
-                    Answer: {step.question.text}
+                    Answer: {plain(step.question.text)}
                   </ItemLink>
                 ) : (
                   <span>{step.text}</span>
@@ -734,9 +736,11 @@ function Timeline({ item, sessionName }: { item: Schemas["Item"]; sessionName: (
                     {moment(at)} UTC
                   </time>
                 </div>
-                <p className="text-sm whitespace-pre-wrap wrap-anywhere">
-                  {entry.entry === "Note" ? entry.note.text : timelineText(entry)}
-                </p>
+                {entry.entry === "Note" ? (
+                  <Markdown text={entry.note.text} className="text-sm" />
+                ) : (
+                  <p className="text-sm whitespace-pre-wrap wrap-anywhere">{timelineText(entry)}</p>
+                )}
               </li>
             );
           })}
@@ -864,7 +868,7 @@ function ItemBody({
         view={
           <div className="grid gap-2">
             <p className="text-sm font-label wrap-anywhere">{item.title}</p>
-            <p className="text-sm whitespace-pre-wrap wrap-anywhere">{statement}</p>
+            <Markdown text={statement} className="text-sm" />
             {item.state.state === "DoneDropped" && (
               <p className="text-sm whitespace-pre-wrap text-muted-foreground wrap-anywhere">
                 {STATES[item.state.state].label} · {item.state.reason}

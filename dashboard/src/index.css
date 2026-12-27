@@ -16,6 +16,7 @@
   }
 }
 @import "./styles/roles.css";
+@import "./styles/markdown.css";
 
 @utility sidebar-nav {
   flex: 1;

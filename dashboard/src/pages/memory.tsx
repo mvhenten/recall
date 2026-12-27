@@ -3,6 +3,7 @@ import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeftIcon } from "lucide-react";
 import { ListSearch, SortPicker } from "@/components/app/list-controls";
+import { Markdown } from "@/components/app/markdown";
 import { Blank, Dot, FirstPage, Loading, NextPage, Problem, Tag } from "@/components/app/parts";
 import { PageHeader } from "@/components/shell/page-header";
 import { api, type Schemas, settled } from "@/lib/api.ts";
@@ -74,7 +75,7 @@ function Detail({ name }: { name: string }) {
       </div>
       <h2 className="text-2xl font-title wrap-anywhere">{memory.memoryName}</h2>
       <p className="text-lg text-muted-foreground">{emojify(memory.description)}</p>
-      <div className="max-w-[75ch] leading-relaxed whitespace-pre-wrap wrap-anywhere">{emojify(memory.body)}</div>
+      <Markdown text={emojify(memory.body)} className="max-w-[75ch] leading-relaxed" />
       <p className="text-xs text-faint">
         Saved {age(memory.createdAt, now)} ago · updated {age(memory.updatedAt, now)} ago ·{" "}
         {memory.lastRecalledAt === null

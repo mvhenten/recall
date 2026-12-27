@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { type Ref, useEffect, useRef, useState } from "react";
 import { Composer } from "@/components/app/composer";
 import { singleKey } from "@/components/app/keys.ts";
+import { Markdown } from "@/components/app/markdown";
 import { Tag } from "@/components/app/parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { api, type Schemas, settled, useSignedOut } from "@/lib/api.ts";
 import { age, partyName } from "@/lib/format.ts";
 import { MAX_QUESTION_TEXT_BYTES } from "@/lib/limits.ts";
+import { plain } from "../../../../src/markdown";
 
 type Question = Schemas["ItemQuestion"];
 type NameOf = (party: Schemas["Party"]) => string;
@@ -91,7 +93,7 @@ const AnswerCard = ({ itemId, question, nameOf, ref, keys = false }: CardProps) 
       className="grid min-w-0 gap-3 rounded-lg bg-card p-4 shadow-soft"
     >
       <QuestionHeader question={question} nameOf={nameOf} />
-      <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+      <Markdown text={text} />
       {answer.error && <Failure error={answer.error} />}
       {options.length > 0 && (
         <fieldset className="grid min-w-0 gap-1.5" aria-label="Options">
@@ -115,7 +117,7 @@ const AnswerCard = ({ itemId, question, nameOf, ref, keys = false }: CardProps) 
                 {index + 1}
               </span>
               <span className="wrap-anywhere">
-                {option}
+                {plain(option)}
                 {index === 0 && (
                   <Tag color="--fabric-accent" className="ml-2">
                     Recommended
@@ -175,7 +177,7 @@ const WaitingCard = ({ itemId, question, nameOf, ref }: CardProps) => {
       className="grid min-w-0 gap-2 rounded-lg border border-dashed p-4"
     >
       <QuestionHeader question={question} nameOf={nameOf} />
-      <p className="whitespace-pre-wrap text-muted-foreground wrap-anywhere">{text}</p>
+      <Markdown text={text} className="text-muted-foreground" />
       {withdraw.error && <Failure error={withdraw.error} />}
       <div className="flex flex-wrap items-center gap-2">
         <Tag color="--state-blocked">Waiting for {nameOf(target)}</Tag>
@@ -212,12 +214,12 @@ const AnsweredQuestion = ({
         <span className="wrap-anywhere">{nameOf(asker)} asked</span>
         <QuestionAge at={askedAt} />
       </div>
-      <p className="whitespace-pre-wrap text-muted-foreground wrap-anywhere">{text}</p>
+      <Markdown text={text} className="text-muted-foreground" />
       <div className="tint grid gap-1 rounded-md px-3.5 py-2.5 [--c:var(--fabric-good)]">
         <span className="text-xs wrap-anywhere">
           {nameOf(answer.by)} answered {age(answer.at, Date.now())} ago
         </span>
-        <p className="whitespace-pre-wrap text-foreground wrap-anywhere">{answer.text}</p>
+        <Markdown text={answer.text} className="text-foreground" />
       </div>
     </div>
   );

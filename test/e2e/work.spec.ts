@@ -121,3 +121,22 @@ test("the card and board links of an item open its panel and a board outside the
   await page.goto(membership.url);
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 });
+
+test("an item draws its text and notes as markdown and runs no script in them", async ({ page, context }, info) => {
+  const account = await accountFor(info.project.name);
+  await signIn(context, account);
+  const project = await seedProject(account, unique("Markdown project"));
+  const outcome = "Read [the design](https://example.com/design):\n\n- first point\n- second point";
+  const itemId = await seedItem(account, project.projectId, { ...story(unique("Markdown story")), outcome });
+  const text = "Before <script>document.title = 'owned'</script> after";
+  await account.v2("POST", `/work/items/${itemId}/notes`, { kind: "Supervisor", text });
+
+  await page.goto(`/items/${itemId}`);
+  const statement = page.getByRole("region", { name: "Statement" });
+  const link = statement.getByRole("link", { name: "the design" });
+  await expect(link).toHaveAttribute("href", "https://example.com/design");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(statement.getByRole("listitem")).toHaveText(["first point", "second point"]);
+  await expect(page.getByRole("region", { name: "Timeline" }).getByText(text)).toBeVisible();
+  await expect(page).not.toHaveTitle("owned");
+});

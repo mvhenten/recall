@@ -1,0 +1,74 @@
+/* The text of cards, notes, questions and memories. Plain text with line breaks keeps the look it was
+   written in: a paragraph keeps its breaks and spaces, and a blank line is one line high. */
+@layer components {
+  .markdown {
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    & > * + *,
+    & :is(li, blockquote) > * + * {
+      margin-top: 0.5lh;
+    }
+    & p {
+      white-space: pre-line;
+    }
+    & > p {
+      white-space: pre-wrap;
+    }
+    & p + p {
+      margin-top: 1lh;
+    }
+    & :is(h1, h2, h3, h4, h5, h6) {
+      font-weight: var(--font-weight-label);
+    }
+    & :is(h1, h2) {
+      font-size: 1.15em;
+    }
+    & a {
+      @apply text-link underline-offset-2 hover:underline;
+    }
+    & strong {
+      font-weight: 600;
+    }
+    & :is(ul, ol) {
+      padding-inline-start: 1.5em;
+    }
+    & ul {
+      list-style: disc;
+    }
+    & ol {
+      list-style: decimal;
+    }
+    & li + li {
+      margin-top: 0.25em;
+    }
+    & blockquote {
+      @apply border-l-2 pl-3 text-muted-foreground;
+    }
+    & :is(code, pre) {
+      @apply rounded-md bg-muted font-mono;
+      font-size: 0.9em;
+    }
+    & code {
+      padding: 0.1em 0.3em;
+    }
+    & pre {
+      @apply overflow-x-auto px-3 py-2;
+    }
+    & pre code {
+      padding: 0;
+      font-size: inherit;
+    }
+    & table {
+      display: block;
+      overflow-x: auto;
+      overflow-wrap: break-word;
+    }
+    & :is(th, td) {
+      @apply border px-2 py-1 text-left align-top;
+    }
+    & th {
+      @apply bg-muted font-label;
+    }
+  }
+}

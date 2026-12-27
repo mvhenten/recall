@@ -5,6 +5,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ItemQuestion } from "@/components/app/item-questions";
 import { singleKey } from "@/components/app/keys.ts";
+import { Markdown } from "@/components/app/markdown";
 import { Blank, Loading, Problem, Tag } from "@/components/app/parts";
 import { ShortcutsPanel } from "@/components/app/shortcuts";
 import { KindTag, referenceBadge } from "@/components/app/work-parts";
@@ -98,7 +99,7 @@ function History({ history }: { history: Schemas["Decision"][] }) {
         <ul className="divide-y">
           {history.map(({ answerId, text, decidedBy, decidedAt }) => (
             <li key={answerId} className="grid gap-1 py-2">
-              <p className="text-sm whitespace-pre-wrap wrap-anywhere">{text}</p>
+              <Markdown text={text} className="text-sm" />
               <p className="text-xs text-muted-foreground wrap-anywhere">
                 {partyName(decidedBy)} · <time dateTime={new Date(decidedAt).toISOString()}>{moment(decidedAt)}</time>
               </p>

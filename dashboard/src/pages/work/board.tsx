@@ -37,6 +37,7 @@ import { placeInRows } from "@/lib/board-rows.ts";
 import { age, plural } from "@/lib/format.ts";
 import { shownStall, stuckReasons } from "@/lib/stuck-reasons.ts";
 import { cardsQuery } from "@/queries.ts";
+import { plain } from "../../../../src/markdown";
 
 export type Level = Schemas["ItemLevel"];
 export type Filters = { q?: string; stalled?: boolean; questions?: boolean };
@@ -135,7 +136,7 @@ function CardFace({
         {question && (
           <p className="tint grid gap-0.5 rounded-md px-2 py-1.5 text-xs [--c:var(--state-open)]">
             <span className="font-label">Question for you · {age(question.askedAt, now)}</span>
-            <span className="line-clamp-2 text-foreground wrap-anywhere">{question.text}</span>
+            <span className="line-clamp-2 text-foreground wrap-anywhere">{plain(question.text)}</span>
           </p>
         )}
         {onYou.some((step) => step.kind !== "answer") && (

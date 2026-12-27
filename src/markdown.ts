@@ -1,9 +1,13 @@
-import { escapeHtml } from "./page";
-import { FILE_SEGMENT } from "./shares";
+import { escapeHtml } from "./escape";
 
 // recall's markdown, rendered in the Worker on every read of a document. The subset is the one a
 // published document uses: headings, paragraphs, nested lists, fenced and indented code, inline
 // code, bold, italic, links, images, tables, blockquotes, rules and hard breaks.
+//
+// `Base` is the address a document's own files answer under. It is null for the text of a card, a note
+// or a memory, which the dashboard draws in the browser and which is often plain text: there a line
+// break stays a line break, a bare address is a link, a link opens a new tab, and an image is a link
+// because the dashboard loads none from elsewhere.
 //
 // There is no "allow HTML" mode to leave on. Every character of the source is escaped before a tag
 // is written around it, so markup a publisher wrote in the markdown prints as characters and a bug
@@ -16,12 +20,18 @@ import { FILE_SEGMENT } from "./shares";
 // back into the text would otherwise be read as emphasis and come out with a tag inside it.
 const HELD = "\u0000";
 
+// A line ending in two spaces is a break the author asked for and a single newline is not, so the
+// two are marked apart before the text is escaped and written back as a tag afterwards.
+const BREAK = "\u0001";
+
+type Base = string | null;
+
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 const SAFE_SCHEMES = ["http:", "https:", "mailto:"];
 
 // A same-origin path is resolved against the file space of the base the page was served under, and
-// may not climb out of it: a `..` that would leave `<base>/f/` is dropped rather than addressing
+// may not climb out of it: a `..` that would leave `<base>/` is dropped rather than addressing
 // another artifact's files.
 const within = (base: string, target: string): string | null => {
   const cut = target.search(/[?#]/);
@@ -36,7 +46,7 @@ const within = (base: string, target: string): string | null => {
     }
     kept.push(segment);
   }
-  return kept.length === 0 ? null : `${base}/${FILE_SEGMENT}/${kept.join("/")}${suffix}`;
+  return kept.length === 0 ? null : `${base}/${kept.join("/")}${suffix}`;
 };
 
 // A document is served at a base with no trailing slash and its page sets `base-uri 'none'`, so a
@@ -45,22 +55,38 @@ const within = (base: string, target: string): string | null => {
 // resolved the same way: a document is one artifact's files and nothing else, so `/foo` is that
 // artifact's own `foo` rather than a second artifact, and the rule is one rule on an owner's page
 // and on a shared one. A `//host/path` names another host rather than this one's root, so it is
-// refused with everything else that leaves the deployment.
-const resolveUrl = (raw: string, base: string): string | null => {
+// refused with everything else that leaves the deployment. Text in the dashboard has no files, so there
+// a path from the root is the dashboard's own page and any other relative one is refused.
+const resolveUrl = (raw: string, base: Base): string | null => {
   const target = raw.trim();
   if (target === "") return null;
   if (target.startsWith("#")) return target;
   if (target.startsWith("//")) return null;
   const scheme = SCHEME.exec(target);
   if (scheme) return SAFE_SCHEMES.includes(scheme[0].toLowerCase()) ? target : null;
+  if (base === null) return target.startsWith("/") ? target : null;
   return within(base, target);
 };
 
-const inline = (text: string, base: string): string => {
-  const held: string[] = [];
-  const hold = (value: string): string => `${HELD}${held.push(value) - 1}${HELD}`;
-  const spans = text.replace(/`([^`]+)`/g, (_whole, code: string) => hold(`<code>${escapeHtml(code)}</code>`));
-  const marked = escapeHtml(spans)
+// A link, an image or a bare address, in one pass so an address that is a link's own text stays that.
+// A bare address holds a bracket only as a pair, and of the escaped characters only `&amp;`.
+const DASHBOARD_LINK = new RegExp(
+  `!?\\[([^\\]]+)\\]\\(([^)\\s]+)\\)|(?<![a-z\\d])https?://(?=\\w)(?:&amp;|\\([^\\s()]*\\)|[^\\s()&*${HELD}${BREAK}])+`,
+  "g",
+);
+const SENTENCE_END = /[.,;:!?_\]…’”]+$/;
+
+const dashboardLinks = (escaped: string, hold: (value: string) => string): string =>
+  escaped.replace(DASHBOARD_LINK, (whole, label?: string, href?: string) => {
+    const address = href ?? whole.replace(SENTENCE_END, "");
+    const url = resolveUrl(address, null);
+    if (url === null) return whole;
+    const open = hold(`<a href="${url}" target="_blank" rel="noreferrer">`);
+    return label === undefined ? `${open}${hold(address)}</a>${whole.slice(address.length)}` : `${open}${label}</a>`;
+  });
+
+const documentLinks = (escaped: string, base: string, hold: (value: string) => string): string =>
+  escaped
     .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (whole, alt: string, src: string) => {
       const url = resolveUrl(src, base);
       return url === null ? whole : `<img src="${hold(url)}" alt="${alt}">`;
@@ -68,7 +94,14 @@ const inline = (text: string, base: string): string => {
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (whole, label: string, href: string) => {
       const url = resolveUrl(href, base);
       return url === null ? whole : `<a href="${hold(url)}">${label}</a>`;
-    })
+    });
+
+const inline = (text: string, base: Base): string => {
+  const held: string[] = [];
+  const hold = (value: string): string => `${HELD}${held.push(value) - 1}${HELD}`;
+  const spans = text.replace(/`([^`]+)`/g, (_whole, code: string) => hold(`<code>${escapeHtml(code)}</code>`));
+  const escaped = escapeHtml(spans);
+  const marked = (base === null ? dashboardLinks(escaped, hold) : documentLinks(escaped, base, hold))
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/__([^_]+)__/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>")
@@ -76,11 +109,7 @@ const inline = (text: string, base: string): string => {
   return marked.replace(new RegExp(`${HELD}(\\d+)${HELD}`, "g"), (whole, at: string) => held[Number(at)] ?? whole);
 };
 
-// A line ending in two spaces is a break the author asked for and a single newline is not, so the
-// two are marked apart before the text is escaped and written back as a tag afterwards.
-const BREAK = "\u0001";
-
-const paragraph = (lines: string[], base: string): string => {
+const paragraph = (lines: string[], base: Base): string => {
   const joined = lines
     .map((line, index) => {
       const text = line.trimEnd();
@@ -88,7 +117,9 @@ const paragraph = (lines: string[], base: string): string => {
       return /\s{2,}$/.test(line) ? `${text}${BREAK}` : `${text}\n`;
     })
     .join("");
-  return `<p>${inline(joined, base).replaceAll(BREAK, "<br>").replaceAll("\n", " ")}</p>`;
+  return `<p>${inline(joined, base)
+    .replaceAll(BREAK, "<br>")
+    .replaceAll("\n", base === null ? "\n" : " ")}</p>`;
 };
 
 const codeBlock = (lines: string[]): string => `<pre><code>${escapeHtml(lines.join("\n"))}</code></pre>`;
@@ -115,7 +146,7 @@ const marker = (line: string): RegExpExecArray | null => BULLET.exec(line) ?? NU
 
 // One list, items and all. An item's first line carries its marker and every line indented past it
 // belongs to the item, so a nested list is the same renderer run over the lines the item holds.
-const list = (lines: string[], at: number, base: string, depth: number): { html: string; next: number } => {
+const list = (lines: string[], at: number, base: Base, depth: number): { html: string; next: number } => {
   const first = lines[at] ?? "";
   const ordered = NUMBER.test(first);
   const column = indent(first);
@@ -143,11 +174,12 @@ const list = (lines: string[], at: number, base: string, depth: number): { html:
     index += 1;
   }
   const tag = ordered ? "ol" : "ul";
+  const start = ordered ? Number.parseInt(first, 10) : 1;
   const body = items.map((item) => `<li>${blocks(item, base, depth + 1)}</li>`).join("");
-  return { html: `<${tag}>${body}</${tag}>`, next: index };
+  return { html: `<${tag}${start === 1 ? "" : ` start="${start}"`}>${body}</${tag}>`, next: index };
 };
 
-const table = (lines: string[], at: number, base: string): { html: string; next: number } => {
+const table = (lines: string[], at: number, base: Base): { html: string; next: number } => {
   const head = cells(lines[at] ?? "")
     .map((cell) => `<th>${inline(cell, base)}</th>`)
     .join("");
@@ -164,7 +196,7 @@ const table = (lines: string[], at: number, base: string): { html: string; next:
   return { html: `<table><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table>`, next: index };
 };
 
-const quote = (lines: string[], at: number, base: string, depth: number): { html: string; next: number } => {
+const quote = (lines: string[], at: number, base: Base, depth: number): { html: string; next: number } => {
   const held: string[] = [];
   let index = at;
   while (index < lines.length && /^\s*>/.test(lines[index] ?? "")) {
@@ -200,7 +232,7 @@ const indented = (lines: string[], at: number): { html: string; next: number } =
 // renderer out of stack or out of CPU; the ceiling on a document's size bounds neither.
 const MAX_DEPTH = 16;
 
-const blocks = (lines: string[], base: string, depth: number): string => {
+const blocks = (lines: string[], base: Base, depth: number): string => {
   if (depth > MAX_DEPTH) return lines.length === 0 ? "" : paragraph(lines, base);
   const out: string[] = [];
   let at = 0;
@@ -265,5 +297,18 @@ const blocks = (lines: string[], base: string, depth: number): string => {
   return out.join("");
 };
 
-export const render = (markdown: string, base: string): string =>
+export const render = (markdown: string, base: Base): string =>
   blocks(markdown.replaceAll(HELD, "").replaceAll(BREAK, "").replaceAll("\r\n", "\n").split("\n"), base, 0);
+
+const UNESCAPED: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
+
+// The words alone, on one line, for a short preview. A preview may be cut off inside a link or before
+// the mark that closes it, so a mark left over goes too.
+export const plain = (markdown: string): string =>
+  render(markdown.replace(/\[([^\]]*)(?:\]\([^)]*)?$/, "$1"), null)
+    .replace(/<\/?(?:a|strong|em|code)\b[^>]*>/g, "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\*\*|`/g, "")
+    .replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => UNESCAPED[entity] ?? entity)
+    .replace(/\s+/g, " ")
+    .trim();
