@@ -1649,8 +1649,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
   // The row goes first, in one tenant transaction conditioned on the incarnation and revision the
   // caller was authorized against, and that transaction keeps the versions, which name the files left
-  // to delete. After it no read finds the artifact, so a failure deleting bytes leaves nothing readable, and the
-  // owner's next unpublish of the name finishes the job.
+  // to delete. After it no read finds the artifact, so a failure deleting bytes leaves nothing
+  // readable, and the owner's next unpublish of the name finishes the job.
   const unpublish = async (
     account: AccountDb,
     store: ArtifactStore,

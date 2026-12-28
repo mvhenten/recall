@@ -2,11 +2,11 @@
 // archive. A record is one redacted JSONL line verbatim, and its place in the file is its ordinal
 // — the position it holds in the records of that file and nothing else.
 //
-// One object per append, under `records/<user id>/<session id>/<file>/<first ordinal>`. The
-// count of lines in the object rides in its metadata, and says which key comes after it. How far a
-// file reaches and where a reader can open it is on its row in `session_records`. Beside the count rides the one byte no ordinal accounts for: whether a line break
-// closed the last record, which is what makes a readback the file to its final byte rather than
-// one short of it.
+// One object per append, under `records/<user id>/<session id>/<file>/<first ordinal>`. The count of
+// lines in the object rides in its metadata, and says which key comes after it. How far a file
+// reaches and where a reader can open it is on its row in `session_records`. Beside the count rides
+// the one byte no ordinal accounts for: whether a line break closed the last record, which is what
+// makes a readback the file to its final byte rather than one short of it.
 
 import type { Bucket } from "./bucket";
 import type { RecordSpan } from "./transcript-plan";

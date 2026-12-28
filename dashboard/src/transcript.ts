@@ -1,8 +1,8 @@
 // The transcript box's reader. One manifest says which windows the file opens at; they are read back
-// from the newest; and a session a host still holds is followed forward
-// off the reach past where the reader has got to. The arithmetic lives in transcript-plan and what
-// counts as a turn lives in turns, which is the reader the index runs, so what the box shows and
-// what the index holds cannot drift.
+// from the newest; and a session a host still holds is followed forward off the reach past where the
+// reader has got to. The arithmetic lives in transcript-plan and what counts as a turn lives in
+// turns, which is the reader the index runs, so what the box shows and what the index holds cannot
+// drift.
 //
 // The manifest, the walk back and the follow are each one query, keyed by session and file: a retry
 // re-runs the query that failed, each has one read in flight at a time, and leaving the file
