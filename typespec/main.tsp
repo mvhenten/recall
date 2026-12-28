@@ -135,11 +135,6 @@ model SessionFocus {
   latest: FocusText;
 }
 
-@format("uri")
-@maxLength(2048)
-@pattern("^https://[^/\\s?#]+(/[^\\s?#]*)?/items/itm_[0-9a-f]{32}$")
-scalar ItemUri extends string;
-
 model SessionSync {
   @minLength(1)
   host: SessionText;
@@ -158,7 +153,8 @@ model SessionSync {
   @minValue(0)
   pid: safeint;
 
-  spineItem?: ItemUri;
+  // Any link is taken, since a refused sync loses the session's transcript. Only one to a card binds.
+  spineItem?: string;
   providerSessionId?: string;
   agentName?: SessionText;
 }

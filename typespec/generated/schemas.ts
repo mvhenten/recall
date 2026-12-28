@@ -61,12 +61,7 @@ export const SessionSyncSchema = z.object({
   mode: SessionModeSchema,
   permissionMode: z.string().max(500),
   pid: z.int().min(0),
-  spineItem: z
-    .string()
-    .url()
-    .regex(/^https:\/\/[^/\s?#]+(\/[^\s?#]*)?\/items\/itm_[0-9a-f]{32}$/)
-    .max(2048)
-    .optional(),
+  spineItem: z.string().optional(),
   providerSessionId: z.string().optional(),
   agentName: z.string().max(500).optional(),
 });

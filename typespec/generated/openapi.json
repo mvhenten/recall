@@ -15047,12 +15047,6 @@
           }
         ]
       },
-      "ItemUri": {
-        "type": "string",
-        "maxLength": 2048,
-        "pattern": "^https://[^/\\s?#]+(/[^\\s?#]*)?/items/itm_[0-9a-f]{32}$",
-        "format": "uri"
-      },
       "LabelBook": {
         "type": "object",
         "required": ["hosts", "accounts"],
@@ -16933,7 +16927,7 @@
             "minimum": 0
           },
           "spineItem": {
-            "$ref": "#/components/schemas/ItemUri"
+            "type": "string"
           },
           "providerSessionId": {
             "type": "string"

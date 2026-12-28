@@ -2980,8 +2980,6 @@ export interface components {
       | components["schemas"]["Unblock"]
       | components["schemas"]["Meet"]
       | components["schemas"]["Drop"];
-    /** Format: uri */
-    ItemUri: string;
     LabelBook: {
       hosts: components["schemas"]["LabelEntry"][];
       accounts: components["schemas"]["LabelEntry"][];
@@ -3657,7 +3655,7 @@ export interface components {
       permissionMode: components["schemas"]["SessionText"];
       /** Format: int64 */
       pid: number;
-      spineItem?: components["schemas"]["ItemUri"];
+      spineItem?: string;
       providerSessionId?: string;
       agentName?: components["schemas"]["SessionText"];
     };
