@@ -6,16 +6,19 @@ const REQUEST = new Request("https://recall.test/api/v2/me");
 
 test("a call whose body stops halfway ends at the limit", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const reading = Promise.withResolvers<void>();
+  let reading = () => {};
+  const started = new Promise<void>((resolve) => {
+    reading = resolve;
+  });
   t.mock.method(globalThis, "fetch", async (_request: Request, { signal }: { signal: AbortSignal }) => {
     const body = new ReadableStream({
       start: (controller) => signal.addEventListener("abort", () => controller.error(signal.reason)),
-      pull: () => reading.resolve(),
+      pull: () => reading(),
     });
     return new Response(body);
   });
   const answer = limitedFetch(REQUEST);
-  await reading.promise;
+  await started;
   t.mock.timers.tick(CALL_LIMIT_MS);
   await assert.rejects(answer, { name: "TimeoutError", message: "no answer within 15 seconds" });
 });
