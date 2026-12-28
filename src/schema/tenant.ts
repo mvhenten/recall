@@ -114,6 +114,9 @@ export const sessionRecords = sqliteTable(
     sessionId: text("session_id").notNull(),
     file: text("file").notNull(),
     nextOrdinal: integer("next_ordinal").notNull(),
+    // Whether a line break closed the record in front of the mark. Null is a tool output last
+    // written before this column, and the next append reads the answer off its objects.
+    closes: integer("closes", { mode: "boolean" }).default(true),
   },
   (table) => [primaryKey({ columns: [table.userId, table.sessionId, table.file] })],
 );

@@ -196,6 +196,13 @@ const readObject = (
   return { key, file, from, held, bytes, closes: closes === "1" };
 };
 
+// An object read by its own key, which only this archive writes.
+const writtenObject = (userId: string, sessionId: string, object: R2Object): RecordObject => {
+  const read = readObject(sessionPrefix(userId, sessionId), object.key, object.size, object.customMetadata);
+  if (read === null) throw new Error(`${object.key} is no record object this archive wrote`);
+  return read;
+};
+
 // How many objects one beat of a following box is handed. A reader takes what its own step allows
 // and comes straight back for the rest, so a tab that woke to a day of writing catches up over
 // several beats rather than being handed every append of it at once.
@@ -261,36 +268,34 @@ const listRecords = async (
   return sorted();
 };
 
-// Where one file ends, counted off the objects and nothing else: how many records of it the
-// archive holds, and whether a break closed the last of them. A file whose last record the
-// session stopped writing part way through takes no more records — an append behind it would
-// store its bytes under an ordinal of their own and the two would read back as one line — so the
-// two answers are read together and the objects are what both are read from.
+// Where one file ends: how many records of it the archive holds, and whether a break closed the
+// last of them. A file whose last record the session stopped writing part way through takes no
+// more records — an append behind it would store its bytes under an ordinal of their own and the
+// two would read back as one line.
 export interface RecordsEnd {
   reach: number;
   closes: boolean;
 }
 
+// The end of a file, read forward from an ordinal an object starts at or the file ends at. A key is
+// the ordinal of its first record, so each object says which key comes after it, and the first key
+// nothing is stored under is where the file ends.
 export const recordsEnd = async (
   bucket: R2Bucket,
   userId: string,
   sessionId: string,
   file: string,
+  from: number,
 ): Promise<RecordsEnd> => {
-  const objects = await listRecords(bucket, userId, sessionId, file, "fail", WHOLE_FILE);
-  const last = objects.at(-1);
-  return {
-    reach: objects.reduce((reach, object) => Math.max(reach, object.from + object.held), 0),
-    closes: last === undefined || last.closes,
-  };
+  const end = { reach: from, closes: true };
+  for (;;) {
+    const head = await bucket.head(recordKey(userId, sessionId, file, end.reach));
+    if (head === null) return end;
+    const object = writtenObject(userId, sessionId, head);
+    end.reach += object.held;
+    end.closes = object.closes;
+  }
 };
-
-export const recordsReach = async (
-  bucket: R2Bucket,
-  userId: string,
-  sessionId: string,
-  file: string,
-): Promise<number> => (await recordsEnd(bucket, userId, sessionId, file)).reach;
 
 // What a file weighs as the transcript it joins back to: the objects laid end to end, each closed
 // by the break that closed its last record.
@@ -450,16 +455,13 @@ export const readRecordsBetween = async (
   from: number,
   through: number,
 ): Promise<string[]> => {
-  if (through <= from) return [];
-  const objects = await listRecords(bucket, userId, sessionId, file, "fail", { from, through, most: null });
   const records: string[] = [];
   let at = from;
-  for (const object of objects) {
-    if (object.from !== at) throw new Error(`${file} of ${sessionId} holds no records at ordinal ${at}`);
-    const body = await bucket.get(object.key);
-    if (body === null) throw new Error(`the archive lost ${object.key} of ${file}`);
+  while (at < through) {
+    const body = await bucket.get(recordKey(userId, sessionId, file, at));
+    if (body === null) break;
     records.push(...new TextDecoder().decode(await bodyOf(body)).split("\n"));
-    at = object.from + object.held;
+    at += writtenObject(userId, sessionId, body).held;
   }
   if (at !== through) throw new Error(`${file} of ${sessionId} holds no records at ordinal ${at}`);
   return records;

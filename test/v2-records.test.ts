@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Embedder } from "../src/model";
 import { BINARY_RECORD, MAX_RECORDS_BYTES, MAX_RECORDS_PER_APPEND, RECORDS_PREFIX } from "../src/records";
 import { type Client, harness, tenantRows } from "./harness";
@@ -367,6 +367,45 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
 
     const read = await client.v2.transcript(session, file);
     expect(await read.text()).toBe("head\ntai");
+  });
+
+  it("writes an append at the mark without a look at the archive", async () => {
+    const { user } = await harness();
+    const client = await user("unlisted");
+    const session = crypto.randomUUID();
+    await client.v2.sync(session);
+    const looks = [vi.spyOn(env.TRANSCRIPTS, "list"), vi.spyOn(env.TRANSCRIPTS, "head")];
+    const put = vi.spyOn(env.TRANSCRIPTS, "put");
+
+    for (const at of [0, 1, 2]) {
+      expect((await client.v2.records(session, "main", at, [prompt(at, `turn ${at}`)])).status).toBe(200);
+    }
+    expect(put).toHaveBeenCalledTimes(3);
+    for (const look of looks) expect(look).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  // A tool output last written before the mark said how it ends.
+  it("reads how an older tool output ends off its objects", async () => {
+    const { user } = await harness();
+    const client = await user("older-output");
+    const session = crypto.randomUUID();
+    await client.v2.sync(session);
+    const [open, whole] = ["tool-results.open", "tool-results.whole"];
+    for (const [file, closed] of [
+      [open, false],
+      [whole, true],
+    ] as const) {
+      expect((await client.v2.records(session, file, 0, ["one"])).status).toBe(200);
+      expect((await client.v2.records(session, file, 1, ["two"], closed)).status).toBe(200);
+    }
+    await tenantRows(client.userId, "UPDATE session_records SET closes = NULL WHERE session_id = ?", session);
+
+    const refused = await client.v2.records(session, open, 2, ["three"]);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ next: 2, error: expect.stringContaining("no break closed") });
+    expect((await client.v2.records(session, whole, 2, ["three"])).status).toBe(200);
+    expect(await (await client.v2.transcript(session, whole)).text()).toBe("one\ntwo\nthree\n");
   });
 
   // Ordinals are implicit in position, so a host knows its next `from` without asking and sends
