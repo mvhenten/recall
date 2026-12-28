@@ -47,8 +47,7 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 // for a century reaches sixteen digits short of filling it.
 const ORDINAL_DIGITS = 16;
 
-// Where the count of lines an object holds is kept. R2 hands custom metadata back with a listing,
-// so the reach of a file is one listing and no read of a body.
+// Where the count of lines an object holds is kept.
 const HELD = "records";
 
 // Whether a line break closes the last record of an object. A file is its objects laid end to end
@@ -165,11 +164,9 @@ interface RecordObject {
   closes: boolean;
 }
 
-// What a listing does with a key this archive did not write. A writer has to fail on one: the
-// reach it weighs an append against comes off the objects, and a listing that passed a key over
-// would answer a conflicted writer short of the truth and send it to write over records already
-// stored. A reader has to do the opposite — one unreadable key under a session's prefix must not
-// take the whole page down — so it reads what it can and the walk says what it could not reach.
+// What a listing does with a key this archive did not write. One unreadable key under a
+// session's prefix must not take the whole page down, so a page reads what it can and the walk says
+// what it could not reach.
 type Unwritten = "fail" | "skip";
 
 const readObject = (

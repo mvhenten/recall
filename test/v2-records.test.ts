@@ -346,10 +346,6 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
     ]);
   });
 
-  // A file ends on the record a session stopped writing part way through, and the archive holds no
-  // place inside a record. An append behind that one would store its bytes under an ordinal of
-  // their own and the two would read back as a single line, leaving the archive counting one
-  // record more than the file holds for ever.
   it("takes an append behind a record no break closed and reads the two back as two lines", async () => {
     const { user } = await harness();
     const client = await user("unclosed");
