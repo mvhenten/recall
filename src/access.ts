@@ -1,3 +1,4 @@
+import { answerWithin } from "./answer-within";
 import type { Principal, Verification, Verify } from "./model";
 
 // What a lane that can only act for a person says when Access proved a machine instead.
@@ -8,6 +9,7 @@ export const emailOf = (principal: Principal): string | null => (principal.kind 
 const KEY_TTL_SECONDS = 3600;
 const REFRESH_FLOOR_MS = 60_000;
 const CLOCK_LEEWAY_S = 60;
+const KEYS_LIMIT_MS = 5_000;
 const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 
 export interface Jwk {
@@ -67,9 +69,11 @@ export const cachedAccessKeys = (certsUrl: string): KeySource => {
   let current: { keys: Map<string, CryptoKey>; loadedAt: number } | null = null;
 
   const fromOrigin = async (): Promise<Jwk[]> => {
-    const response = await fetch(certsUrl, { signal: AbortSignal.timeout(5_000) });
-    if (!response.ok) throw new Error(`Access signing keys at ${certsUrl} answered ${response.status}`);
-    const body = await response.text();
+    const body = await answerWithin(KEYS_LIMIT_MS, async (signal) => {
+      const response = await fetch(certsUrl, { signal });
+      if (!response.ok) throw new Error(`Access signing keys at ${certsUrl} answered ${response.status}`);
+      return response.text();
+    });
     const jwks = parseKeySet(body);
     await caches.default.put(
       certsUrl,

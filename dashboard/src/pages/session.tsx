@@ -18,7 +18,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api, type Schemas, settled } from "@/lib/api.ts";
+import { ApiFailure, api, type Schemas, settled } from "@/lib/api.ts";
 import { emojify } from "@/lib/emoji.ts";
 import { age, cost, labelled, moment, plural, repoAtBranch, sessionDuration, sizeText, tokens } from "@/lib/format.ts";
 import { MAX_MESSAGE_BYTES } from "@/lib/limits.ts";
@@ -137,7 +137,9 @@ function Send({ session }: { session: Schemas["PastSession"] }) {
       />
       {send.error && (
         <Alert variant="destructive">
-          <AlertDescription>{send.error.message}. Nothing was sent.</AlertDescription>
+          <AlertDescription>
+            {send.error.message}.{send.error instanceof ApiFailure && " Nothing was sent."}
+          </AlertDescription>
         </Alert>
       )}
     </div>

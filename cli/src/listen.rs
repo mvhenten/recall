@@ -26,12 +26,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::task::JoinHandle;
 
 pub const BASE_DELAY: Duration = Duration::from_secs(1);
 pub const MAX_DELAY: Duration = Duration::from_secs(60);
 pub const MAX_JITTER: f64 = 0.25;
 pub const IDLE_CHECK: Duration = Duration::from_secs(30);
-pub const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 const SEEN_EVERY: Duration = Duration::from_secs(60);
 
 type Sent = Mutex<HashMap<String, (u64, Instant)>>;
@@ -436,15 +436,15 @@ fn report_lifecycle(
     sent: &Arc<Sent>,
     renewing: &Arc<AtomicBool>,
     scan: sessions::Scan,
-) {
+) -> Option<JoinHandle<()>> {
     let renewal = (!scan.live.is_empty() && !renewing.swap(true, Ordering::AcqRel)).then(|| Pass(Arc::clone(renewing)));
     if renewal.is_none() && scan.ended.is_empty() {
-        return;
+        return None;
     }
     let client = Arc::clone(client);
     let held_at = Arc::clone(places);
     let sent = Arc::clone(sent);
-    tokio::task::spawn_blocking(move || {
+    Some(tokio::task::spawn_blocking(move || {
         if let Some(_pass) = renewal {
             let due: Vec<_> = {
                 let last = remembered(&sent);
@@ -492,7 +492,7 @@ fn report_lifecycle(
             log(&outcome, started.elapsed());
             transcripts::forget_uploaded(&uploaded_dir(), id);
         }
-    });
+    }))
 }
 
 /// Where this run has got to in every file of every session it has archived. One place is shared
@@ -728,14 +728,14 @@ impl Drop for Pass {
 /// its process is gone, and the sweep above is what ends it then. The transcript is the only thing
 /// that moves, so a session whose transcript stood still sends nothing. It runs on a blocking
 /// thread, like the end reports, so neither the reading nor the calls can stall message delivery.
-fn adopt_running(client: &Arc<Client>, scope: &Arc<adopt::Scope>, running: &Arc<AtomicBool>) {
+fn adopt_running(client: &Arc<Client>, scope: &Arc<adopt::Scope>, running: &Arc<AtomicBool>) -> Option<JoinHandle<()>> {
     if running.swap(true, Ordering::AcqRel) {
-        return;
+        return None;
     }
     let pass = Pass(Arc::clone(running));
     let client = Arc::clone(client);
     let scope = Arc::clone(scope);
-    tokio::task::spawn_blocking(move || {
+    Some(tokio::task::spawn_blocking(move || {
         let _pass = pass;
         let started = Instant::now();
         let adopted = match adopt::adopt(&scope) {
@@ -754,7 +754,7 @@ fn adopt_running(client: &Arc<Client>, scope: &Arc<adopt::Scope>, running: &Arc<
             };
             log(&outcome, started.elapsed());
         }
-    });
+    }))
 }
 
 /// The daemon runs on every host, because it is what carries this host's sessions to the service:
@@ -796,11 +796,12 @@ async fn serve(archive_every: Duration, messaging: bool) -> Result<()> {
         _ = tokio::signal::ctrl_c() => Ok(()),
         _ = terminate.recv() => Ok(()),
         _ = archive_loop(Arc::clone(&client), Arc::clone(&held_at), Arc::clone(&sent), sessions_dir.clone(), archive_every, watching, woken) => Ok(()),
-        _ = sessions::idle_exit(&sessions_dir, IDLE_CHECK, IDLE_TIMEOUT, |scan| {
-            report_lifecycle(&client, &held_at, &sent, &renewing, scan);
+        _ = sessions::idle_exit(&sessions_dir, IDLE_CHECK, |scan| {
+            let mut started = Vec::from_iter(report_lifecycle(&client, &held_at, &sent, &renewing, scan));
             if let Ok(scope) = scope.as_ref() {
-                adopt_running(&client, scope, &adopting);
+                started.extend(adopt_running(&client, scope, &adopting));
             }
+            started
         }) => Ok(()),
         result = &mut work => result,
     }

@@ -12,6 +12,8 @@ use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_tls_with_config};
 
 pub const PING_INTERVAL: Duration = Duration::from_secs(30);
+/// How long the service has to take the upgrade, and the socket to take a frame.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 pub const CLOSE_REVOKED: u16 = 4001;
 
 /// What this daemon declares on the upgrade: it reads a message's kind, so an order it is handed
@@ -153,10 +155,19 @@ pub fn unauthorized(error: &anyhow::Error) -> bool {
 }
 
 pub async fn connect(url: &str, token: &str) -> Result<Socket> {
-    let (socket, _) = connect_async_tls_with_config(listen_request(url, token)?, None, false, None)
+    let upgrade = connect_async_tls_with_config(listen_request(url, token)?, None, false, None);
+    let (socket, _) = tokio::time::timeout(CALL_TIMEOUT, upgrade)
         .await
+        .with_context(|| format!("{url} did not answer within {}s", CALL_TIMEOUT.as_secs()))?
         .with_context(|| format!("connecting to {url}"))?;
     Ok(socket)
+}
+
+async fn send(socket: &mut Socket, frame: Frame) -> Result<()> {
+    tokio::time::timeout(CALL_TIMEOUT, socket.send(frame))
+        .await
+        .with_context(|| format!("the mailbox took no frame within {}s", CALL_TIMEOUT.as_secs()))??;
+    Ok(())
 }
 
 /// Reads the mailbox until it closes, handing every message to `on_message` and every peek to
@@ -176,7 +187,7 @@ pub async fn pump(
                 if silent {
                     return Ok(Ended::Closed);
                 }
-                socket.send(Frame::Ping(Default::default())).await.context("sending a heartbeat")?;
+                send(socket, Frame::Ping(Default::default())).await.context("sending a heartbeat")?;
                 silent = true;
                 continue;
             }
@@ -190,8 +201,7 @@ pub async fn pump(
                 Incoming::Peek { peek, token } => {
                     let peek_id = peek.peek_id.clone();
                     let peeked = on_peek(*peek);
-                    socket
-                        .send(Frame::text(peek_receipt(&peek_id, &token, &peeked)))
+                    send(socket, Frame::text(peek_receipt(&peek_id, &token, &peeked)))
                         .await
                         .context("reporting on a peek")?;
                 }
@@ -200,8 +210,7 @@ pub async fn pump(
                     let Some(reply) = on_message(*message).await else {
                         continue;
                     };
-                    socket
-                        .send(Frame::text(receipt(&message_id, &token, &reply)))
+                    send(socket, Frame::text(receipt(&message_id, &token, &reply)))
                         .await
                         .context("reporting on an order")?;
                 }
@@ -436,6 +445,46 @@ mod tests {
             ]
         );
         assert!(delivered.is_empty(), "a peek is no message: {delivered:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_upgrade_the_service_never_answers_ends_after_ten_seconds() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let started = tokio::time::Instant::now();
+        let error = connect(&format!("ws://127.0.0.1:{port}/v2/messages/listen"), "t-token")
+            .await
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("did not answer within 10s"), "{error}");
+        assert!(started.elapsed() >= CALL_TIMEOUT);
+    }
+
+    /// The frame is larger than the kernel buffers for a peer that reads nothing, so the write
+    /// cannot finish. The clock is paused only once the socket is open, or it would run out the
+    /// upgrade's own limit.
+    #[tokio::test]
+    async fn a_frame_the_mailbox_never_takes_ends_after_ten_seconds() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            tokio_tungstenite::accept_async(stream).await.unwrap()
+        });
+        let mut socket = connect(&format!("ws://127.0.0.1:{port}/v2/messages/listen"), "t-token")
+            .await
+            .unwrap();
+        let _unread = server.await.unwrap();
+
+        tokio::time::pause();
+        let error = send(&mut socket, Frame::text("x".repeat(32 * 1024 * 1024)))
+            .await
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("took no frame within 10s"), "{error}");
     }
 
     #[tokio::test]
