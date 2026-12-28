@@ -2966,23 +2966,32 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     // writer that stored records and did not live to write the mark leaves objects between the two,
     // and an append behind an unbroken run of those follows on as well. Any other append is told
     // where that run ends: answered 200, a host would never send the records in front of it.
+    //
+    // A put that does not land means the archive already holds an append at this ordinal, and its
+    // writer may not have lived to write the mark. The host is told to go on past what is stored, so
+    // the mark is carried over all of it first, the same way and with no records of its own.
     const weight = await putRecords(bucket, userId, sessionId, file.value, from, records, closed);
     const marked = await recordReach(db, userId, sessionId, file.value);
-    const between = await recordsReach(bucket, userId, sessionId, file.value, marked, from);
-    if (weight === null || between.next !== from) {
-      const { next: reach } = await recordsReach(bucket, userId, sessionId, file.value, marked);
-      // A put that does not land means the archive already holds an append at this ordinal. Two that
-      // agree as far as they overlap are one host sending a different number of records. Records that
-      // disagree are a transcript being rewritten, and neither side's prose may be dropped for the
-      // other's without the host hearing of it.
-      const stored = weight !== null ? null : await readRecordAppend(bucket, userId, sessionId, file.value, from);
-      if (stored !== null && !recordsAgree(stored, records)) {
-        return conflict(reach, `${file.value} holds other records at ordinal ${from}; a record is written once`);
-      }
-      return refuse(reach);
+    const through = weight === null ? undefined : from;
+    const run = await recordsReach(bucket, userId, sessionId, file.value, marked, through);
+    if (weight !== null && run.next !== from) {
+      return refuse((await recordsReach(bucket, userId, sessionId, file.value, marked)).next);
     }
-    const next = from + records.length;
-    const bytes = between.bytes + weight;
+    const landed = weight === null ? [] : records;
+    const next = run.next + landed.length;
+    const bytes = run.bytes + (weight ?? 0);
+    const answer = async (): Promise<Response> => {
+      if (weight !== null) return accepted(next);
+      // Two appends that agree as far as they overlap are one host sending a different number of
+      // records. Records that disagree are a transcript being rewritten, and neither side's prose may
+      // be dropped for the other's without the host hearing of it.
+      const stored = await readRecordAppend(bucket, userId, sessionId, file.value, from);
+      if (stored !== null && !recordsAgree(stored, records)) {
+        return conflict(next, `${file.value} holds other records at ordinal ${from}; a record is written once`);
+      }
+      return refuse(next);
+    };
+    if (next === marked) return answer();
     // Only the session's own file reaches the index. A delegated turn is the model talking to
     // itself and derives nothing.
     if (file.value !== MAIN_FILE) {
@@ -2999,15 +3008,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         takeover: false,
       };
       if (!(await commitRecords(db, commit))) return refuse(await recordReach(db, userId, sessionId, file.value));
-      return accepted(next);
+      return answer();
     }
     // Every record the index has not read yet, which is this append and the span between the mark
     // and it. That span is what an append landing ahead of the mark leaves behind: another writer
     // stored records and lost the file before it could index them, or this one did and is sending
     // again. The prose is in the archive either way, and the append carrying the mark past it is
     // the one that has to index it, or nothing ever will.
-    const behind = await readRecordText(bucket, userId, sessionId, file.value, marked, from);
-    const text = [behind, ...records].join("\n");
+    const behind = await readRecordText(bucket, userId, sessionId, file.value, marked, run.next);
+    const text = [behind, ...landed].join("\n");
     const carried = await openChunks(db, userId, sessionId, file.value);
     const { closed: shut, open } = chunkTurnsCarrying(readTurns(text, file.value), carried);
     const carriedChunks = await chunkReach(db, userId, sessionId);
@@ -3037,7 +3046,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const named = agentName(text.slice(0, HEAD_BYTES));
       if (named !== "") await nameSession(db, userId, sessionId, named);
     }
-    return accepted(next);
+    return answer();
   };
 
   // What a session leaves behind when it ends. A chunk closes where the conversation turns or

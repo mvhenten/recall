@@ -383,6 +383,43 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
     for (const subject of SUBJECTS) expect(said).toContain(`${subject}:`);
   });
 
+  it.each(["main", "tool-results.b374nf1qv"])(
+    "reads %s back whole once an append that was stored without its mark is sent again",
+    async (file) => {
+      const { user } = await harness();
+      const client = await user("resent");
+      const session = crypto.randomUUID();
+      await client.v2.sync(session);
+      const records = conversation();
+      const list = vi.spyOn(env.TRANSCRIPTS, "list");
+
+      // The first append of the file and then its last: each is stored, and its writer is gone before
+      // the mark moves.
+      for (const [from, through] of [
+        [0, 4],
+        [4, records.length],
+      ] as const) {
+        const sent = records.slice(from, through);
+        await env.TRANSCRIPTS.put(
+          `${RECORDS_PREFIX}/${client.userId}/${session}/${file}/${String(from).padStart(16, "0")}`,
+          sent.join("\n"),
+          { customMetadata: { records: String(sent.length), closes: "1" } },
+        );
+        const resent = await client.v2.records(session, file, from, sent);
+        expect(resent.status).toBe(409);
+        expect(await resent.json()).toMatchObject({ next: through });
+
+        const text = `${records.slice(0, through).join("\n")}\n`;
+        expect(await (await client.v2.transcript(session, file)).text()).toBe(text);
+        const { files }: { files: unknown[] } = await (await client.v2.files(session)).json();
+        expect(files).toEqual([{ held: "records", file, bytes: text.length, records: through }]);
+      }
+      expect(list).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+      expect((await chunksOf(client.userId, session)).length > 0).toBe(file === "main");
+    },
+  );
+
   it("writes an append that follows on without a look at the bucket", async () => {
     const { user } = await harness();
     const client = await user("unlooked");
