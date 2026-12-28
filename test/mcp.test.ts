@@ -6,16 +6,7 @@ import { sha256Hex } from "../src/device";
 import { NO_PEEK_LISTENING, ORDERS, ORDERS_HEADER, type PeekFrame, type PeekOrder } from "../src/mailbox";
 import { authenticatedTools, MCP_PATH } from "../src/mcp";
 import { LIVE_WITHIN_MS, type Peek, SESSION_TTL_MS } from "../src/model";
-import {
-  PEEK_ATTACH_MS,
-  PEEK_FRESH_MS,
-  PEEK_READS,
-  PEEK_WAIT_MS,
-  readBackPeek,
-  reusablePeek,
-  TOOLS,
-  type ToolDefinition,
-} from "../src/tools";
+import { PEEK_ATTACH_MS, PEEK_FRESH_MS, reusablePeek, TOOLS, type ToolDefinition } from "../src/tools";
 import type { V2Peek } from "../src/v2";
 import {
   ARTIFACT_AUDIENCE,
@@ -101,7 +92,7 @@ const peekable = async () => {
 // A host that takes every peek it is handed and writes the digest its summariser would have
 // written, one per peek in the order they arrive. A peek past the digests given is taken and left
 // pending, which is a host whose summariser has not answered yet. `written` carries each write, so
-// a test reads what the service made of it rather than watching the read back time out.
+// a test asks again once the digest is there.
 interface Summariser {
   handed: PeekOrder[];
   written: Array<Promise<Response>>;
@@ -139,12 +130,11 @@ const ask = async (host: Client, sessionId: string): Promise<V2Peek> => {
   return asked.peek;
 };
 
-const history = async (host: Client, sessionId: string): Promise<V2Peek[]> => {
-  const response = await host.request("GET", `/v2/sessions/${sessionId}/peek`);
-  expect(response.status).toBe(200);
-  const read: { peeks: V2Peek[] } = await response.json();
-  return read.peeks;
-};
+interface PeekAnswer {
+  sessionId: string;
+  peek: V2Peek;
+  previous?: V2Peek;
+}
 
 describe("the connector handshake", () => {
   it("negotiates the version the client opened with and names its tools", async () => {
@@ -864,49 +854,44 @@ describe("stored sessions and hosts from the connector", () => {
 });
 
 describe("peeking from the connector", () => {
-  // Each call past the freshness bound asks once and reads the answer back, so two such calls are
-  // two peeks and the history holds what each one answered with.
-  it("asks one session and answers the digest its host wrote", async () => {
+  // A summarise costs a Haiku call, so the second ask reads the digest the first one paid for and
+  // the host is asked nothing.
+  it("answers at once, and answers a second ask with the digest its host wrote", async () => {
     const { h, mcp, laptop, token, sessionId } = await peekable();
-    const host = await summarising(h, token, laptop, ["running the tenant migration", "reading the transcript"]);
+    const host = await summarising(h, token, laptop, ["running the tenant migration"]);
     const [session] = (await mcp.json("recall_sessions")) as Array<{ handle: string }>;
 
-    const first = (await mcp.json("recall_peek", { session: session?.handle ?? "" })) as {
-      sessionId: string;
-      peek: V2Peek;
-    };
-    expect(first.sessionId).toBe(sessionId);
-    expect(first.peek).toMatchObject({ state: "Ready", digest: "running the tenant migration" });
+    const first = (await mcp.json("recall_peek", { session: session?.handle ?? "" })) as PeekAnswer;
+    expect(first).toEqual({ sessionId, peek: { ...first.peek, state: "Pending", digest: "" } });
+    await Promise.all(host.written);
+    h.advance(PEEK_FRESH_MS - 1);
+    const second = (await mcp.json("recall_peek", { session: sessionId })) as PeekAnswer;
 
-    // A second ask inside the freshness bound reads the first digest back, so the one that is to
-    // cost a summarise of its own is asked once the bound has passed.
-    h.advance(PEEK_FRESH_MS);
-    const second = (await mcp.json("recall_peek", { session: sessionId })) as { sessionId: string; peek: V2Peek };
-    expect(second.peek).toMatchObject({ state: "Ready", digest: "reading the transcript" });
-    expect(second.peek.peekId).not.toBe(first.peek.peekId);
+    expect(second).toEqual({
+      sessionId,
+      peek: { ...first.peek, state: "Ready", digest: "running the tenant migration" },
+    });
+    expect(host.handed).toHaveLength(1);
+  });
 
-    const written = await Promise.all(host.written);
-    expect(written.map((response) => response.status)).toEqual([204, 204]);
-    expect(host.handed.map((peek) => peek.peekId)).toEqual([first.peek.peekId, second.peek.peekId]);
-    expect(await history(laptop, sessionId)).toEqual([second.peek, first.peek]);
-  }, 30_000);
-
-  // A summarise costs a Haiku call, so a session that already holds an answer from the last minute
-  // is handed that one: the host is asked nothing, and the digest comes back with no wait at all.
-  it("answers a fresh digest off the session rather than paying for a second summarise", async () => {
+  // Past the freshness bound the ask starts a summarise of its own, and the digest nobody has read
+  // yet comes with it, for as long as the new one is pending.
+  it("still answers the first digest where the second ask comes late", async () => {
     const { h, mcp, laptop, token, sessionId } = await peekable();
     const host = await summarising(h, token, laptop, ["running the tenant migration"]);
 
-    const first = (await mcp.json("recall_peek", { session: sessionId })) as { peek: V2Peek };
-    expect(first.peek).toMatchObject({ state: "Ready", digest: "running the tenant migration" });
+    const first = (await mcp.json("recall_peek", { session: sessionId })) as PeekAnswer;
+    await Promise.all(host.written);
+    h.advance(PEEK_FRESH_MS);
+    const late = (await mcp.json("recall_peek", { session: sessionId })) as PeekAnswer;
+    const again = (await mcp.json("recall_peek", { session: sessionId })) as PeekAnswer;
 
-    h.advance(PEEK_FRESH_MS - 1);
-    const second = (await mcp.json("recall_peek", { session: sessionId })) as { peek: V2Peek };
-
-    expect(second.peek).toEqual(first.peek);
-    expect(host.handed).toHaveLength(1);
-    expect(await history(laptop, sessionId)).toEqual([first.peek]);
-  }, 30_000);
+    expect(late.peek.state).toBe("Pending");
+    expect(late.peek.peekId).not.toBe(first.peek.peekId);
+    expect(late.previous).toEqual({ ...first.peek, state: "Ready", digest: "running the tenant migration" });
+    expect(again).toEqual(late);
+    expect(host.handed).toHaveLength(2);
+  });
 
   // The summariser was handed one peek and writes onto that row whenever it finishes, so a caller
   // told Pending has left something behind: the next ask attaches to the same run rather than
@@ -937,17 +922,16 @@ describe("peeking from the connector", () => {
   // that name, in whatever case it was dictated in.
   it("asks the session its owner labelled, however the label is capitalised", async () => {
     const { h, mcp, laptop, token, sessionId } = await peekable();
-    await summarising(h, token, laptop, ["running the tenant migration"]);
+    await summarising(h, token, laptop, []);
     expect((await laptop.request("PUT", `/v2/sessions/${sessionId}/label`, { label: "deal sync" })).status).toBe(204);
 
-    const peeked = (await mcp.json("recall_peek", { session: "Deal Sync" })) as { sessionId: string; peek: V2Peek };
+    const peeked = (await mcp.json("recall_peek", { session: "Deal Sync" })) as PeekAnswer;
 
     expect(peeked.sessionId).toBe(sessionId);
-    expect(peeked.peek).toMatchObject({ state: "Ready", digest: "running the tenant migration" });
-  }, 30_000);
+  });
 
-  // Nothing is kept for a host that attaches later, so a peek nobody took has nothing to read back
-  // and the caller is told what the bus made of it.
+  // Nothing is kept for a host that attaches later, so a peek nobody took is refused and the
+  // caller is told what the bus made of it.
   it("names the reason no host took the peek", async () => {
     const { mcp, sessionId } = await peekable();
 
@@ -971,79 +955,6 @@ describe("peeking from the connector", () => {
     const refused = await mcp.tool("recall_peek", { session: "s-gone" }).catch((error: Error) => error.message);
 
     expect(refused).toContain("no host or session named s-gone");
-  });
-});
-
-// The read back itself, which the tool runs with a two second wait and a test with none.
-describe("reading a peek back", () => {
-  const pending: V2Peek = { peekId: "p-1", state: "Pending", digest: "", requestedAt: "2026-01-01T00:00:00Z" };
-  const ready: V2Peek = { ...pending, state: "Ready", digest: "running the tenant migration" };
-
-  it("waits before every read and stops at the digest", async () => {
-    const waits: number[] = [];
-    const reads = [pending, pending, ready];
-
-    const peek = await readBackPeek(
-      pending,
-      () => Promise.resolve(reads.shift() ?? null),
-      (ms) => {
-        waits.push(ms);
-        return Promise.resolve();
-      },
-    );
-
-    expect(peek).toEqual(ready);
-    expect(waits).toEqual([PEEK_WAIT_MS, PEEK_WAIT_MS, PEEK_WAIT_MS]);
-  });
-
-  it("answers the request it asked where the digest never lands", async () => {
-    let reads = 0;
-
-    const peek = await readBackPeek(
-      pending,
-      () => {
-        reads += 1;
-        return Promise.resolve(pending);
-      },
-      () => Promise.resolve(),
-    );
-
-    expect(peek).toEqual(pending);
-    expect(reads).toBe(PEEK_READS);
-  });
-
-  // A peek trimmed out of the history while its host was still summarising has nothing left to
-  // read, and the request the caller asked for is what it reads as.
-  it("answers the request it asked where the peek is gone", async () => {
-    const peek = await readBackPeek(
-      pending,
-      () => Promise.resolve(null),
-      () => Promise.resolve(),
-    );
-
-    expect(peek).toEqual(pending);
-  });
-
-  // An ask answered off a digest the session already held is the answer, so there is nothing to
-  // wait for and nothing to read.
-  it("answers a digest the ask already carried without waiting", async () => {
-    let reads = 0;
-    let waits = 0;
-
-    const peek = await readBackPeek(
-      ready,
-      () => {
-        reads += 1;
-        return Promise.resolve(pending);
-      },
-      () => {
-        waits += 1;
-        return Promise.resolve();
-      },
-    );
-
-    expect(peek).toEqual(ready);
-    expect([reads, waits]).toEqual([0, 0]);
   });
 });
 

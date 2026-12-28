@@ -997,17 +997,16 @@ fn find_session(client: &Client, target: &str, json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Asks one running session what it is doing. The summariser runs on that session's host and
-/// answers in seconds, so the ask is followed by a short read back and never by a wait of its own:
-/// a peek still pending when that runs out prints as pending, and the session's own view shows it
-/// once the host has written it.
+/// Asks one running session what it is doing. A peek still pending prints as pending, over the
+/// newest digest on record; asking again prints the new one once the host has written it.
 fn peek_session(client: &Client, target: &str, json: bool) -> Result<ExitCode> {
-    let peeked = api::peek_session(client, target, std::thread::sleep)?;
+    let peeked = api::peek_session(client, target)?;
     if json {
         print_json(&peeked)?;
         return Ok(ExitCode::SUCCESS);
     }
-    print!("{}", markdown::render_peek(&peeked.peek, &peeked.session_id));
+    print!("{}", markdown::render_peek(&peeked.peek));
+    print!("{}", markdown::render_peeks(peeked.previous.as_slice()));
     Ok(ExitCode::SUCCESS)
 }
 

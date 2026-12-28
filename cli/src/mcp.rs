@@ -1044,10 +1044,10 @@ impl Recall {
 
     #[tool(
         name = "recall_peek",
-        description = "Ask one Claude Code session on any host signed in as this user what it is working on right now. A side process on that session's host summarises the end of its transcript and writes the digest back: the session is not interrupted, is not messaged, and carries none of this in its context, so a peek costs that session nothing. Returns the peek with state Ready and the digest once its host has answered, which takes a few seconds, and state Pending where it had not answered yet. Use it to see what a session is doing before sending it anything."
+        description = "Ask one Claude Code session on any host signed in as this user what it is working on right now. A side process on that session's host summarises the end of its transcript and writes the digest back: the session is not interrupted, is not messaged, and carries none of this in its context, so a peek costs that session nothing. Returns {sessionId, peek, previous} at once and never waits for the digest: a first ask answers state Pending, the host takes about fifteen seconds to write the digest, and a second ask then answers it with state Ready. While peek is Pending, previous is the newest digest on record, if there is one, with the time it was asked for, so a second ask made much later still reads the answer to the first. Use it to see what a session is doing before sending it anything."
     )]
     async fn peek(&self, Parameters(params): Parameters<PeekParams>) -> Result<String, String> {
-        blocking(move || to_json(&api::peek_session(&client()?, &params.session, std::thread::sleep)?)).await
+        blocking(move || to_json(&api::peek_session(&client()?, &params.session)?)).await
     }
 
     #[tool(

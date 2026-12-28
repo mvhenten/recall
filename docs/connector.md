@@ -30,7 +30,7 @@ An expired token or a signed-out connector answers 401 with `this upload token e
 
 `recall_share` and `recall_unshare` take `{name, mode, address}`. Mode `account` sets read to `account` or back to `private`. Modes `link` and `email` make or revoke one share, mode `invite` grants or revokes one account's invite, and `recall_unshare` mode `all` revokes every share. `address` is required for `email` and `invite`. A link or email share expires thirty days after it is made, or at `expiresAt`, at most 365 days out.
 
-`recall_peek` takes one session, never a host. It asks and reads back the way [a peek from a host does](sessions.md#taking-a-peek); a call still pending when the read back runs out answers `Pending`.
+`recall_peek` takes one session, never a host. It answers at once, the way [a peek from a host does](sessions.md#taking-a-peek): `Pending` on a first ask, and the digest on a second one.
 
 The two usage tools answer the same readings the dashboard draws: `recall_usage` takes a window, a grain of `day`, `week` or `month` and a repository, and `recall_session_usage` answers per session. A model the price table does not name reports `cost: null` beside its token count. Both are read-only.
 
