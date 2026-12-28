@@ -4,6 +4,7 @@
 //
 // npm-scripts/build-browser.mjs bundles this to the script the edit page names.
 
+import { answerWithin } from "../src/answer-within";
 import { CSRF_HEADER, type EditorPlan } from "../src/editor-plan";
 
 interface EasyMde {
@@ -34,6 +35,9 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
 };
 
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
+
+// What the CLI gives a publish too: an artifact runs to 64 MB.
+const SAVE_LIMIT_MS = 300_000;
 
 const ABSOLUTE = /^(?:[a-z][a-z0-9+.-]*:|\/)/i;
 
@@ -80,8 +84,15 @@ const boot = (
     body.append("manifest", JSON.stringify(manifest));
     body.append(plan.entry, new Blob([markdown], { type: "text/markdown" }), plan.entry);
     for (const [path, held] of added) body.append(path, held.file, path);
-    const response = await fetch(plan.publish, { method: "PUT", body, headers: { [CSRF_HEADER]: plan.csrf } });
-    return response.ok ? null : refusalOf(response);
+    return answerWithin(SAVE_LIMIT_MS, async (signal) => {
+      const response = await fetch(plan.publish, {
+        method: "PUT",
+        body,
+        headers: { [CSRF_HEADER]: plan.csrf },
+        signal,
+      });
+      return response.ok ? null : refusalOf(response);
+    });
   };
 
   const editor: EasyMde = new EasyMDE({

@@ -2,6 +2,7 @@ import createClient from "openapi-fetch";
 import { useSyncExternalStore } from "react";
 import type { components, paths } from "../../../typespec/generated/paths";
 import { lapseOf, problemOf, sendsNothing } from "./lapse.ts";
+import { limitedFetch } from "./limited-fetch.ts";
 
 export type Schemas = components["schemas"];
 
@@ -38,6 +39,7 @@ export const api = createClient<paths>({
   baseUrl: "",
   credentials: "same-origin",
   redirect: "manual",
+  fetch: limitedFetch,
   headers: { "x-recall-csrf": dashboardCsrf },
 });
 

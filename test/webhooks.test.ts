@@ -194,7 +194,7 @@ describe("an answer.posted delivery", () => {
   // `down` holds; anything else answers the next of `statuses`, then 204, or goes out as it would
   // have. The clock is the harness's, which the reference verifier holds a delivery's timestamp to.
   const hooked = (now: number) => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(now);
     const delivered: Delivered[] = [];
     const state: { down: boolean; statuses: number[]; beforeResponse?: () => Promise<void> } = {

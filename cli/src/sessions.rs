@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
+use tokio::task::JoinHandle;
 
 /// A record carrying an inbox is one the daemon can deliver to; the rest say why it cannot.
 /// `Adopted` is the one state no hook writes: a session that was already running when its hooks
@@ -579,22 +580,26 @@ pub async fn to_session(dir: &Path, session_id: &str, body: &str) -> Fanout {
     fanout
 }
 
-/// Resolves once the registry has held no live session for `idle`, which is the daemon's cue to
-/// let go of the lock. A SessionStart hook brings it straight back with `recall listen --ensure`.
-/// Every pass hands `tick` the live sessions to renew and the sessions it unlinked to report.
-pub async fn idle_exit(dir: &Path, check: Duration, idle: Duration, mut tick: impl FnMut(Scan)) {
+/// Resolves at the first check that finds no live session, which is the daemon's cue to let go of
+/// the lock. A SessionStart hook brings it straight back with `recall listen --ensure`. Every check
+/// hands `tick` the live sessions to renew and the sessions it unlinked to report, and `tick` hands
+/// back the work it started. The last session's transcript goes up in that work, so it is waited
+/// for; a session that registered or was adopted meanwhile keeps the daemon, since its own
+/// `--ensure` found the lock still held.
+pub async fn idle_exit(dir: &Path, check: Duration, mut tick: impl FnMut(Scan) -> Vec<JoinHandle<()>>) {
     let mut beat = tokio::time::interval(check);
-    let mut empty_since: Option<Instant> = None;
     loop {
         beat.tick().await;
         let scan = scan(dir);
         let empty = scan.live.is_empty();
-        tick(scan);
+        let started = tick(scan);
         if !empty {
-            empty_since = None;
             continue;
         }
-        if empty_since.get_or_insert_with(Instant::now).elapsed() >= idle {
+        for work in started {
+            let _ = work.await;
+        }
+        if records(dir).is_empty() {
             return;
         }
     }
@@ -604,6 +609,8 @@ pub async fn idle_exit(dir: &Path, check: Duration, idle: Duration, mut tick: im
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tokio::io::AsyncReadExt;
     use tokio::net::UnixListener;
 
@@ -1114,14 +1121,13 @@ mod tests {
     async fn the_daemon_gives_up_the_lock_once_no_session_is_left() {
         let sandbox = Sandbox::new("idle");
         let check = Duration::from_millis(5);
-        let idle = Duration::from_millis(40);
 
         let socket = sandbox.dir.join("inbox.sock");
         std::fs::write(&socket, "").unwrap();
         sandbox.register("s-live", &socket, std::process::id() as i32);
         let busy = tokio::time::timeout(
             Duration::from_millis(120),
-            idle_exit(&sandbox.sessions(), check, idle, |_| {}),
+            idle_exit(&sandbox.sessions(), check, |_| Vec::new()),
         )
         .await;
         assert!(busy.is_err(), "a registered session must hold the daemon open");
@@ -1129,7 +1135,7 @@ mod tests {
         std::fs::remove_file(sandbox.sessions().join("s-live.json")).unwrap();
         tokio::time::timeout(
             Duration::from_millis(500),
-            idle_exit(&sandbox.sessions(), check, idle, |_| {}),
+            idle_exit(&sandbox.sessions(), check, |_| Vec::new()),
         )
         .await
         .expect("an empty registry must let the daemon exit");
@@ -1150,12 +1156,10 @@ mod tests {
         sandbox.record("s-skipped", i32::MAX, State::Off);
 
         let mut reported = Vec::new();
-        let _ = tokio::time::timeout(
-            Duration::from_millis(200),
-            idle_exit(&sandbox.sessions(), check, Duration::from_millis(40), |scan| {
-                reported.extend(scan.ended);
-            }),
-        )
+        idle_exit(&sandbox.sessions(), check, |scan| {
+            reported.extend(scan.ended);
+            Vec::new()
+        })
         .await;
 
         assert_eq!(
@@ -1167,6 +1171,45 @@ mod tests {
             "only a session whose process is gone has ended; a socket can go while Claude stays"
         );
         assert!(!sandbox.sessions().join("s-socketless.json").exists());
+    }
+
+    #[tokio::test]
+    async fn the_daemon_stays_until_the_last_session_is_sent() {
+        let sandbox = Sandbox::new("last-sent");
+        sandbox.record("s-dead", i32::MAX, State::Off);
+        let sent = Arc::new(AtomicBool::new(false));
+
+        idle_exit(&sandbox.sessions(), Duration::from_millis(5), |_| {
+            let sent = Arc::clone(&sent);
+            vec![tokio::spawn(async move {
+                for _ in 0..10 {
+                    tokio::task::yield_now().await;
+                }
+                sent.store(true, Ordering::Release);
+            })]
+        })
+        .await;
+
+        assert!(sent.load(Ordering::Acquire));
+    }
+
+    #[tokio::test]
+    async fn a_session_that_arrives_during_the_last_send_keeps_the_daemon() {
+        let sandbox = Sandbox::new("arrives");
+        let mut checks = 0;
+
+        idle_exit(&sandbox.sessions(), Duration::from_millis(5), |_| {
+            checks += 1;
+            match checks {
+                1 => sandbox.record("s-new", std::process::id() as i32, State::Off),
+                2 => std::fs::remove_file(sandbox.sessions().join("s-new.json")).unwrap(),
+                _ => {}
+            }
+            Vec::new()
+        })
+        .await;
+
+        assert_eq!(checks, 3);
     }
 
     const HOOK_RECORD: &str = r#"{
