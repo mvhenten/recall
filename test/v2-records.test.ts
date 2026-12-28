@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Embedder } from "../src/model";
 import { BINARY_RECORD, MAX_RECORDS_BYTES, MAX_RECORDS_PER_APPEND, RECORDS_PREFIX } from "../src/records";
 import { type Client, harness, tenantRows } from "./harness";
@@ -346,11 +346,7 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
     ]);
   });
 
-  // A file ends on the record a session stopped writing part way through, and the archive holds no
-  // place inside a record. An append behind that one would store its bytes under an ordinal of
-  // their own and the two would read back as a single line, leaving the archive counting one
-  // record more than the file holds for ever.
-  it("refuses an append behind a record no break closed", async () => {
+  it("takes an append behind a record no break closed and reads the two back as two lines", async () => {
     const { user } = await harness();
     const client = await user("unclosed");
     const session = crypto.randomUUID();
@@ -358,15 +354,50 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
     const file = "tool-results.b374nf1qv";
 
     expect((await client.v2.records(session, file, 0, ["head", "tai"], false)).status).toBe(200);
+    expect((await client.v2.records(session, file, 2, ["next", "en"], false)).status).toBe(200);
 
-    const refused = await client.v2.records(session, file, 2, ["l of it", "next"]);
-    expect(refused.status).toBe(409);
-    const conflict: { error: string; next: number } = await refused.json();
-    expect(conflict.error).toContain("no break closed");
-    expect(conflict.next).toBe(2);
+    const text = "head\ntai\nnext\nen";
+    expect(await (await client.v2.transcript(session, file)).text()).toBe(text);
+    const { files }: { files: unknown[] } = await (await client.v2.files(session)).json();
+    expect(files).toEqual([{ held: "records", file, bytes: text.length, records: 4 }]);
+  });
 
-    const read = await client.v2.transcript(session, file);
-    expect(await read.text()).toBe("head\ntai");
+  it("answers an append past a gap where the records end, and keeps it for when the gap is filled", async () => {
+    const { user } = await harness();
+    const client = await user("gap");
+    const session = crypto.randomUUID();
+    await client.v2.sync(session);
+    const records = conversation();
+    const send = async (from: number, through: number): Promise<[number, number]> => {
+      const answer = await client.v2.records(session, "main", from, records.slice(from, through));
+      const { next }: { next: number } = await answer.json();
+      return [answer.status, next];
+    };
+
+    expect(await send(4, 6)).toEqual([409, 0]);
+    expect(await send(0, 4)).toEqual([200, 4]);
+    expect(await send(4, 8)).toEqual([409, 6]);
+    expect(await send(6, 12)).toEqual([200, 12]);
+    expect(await (await client.v2.transcript(session, "main")).text()).toBe(`${records.join("\n")}\n`);
+    expect((await client.v2.end(session)).status).toBe(204);
+    const said = (await chunksOf(client.userId, session)).map((chunk) => chunk.text).join("\n");
+    for (const subject of SUBJECTS) expect(said).toContain(`${subject}:`);
+  });
+
+  it("writes an append that follows on without a look at the bucket", async () => {
+    const { user } = await harness();
+    const client = await user("unlooked");
+    const session = crypto.randomUUID();
+    await client.v2.sync(session);
+    const looks = [vi.spyOn(env.TRANSCRIPTS, "list"), vi.spyOn(env.TRANSCRIPTS, "head")];
+    const put = vi.spyOn(env.TRANSCRIPTS, "put");
+
+    for (const at of [0, 1, 2]) {
+      expect((await client.v2.records(session, "main", at, [prompt(at, `turn ${at}`)])).status).toBe(200);
+    }
+    expect(put).toHaveBeenCalledTimes(3);
+    for (const look of looks) expect(look).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 
   // Ordinals are implicit in position, so a host knows its next `from` without asking and sends

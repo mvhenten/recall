@@ -227,7 +227,6 @@ import {
   recordFiles,
   recordSpansSince,
   recordsAgree,
-  recordsEnd,
   recordsFault,
   recordsReach,
 } from "./records";
@@ -3041,34 +3040,25 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       const taken: V2RecordsAccepted = { file: file.value, next };
       return json(taken);
     };
-    // The mark says where the file is waiting, and the objects are the arbiter: the two part
-    // company only where a writer stored records and did not live to write the mark. The objects
-    // also carry the one thing the mark cannot, which is whether a break closed the record in
-    // front of this append, so they are read on every call rather than on the conflicting one.
+    // The append is written first, under the ordinal it says it starts at, and lands only where
+    // nothing is stored. Then the mark says whether it follows on from what the index has read. A
+    // writer that stored records and did not live to write the mark leaves objects between the two,
+    // and an append behind an unbroken run of those follows on as well. Any other append is told
+    // where that run ends: answered 200, a host would never send the records in front of it.
+    const landed = await putRecords(bucket, userId, sessionId, file.value, from, records, closed);
     const marked = await recordReach(db, userId, sessionId, file.value);
-    const end = await recordsEnd(bucket, userId, sessionId, file.value);
-    if (from !== marked && from !== end.reach) return refuse(end.reach);
-    // A record the session stopped writing part way through is the last record its file takes. An
-    // append behind it would store its bytes under an ordinal of their own, and the file would
-    // read back with the two run together under the first of them — one line where the archive
-    // counts two, which is a restore calling a whole file a part for ever.
-    if (from === end.reach && !end.closes) {
-      return conflict(end.reach, `${file.value} ends on a record no break closed; it takes no more records`);
-    }
-    // A put that does not land means the archive already holds an append at this ordinal. The
-    // conditional put weighs presence and never content, so what is stored there is read back
-    // before the writer is sent anywhere: two appends starting in the same place and agreeing as
-    // far as they overlap are one host sending a different number of records, and it is told the
-    // real reach and sends from there. Records that disagree at an ordinal are a transcript being
-    // rewritten, and neither side's prose may be dropped for the other's without the host hearing
-    // of it.
-    if (!(await putRecords(bucket, userId, sessionId, file.value, from, records, closed))) {
-      const stored = await readRecordAppend(bucket, userId, sessionId, file.value, from);
+    const follows = (await recordsReach(bucket, userId, sessionId, file.value, marked, from)) === from;
+    if (!landed || !follows) {
+      const reach = await recordsReach(bucket, userId, sessionId, file.value, marked);
+      // A put that does not land means the archive already holds an append at this ordinal. Two that
+      // agree as far as they overlap are one host sending a different number of records. Records that
+      // disagree are a transcript being rewritten, and neither side's prose may be dropped for the
+      // other's without the host hearing of it.
+      const stored = landed ? null : await readRecordAppend(bucket, userId, sessionId, file.value, from);
       if (stored !== null && !recordsAgree(stored, records)) {
-        const reach = await recordsReach(bucket, userId, sessionId, file.value);
         return conflict(reach, `${file.value} holds other records at ordinal ${from}; a record is written once`);
       }
-      return refuse(await recordsReach(bucket, userId, sessionId, file.value));
+      return refuse(reach);
     }
     const next = from + records.length;
     // Only the session's own file reaches the index. A delegated turn is the model talking to
@@ -3136,13 +3126,12 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   // the index over it only runs on another append; where the session ended there, the end of it is
   // the append that never came.
   const closeSession = async (bucket: R2Bucket, db: TenantDb, userId: string, sessionId: string): Promise<void> => {
-    const [open, held, chunkFrom, reach] = await Promise.all([
+    const [open, held, chunkFrom] = await Promise.all([
       openChunks(db, userId, sessionId, MAIN_FILE),
       recordReach(db, userId, sessionId, MAIN_FILE),
       chunkReach(db, userId, sessionId),
-      recordsReach(bucket, userId, sessionId, MAIN_FILE),
     ]);
-    const next = Math.max(held, reach);
+    const next = await recordsReach(bucket, userId, sessionId, MAIN_FILE, held);
     if (open.length === 0 && next === held) return;
     const behind = await readRecordsBetween(bucket, userId, sessionId, MAIN_FILE, held, next);
     const tail = chunkTurnsCarrying(readTurns(behind.join("\n"), MAIN_FILE), open);

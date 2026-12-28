@@ -47,8 +47,7 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 // for a century reaches sixteen digits short of filling it.
 const ORDINAL_DIGITS = 16;
 
-// Where the count of lines an object holds is kept. R2 hands custom metadata back with a listing,
-// so the reach of a file is one listing and no read of a body.
+// Where the count of lines an object holds is kept.
 const HELD = "records";
 
 // Whether a line break closes the last record of an object. A file is its objects laid end to end
@@ -79,6 +78,12 @@ const compress = (body: Uint8Array): Promise<Uint8Array> => transformed(body, ne
 const bodyOf = async (object: R2ObjectBody): Promise<Uint8Array> => {
   const stored = new Uint8Array(await object.arrayBuffer());
   return gzipped(stored) ? transformed(stored, new DecompressionStream("gzip")) : stored;
+};
+
+const heldBy = (object: R2Object): number => {
+  const held = Number(object.customMetadata?.[HELD]);
+  if (!(held > 0)) throw new Error(`${object.key} does not say how many records it holds`);
+  return held;
 };
 
 const ENCODER = new TextEncoder();
@@ -159,11 +164,9 @@ interface RecordObject {
   closes: boolean;
 }
 
-// What a listing does with a key this archive did not write. A writer has to fail on one: the
-// reach it weighs an append against comes off the objects, and a listing that passed a key over
-// would answer a conflicted writer short of the truth and send it to write over records already
-// stored. A reader has to do the opposite — one unreadable key under a session's prefix must not
-// take the whole page down — so it reads what it can and the walk says what it could not reach.
+// What a listing does with a key this archive did not write. One unreadable key under a
+// session's prefix must not take the whole page down, so a page reads what it can and the walk says
+// what it could not reach.
 type Unwritten = "fail" | "skip";
 
 const readObject = (
@@ -261,41 +264,29 @@ const listRecords = async (
   return sorted();
 };
 
-// Where one file ends, counted off the objects and nothing else: how many records of it the
-// archive holds, and whether a break closed the last of them. A file whose last record the
-// session stopped writing part way through takes no more records — an append behind it would
-// store its bytes under an ordinal of their own and the two would read back as one line — so the
-// two answers are read together and the objects are what both are read from.
-export interface RecordsEnd {
-  reach: number;
-  closes: boolean;
-}
-
-export const recordsEnd = async (
-  bucket: R2Bucket,
-  userId: string,
-  sessionId: string,
-  file: string,
-): Promise<RecordsEnd> => {
-  const objects = await listRecords(bucket, userId, sessionId, file, "fail", WHOLE_FILE);
-  const last = objects.at(-1);
-  return {
-    reach: objects.reduce((reach, object) => Math.max(reach, object.from + object.held), 0),
-    closes: last === undefined || last.closes,
-  };
-};
-
+// How far the objects of a file run on unbroken from an ordinal one of them starts at, up to a bound.
+// A key is the ordinal of its first record, so each object says which key comes after it.
 export const recordsReach = async (
   bucket: R2Bucket,
   userId: string,
   sessionId: string,
   file: string,
-): Promise<number> => (await recordsEnd(bucket, userId, sessionId, file)).reach;
+  from: number,
+  through = Number.POSITIVE_INFINITY,
+): Promise<number> => {
+  let at = from;
+  while (at < through) {
+    const object = await bucket.head(recordKey(userId, sessionId, file, at));
+    if (object === null) break;
+    at += heldBy(object);
+  }
+  return at;
+};
 
 // What a file weighs as the transcript it joins back to: the objects laid end to end, each closed
-// by the break that closed its last record.
+// by a break, except the last where none closed its last record.
 const weighOf = (objects: readonly RecordObject[]): { bytes: number; records: number } => ({
-  bytes: objects.reduce((all, object) => all + object.bytes + (object.closes ? 1 : 0), 0),
+  bytes: objects.reduce((all, object) => all + object.bytes + 1, objects.at(-1)?.closes === false ? -1 : 0),
   records: objects.reduce((all, object) => Math.max(all, object.from + object.held), 0),
 });
 
@@ -360,11 +351,10 @@ export const recordSpansSince = async (
   );
 
 // One file of a session's transcript, read back out of its records. Each object is handed over in
-// ordinal order followed by the break that closed its last record, which is the file the host
-// sent, byte for byte: a record is one line and an append is a run of them, so the only byte an
-// append boundary costs is the one that ends its last line — and the file ends on that same byte
-// unless the session stopped writing part way through the line, which is what an object that
-// closes on nothing says.
+// ordinal order with a break behind it, which is the file the host sent, byte for byte: a record is
+// one line and an append is a run of them, so the only byte an append boundary costs is the one
+// that ends its last line. The last object alone ends without one where the session stopped writing
+// part way through the line, which is what an object that closes on nothing says.
 const streamed = (bucket: R2Bucket, objects: readonly RecordObject[], file: string): ReadableStream<Uint8Array> => {
   let next = 0;
   return new ReadableStream<Uint8Array>({
@@ -378,7 +368,7 @@ const streamed = (bucket: R2Bucket, objects: readonly RecordObject[], file: stri
       const body = await bucket.get(object.key);
       if (body === null) throw new Error(`the archive lost ${object.key} of ${file}`);
       controller.enqueue(await bodyOf(body));
-      if (object.closes) controller.enqueue(new Uint8Array([BREAK]));
+      if (object.closes || next < objects.length) controller.enqueue(new Uint8Array([BREAK]));
     },
   });
 };
@@ -450,16 +440,13 @@ export const readRecordsBetween = async (
   from: number,
   through: number,
 ): Promise<string[]> => {
-  if (through <= from) return [];
-  const objects = await listRecords(bucket, userId, sessionId, file, "fail", { from, through, most: null });
   const records: string[] = [];
   let at = from;
-  for (const object of objects) {
-    if (object.from !== at) throw new Error(`${file} of ${sessionId} holds no records at ordinal ${at}`);
-    const body = await bucket.get(object.key);
-    if (body === null) throw new Error(`the archive lost ${object.key} of ${file}`);
+  while (at < through) {
+    const body = await bucket.get(recordKey(userId, sessionId, file, at));
+    if (body === null) break;
     records.push(...new TextDecoder().decode(await bodyOf(body)).split("\n"));
-    at = object.from + object.held;
+    at += heldBy(body);
   }
   if (at !== through) throw new Error(`${file} of ${sessionId} holds no records at ordinal ${at}`);
   return records;
