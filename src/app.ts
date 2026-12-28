@@ -66,7 +66,6 @@ import {
   askedPath,
   contentTypeFor,
   deleteKeys,
-  deleteRevision,
   fileKey,
   headArtifactFile,
   MAX_ARTIFACT_BYTES,
@@ -82,7 +81,9 @@ import {
   type ReadPermission,
   readArtifactFile,
   sharesPath,
+  versionKeys,
 } from "./artifacts";
+import type { Bucket } from "./bucket";
 import { type Chunk, chunkTurnsCarrying, closeChunks } from "./chunks";
 import { type AccountDb, accountStoreOf, type TenantDb } from "./db";
 import {
@@ -221,12 +222,8 @@ import {
   type RecordedFile,
   readRecordAppend,
   readRecords,
-  readRecordsBetween,
-  readRecordWindow,
-  recordChains,
-  recordedTranscript,
-  recordFiles,
-  recordSpansSince,
+  readRecordText,
+  recordSpans,
   recordsAgree,
   recordsFault,
   recordsReach,
@@ -295,7 +292,6 @@ import {
   dropPeek,
   endSession,
   extendShare,
-  fillRecords,
   findSession,
   findSessionRow,
   getMemory,
@@ -335,8 +331,8 @@ import {
   readUsage,
   recall,
   recordDelivery,
-  recordMarks,
   recordReach,
+  recordRows,
   recordShareUse,
   recordUsage,
   releaseArtifactName,
@@ -359,7 +355,6 @@ import {
   sharesFor,
   tagsOfMemories,
   textCandidates,
-  unfilledRecords,
   usageRepos,
   vectorCandidates,
   viewShare,
@@ -477,7 +472,7 @@ const itemListQuery = z.object({
 // Worker's to answer, so no assertion is proved below this.
 export interface ArtifactSurface {
   hostname: string;
-  bucket: R2Bucket;
+  bucket: Bucket;
   // Where an artifact page's footer points. The artifact hostname answers artifacts and nothing
   // else, so the dashboard is a second host and this is the only place its address is known.
   dashboard: string;
@@ -528,7 +523,7 @@ export interface AppEnv {
   DB: D1Database;
   TENANT: DurableObjectNamespace<Tenant>;
   MAILBOX: DurableObjectNamespace<Mailbox>;
-  TRANSCRIPTS: R2Bucket;
+  TRANSCRIPTS: Bucket;
 }
 
 // The same bindings with the account store open on D1. It is opened once a request rather than
@@ -547,7 +542,7 @@ export interface TenantEnv {
   DB: TenantDb;
   ACCOUNT: AccountDb;
   MAILBOX: DurableObjectNamespace<Mailbox>;
-  TRANSCRIPTS: R2Bucket;
+  TRANSCRIPTS: Bucket;
 }
 
 // What crosses to a tenant object on every call. The clock is the one the Worker read, so one
@@ -712,11 +707,6 @@ export const HEAD_BYTES = 8_192;
 const CHUNK_MATCHES = 100;
 export const CHUNK_RECENT = 500;
 
-// How many revisions one unpublish request deletes, and how many between journal writes. Each
-// revision costs an R2 list and a delete, which keeps one request well inside its subrequests.
-const UNPUBLISH_REVISIONS = 200;
-const UNPUBLISH_BATCH = 25;
-
 // The largest manifest a publish may send: a title, a description, two permissions and 200 files,
 // each a path of up to 512 UTF-8 bytes that JSON escaping can double, a media type of up to 255
 // characters and a byte count. A body past this is not a manifest.
@@ -875,7 +865,7 @@ const attrChars = (value: string): string =>
 
 const artifactFile = async (
   request: Request,
-  bucket: R2Bucket,
+  bucket: Bucket,
   record: ArtifactRecord,
   path: string,
   lost: () => Response,
@@ -931,9 +921,7 @@ const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
     tenantOf(env, userId).beginUnpublish(userId, name, artifactId, rev, at),
   pendingDeletion: (userId, name) => tenantOf(env, userId).pendingDeletion(userId, name),
   markReleased: (userId, artifactId) => tenantOf(env, userId).markReleased(userId, artifactId),
-  retainRevisions: (userId, artifactId, revs) => tenantOf(env, userId).retainRevisions(userId, artifactId, revs),
   finishDeletion: (userId, artifactId) => tenantOf(env, userId).finishDeletion(userId, artifactId),
-  adoptArtifacts: (userId) => tenantOf(env, userId).adoptArtifacts(userId),
   artifactVersions: (target) => tenantOf(env, target.userId).artifactVersions(target),
   artifactVersion: (target, rev) => tenantOf(env, target.userId).artifactVersion(target, rev),
   postComment: (input) => tenantOf(env, input.userId).postComment(input),
@@ -953,12 +941,7 @@ const artifactStoreFor = (env: Pick<AppEnv, "TENANT">): ArtifactStore => ({
 // from the user the Access assertion resolved to, so a caller reaches nothing outside its own
 // prefix. A reader scrolling a long transcript sends thousands of these, and routing each through
 // the tenant object would buy nothing it does not already have.
-const transcriptRecords = async (
-  url: URL,
-  bucket: R2Bucket,
-  userId: string,
-  rawSessionId: string,
-): Promise<Response> => {
+const transcriptRecords = async (url: URL, bucket: Bucket, userId: string, rawSessionId: string): Promise<Response> => {
   const session = parseSessionId(decodeSegment(rawSessionId) ?? "");
   if (!session.ok) return error(400, session.error);
   const file = parseTranscriptFile(url.searchParams.get("file"));
@@ -966,7 +949,7 @@ const transcriptRecords = async (
   const window = parseRecordWindow(url.searchParams.get("records"));
   if (!window.ok) return error(400, window.error);
   const { from, through } = window.value;
-  const records = await readRecordWindow(bucket, userId, session.value, file.value, from, through);
+  const records = await readRecords(bucket, userId, session.value, file.value, from, through);
   if (records === null) {
     return error(404, `the archive holds no unbroken run of ${file.value} from ${from} to ${through}`);
   }
@@ -1204,8 +1187,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     `https://${host.hostname}${mode === "link" ? SHARE_LINK_PREFIX : SHARE_EMAIL_PREFIX}/${credential}`;
 
   // What the page tells the browser about a session's transcript: which files it holds, and where
-  // every window of the chosen one sits. It is listings and no reads — the browser fetches the
-  // prose it wants itself, off the manifest named here.
+  // every window of the chosen one sits. It is rows and no reads of the archive — the browser fetches
+  // the prose it wants itself, off the manifest named here.
   const transcriptPlan = async (
     env: TenantEnv,
     userId: string,
@@ -1216,26 +1199,16 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const chosen = wanted === null ? { ok: true as const, value: MAIN_FILE } : parseTranscriptFile(wanted);
     if (!chosen.ok) return chosen;
     const file = chosen.value;
-    const recorded = await recordedTranscript(env.TRANSCRIPTS, userId, sessionId, file);
-    const files = recorded.files.map((recording) => recording.file).sort((left, right) => left.localeCompare(right));
+    const rows = recordRows(env.DB, userId, sessionId);
+    const files = rows.map((row) => row.file);
     if (files.length === 0) return { ok: true, value: { kind: "none" } };
-    const recording = recorded.files.find((one) => one.file === file);
-    if (recording === undefined) return { ok: true, value: { kind: "missing", file, files } };
-    return { ok: true, value: { kind: "records", file, files, records: recording.records, spans: recorded.spans } };
+    const row = rows.find((one) => one.file === file);
+    if (row === undefined) return { ok: true, value: { kind: "missing", file, files } };
+    return { ok: true, value: { kind: "records", file, files, records: row.records, spans: recordSpans(row) } };
   };
 
-  // How a file's records lay out past where the reader has read, and whether anyone is still
-  // running the session. The mark the index commits with every append says how far the records
-  // reach without opening the archive at all, so a beat that finds nothing new lists nothing. It
-  // is trusted to say a file has grown and never to say it has not: a writer that stored records
-  // and lost the file before committing leaves the mark behind the objects, and the next append
-  // carries it past them.
-  //
-  // The objects are listed only where the mark says records landed, because a window the reader
-  // asks for opens and ends on an object boundary and nowhere else, and nothing but the listing
-  // says where those fall. That listing is one page of the file from the reader's own cursor on,
-  // so a beat over a session of twelve thousand appends costs what one over a session of ten
-  // costs.
+  // The windows of a file past where the reader has read, and whether anyone is still running the
+  // session. Both come off a row, so a beat never opens the archive.
   const transcriptTail = async (url: URL, env: TenantEnv, userId: string, rawSessionId: string): Promise<Response> => {
     const session = parseSessionId(decodeSegment(rawSessionId) ?? "");
     if (!session.ok) return error(400, session.error);
@@ -1243,14 +1216,9 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!file.ok) return error(400, file.error);
     const since = parseRecordCursor(url.searchParams.get("since"));
     if (!since.ok) return error(400, since.error);
-    const [marked, device] = await Promise.all([
-      recordReach(env.DB, userId, session.value, file.value),
-      liveSessionDevice(env.DB, userId, session.value, deps.now()),
-    ]);
-    const spans =
-      marked > since.value
-        ? await recordSpansSince(env.TRANSCRIPTS, userId, session.value, file.value, since.value)
-        : [];
+    const device = await liveSessionDevice(env.DB, userId, session.value, deps.now());
+    const [row] = recordRows(env.DB, userId, session.value, file.value);
+    const spans = row === undefined ? [] : recordSpans(row, since.value);
     const reach: RecordReach = { running: device !== null, spans };
     return json(reach, 200, { "cache-control": "no-store" });
   };
@@ -1372,10 +1340,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
   // The revision a failed publish wrote. No address reaches it, so a delete that fails costs a dead
   // revision in R2 rather than the answer the caller is owed.
-  const collect = (bucket: R2Bucket, userId: string, name: string, rev: number): Promise<void> =>
-    deleteRevision(bucket, userId, name, rev).catch((failure: unknown) =>
-      logFailure(failure, { collecting: `${userId}/${name}/${rev}` }),
-    );
+  const collect = (bucket: Bucket, userId: string, name: string, rev: number, files: ManifestFile[]): Promise<void> =>
+    deleteKeys(
+      bucket,
+      files.map((file) => fileKey(userId, name, rev, file.path)),
+    ).catch((failure: unknown) => logFailure(failure, { collecting: `${userId}/${name}/${rev}` }));
 
   // The publish. The manifest, the stored row and the gates come first and write nothing; then the
   // revision is claimed in D1, so the prefix every file streams into is one no other writer can
@@ -1594,7 +1563,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     const rev = await store.claimArtifactRevision(owner, name);
     const refuse = async (status: number, message: string): Promise<Response> => {
-      await collect(host.bucket, owner, name, rev);
+      await collect(host.bucket, owner, name, rev, declaredFiles);
       return error(status, message);
     };
     const files: ArtifactFile[] = [];
@@ -1646,7 +1615,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     };
     const outcome = await store.commitArtifact(commit, target);
     if (outcome.kind === "saved") return outcome.record;
-    await collect(host.bucket, owner, name, rev);
+    await collect(host.bucket, owner, name, rev, declaredFiles);
     if (outcome.kind === "taken") return nameTaken(name);
     const held = await store.artifact(owner, name);
     return held === null || own || expected !== undefined ? raced() : conflict(held);
@@ -1654,65 +1623,38 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
   // The release of the name and the shares runs once. A retry that finds it done deletes only this
   // incarnation's invites. `newer` is the artifact already live under the name when a retry starts.
-  const finishUnpublish = (
+  const finishUnpublish = async (
     account: AccountDb,
     store: ArtifactStore,
-    bucket: R2Bucket,
+    bucket: Bucket,
     owner: string,
     name: string,
     deletion: PendingDeletion,
     newer: ArtifactRecord | null,
   ): Promise<Response> => {
-    const [first, ...rest] = deletion.keys;
-    const release = async (): Promise<void> => {
-      if (deletion.released) return releaseInvites(account, owner, deletion.artifactId);
-      await releaseArtifactName(account, owner, name, deletion.artifactId, newer === null);
-      await store.markReleased(owner, deletion.artifactId);
-    };
-    // One request deletes a bounded number of revisions and writes the rest back to the journal
-    // after each batch, so an artifact with more revisions than one request's subrequests reach
-    // finishes over several unpublish calls and no retry starts again from revision 0.
-    const revisions = async (): Promise<number> => {
-      let left = deletion.revs;
-      for (let done = 0; left.length > 0 && done < UNPUBLISH_REVISIONS; done += UNPUBLISH_BATCH) {
-        for (const rev of left.slice(0, UNPUBLISH_BATCH)) await deleteRevision(bucket, owner, name, rev);
-        left = left.slice(UNPUBLISH_BATCH);
-        await store.retainRevisions(owner, deletion.artifactId, left);
+    try {
+      if (deletion.released) await releaseInvites(account, owner, deletion.artifactId);
+      else {
+        await releaseArtifactName(account, owner, name, deletion.artifactId, newer === null);
+        await store.markReleased(owner, deletion.artifactId);
       }
-      return left.length;
-    };
-    const finish = async (left: number): Promise<Response> => {
-      if (left > 0) {
-        return error(
-          503,
-          `recall deleted part of the files of ${name}, and ${left} revisions remain; its owner runs unpublish again to finish`,
-        );
-      }
+      await deleteKeys(bucket, deletion.keys);
       await store.finishDeletion(owner, deletion.artifactId);
       return new Response(null, { status: 204 });
-    };
-    return release()
-      .then(() => (first === undefined ? undefined : bucket.delete(first)))
-      .then(() => deleteKeys(bucket, rest))
-      .then(revisions)
-      .then(finish)
-      .then(
-        (answer) => answer,
-        (failure: unknown) => {
-          logFailure(failure, { unpublishing: `${owner}/${name}` });
-          return error(503, `recall failed to delete the files of ${name}; its owner runs unpublish again to finish`);
-        },
-      );
+    } catch (failure) {
+      logFailure(failure, { unpublishing: `${owner}/${name}` });
+      return error(503, `recall failed to delete the files of ${name}; its owner runs unpublish again to finish`);
+    }
   };
 
   // The row goes first, in one tenant transaction conditioned on the incarnation and revision the
-  // caller was authorized against, and that transaction writes down the keys left to delete. After
-  // it no read finds the artifact, so a failure deleting bytes leaves nothing readable, and the
+  // caller was authorized against, and that transaction keeps the versions, which name the files left
+  // to delete. After it no read finds the artifact, so a failure deleting bytes leaves nothing readable, and the
   // owner's next unpublish of the name finishes the job.
   const unpublish = async (
     account: AccountDb,
     store: ArtifactStore,
-    bucket: R2Bucket,
+    bucket: Bucket,
     caller: Caller,
     name: string,
     ownOnly: boolean,
@@ -1741,18 +1683,14 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     }
     const target = own ?? (ownOnly ? null : await writeTarget(account, store, caller.userId, name, true));
     if (target instanceof Response) return target;
-    if (target === null) {
-      // An artifact published before a row carried its type has bytes and no row, and unpublishing
-      // it is still deleting what the address serves.
-      const legacy = await bucket.head(fileKey(caller.userId, name, 0, ""));
-      if (legacy === null) return error(404, `no artifact named ${name}`);
-      await bucket.delete(legacy.key);
-      return new Response(null, { status: 204 });
-    }
+    if (target === null) return error(404, `no artifact named ${name}`);
     const owner = target.ownerUserId;
-    const revs = await store.beginUnpublish(owner, name, target.artifactId, target.rev, deps.now());
-    if (revs === null) return error(409, `${name} changed while unpublishing; run unpublish again`);
-    const deletion = { artifactId: target.artifactId, revs, keys: [], released: false };
+    const { artifactId, rev } = target;
+    const versions = await store.artifactVersions({ userId: owner, name, artifactId, accountOnly: false });
+    if (versions === null || !(await store.beginUnpublish(owner, name, artifactId, rev, deps.now()))) {
+      return error(409, `${name} changed while unpublishing; run unpublish again`);
+    }
+    const deletion = { artifactId, keys: versionKeys(owner, versions), released: false };
     return finishUnpublish(account, store, bucket, owner, name, deletion, null);
   };
 
@@ -2005,7 +1943,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     request: Request,
     url: URL,
     store: ArtifactStore,
-    bucket: R2Bucket,
+    bucket: Bucket,
     granted: Granted,
     path: string,
     lost: () => Response,
@@ -2248,11 +2186,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (rawName === undefined) {
       if (request.method !== "GET") return error(405, "method not allowed");
       return artifactsListing(url, account, store, host, userId, now, true);
-    }
-    // An artifact answers a PUT, a GET and a DELETE and never a POST, so the adopt cannot be
-    // shadowed by an artifact named adopt.
-    if (rawName === "adopt" && rest.length === 0 && request.method === "POST") {
-      return json({ adopted: await store.adoptArtifacts(userId) });
     }
     const name = parseName(decodeSegment(rawName) ?? "");
     if (!name.ok) return error(400, name.error);
@@ -2796,29 +2729,21 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         }
         const { sessionId } = stored.session;
         const bucket = env.TRANSCRIPTS;
-        const spans = await recordSpansSince(bucket, userId, sessionId, held.file, cursor.value);
-        if (cursor.value > 0 && spans[0]?.from !== cursor.value) {
-          return refused(`since must be 0 or a since next gave; no append of ${held.file} starts at ${cursor.value}`);
+        const [row] = recordRows(env.DB, userId, sessionId, held.file);
+        const spans = row === undefined ? [] : recordSpans(row, cursor.value);
+        const { from, through } = followedRecords(spans, cursor.value, TRANSCRIPT_STEP_BYTES);
+        const read = through > from ? await readRecords(bucket, userId, sessionId, held.file, from, through) : null;
+        if (read === null) {
+          return refused(`since must be 0 or a since next gave; no append of ${held.file} starts at ${from}`);
         }
-        const window = followedRecords(spans, cursor.value, TRANSCRIPT_STEP_BYTES);
-        let records = "";
-        if (window.through > window.from) {
-          const read = await readRecordWindow(bucket, userId, sessionId, held.file, window.from, window.through);
-          if (read === null) {
-            return refused(
-              `the archive holds no unbroken run of ${held.file} from ${window.from} to ${window.through}`,
-            );
-          }
-          records = await new Response(read).text();
-        }
+        const records = await new Response(read).text();
         const following = stored.files[at + 1];
         const next =
-          window.through < held.records
-            ? { session: sessionId, file: held.file, since: window.through }
+          through < held.records
+            ? { session: sessionId, file: held.file, since: through }
             : following === undefined
               ? null
               : { session: sessionId, file: following.file, since: 0 };
-        const { from, through } = window;
         return document({ ...stored, transcript: { file: held.file, from, through, records, next } });
       }
       if (call.name === "recall_session_search") {
@@ -2924,16 +2849,15 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const v2SessionsList = async (db: TenantDb, caller: Caller): Promise<Response> =>
     json({ sessions: await listedSessions(db, caller) });
 
-  // Every file of a session the archive holds, which is the files the records hold and nothing
-  // else.
-  const v2FilesOf = async (bucket: R2Bucket, userId: string, sessionId: string): Promise<RecordedFile[]> =>
-    (await recordFiles(bucket, userId, sessionId)).sort((left, right) => left.file.localeCompare(right.file));
+  // Every file of a session the archive holds, and what each weighs.
+  const v2FilesOf = (db: TenantDb, userId: string, sessionId: string): RecordedFile[] =>
+    recordRows(db, userId, sessionId).map(({ file, records, bytes }) => ({ held: "records", file, bytes, records }));
 
-  const v2Session = async (bucket: R2Bucket, db: TenantDb, caller: Caller, target: string): Promise<Response> => {
+  const v2Session = async (db: TenantDb, caller: Caller, target: string): Promise<Response> => {
     const found = await findSession(db, caller.userId, target, deps.now());
     if (!found) return error(404, `no session named ${target}`);
-    const [files, labels, peeks] = await Promise.all([
-      v2FilesOf(bucket, caller.userId, found.session.sessionId),
+    const files = v2FilesOf(db, caller.userId, found.session.sessionId);
+    const [labels, peeks] = await Promise.all([
       readLabels(db, caller.userId),
       listPeeks(db, caller.userId, found.session.sessionId),
     ]);
@@ -2946,19 +2870,11 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   };
 
   // The transcript files a session has on record. One path, one shape.
-  const v2Files = async (
-    request: Request,
-    bucket: R2Bucket,
-    db: TenantDb,
-    caller: Caller,
-    sessionId: string,
-  ): Promise<Response> => {
+  const v2Files = async (request: Request, db: TenantDb, caller: Caller, sessionId: string): Promise<Response> => {
     if (request.method !== "GET") return error(405, "method not allowed");
     if (!(await sessionOnRecord(db, caller.userId, sessionId))) return error(404, `no session ${sessionId}`);
-    const [files, counted] = await Promise.all([
-      v2FilesOf(bucket, caller.userId, sessionId),
-      countedFiles(db, caller.userId, sessionId),
-    ]);
+    const files = v2FilesOf(db, caller.userId, sessionId);
+    const counted = await countedFiles(db, caller.userId, sessionId);
     return json({ files, counted });
   };
 
@@ -2967,7 +2883,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   const v2Transcript = async (
     request: Request,
     url: URL,
-    bucket: R2Bucket,
+    bucket: Bucket,
     db: TenantDb,
     caller: Caller,
     sessionId: string,
@@ -2976,7 +2892,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (!(await sessionOnRecord(db, caller.userId, sessionId))) return error(404, `no session ${sessionId}`);
     const file = parseTranscriptFile(url.searchParams.get("file"));
     if (!file.ok) return error(400, file.error);
-    const recorded = await readRecords(bucket, caller.userId, sessionId, file.value);
+    const marked = await recordReach(db, caller.userId, sessionId, file.value);
+    const recorded = marked === 0 ? null : await readRecords(bucket, caller.userId, sessionId, file.value, 0, marked);
     if (recorded === null) return error(404, `session ${sessionId} has no ${file.value} on record`);
     return new Response(recorded, {
       headers: { "content-type": "application/x-ndjson", "cache-control": "no-store" },
@@ -3004,7 +2921,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   // write of prose already indexed.
   const v2Records = async (
     request: Request,
-    bucket: R2Bucket,
+    bucket: Bucket,
     db: TenantDb,
     caller: Caller,
     sessionId: string,
@@ -3089,8 +3006,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     // stored records and lost the file before it could index them, or this one did and is sending
     // again. The prose is in the archive either way, and the append carrying the mark past it is
     // the one that has to index it, or nothing ever will.
-    const behind = await readRecordsBetween(bucket, userId, sessionId, file.value, marked, from);
-    const text = [...behind, ...records].join("\n");
+    const behind = await readRecordText(bucket, userId, sessionId, file.value, marked, from);
+    const text = [behind, ...records].join("\n");
     const carried = await openChunks(db, userId, sessionId, file.value);
     const { closed: shut, open } = chunkTurnsCarrying(readTurns(text, file.value), carried);
     const carriedChunks = await chunkReach(db, userId, sessionId);
@@ -3132,7 +3049,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
   // lost its commit leaves the archive ahead of the mark, and the gap fold that would have carried
   // the index over it only runs on another append; where the session ended there, the end of it is
   // the append that never came.
-  const closeSession = async (bucket: R2Bucket, db: TenantDb, userId: string, sessionId: string): Promise<void> => {
+  const closeSession = async (bucket: Bucket, db: TenantDb, userId: string, sessionId: string): Promise<void> => {
     const [open, held, chunkFrom] = await Promise.all([
       openChunks(db, userId, sessionId, MAIN_FILE),
       recordReach(db, userId, sessionId, MAIN_FILE),
@@ -3140,8 +3057,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     ]);
     const { next, bytes } = await recordsReach(bucket, userId, sessionId, MAIN_FILE, held);
     if (open.length === 0 && next === held) return;
-    const behind = await readRecordsBetween(bucket, userId, sessionId, MAIN_FILE, held, next);
-    const tail = chunkTurnsCarrying(readTurns(behind.join("\n"), MAIN_FILE), open);
+    const behind = await readRecordText(bucket, userId, sessionId, MAIN_FILE, held, next);
+    const tail = chunkTurnsCarrying(readTurns(behind, MAIN_FILE), open);
     const indexed = await embedChunks([...tail.closed, ...closeChunks(tail.open)]);
     const takeover = takesOver(held, chunkFrom);
     await commitRecords(db, {
@@ -3156,30 +3073,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       open: [],
       takeover,
     });
-  };
-
-  // Fills in `bytes` and `windows` for the files stored before those columns were, one page of
-  // sessions a call. It is run to its last page once, and goes when the readers use the columns.
-  const fillPage = async (url: URL, env: TenantEnv, userId: string): Promise<Response> => {
-    const db = env.DB;
-    const bucket = env.TRANSCRIPTS;
-    const { sessionIds, nextCursor } = await listSessionHistoryIds(db, userId, url.searchParams.get("cursor") ?? "");
-    for (const sessionId of sessionIds) {
-      const marks = recordMarks(db, userId, sessionId);
-      const chains = await recordChains(bucket, userId, sessionId);
-      for (const [file, mark] of marks) {
-        const reach = chains.find((chain) => chain.file === file)?.next ?? 0;
-        if (reach < mark) return error(500, `${file} of ${sessionId} is marked at ${mark} and breaks off at ${reach}`);
-      }
-      for (const chain of chains) {
-        // Records the index never read are read first, as the end of a session does it.
-        if (chain.file === MAIN_FILE && chain.next > (marks.get(MAIN_FILE) ?? 0)) {
-          await closeSession(bucket, db, userId, sessionId);
-        }
-        fillRecords(db, userId, sessionId, chain);
-      }
-    }
-    return json({ nextCursor, unfilled: unfilledRecords(db, userId) });
   };
 
   // What one running session is doing, asked for and read back. The asker writes the row and the
@@ -3260,7 +3153,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (target === null) return error(400, `${rawSessionId} is not a percent-encoded path segment`);
     // One session is read by any name a listing shows for it, and a handle carries the device
     // name, spaces and dots and all. Every other address here takes the session id alone.
-    if (subresource === undefined && request.method === "GET") return v2Session(bucket, db, caller, target);
+    if (subresource === undefined && request.method === "GET") return v2Session(db, caller, target);
     const sessionId = parseSessionId(target);
     if (!sessionId.ok) return error(400, sessionId.error);
     if (subresource === "usage") {
@@ -3279,7 +3172,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       return transcriptTail(url, env, caller.userId, sessionId.value);
     }
     if (subresource === "records") return v2Records(request, bucket, db, caller, sessionId.value);
-    if (subresource === "files") return v2Files(request, bucket, db, caller, sessionId.value);
+    if (subresource === "files") return v2Files(request, db, caller, sessionId.value);
     if (subresource === "peek") return v2Peek(request, env, caller, sessionId.value, rawPeekId);
     if (subresource === "label") return v2Label(request, db, caller, sessionId.value);
     if (subresource === "transcript") {
@@ -3875,7 +3768,6 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "webhooks") return v2Webhooks(request, url, env, caller, rawName, rest);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
     if (collection === "history") {
-      if (rawName === "fill" && request.method === "POST") return fillPage(url, env, caller.userId);
       if (rawName !== undefined) return v2HistoryPages(request, url, db, caller, rawName);
       return v2History(request, url, db, caller);
     }
@@ -4100,7 +3992,7 @@ export const createApp = (deps: Deps): App => {
     return userId ?? refuse(403, "Not invited", `${email} is not invited to this recall. Ask its owner to add it.`);
   };
 
-  const entryBody = async (bucket: R2Bucket, record: ArtifactRecord): Promise<R2ObjectBody> => {
+  const entryBody = async (bucket: Bucket, record: ArtifactRecord): Promise<R2ObjectBody> => {
     const object = await readArtifactFile(bucket, record.ownerUserId, record.name, record.rev, record.entryPath);
     if (object === null) {
       throw new Error(`artifact ${record.name} names ${record.entryPath} and storage holds no such file`);
@@ -4113,7 +4005,7 @@ export const createApp = (deps: Deps): App => {
   // than the whole object, because the page escapes what it prints and concatenates it into one
   // string. A range can cut a UTF-8 sequence in half, and a decoder left mid-stream holds the
   // trailing bytes back rather than printing a replacement character for them.
-  const entryHead = async (bucket: R2Bucket, record: ArtifactRecord, bytes: number): Promise<string> => {
+  const entryHead = async (bucket: Bucket, record: ArtifactRecord, bytes: number): Promise<string> => {
     const object = await bucket.get(fileKey(record.ownerUserId, record.name, record.rev, record.entryPath), {
       range: { offset: 0, length: bytes },
     });
@@ -4305,21 +4197,6 @@ export const createApp = (deps: Deps): App => {
     });
   };
 
-  // An artifact published before a row carried its type. Its bytes are at the bare key and no row
-  // names them, so the address keeps working and the tab lists it once the operator adopts it.
-  // A name an unpublish is still deleting answers nothing, so a bare key whose delete failed stays
-  // unreadable until the owner finishes the unpublish.
-  const legacySite = async (
-    host: ArtifactHost,
-    store: ArtifactStore,
-    userId: string,
-    name: string,
-  ): Promise<Response | null> => {
-    if ((await store.pendingDeletion(userId, name)) !== null) return null;
-    const object = await host.bucket.get(fileKey(userId, name, 0, ""));
-    return object === null ? null : artifactPage(object.body);
-  };
-
   // Who the reader is, which is what the band draws and what decides whether the share count is
   // read at all. The bar is the artifact's owner's, on recall's own page for any type but a site,
   // in a deployment that has turned sharing on; everything else is an account
@@ -4369,9 +4246,7 @@ export const createApp = (deps: Deps): App => {
     if (route.kind === "elsewhere") return lost();
     const record = await resolveArtifact(db, artifactStoreFor(env), userId, name.value);
     if (record === null) {
-      return route.kind === "page"
-        ? ((await legacySite(host, artifactStoreFor(env), userId, name.value)) ?? lost())
-        : lost();
+      return lost();
     }
     const audience = await audienceFor(db, host, record, userId, deps.now());
     const editable = record.type === "document" && (record.ownerUserId === userId || record.write === "account");

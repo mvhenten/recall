@@ -1278,8 +1278,8 @@ model SessionRecord {
 }
 
 @doc("""
-  One object of a transcript file: the ordinal its first record carries, how many records it holds
-  and what they weigh. A window of the file opens and ends on these boundaries.
+  One window of a transcript file: the ordinal its first record carries, how many records it holds
+  and what they weigh. A read of the file opens and ends on these boundaries.
   """)
 model RecordSpan {
   from: safeint;
@@ -1298,7 +1298,7 @@ model TranscriptManifest {
   spans: RecordSpan[];
 }
 
-@doc("What a follow beat answers: whether a host still runs the session, and the objects past the reader's ordinal.")
+@doc("What a follow beat answers: whether a host still runs the session, and the windows past the reader's ordinal.")
 model RecordReach {
   running: boolean;
   spans: RecordSpan[];

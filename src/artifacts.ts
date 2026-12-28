@@ -1,4 +1,5 @@
 import { ArtifactManifestSchema } from "../typespec/generated/schemas";
+import type { Bucket } from "./bucket";
 import { DEFAULT_PAGE_ROWS, fail, isInteger, isOneOf, isRecord, MAX_QUERY_CHARS, type Parsed } from "./model";
 
 export const artifactTypes = ["site", "document", "audio", "podcast"] as const;
@@ -150,7 +151,9 @@ export const fileKey = (userId: string, name: string, rev: number, path: string)
 
 export const artifactPrefix = (userId: string, name: string): string => `${userId}/${name}/`;
 
-export const revisionPrefix = (userId: string, name: string, rev: number): string => `${userId}/${name}/${rev}/`;
+// Every key the versions of an artifact hold their files at.
+export const versionKeys = (userId: string, versions: readonly ArtifactVersionRecord[]): string[] =>
+  versions.flatMap(({ name, rev, files }) => files.map((file) => fileKey(userId, name, rev, file.path)));
 
 // A file marked keep is copied from the revision being replaced and its part is not sent, so an
 // edit sends the markdown and any new image rather than every file the artifact holds. A sent file
@@ -332,7 +335,7 @@ export const parseArtifactList = (params: URLSearchParams, sort: string): Parsed
 };
 
 export const readArtifactFile = (
-  bucket: R2Bucket,
+  bucket: Bucket,
   userId: string,
   name: string,
   rev: number,
@@ -340,7 +343,7 @@ export const readArtifactFile = (
 ): Promise<R2ObjectBody | null> => bucket.get(fileKey(userId, name, rev, path));
 
 export const headArtifactFile = (
-  bucket: R2Bucket,
+  bucket: Bucket,
   userId: string,
   name: string,
   rev: number,
@@ -350,25 +353,8 @@ export const headArtifactFile = (
 // R2 deletes at most 1,000 keys a call.
 export const R2_DELETE_BATCH = 1_000;
 
-export const deleteKeys = async (bucket: R2Bucket, keys: readonly string[]): Promise<void> => {
+export const deleteKeys = async (bucket: Bucket, keys: readonly string[]): Promise<void> => {
   for (let start = 0; start < keys.length; start += R2_DELETE_BATCH) {
     await bucket.delete(keys.slice(start, start + R2_DELETE_BATCH));
   }
-};
-
-const deletePrefix = async (bucket: R2Bucket, prefix: string): Promise<void> => {
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await bucket.list({ prefix, cursor });
-    if (page.objects.length > 0) await bucket.delete(page.objects.map((object) => object.key));
-    if (!page.truncated) return;
-    cursor = page.cursor;
-  }
-};
-
-// A revision a failed publish wrote. At revision 0 the bytes are the bare legacy key and
-// there is no prefix to walk.
-export const deleteRevision = async (bucket: R2Bucket, userId: string, name: string, rev: number): Promise<void> => {
-  if (rev === 0) return bucket.delete(fileKey(userId, name, 0, ""));
-  return deletePrefix(bucket, revisionPrefix(userId, name, rev));
 };

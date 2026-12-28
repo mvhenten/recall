@@ -3377,14 +3377,14 @@ export interface components {
       /** Format: int64 */
       recalls: number;
     };
-    /** @description What a follow beat answers: whether a host still runs the session, and the objects past the reader's ordinal. */
+    /** @description What a follow beat answers: whether a host still runs the session, and the windows past the reader's ordinal. */
     RecordReach: {
       running: boolean;
       spans: components["schemas"]["RecordSpan"][];
     };
     /**
-     * @description One object of a transcript file: the ordinal its first record carries, how many records it holds
-     *     and what they weigh. A window of the file opens and ends on these boundaries.
+     * @description One window of a transcript file: the ordinal its first record carries, how many records it holds
+     *     and what they weigh. A read of the file opens and ends on these boundaries.
      */
     RecordSpan: {
       /** Format: int64 */

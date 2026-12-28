@@ -1,0 +1,1 @@
+ALTER TABLE `artifact_deletions` DROP COLUMN `keys`;

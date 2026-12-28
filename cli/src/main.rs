@@ -259,11 +259,6 @@ enum Command {
         sort: Option<String>,
         #[arg(long)]
         limit: Option<u32>,
-        #[arg(
-            long,
-            help = "Take the artifacts published before they carried a type into the listing; run once per deployment"
-        )]
-        adopt: bool,
     },
     #[command(about = "Remove a published artifact and every one of its files")]
     Unpublish { name: String },
@@ -1564,18 +1559,8 @@ fn run(cli: Cli, client: &dyn Fn() -> Result<Client>) -> Result<ExitCode> {
             kind,
             sort,
             limit,
-            adopt,
         } => {
             let client = client()?;
-            if adopt {
-                let adopted = client.adopt_artifacts()?;
-                if cli.json {
-                    print_json(&serde_json::json!({ "adopted": adopted }))?;
-                } else {
-                    println!("adopted {adopted}");
-                }
-                return Ok(ExitCode::SUCCESS);
-            }
             let page = client.artifacts(&api::ArtifactQuery {
                 query: query.unwrap_or_default(),
                 kind: kind.unwrap_or_default(),

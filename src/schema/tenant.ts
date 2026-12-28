@@ -110,8 +110,8 @@ export const sessionChunks = sqliteTable(
 //
 // `bytes` is what the records up to the mark weigh in the file they join back to. `windows` is a
 // JSON list of `[ordinal, bytes so far]`, one entry for every append that carried the file past a
-// multiple of `TRANSCRIPT_STEP_BYTES`, so a reader opens a window without listing the objects. Both
-// are NULL on a row written before the columns were, until the fill route counts its objects.
+// multiple of `TRANSCRIPT_STEP_BYTES`, which is where a reader can open the file. Both are NULL only
+// on a row written before the columns were.
 export const sessionRecords = sqliteTable(
   "session_records",
   {
@@ -317,13 +317,12 @@ export const artifactCommentReplies = sqliteTable(
   (table) => [primaryKey({ columns: [table.artifactId, table.artifactCommentReplyId] })],
 );
 
-// An unpublish in flight: the row is gone and these exact R2 keys are still to delete. Only the
-// owner's next unpublish of the name finishes one.
+// An unpublish in flight: the row is gone and the files its versions name are still to delete. Only
+// the owner's next unpublish of the name finishes one.
 export const artifactDeletions = sqliteTable("artifact_deletions", {
   artifactId: text("artifact_id").primaryKey(),
   userId: text("user_id").notNull(),
   name: text("name").notNull(),
-  keys: text("keys").notNull(),
   createdAt: integer("created_at").notNull(),
   // Whether the account store has let go of the name. A retry that finds it set touches no claim
   // and no share, which by then can belong to a recreated artifact.
