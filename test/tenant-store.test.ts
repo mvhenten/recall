@@ -490,6 +490,7 @@ describe("the tenant store", () => {
       sql.exec("ALTER TABLE artifacts DROP COLUMN form_origins");
       sql.exec("ALTER TABLE session_records DROP COLUMN bytes");
       sql.exec("ALTER TABLE session_records DROP COLUMN windows");
+      sql.exec("ALTER TABLE artifact_deletions ADD COLUMN keys TEXT NOT NULL DEFAULT '[]'");
       sql.exec("DELETE FROM __migrations WHERE name >= '0025'");
       sql.exec(
         "INSERT INTO artifacts (user_id, name, rev, type, title, description, read_perm, write_perm, entry_path, files, file_count, bytes, created_at, updated_at, last_writer, artifact_id) VALUES (?, 'old-site', 1, 'site', 'Old', '', 'private', 'owner', 'index.html', ?, 1, 4, ?, ?, '', 'a1')",
