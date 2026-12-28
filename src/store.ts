@@ -3617,8 +3617,8 @@ const markStands = (commit: RecordCommit): SQL =>
     WHERE ${sessionRecords.userId} = ${commit.userId} AND ${sessionRecords.sessionId} = ${commit.sessionId}
       AND ${sessionRecords.file} = ${commit.file}), 0)`;
 
-// Whether adding to a file's bytes carries it past a multiple of the step a reader takes. The step is
-// written into the statement because a bound number is a REAL, which would not divide whole.
+// The step a reader takes, written into the statement: a bound number is a REAL, and dividing by one
+// keeps the fraction.
 const STEP = sql.raw(String(TRANSCRIPT_STEP_BYTES));
 
 // Everything one record append leaves behind, written in one batch: the chunks it closed, the
@@ -3726,13 +3726,15 @@ export const fillRecords = (db: TenantDb, userId: string, sessionId: string, cha
     .run();
 };
 
-export const unfilledRecords = (db: TenantDb, userId: string): number =>
-  db
-    .select({ rows: count() })
+// How many files still wait for the fill.
+export const unfilledRecords = (db: TenantDb, userId: string): number => {
+  const row = db
+    .select({ files: count() })
     .from(sessionRecords)
     .where(and(eq(sessionRecords.userId, userId), isNull(sessionRecords.bytes)))
-    .all()
-    .reduce((all, { rows }) => all + rows, 0);
+    .get();
+  return row?.files ?? 0;
+};
 
 type InboxRow = typeof inboxMessages.$inferSelect;
 
