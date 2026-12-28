@@ -154,6 +154,7 @@ import {
   parseSessionId,
   parseSessionSearch,
   parseTranscriptFile,
+  pending,
   type SaveInput,
   type SearchInput,
   type SearchResults,
@@ -324,7 +325,6 @@ import {
   type RevokeScope,
   readInsights,
   readLabels,
-  readPeek,
   readSessionUsage,
   readStats,
   readsOwnersArtifact,
@@ -377,7 +377,6 @@ import {
   parseSendArgs,
   parseSessionUsageArgs,
   parseUsageArgs,
-  readBackPeek,
   renderMemory,
   resolveTarget,
   reusablePeek,
@@ -981,7 +980,8 @@ const attemptDelivery = async (
 
 // Standard Webhooks: a delivery that fails or gets no 2xx is retried under its own `webhook-id`,
 // at most ten times, waiting twice as long each time, from one second to about eight and a half
-// minutes. Each wait holds the object for less than the fifteen minutes a timer may.
+// minutes, and up to a quarter longer so that deliveries that failed together spread out. The
+// longest wait is 640 seconds, less than the fifteen minutes a timer may hold the object.
 const RETRY_DELAYS_MS = Array.from({ length: 10 }, (_, retry) => 1000 * 2 ** retry);
 
 const deliverWithRetries = async (
@@ -995,7 +995,7 @@ const deliverWithRetries = async (
   for (const delay of RETRY_DELAYS_MS) {
     // Null where the webhook is gone or a redelivery succeeded while this attempt was in flight.
     if (recorded === null || recorded.status === "delivered") return;
-    await new Promise((resolve) => setTimeout(resolve, delay));
+    await new Promise((resolve) => setTimeout(resolve, delay * (1 + Math.random() / 4)));
     // A redelivery may have succeeded during the wait, or the webhook may be gone.
     if (deliveryStatus(env.DB, userId, delivery.id) !== "failed") return;
     recorded = await attemptDelivery(env, userId, target, delivery, Date.now(), true);
@@ -2413,18 +2413,23 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
 
   // One peek asked of one session: the row this ask placed and what the bus made of handing it to
   // the host the session runs on, or the peek the session already held, which cost this ask
-  // nothing and so has no outcome of its own to report. A session this account is not running
+  // nothing and so has no outcome of its own to report. A pending one carries the newest digest on
+  // record, so the answer to an earlier ask is read whenever the asker comes back. A session this account is not running
   // right now is no peek at all, since the transcript the summariser reads lives on that host.
-  type AskedPeek = { placed: true; peek: V2Peek; outcome: Outcome } | { placed: false; peek: V2Peek };
+  type AskedPeek = { peek: V2Peek; previous?: V2Peek; outcome?: Outcome };
 
   const askPeek = async (env: TenantEnv, userId: string, sessionId: string, now: number): Promise<AskedPeek | null> => {
     const toDeviceId = await liveSessionDevice(env.DB, userId, sessionId, now);
     if (toDeviceId === null) return null;
     // A digest the session already holds is the answer to this ask too, and a request a summariser
-    // is still working on is the one to wait on: either way nothing summarises that transcript
+    // is still working on is the one to come back for: either way nothing summarises that transcript
     // twice.
-    const held = reusablePeek(await listPeeks(env.DB, userId, sessionId), now);
-    if (held !== null) return { placed: false, peek: peekView(held) };
+    const peeks = await listPeeks(env.DB, userId, sessionId);
+    const held = reusablePeek(peeks, now);
+    if (held !== null && !pending(held)) return { peek: peekView(held) };
+    const answered = peeks.find((peek) => !pending(peek));
+    const previous = answered && peekView(answered);
+    if (held !== null) return { peek: peekView(held), previous };
     const peek = await requestPeek(env.DB, userId, sessionId, crypto.randomUUID(), now);
     const outcome = await mailboxFor(env, userId).peek({
       peekId: peek.peekId,
@@ -2436,12 +2441,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     // on, so the row goes with the refusal rather than holding the asks behind it to a request
     // that was never summarised.
     if (outcome.state === "untaken") await dropPeek(env.DB, userId, sessionId, peek.peekId);
-    return { placed: true, peek: peekView(peek), outcome };
+    return { peek: peekView(peek), previous, outcome };
   };
-
-  // The wait a read back takes between reads. The Worker has no thread to sleep, so it waits on the
-  // timer src/mailbox.ts already waits on for a receipt.
-  const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
   // Who a tool is addressing, read off the two listings a send and a peek both resolve against.
   // api::resolve_target reads the same two in the same order on the stdio side.
@@ -2669,9 +2670,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       if (call.name === "recall_devices") {
         return document((await listedDevices(env, caller)).map(deviceDigest));
       }
-      // A peek asks and then reads back, since the digest is written by the host and never by the
-      // call that asked for it. A peek no host took is an error: nothing is kept for a host that
-      // attaches later, so there is nothing to read back and the caller is told why.
+      // A peek no host took is an error: nothing is kept for a host that attaches later, so the
+      // caller is told why.
       if (call.name === "recall_peek") {
         const asking = parsePeekArgs(args.value);
         if (!asking.ok) return refused(asking.error);
@@ -2687,18 +2687,10 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         }
         const asked = await askPeek(env, userId, toSessionId, at);
         if (asked === null) return refused(`no session ${toSessionId} running on this account`);
-        if (asked.placed && asked.outcome.state === "untaken") {
+        if (asked.outcome?.state === "untaken") {
           return refused(`no host took the peek of ${session}: ${asked.outcome.reason}`);
         }
-        const peek = await readBackPeek(
-          asked.peek,
-          async () => {
-            const read = await readPeek(db, userId, toSessionId, asked.peek.peekId);
-            return read === null ? null : peekView(read);
-          },
-          delay,
-        );
-        return document({ sessionId: toSessionId, peek });
+        return document({ sessionId: toSessionId, peek: asked.peek, previous: asked.previous });
       }
       // These four ask the /v2 route `recall sessions` and `recall devices` call, so its owner
       // checks, its name resolution and the document it answers hold here unchanged.
@@ -3125,8 +3117,8 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     const asked = await askPeek(env, userId, sessionId, deps.now());
     if (asked === null) return error(404, `no session ${sessionId} running on this account`);
     // An ask answered off a peek the session already held handed nothing to the bus, so it carries
-    // no outcome; a caller reads the digest or waits on the request, as it does for one it placed.
-    return json(asked.placed ? { peek: asked.peek, outcome: asked.outcome } : { peek: asked.peek }, 201);
+    // no outcome.
+    return json(asked, 201);
   };
 
   // The name its owner gives one session, which every listing then prints over the name Claude Code

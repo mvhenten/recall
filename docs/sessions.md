@@ -30,7 +30,7 @@ Hooks load when a session starts, so a plugin update leaves running sessions wit
 
 `recall sessions --peek kisuvpalas` asks one running session what it is doing. The host that runs it reads the tail of the transcript, redacts it and summarises it with `claude -p`. It costs no API key and writes nothing into the session's own context.
 
-The caller reads back every two seconds, twelve reads, a twenty-four second window. A digest that lands early is read back early. A host slower than the window answers pending, and `recall sessions --find <session id>` prints the digest once it lands. A peek no host took is an error. A digest asked for in the last minute answers the next ask without waiting.
+A peek answers at once and never waits for the digest. A first ask answers pending, and the host takes about fifteen seconds to write the digest. Ask again to read it. While a peek is pending, the answer also carries the newest digest on record and the time it was asked for, so the answer to the first ask is there however late you ask again. A digest asked for in the last minute answers the next ask, and an ask within two minutes of a pending one starts no second summary. A peek no host took is an error.
 
 Claude asks the same question through `recall_peek`, on stdio beside the CLI and from claude.ai through [the connector](connector.md#custom-connector). A session keeps its last 20 peeks, and `recall sessions --find` and the session's page on the dashboard read them back newest first.
 

@@ -55,7 +55,7 @@ import {
   usagePeriods,
 } from "./model";
 import { groupBy, type ModelReport, modelReports, type TokenReport, tokenReport, turnsIn } from "./usage";
-import { sessionNameOf, type V2Device, type V2Peek, type V2Session } from "./v2";
+import { sessionNameOf, type V2Device, type V2Session } from "./v2";
 
 // The tool names cli/src/mcp.rs serves, with their schemas written out here. The Rust side derives
 // its own from #[tool] macros, so the two sets are maintained separately and the wording differs
@@ -802,7 +802,7 @@ The token publishes this one name. It creates the artifact or replaces your own 
   {
     name: "recall_peek",
     description:
-      "Ask one Claude Code session on a host signed in as this user what it is working on right now. A side process on that session's host summarises the end of its transcript and writes the digest back: the session is not interrupted, is not messaged, and carries none of this in its context, so a peek costs that session nothing. Returns the peek with state Ready and the digest once its host has answered, which takes a few seconds, and state Pending where it had not answered in that time. Use it to see what a session is doing before sending it anything with recall_send.",
+      "Ask one Claude Code session on a host signed in as this user what it is working on right now. A side process on that session's host summarises the end of its transcript and writes the digest back: the session is not interrupted, is not messaged, and carries none of this in its context, so a peek costs that session nothing. Returns {sessionId, peek, previous} at once and never waits for the digest: a first ask answers state Pending, the host takes about fifteen seconds to write the digest, and a second ask then answers it with state Ready. While peek is Pending, previous is the newest digest on record, if there is one, with the time it was asked for, so a second ask made much later still reads the answer to the first. Use it to see what a session is doing before sending it anything with recall_send.",
     inputSchema: schema(
       {
         session: text(
@@ -1216,21 +1216,11 @@ export const sessionUsageReport = (usage: SessionUsage): SessionUsageReport => {
   };
 };
 
-// How many times a peek is read back before the caller is told it is still pending, and how long
-// the read back waits each time. The summariser runs one Haiku call over the tail of a transcript
-// and answers in seven to thirteen seconds, the busiest sessions slowest, so the window covers the
-// whole of that spread rather than the middle of it: a read back that gives up at ten seconds
-// answers Pending on the slow half and pays for a digest nobody reads. A host slower than the
-// whole window is read again by the next call rather than waited on here. api::PEEK_READS and
-// api::PEEK_WAIT are the same two on the stdio side.
-export const PEEK_READS = 12;
-export const PEEK_WAIT_MS = 2_000;
-
 // How young a digest has to be for the next ask to be answered off it rather than pay a summariser
 // for another. A minute on, the session has moved and what it is doing is worth asking again.
 export const PEEK_FRESH_MS = 60_000;
 
-// How young a request has to be for an ask to wait on it rather than start a second summarise over
+// How young a request has to be for an ask to be answered with it rather than start a second summarise over
 // the same transcript. The bound is the run's own: a host gives its summariser two minutes
 // (`TIMEOUT` in cli/src/peek.rs) and writes the digest whenever it lands inside that, so a request
 // younger than that is a run still going and an older one is a run that is never answering.
@@ -1238,35 +1228,13 @@ export const PEEK_ATTACH_MS = 120_000;
 
 // The peek an ask takes rather than paying a summariser for another: a digest the session answered
 // with a moment ago, or a request a summariser is still working on. Taking the pending one is what
-// makes the digest a timed out call paid for collectable — the summariser writes onto that row and
+// makes the digest an earlier ask paid for collectable: the summariser writes onto that row and
 // the next ask reads it off the session. The listing is newest first, and an older peek describes
 // a session further back, so the newest is the only one worth reading.
 export const reusablePeek = (peeks: Peek[], now: number): Peek | null => {
   const newest = peeks[0];
   if (newest === undefined) return null;
   return now - newest.requestedAt < (pending(newest) ? PEEK_ATTACH_MS : PEEK_FRESH_MS) ? newest : null;
-};
-
-// Reads one peek back until it holds a digest, at most PEEK_READS times. The wait comes first each
-// time, since the host starts the summariser as it reads the frame and the digest is never there
-// the instant the ask answers — except where the ask answered with a digest already on record,
-// which is read back without waiting at all. The peek the ask wrote is what this gives back where
-// the digest never lands, so a request still pending reads as the request it is.
-export const readBackPeek = async (
-  asked: V2Peek,
-  read: () => Promise<V2Peek | null>,
-  wait: (ms: number) => Promise<void>,
-): Promise<V2Peek> => {
-  if (asked.state === "Ready") return asked;
-  let held = asked;
-  for (let taken = 0; taken < PEEK_READS; taken += 1) {
-    await wait(PEEK_WAIT_MS);
-    const found = await read();
-    if (found === null) return held;
-    if (found.state === "Ready") return found;
-    held = found;
-  }
-  return held;
 };
 
 // What a listing hands the model: the fields its tool description names, and not the whole view

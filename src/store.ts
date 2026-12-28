@@ -749,14 +749,6 @@ export const dropPeek = async (db: TenantDb, userId: string, sessionId: string, 
     .run();
 };
 
-// The one peek a read back is waiting on, which is the row it already knows the id of.
-export const readPeek = async (db: TenantDb, userId: string, sessionId: string, peekId: string): Promise<Peek | null> =>
-  db
-    .select(PEEK_FIELDS)
-    .from(sessionPeeks)
-    .where(peekNamed(userId, sessionId, peekId))
-    .get() ?? null;
-
 const pastSessionsFrom = (db: TenantDb, now: number) =>
   db
     .select({
