@@ -3518,28 +3518,18 @@ export const recall = async (db: TenantDb, userId: string, memoryIds: string[], 
     .map(toMemory);
 };
 
-export interface RecordMark {
-  next: number;
-  closes: boolean | null;
-}
-
 // Where the record path has reached in one file of one session, which is the ordinal the next
-// record carries, and whether a break closed the record in front of it. It is the mark the endpoint
-// weighs an append against; the objects are the arbiter and are read only where the two disagree.
-export const recordMark = async (
-  db: TenantDb,
-  userId: string,
-  sessionId: string,
-  file: string,
-): Promise<RecordMark> => {
+// record carries. It is the mark the endpoint weighs an append against; the objects are the
+// arbiter and are read only where the two disagree.
+export const recordReach = async (db: TenantDb, userId: string, sessionId: string, file: string): Promise<number> => {
   const row = db
-    .select({ next: sessionRecords.nextOrdinal, closes: sessionRecords.closes })
+    .select({ nextOrdinal: sessionRecords.nextOrdinal })
     .from(sessionRecords)
     .where(
       and(eq(sessionRecords.userId, userId), eq(sessionRecords.sessionId, sessionId), eq(sessionRecords.file, file)),
     )
     .get();
-  return row ?? { next: 0, closes: true };
+  return row === undefined ? 0 : row.nextOrdinal;
 };
 
 export const openChunks = async (
@@ -3603,8 +3593,6 @@ export interface RecordCommit {
   /// while the mark still stands there, which is what makes one append of a file at a time.
   held: number;
   next: number;
-  /// Whether a line break closes the record in front of `next`.
-  closes: boolean;
   chunkFrom: number;
   chunks: IndexedChunk[];
   open: readonly OpenChunk[];
@@ -3635,7 +3623,7 @@ const markStands = (commit: RecordCommit): SQL =>
 // Every insert here is guarded by a SELECT, which the insert builder's `values` cannot express, so
 // the rows are written out and the builder supplies the column list from the schema.
 export const commitRecords = async (db: TenantDb, commit: RecordCommit): Promise<boolean> => {
-  const { userId, sessionId, file, chunkFrom, chunks, open, next, closes, takeover } = commit;
+  const { userId, sessionId, file, chunkFrom, chunks, open, next, takeover } = commit;
   return db.transaction((tx) => {
     // The takeover first, so everything below it is written over an index holding nothing of the
     // session. It lands in the same batch as the mark at the foot, which is what leaves no instant
@@ -3680,10 +3668,10 @@ export const commitRecords = async (db: TenantDb, commit: RecordCommit): Promise
     }
     const marked = tx
       .insert(sessionRecords)
-      .select(sql`SELECT ${userId}, ${sessionId}, ${file}, ${next}, ${closes ? 1 : 0} WHERE ${markStands(commit)}`)
+      .select(sql`SELECT ${userId}, ${sessionId}, ${file}, ${next} WHERE ${markStands(commit)}`)
       .onConflictDoUpdate({
         target: [sessionRecords.userId, sessionRecords.sessionId, sessionRecords.file],
-        set: { nextOrdinal: sql`excluded.next_ordinal`, closes: sql`excluded.closes` },
+        set: { nextOrdinal: sql`excluded.next_ordinal` },
       })
       .returning({ file: sessionRecords.file })
       .all();

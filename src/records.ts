@@ -81,6 +81,12 @@ const bodyOf = async (object: R2ObjectBody): Promise<Uint8Array> => {
   return gzipped(stored) ? transformed(stored, new DecompressionStream("gzip")) : stored;
 };
 
+const heldBy = (object: R2Object): number => {
+  const held = Number(object.customMetadata?.[HELD]);
+  if (!(held > 0)) throw new Error(`${object.key} does not say how many records it holds`);
+  return held;
+};
+
 const ENCODER = new TextEncoder();
 
 // One record as the bytes the host read it as. A record that opens with the marker carries those
@@ -196,13 +202,6 @@ const readObject = (
   return { key, file, from, held, bytes, closes: closes === "1" };
 };
 
-// An object read by its own key, which only this archive writes.
-const writtenObject = (userId: string, sessionId: string, object: R2Object): RecordObject => {
-  const read = readObject(sessionPrefix(userId, sessionId), object.key, object.size, object.customMetadata);
-  if (read === null) throw new Error(`${object.key} is no record object this archive wrote`);
-  return read;
-};
-
 // How many objects one beat of a following box is handed. A reader takes what its own step allows
 // and comes straight back for the rest, so a tab that woke to a day of writing catches up over
 // several beats rather than being handed every append of it at once.
@@ -268,39 +267,29 @@ const listRecords = async (
   return sorted();
 };
 
-// Where one file ends: how many records of it the archive holds, and whether a break closed the
-// last of them. A file whose last record the session stopped writing part way through takes no
-// more records — an append behind it would store its bytes under an ordinal of their own and the
-// two would read back as one line.
-export interface RecordsEnd {
-  reach: number;
-  closes: boolean;
-}
-
-// The end of a file, read forward from an ordinal an object starts at or the file ends at. A key is
-// the ordinal of its first record, so each object says which key comes after it, and the first key
-// nothing is stored under is where the file ends.
-export const recordsEnd = async (
+// How far the objects of a file run on unbroken from an ordinal one of them starts at, up to a bound.
+// A key is the ordinal of its first record, so each object says which key comes after it.
+export const recordsReach = async (
   bucket: R2Bucket,
   userId: string,
   sessionId: string,
   file: string,
   from: number,
-): Promise<RecordsEnd> => {
-  const end = { reach: from, closes: true };
-  for (;;) {
-    const head = await bucket.head(recordKey(userId, sessionId, file, end.reach));
-    if (head === null) return end;
-    const object = writtenObject(userId, sessionId, head);
-    end.reach += object.held;
-    end.closes = object.closes;
+  through = Number.POSITIVE_INFINITY,
+): Promise<number> => {
+  let at = from;
+  while (at < through) {
+    const object = await bucket.head(recordKey(userId, sessionId, file, at));
+    if (object === null) break;
+    at += heldBy(object);
   }
+  return at;
 };
 
 // What a file weighs as the transcript it joins back to: the objects laid end to end, each closed
-// by the break that closed its last record.
+// by a break, except the last where none closed its last record.
 const weighOf = (objects: readonly RecordObject[]): { bytes: number; records: number } => ({
-  bytes: objects.reduce((all, object) => all + object.bytes + (object.closes ? 1 : 0), 0),
+  bytes: objects.reduce((all, object) => all + object.bytes + 1, objects.at(-1)?.closes === false ? -1 : 0),
   records: objects.reduce((all, object) => Math.max(all, object.from + object.held), 0),
 });
 
@@ -365,11 +354,10 @@ export const recordSpansSince = async (
   );
 
 // One file of a session's transcript, read back out of its records. Each object is handed over in
-// ordinal order followed by the break that closed its last record, which is the file the host
-// sent, byte for byte: a record is one line and an append is a run of them, so the only byte an
-// append boundary costs is the one that ends its last line — and the file ends on that same byte
-// unless the session stopped writing part way through the line, which is what an object that
-// closes on nothing says.
+// ordinal order with a break behind it, which is the file the host sent, byte for byte: a record is
+// one line and an append is a run of them, so the only byte an append boundary costs is the one
+// that ends its last line. The last object alone ends without one where the session stopped writing
+// part way through the line, which is what an object that closes on nothing says.
 const streamed = (bucket: R2Bucket, objects: readonly RecordObject[], file: string): ReadableStream<Uint8Array> => {
   let next = 0;
   return new ReadableStream<Uint8Array>({
@@ -383,7 +371,7 @@ const streamed = (bucket: R2Bucket, objects: readonly RecordObject[], file: stri
       const body = await bucket.get(object.key);
       if (body === null) throw new Error(`the archive lost ${object.key} of ${file}`);
       controller.enqueue(await bodyOf(body));
-      if (object.closes) controller.enqueue(new Uint8Array([BREAK]));
+      if (object.closes || next < objects.length) controller.enqueue(new Uint8Array([BREAK]));
     },
   });
 };
@@ -461,7 +449,7 @@ export const readRecordsBetween = async (
     const body = await bucket.get(recordKey(userId, sessionId, file, at));
     if (body === null) break;
     records.push(...new TextDecoder().decode(await bodyOf(body)).split("\n"));
-    at += writtenObject(userId, sessionId, body).held;
+    at += heldBy(body);
   }
   if (at !== through) throw new Error(`${file} of ${sessionId} holds no records at ordinal ${at}`);
   return records;
