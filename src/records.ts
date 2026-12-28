@@ -9,7 +9,7 @@
 // closed the last record, which is what makes a readback the file to its final byte rather than
 // one short of it.
 
-import type { RecordSpan } from "./transcript-plan";
+import { type RecordSpan, TRANSCRIPT_STEP_BYTES } from "./transcript-plan";
 
 // One file of a session as `/v2` answers for it. `bytes` is a length of the archive and no place
 // in the file on disk — a record goes up redacted and reads back at another length than the line
@@ -264,8 +264,12 @@ const listRecords = async (
   return sorted();
 };
 
-// How far the objects of a file run on unbroken from an ordinal one of them starts at, up to a bound.
-// A key is the ordinal of its first record, so each object says which key comes after it.
+// What an object weighs in the file it joins back to, counting the break that closes its last record.
+const weightOf = (object: RecordObject): number => object.bytes + (object.closes ? 1 : 0);
+
+// How far the objects of a file run on unbroken from an ordinal one of them starts at, up to a bound,
+// and what they weigh. A key is the ordinal of its first record, so each object says which key comes
+// after it.
 export const recordsReach = async (
   bucket: R2Bucket,
   userId: string,
@@ -273,14 +277,45 @@ export const recordsReach = async (
   file: string,
   from: number,
   through = Number.POSITIVE_INFINITY,
-): Promise<number> => {
-  let at = from;
-  while (at < through) {
-    const object = await bucket.head(recordKey(userId, sessionId, file, at));
-    if (object === null) break;
-    at += heldBy(object);
+): Promise<{ next: number; bytes: number }> => {
+  let next = from;
+  let bytes = 0;
+  while (next < through) {
+    const head = await bucket.head(recordKey(userId, sessionId, file, next));
+    if (head === null) break;
+    const object = readObject(sessionPrefix(userId, sessionId), head.key, head.size, head.customMetadata);
+    if (object === null) throw new Error(`${head.key} is no record object this archive wrote`);
+    next += object.held;
+    bytes += weightOf(object);
   }
-  return at;
+  return { next, bytes };
+};
+
+// One file as the objects that run on unbroken from its first record, in the shape its row in
+// `session_records` keeps.
+export interface RecordChain {
+  file: string;
+  next: number;
+  bytes: number;
+  windows: [number, number][];
+}
+
+// Every file of a session, counted off one last listing for the fill route. An object outside the
+// unbroken run is what a refused append left behind, and no reader goes there.
+export const recordChains = async (bucket: R2Bucket, userId: string, sessionId: string): Promise<RecordChain[]> => {
+  const chains = new Map<string, RecordChain>();
+  for (const object of await listRecords(bucket, userId, sessionId, null, "skip", WHOLE_FILE)) {
+    const chain = chains.get(object.file) ?? { file: object.file, next: 0, bytes: 0, windows: [] };
+    if (object.from !== chain.next) continue;
+    const before = chain.bytes;
+    chain.next += object.held;
+    chain.bytes += weightOf(object);
+    if (Math.floor(before / TRANSCRIPT_STEP_BYTES) < Math.floor(chain.bytes / TRANSCRIPT_STEP_BYTES)) {
+      chain.windows.push([chain.next, chain.bytes]);
+    }
+    chains.set(object.file, chain);
+  }
+  return [...chains.values()];
 };
 
 // What a file weighs as the transcript it joins back to: the objects laid end to end, each closed
@@ -303,7 +338,7 @@ const filesOf = (objects: readonly RecordObject[]): RecordedFile[] => {
 };
 
 const spansOf = (objects: readonly RecordObject[]): RecordSpan[] =>
-  objects.map((object) => ({ from: object.from, held: object.held, bytes: object.bytes + (object.closes ? 1 : 0) }));
+  objects.map((object) => ({ from: object.from, held: object.held, bytes: weightOf(object) }));
 
 // The files of a session the archive holds, and what each weighs. Nothing here is a span of a file
 // on disk — a record is a whole line verbatim, and redaction leaves a line at another length than
@@ -454,8 +489,8 @@ export const readRecordsBetween = async (
 
 // One append of one file, which lands only where nothing is yet. Two writers holding the same
 // `from` both reach here and the conditional put settles which of them the archive keeps; the
-// loser is answered `false` and told the real reach rather than writing over the records the
-// winner stored.
+// loser is answered `null` and told the real reach rather than writing over the records the
+// winner stored. The winner is answered what its append weighs in the file.
 export const putRecords = async (
   bucket: R2Bucket,
   userId: string,
@@ -464,12 +499,12 @@ export const putRecords = async (
   from: number,
   records: readonly string[],
   closes: boolean,
-): Promise<boolean> => {
+): Promise<number | null> => {
   const body = recordsBody(records);
   const written = await bucket.put(recordKey(userId, sessionId, file, from), await compress(body), {
     httpMetadata: { contentType: "application/x-ndjson" },
     customMetadata: { [HELD]: String(records.length), [CLOSES]: closes ? "1" : "0", [RAW_BYTES]: String(body.length) },
     onlyIf: { etagDoesNotMatch: "*" },
   });
-  return written !== null;
+  return written === null ? null : body.length + (closes ? 1 : 0);
 };

@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import type { Embedder } from "../src/model";
 import { BINARY_RECORD, MAX_RECORDS_BYTES, MAX_RECORDS_PER_APPEND, RECORDS_PREFIX } from "../src/records";
+import { TRANSCRIPT_STEP_BYTES } from "../src/transcript-plan";
 import { type Client, harness, tenantRows } from "./harness";
 import { wordEmbedder } from "./word-embedder";
 
@@ -398,6 +399,78 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
     expect(put).toHaveBeenCalledTimes(3);
     for (const look of looks) expect(look).not.toHaveBeenCalled();
     vi.restoreAllMocks();
+  });
+
+  it("fills in the columns as the appends themselves would have counted them", async () => {
+    const h = await harness();
+    const client = await h.user("filled");
+    const { userId } = client;
+    const session = crypto.randomUUID();
+    await client.v2.sync(session);
+    const rows = () =>
+      tenantRows<{ file: string; next_ordinal: number; bytes: number | null; windows: string | null }>(
+        userId,
+        "SELECT file, next_ordinal, bytes, windows FROM session_records WHERE user_id = ? ORDER BY file",
+        userId,
+      );
+    const fill = async () => (await client.v2.request("POST", "/v2/history/fill")).json();
+
+    const long = "é".repeat(TRANSCRIPT_STEP_BYTES / 2);
+    const records = [prompt(0, "short"), prompt(1, long), prompt(2, "short"), prompt(3, "short"), prompt(4, long)];
+    for (const [at, record] of records.entries()) {
+      expect((await client.v2.records(session, "main", at, [record])).status).toBe(200);
+    }
+    const agent = [prompt(0, long), prompt(1, "delegated"), prompt(2, "cut off")];
+    expect((await client.v2.records(session, "main-agent-1", 0, agent, false)).status).toBe(200);
+
+    const through = (count: number): number =>
+      new TextEncoder().encode(`${records.slice(0, count).join("\n")}\n`).length;
+    const agentBytes = new TextEncoder().encode(agent.join("\n")).length;
+    const counted = await rows();
+    expect(counted.map((row) => ({ ...row, windows: JSON.parse(row.windows ?? "null") }))).toEqual([
+      {
+        file: "main",
+        next_ordinal: 5,
+        bytes: through(5),
+        windows: [
+          [2, through(2)],
+          [5, through(5)],
+        ],
+      },
+      { file: "main-agent-1", next_ordinal: 3, bytes: agentBytes, windows: [[3, agentBytes]] },
+    ]);
+
+    // As the archive stood before the columns: one row holds neither, the other file has no row, and
+    // an append no reader reaches lies past a gap.
+    await tenantRows(userId, "UPDATE session_records SET bytes = NULL, windows = NULL");
+    await tenantRows(userId, "DELETE FROM session_records WHERE file = 'main-agent-1'");
+    await h.storeRecords(userId, session, "main", 9, [prompt(9, "past a gap")]);
+    expect((await client.v2.records(session, "main", 5, [prompt(5, "more")])).status).toBe(200);
+    expect(await rows()).toEqual([{ file: "main", next_ordinal: 6, bytes: null, windows: null }]);
+
+    expect(await fill()).toEqual({ nextCursor: "", unfilled: 0 });
+    const more = new TextEncoder().encode(`${prompt(5, "more")}\n`).length;
+    expect(await rows()).toEqual([{ ...counted[0], next_ordinal: 6, bytes: through(5) + more }, counted[1]]);
+  });
+
+  it("indexes what the mark never reached before it fills a file in, and stops at records that are gone", async () => {
+    const h = await harness();
+    const client = await h.user("filled-behind");
+    const session = crypto.randomUUID();
+    await client.v2.sync(session);
+    const records = conversation();
+    expect((await client.v2.records(session, "main", 0, records.slice(0, 8))).status).toBe(200);
+    await h.storeRecords(client.userId, session, "main", 8, records.slice(8));
+
+    expect((await client.v2.request("POST", "/v2/history/fill")).status).toBe(200);
+    expect((await recordMark(client.userId, session))?.next_ordinal).toBe(records.length);
+    const said = (await chunksOf(client.userId, session)).map((chunk) => chunk.text).join("\n");
+    for (const subject of SUBJECTS) expect(said).toContain(`${subject}:`);
+
+    await env.TRANSCRIPTS.delete(`${RECORDS_PREFIX}/${client.userId}/${session}/main/${"0".repeat(15)}8`);
+    const broken = await client.v2.request("POST", "/v2/history/fill");
+    expect(broken.status).toBe(500);
+    expect(await broken.text()).toContain(`main of ${session} is marked at 12 and breaks off at 8`);
   });
 
   // Ordinals are implicit in position, so a host knows its next `from` without asking and sends

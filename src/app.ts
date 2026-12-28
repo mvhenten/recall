@@ -223,6 +223,7 @@ import {
   readRecords,
   readRecordsBetween,
   readRecordWindow,
+  recordChains,
   recordedTranscript,
   recordFiles,
   recordSpansSince,
@@ -294,6 +295,7 @@ import {
   dropPeek,
   endSession,
   extendShare,
+  fillRecords,
   findSession,
   findSessionRow,
   getMemory,
@@ -333,6 +335,7 @@ import {
   readUsage,
   recall,
   recordDelivery,
+  recordMarks,
   recordReach,
   recordShareUse,
   recordUsage,
@@ -356,6 +359,7 @@ import {
   sharesFor,
   tagsOfMemories,
   textCandidates,
+  unfilledRecords,
   usageRepos,
   vectorCandidates,
   viewShare,
@@ -3045,22 +3049,23 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     // writer that stored records and did not live to write the mark leaves objects between the two,
     // and an append behind an unbroken run of those follows on as well. Any other append is told
     // where that run ends: answered 200, a host would never send the records in front of it.
-    const landed = await putRecords(bucket, userId, sessionId, file.value, from, records, closed);
+    const weight = await putRecords(bucket, userId, sessionId, file.value, from, records, closed);
     const marked = await recordReach(db, userId, sessionId, file.value);
-    const follows = (await recordsReach(bucket, userId, sessionId, file.value, marked, from)) === from;
-    if (!landed || !follows) {
-      const reach = await recordsReach(bucket, userId, sessionId, file.value, marked);
+    const between = await recordsReach(bucket, userId, sessionId, file.value, marked, from);
+    if (weight === null || between.next !== from) {
+      const { next: reach } = await recordsReach(bucket, userId, sessionId, file.value, marked);
       // A put that does not land means the archive already holds an append at this ordinal. Two that
       // agree as far as they overlap are one host sending a different number of records. Records that
       // disagree are a transcript being rewritten, and neither side's prose may be dropped for the
       // other's without the host hearing of it.
-      const stored = landed ? null : await readRecordAppend(bucket, userId, sessionId, file.value, from);
+      const stored = weight !== null ? null : await readRecordAppend(bucket, userId, sessionId, file.value, from);
       if (stored !== null && !recordsAgree(stored, records)) {
         return conflict(reach, `${file.value} holds other records at ordinal ${from}; a record is written once`);
       }
       return refuse(reach);
     }
     const next = from + records.length;
+    const bytes = between.bytes + weight;
     // Only the session's own file reaches the index. A delegated turn is the model talking to
     // itself and derives nothing.
     if (file.value !== MAIN_FILE) {
@@ -3070,6 +3075,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
         file: file.value,
         held: marked,
         next,
+        bytes,
         chunkFrom: 0,
         chunks: [],
         open: [],
@@ -3100,6 +3106,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       file: file.value,
       held: marked,
       next,
+      bytes,
       chunkFrom,
       chunks: indexed,
       open,
@@ -3131,7 +3138,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       recordReach(db, userId, sessionId, MAIN_FILE),
       chunkReach(db, userId, sessionId),
     ]);
-    const next = await recordsReach(bucket, userId, sessionId, MAIN_FILE, held);
+    const { next, bytes } = await recordsReach(bucket, userId, sessionId, MAIN_FILE, held);
     if (open.length === 0 && next === held) return;
     const behind = await readRecordsBetween(bucket, userId, sessionId, MAIN_FILE, held, next);
     const tail = chunkTurnsCarrying(readTurns(behind.join("\n"), MAIN_FILE), open);
@@ -3143,11 +3150,36 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
       file: MAIN_FILE,
       held,
       next,
+      bytes,
       chunkFrom: takeover ? 0 : chunkFrom,
       chunks: indexed,
       open: [],
       takeover,
     });
+  };
+
+  // Fills in `bytes` and `windows` for the files stored before those columns were, one page of
+  // sessions a call. It is run to its last page once, and goes when the readers use the columns.
+  const fillPage = async (url: URL, env: TenantEnv, userId: string): Promise<Response> => {
+    const db = env.DB;
+    const bucket = env.TRANSCRIPTS;
+    const { sessionIds, nextCursor } = await listSessionHistoryIds(db, userId, url.searchParams.get("cursor") ?? "");
+    for (const sessionId of sessionIds) {
+      const marks = recordMarks(db, userId, sessionId);
+      const chains = await recordChains(bucket, userId, sessionId);
+      for (const [file, mark] of marks) {
+        const reach = chains.find((chain) => chain.file === file)?.next ?? 0;
+        if (reach < mark) return error(500, `${file} of ${sessionId} is marked at ${mark} and breaks off at ${reach}`);
+      }
+      for (const chain of chains) {
+        // Records the index never read are read first, as the end of a session does it.
+        if (chain.file === MAIN_FILE && chain.next > (marks.get(MAIN_FILE) ?? 0)) {
+          await closeSession(bucket, db, userId, sessionId);
+        }
+        fillRecords(db, userId, sessionId, chain);
+      }
+    }
+    return json({ nextCursor, unfilled: unfilledRecords(db, userId) });
   };
 
   // What one running session is doing, asked for and read back. The asker writes the row and the
@@ -3843,6 +3875,7 @@ export const createTenant = (deps: TenantDeps): TenantApi & AccountApi => {
     if (collection === "webhooks") return v2Webhooks(request, url, env, caller, rawName, rest);
     if (collection === "sessions") return v2Sessions(request, url, env, caller, rawName, rest);
     if (collection === "history") {
+      if (rawName === "fill" && request.method === "POST") return fillPage(url, env, caller.userId);
       if (rawName !== undefined) return v2HistoryPages(request, url, db, caller, rawName);
       return v2History(request, url, db, caller);
     }

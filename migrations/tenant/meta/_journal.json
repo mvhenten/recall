@@ -169,6 +169,13 @@
       "when": 1797352258854,
       "tag": "0025_artifact_form_origins",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1798455645265,
+      "tag": "0026_record_bytes_and_windows",
+      "breakpoints": true
     }
   ]
 }
