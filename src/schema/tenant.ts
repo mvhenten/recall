@@ -107,6 +107,11 @@ export const sessionChunks = sqliteTable(
 );
 
 // WITHOUT ROWID in `migrations/tenant/0001_tenant.sql`, which drizzle's schema cannot say.
+//
+// `bytes` is what the records up to the mark weigh in the file they join back to. `windows` is a
+// JSON list of `[ordinal, bytes so far]`, one entry for every append that carried the file past a
+// multiple of `TRANSCRIPT_STEP_BYTES`, so a reader opens a window without listing the objects. Both
+// are NULL on a row written before the columns were, until the fill route counts its objects.
 export const sessionRecords = sqliteTable(
   "session_records",
   {
@@ -114,6 +119,8 @@ export const sessionRecords = sqliteTable(
     sessionId: text("session_id").notNull(),
     file: text("file").notNull(),
     nextOrdinal: integer("next_ordinal").notNull(),
+    bytes: integer("bytes"),
+    windows: text("windows"),
   },
   (table) => [primaryKey({ columns: [table.userId, table.sessionId, table.file] })],
 );

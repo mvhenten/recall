@@ -8,6 +8,7 @@ import {
   gt,
   gte,
   inArray,
+  isNull,
   lt,
   lte,
   ne,
@@ -60,6 +61,7 @@ import {
   LIVE_WITHIN_MS,
   type ListInput,
   type Live,
+  MAIN_FILE,
   type Memory,
   type MemoryCounts,
   type MemoryType,
@@ -94,6 +96,7 @@ import {
   usageDay,
   usageDayStart,
 } from "./model";
+import type { RecordChain } from "./records";
 import { type Refusal, refusal } from "./refusal";
 import { artifactInvites, artifactNames, artifactShares } from "./schema/account";
 import { blobOf, toBytes } from "./schema/columns";
@@ -127,6 +130,7 @@ import {
 } from "./schema/tenant";
 import { workAssignees, workDecisions, workEvents } from "./schema/work";
 import type { ShareMode, ShareRecord } from "./shares";
+import { TRANSCRIPT_STEP_BYTES } from "./transcript-plan";
 import type { Speaker } from "./turns";
 import {
   WEBHOOK_DELIVERY_RETENTION_MS,
@@ -3593,6 +3597,8 @@ export interface RecordCommit {
   /// while the mark still stands there, which is what makes one append of a file at a time.
   held: number;
   next: number;
+  /// What the records from `held` to `next` weigh in the file.
+  bytes: number;
   chunkFrom: number;
   chunks: IndexedChunk[];
   open: readonly OpenChunk[];
@@ -3611,6 +3617,10 @@ const markStands = (commit: RecordCommit): SQL =>
     WHERE ${sessionRecords.userId} = ${commit.userId} AND ${sessionRecords.sessionId} = ${commit.sessionId}
       AND ${sessionRecords.file} = ${commit.file}), 0)`;
 
+// The step a reader takes, written into the statement: a bound number is a REAL, and dividing by one
+// keeps the fraction.
+const STEP = sql.raw(String(TRANSCRIPT_STEP_BYTES));
+
 // Everything one record append leaves behind, written in one batch: the chunks it closed, the
 // chunk counter they take their ordinals from, how far the records of the file now reach, and the
 // chunk the batch ran out before closing. They land together because a mark ahead of its chunks
@@ -3623,7 +3633,9 @@ const markStands = (commit: RecordCommit): SQL =>
 // Every insert here is guarded by a SELECT, which the insert builder's `values` cannot express, so
 // the rows are written out and the builder supplies the column list from the schema.
 export const commitRecords = async (db: TenantDb, commit: RecordCommit): Promise<boolean> => {
-  const { userId, sessionId, file, chunkFrom, chunks, open, next, takeover } = commit;
+  const { userId, sessionId, file, chunkFrom, chunks, open, next, bytes, takeover } = commit;
+  const windows = JSON.stringify(bytes < TRANSCRIPT_STEP_BYTES ? [] : [[next, bytes]]);
+  const grown = sql`session_records.bytes + excluded.bytes`;
   return db.transaction((tx) => {
     // The takeover first, so everything below it is written over an index holding nothing of the
     // session. It lands in the same batch as the mark at the foot, which is what leaves no instant
@@ -3668,15 +3680,60 @@ export const commitRecords = async (db: TenantDb, commit: RecordCommit): Promise
     }
     const marked = tx
       .insert(sessionRecords)
-      .select(sql`SELECT ${userId}, ${sessionId}, ${file}, ${next} WHERE ${markStands(commit)}`)
+      .select(sql`SELECT ${userId}, ${sessionId}, ${file}, ${next}, ${bytes}, ${windows} WHERE ${markStands(commit)}`)
       .onConflictDoUpdate({
         target: [sessionRecords.userId, sessionRecords.sessionId, sessionRecords.file],
-        set: { nextOrdinal: sql`excluded.next_ordinal` },
+        // A row whose columns are not filled in holds NULL in both, and every sum here keeps it so.
+        set: {
+          nextOrdinal: sql`excluded.next_ordinal`,
+          bytes: grown,
+          windows: sql`CASE WHEN session_records.bytes / ${STEP} < (${grown}) / ${STEP}
+            THEN json_insert(session_records.windows, '$[#]', json_array(excluded.next_ordinal, ${grown}))
+            ELSE session_records.windows END`,
+        },
       })
       .returning({ file: sessionRecords.file })
       .all();
     return marked.length === 1;
   });
+};
+
+// How far every file of a session is marked, by file.
+export const recordMarks = (db: TenantDb, userId: string, sessionId: string): Map<string, number> =>
+  new Map(
+    db
+      .select({ file: sessionRecords.file, next: sessionRecords.nextOrdinal })
+      .from(sessionRecords)
+      .where(and(eq(sessionRecords.userId, userId), eq(sessionRecords.sessionId, sessionId)))
+      .all()
+      .map(({ file, next }) => [file, next]),
+  );
+
+// One file's row as its objects count it. An append that moved the mark past the listing is left for
+// the next run. The session's own file is written only at its mark, because a mark raised here would
+// pass over records the index never read.
+export const fillRecords = (db: TenantDb, userId: string, sessionId: string, chain: RecordChain): void => {
+  const { file, next, bytes } = chain;
+  const row = { nextOrdinal: next, bytes, windows: JSON.stringify(chain.windows) };
+  const mark = sessionRecords.nextOrdinal;
+  db.insert(sessionRecords)
+    .values({ userId, sessionId, file, ...row })
+    .onConflictDoUpdate({
+      target: [sessionRecords.userId, sessionRecords.sessionId, sessionRecords.file],
+      set: row,
+      setWhere: file === MAIN_FILE ? eq(mark, next) : lte(mark, next),
+    })
+    .run();
+};
+
+// How many files still wait for the fill.
+export const unfilledRecords = (db: TenantDb, userId: string): number => {
+  const row = db
+    .select({ files: count() })
+    .from(sessionRecords)
+    .where(and(eq(sessionRecords.userId, userId), isNull(sessionRecords.bytes)))
+    .get();
+  return row?.files ?? 0;
 };
 
 type InboxRow = typeof inboxMessages.$inferSelect;

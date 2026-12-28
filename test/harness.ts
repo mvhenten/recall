@@ -772,7 +772,7 @@ export const harness = async ({
       file: string,
       from: number,
       records: string[],
-    ): Promise<boolean> => putRecords(env.TRANSCRIPTS, userId, sessionId, file, from, records, true),
+    ): Promise<number | null> => putRecords(env.TRANSCRIPTS, userId, sessionId, file, from, records, true),
     // A key under a session's record prefix this archive did not write, which is what a hand or a
     // half-finished migration leaves behind.
     strayRecord: (userId: string, sessionId: string, name: string): Promise<unknown> =>
