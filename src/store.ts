@@ -8,7 +8,6 @@ import {
   gt,
   gte,
   inArray,
-  isNull,
   lt,
   lte,
   ne,
@@ -39,8 +38,8 @@ import {
   type ArtifactType,
   type ArtifactVersionRecord,
   artifactTypes,
-  contentTypeFor,
   type ReadPermission,
+  versionKeys,
   type WritePermission,
 } from "./artifacts";
 import type { OpenChunk } from "./chunks";
@@ -61,7 +60,6 @@ import {
   LIVE_WITHIN_MS,
   type ListInput,
   type Live,
-  MAIN_FILE,
   type Memory,
   type MemoryCounts,
   type MemoryType,
@@ -96,7 +94,7 @@ import {
   usageDay,
   usageDayStart,
 } from "./model";
-import type { RecordChain } from "./records";
+import type { RecordRow } from "./records";
 import { type Refusal, refusal } from "./refusal";
 import { artifactInvites, artifactNames, artifactShares } from "./schema/account";
 import { blobOf, toBytes } from "./schema/columns";
@@ -1858,12 +1856,10 @@ export interface ArtifactStore extends ArtifactReads {
   linkShare(input: ShareInput, replace: boolean): Promise<LinkOutcome>;
   emailShare(input: ShareInput): Promise<EmailShared | null>;
 
-  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<number[] | null>;
+  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<boolean>;
   pendingDeletion(userId: string, name: string): Promise<PendingDeletion | null>;
   markReleased(userId: string, artifactId: string): Promise<void>;
-  retainRevisions(userId: string, artifactId: string, revs: number[]): Promise<void>;
   finishDeletion(userId: string, artifactId: string): Promise<void>;
-  adoptArtifacts(userId: string): Promise<number>;
   artifactVersions(target: ReviewTarget): Promise<ArtifactVersionRecord[] | null>;
   artifactVersion(target: ReviewTarget, rev: number): Promise<ArtifactVersionRecord | null>;
   postComment(input: CommentInput): Promise<ReviewOutcome<ArtifactCommentPosted>>;
@@ -2034,6 +2030,24 @@ export const createArtifact = async (
     return toArtifact(written);
   });
 
+// The live revision written down beside the ones before it.
+const keepVersion = (tx: TenantTx, row: ArtifactRow): void => {
+  tx.insert(artifactVersions)
+    .values({
+      artifactId: row.artifactId,
+      rev: row.rev,
+      userId: row.userId,
+      name: row.name,
+      type: row.type,
+      files: row.files,
+      bytes: row.bytes,
+      lastWriter: row.lastWriter,
+      createdAt: row.updatedAt,
+    })
+    .onConflictDoNothing()
+    .run();
+};
+
 // The publish of a name that held an artifact, as a compare-and-swap on the revision and the
 // incarnation read before the write: of two publishes racing under one name, one moves the row
 // forward and the other changes nothing and is told so. A row that has since been unpublished
@@ -2053,20 +2067,7 @@ export const replaceArtifact = async (
     );
     const row = tx.select(ARTIFACT_FIELDS).from(artifacts).where(matches).get();
     if (row === undefined) return { kind: "raced" };
-    tx.insert(artifactVersions)
-      .values({
-        artifactId: row.artifactId,
-        rev: row.rev,
-        userId: row.userId,
-        name: row.name,
-        type: row.type,
-        files: row.files,
-        bytes: row.bytes,
-        lastWriter: row.lastWriter,
-        createdAt: row.updatedAt,
-      })
-      .onConflictDoNothing()
-      .run();
+    keepVersion(tx, row);
     const written = tx.update(artifacts).set(artifactValues(commit)).where(matches).returning(ARTIFACT_FIELDS).get();
     if (written === undefined) throw new Error(`replacing ${commit.name} matched a row and updated none`);
     recordVersionSession(tx, row.artifactId, commit);
@@ -2603,11 +2604,9 @@ export const newArtifactId = (): string => newId("");
 
 export type ReplaceOutcome = { kind: "replaced"; record: ArtifactRecord } | { kind: "raced" };
 
-// An unpublish left to finish: the revisions whose prefixes R2 still holds, the bare revision 0
-// first, and the exact keys a journal written before revisions were recorded names.
+// An unpublish left to finish, and the keys its files sit at.
 export interface PendingDeletion {
   artifactId: string;
-  revs: number[];
   keys: string[];
   released: boolean;
 }
@@ -2758,9 +2757,10 @@ const keepsVersion = (tx: TenantTx | TenantDb, row: ArtifactRow, rev: number): b
     .where(and(eq(artifactVersions.artifactId, row.artifactId), eq(artifactVersions.rev, rev)))
     .get() !== undefined;
 
-// The first half of an unpublish. The row, its versions and its review history go in one
-// transaction, conditioned on the incarnation and revision the caller was authorized against, and
-// the exact keys left to delete are written down before any of them is touched.
+// The first half of an unpublish. The row and its review history go in one transaction, conditioned
+// on the incarnation and revision the caller was authorized against. Its versions stay until their
+// files are deleted, because they are what says where those files are; without the row nothing else
+// reads them.
 export const beginUnpublish = async (
   db: TenantDb,
   userId: string,
@@ -2768,43 +2768,26 @@ export const beginUnpublish = async (
   artifactId: string,
   rev: number,
   at: number,
-): Promise<number[] | null> =>
+): Promise<boolean> =>
   db.transaction((tx) => {
     const row = liveRow(tx, { userId, name, artifactId, accountOnly: false });
-    if (row === undefined || row.rev !== rev) return null;
-    const kept = tx
-      .select({ rev: artifactVersions.rev })
-      .from(artifactVersions)
-      .where(eq(artifactVersions.artifactId, artifactId))
-      .all()
-      .map((version) => version.rev);
-    // The journal names revisions rather than keys, so its row stays small however many versions
-    // the artifact kept. Revision 0 is the bare key, and it goes first whatever the incarnation
-    // holds: an unadopted legacy object under the name would otherwise answer on the hostname again
-    // once the row is gone.
-    const revs = [
-      0,
-      ...[...new Set([row.rev, ...kept])].filter((one) => one !== 0).sort((left, right) => left - right),
-    ];
+    if (row === undefined || row.rev !== rev) return false;
+    keepVersion(tx, row);
     tx.delete(artifactCommentReplies).where(eq(artifactCommentReplies.artifactId, artifactId)).run();
     tx.delete(artifactCommentAnchors).where(eq(artifactCommentAnchors.artifactId, artifactId)).run();
     tx.delete(artifactComments).where(eq(artifactComments.artifactId, artifactId)).run();
-    tx.delete(artifactVersions).where(eq(artifactVersions.artifactId, artifactId)).run();
     tx.delete(artifactVersionSessions).where(eq(artifactVersionSessions.artifactId, artifactId)).run();
     tx.delete(artifacts)
       .where(and(eq(artifacts.userId, userId), eq(artifacts.name, name), eq(artifacts.artifactId, artifactId)))
       .run();
-    tx.insert(artifactDeletions)
-      .values({ artifactId, userId, name, keys: JSON.stringify(revs), createdAt: at, released: false })
-      .run();
-    return revs;
+    tx.insert(artifactDeletions).values({ artifactId, userId, name, createdAt: at, released: false }).run();
+    return true;
   });
 
 export const pendingDeletion = async (db: TenantDb, userId: string, name: string): Promise<PendingDeletion | null> => {
   const row = db
     .select({
       artifactId: artifactDeletions.artifactId,
-      keys: artifactDeletions.keys,
       released: artifactDeletions.released,
     })
     .from(artifactDeletions)
@@ -2813,26 +2796,7 @@ export const pendingDeletion = async (db: TenantDb, userId: string, name: string
     .limit(1)
     .get();
   if (row === undefined) return null;
-  const journal = JSON.parse(row.keys) as Array<number | string>;
-  return {
-    artifactId: row.artifactId,
-    revs: journal.filter((entry): entry is number => typeof entry === "number"),
-    keys: journal.filter((entry): entry is string => typeof entry === "string"),
-    released: row.released,
-  };
-};
-
-// The revisions an unpublish still has to delete, written back after each batch it finished.
-export const retainRevisions = async (
-  db: TenantDb,
-  userId: string,
-  artifactId: string,
-  revs: number[],
-): Promise<void> => {
-  db.update(artifactDeletions)
-    .set({ keys: JSON.stringify(revs) })
-    .where(and(eq(artifactDeletions.userId, userId), eq(artifactDeletions.artifactId, artifactId)))
-    .run();
+  return { ...row, keys: versionKeys(userId, keptVersions(db, row.artifactId).map(toVersion)) };
 };
 
 export const markReleased = async (db: TenantDb, userId: string, artifactId: string): Promise<void> => {
@@ -2842,11 +2806,13 @@ export const markReleased = async (db: TenantDb, userId: string, artifactId: str
     .run();
 };
 
-export const finishDeletion = async (db: TenantDb, userId: string, artifactId: string): Promise<void> => {
-  db.delete(artifactDeletions)
-    .where(and(eq(artifactDeletions.userId, userId), eq(artifactDeletions.artifactId, artifactId)))
-    .run();
-};
+export const finishDeletion = async (db: TenantDb, userId: string, artifactId: string): Promise<void> =>
+  db.transaction((tx) => {
+    tx.delete(artifactVersions).where(eq(artifactVersions.artifactId, artifactId)).run();
+    tx.delete(artifactDeletions)
+      .where(and(eq(artifactDeletions.userId, userId), eq(artifactDeletions.artifactId, artifactId)))
+      .run();
+  });
 
 export const listArtifactVersions = async (
   db: TenantDb,
@@ -3439,72 +3405,6 @@ export const resolveReadable = async (
   return shared === null ? { kind: "none" } : { kind: "found", record: shared, accountOnly: true };
 };
 
-const LEGACY_PAGE = 1_000;
-
-// The artifacts published before a row carried their type. The operator runs it once per
-// deployment: a migration cannot read the bucket and nothing may scan on a schedule, so this is
-// the one listing of a user's prefix in the feature and it is a request that asks for it.
-//
-// The delimiter leaves out everything under the container layout, so only the bare keys answer and
-// a row that already exists is left exactly as it is.
-export const adoptArtifacts = async (db: TenantDb, bucket: R2Bucket, userId: string): Promise<number> => {
-  const prefix = `${userId}/`;
-  const legacy: R2Object[] = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await bucket.list({ prefix, delimiter: "/", cursor, limit: LEGACY_PAGE });
-    legacy.push(...page.objects);
-    if (!page.truncated) break;
-    cursor = page.cursor;
-  }
-  // A name an unpublish is still deleting stays out too, or its bare key would come back to life.
-  const known = new Set([
-    ...db
-      .select({ name: artifacts.name })
-      .from(artifacts)
-      .where(eq(artifacts.userId, userId))
-      .all()
-      .map((row) => row.name),
-    ...db
-      .select({ name: artifactDeletions.name })
-      .from(artifactDeletions)
-      .where(eq(artifactDeletions.userId, userId))
-      .all()
-      .map((row) => row.name),
-  ]);
-  const taking = legacy.filter((object) => !known.has(object.key.slice(prefix.length)));
-  if (taking.length === 0) return 0;
-  // One statement per object, never one insert of many rows, for the hundred-parameter ceiling.
-  db.transaction((tx) => {
-    for (const object of taking) {
-      const name = object.key.slice(prefix.length);
-      const files: ArtifactFile[] = [{ path: name, bytes: object.size, contentType: contentTypeFor(name) }];
-      tx.insert(artifacts)
-        .values({
-          userId,
-          name,
-          rev: 0,
-          type: "site",
-          title: name,
-          description: "",
-          readPerm: "private",
-          writePerm: "owner",
-          entryPath: name,
-          files: JSON.stringify(files),
-          fileCount: 1,
-          bytes: object.size,
-          createdAt: object.uploaded.getTime(),
-          updatedAt: object.uploaded.getTime(),
-          lastWriter: "",
-          artifactId: newArtifactId(),
-        })
-        .onConflictDoNothing({ target: [artifacts.userId, artifacts.name] })
-        .run();
-    }
-  });
-  return taking.length;
-};
-
 export const recall = async (db: TenantDb, userId: string, memoryIds: string[], now: number): Promise<Memory[]> => {
   const named = sql`${memories.memoryId} IN ${jsonEach(memoryIds)}`;
   return db
@@ -3535,6 +3435,25 @@ export const recordReach = async (db: TenantDb, userId: string, sessionId: strin
     .get();
   return row === undefined ? 0 : row.nextOrdinal;
 };
+
+// The files of a session, or the one asked for, as their rows count them.
+export const recordRows = (db: TenantDb, userId: string, sessionId: string, file?: string): RecordRow[] =>
+  db
+    .select()
+    .from(sessionRecords)
+    .where(
+      and(
+        eq(sessionRecords.userId, userId),
+        eq(sessionRecords.sessionId, sessionId),
+        file === undefined ? undefined : eq(sessionRecords.file, file),
+      ),
+    )
+    .orderBy(asc(sessionRecords.file))
+    .all()
+    .map(({ file: held, nextOrdinal, bytes, windows }) => {
+      if (bytes === null || windows === null) throw new Error(`${held} of ${sessionId} was never filled in`);
+      return { file: held, records: nextOrdinal, bytes, windows: JSON.parse(windows) as [number, number][] };
+    });
 
 export const openChunks = async (
   db: TenantDb,
@@ -3696,44 +3615,6 @@ export const commitRecords = async (db: TenantDb, commit: RecordCommit): Promise
       .all();
     return marked.length === 1;
   });
-};
-
-// How far every file of a session is marked, by file.
-export const recordMarks = (db: TenantDb, userId: string, sessionId: string): Map<string, number> =>
-  new Map(
-    db
-      .select({ file: sessionRecords.file, next: sessionRecords.nextOrdinal })
-      .from(sessionRecords)
-      .where(and(eq(sessionRecords.userId, userId), eq(sessionRecords.sessionId, sessionId)))
-      .all()
-      .map(({ file, next }) => [file, next]),
-  );
-
-// One file's row as its objects count it. An append that moved the mark past the listing is left for
-// the next run. The session's own file is written only at its mark, because a mark raised here would
-// pass over records the index never read.
-export const fillRecords = (db: TenantDb, userId: string, sessionId: string, chain: RecordChain): void => {
-  const { file, next, bytes } = chain;
-  const row = { nextOrdinal: next, bytes, windows: JSON.stringify(chain.windows) };
-  const mark = sessionRecords.nextOrdinal;
-  db.insert(sessionRecords)
-    .values({ userId, sessionId, file, ...row })
-    .onConflictDoUpdate({
-      target: [sessionRecords.userId, sessionRecords.sessionId, sessionRecords.file],
-      set: row,
-      setWhere: file === MAIN_FILE ? eq(mark, next) : lte(mark, next),
-    })
-    .run();
-};
-
-// How many files still wait for the fill.
-export const unfilledRecords = (db: TenantDb, userId: string): number => {
-  const row = db
-    .select({ files: count() })
-    .from(sessionRecords)
-    .where(and(eq(sessionRecords.userId, userId), isNull(sessionRecords.bytes)))
-    .get();
-  return row?.files ?? 0;
 };
 
 type InboxRow = typeof inboxMessages.$inferSelect;

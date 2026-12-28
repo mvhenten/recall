@@ -689,30 +689,17 @@ describe("the main hostname", () => {
   });
 });
 
-describe("adopting what was published before a row carried a type", () => {
-  it("reads at its old address, then lists once the operator adopts it", async () => {
+describe("a site published before artifacts had types", () => {
+  it("is listed and serves its one file from the bare key", async () => {
     const { h, email, alice, assertion } = await publisher();
     await h.writeLegacyArtifact(await h.userIdFor(email), "old-page", "<p>from before</p>");
 
-    const served = await h.openArtifact("/a/old-page", assertion);
-    expect(served.status).toBe(200);
-    expect(await served.text()).toBe("<p>from before</p>");
-    expect((await listed(alice)).artifacts).toHaveLength(0);
-
-    const adopted = await alice.request("POST", "/v2/artifacts/adopt");
-    expect(adopted.status).toBe(200);
-    expect(await adopted.json()).toEqual({ adopted: 1 });
-
     const page = await listed(alice);
-    expect(page.artifacts.map((one) => one.name)).toEqual(["old-page"]);
-    expect(page.artifacts[0]?.type).toBe("site");
-    const adoptedPage = await h.sendToArtifactHost("/a/old-page", assertion);
-    expect(adoptedPage.status).toBe(200);
-    expect(adoptedPage.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    expect(await adoptedPage.text()).toBe("<p>from before</p>");
-
-    const again = await alice.request("POST", "/v2/artifacts/adopt");
-    expect(await again.json()).toEqual({ adopted: 0 });
+    expect(page.artifacts.map((one) => [one.name, one.type])).toEqual([["old-page", "site"]]);
+    const served = await h.sendToArtifactHost("/a/old-page", assertion);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(await served.text()).toBe("<p>from before</p>");
   });
 });
 

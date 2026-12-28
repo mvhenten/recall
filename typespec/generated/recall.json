@@ -2700,7 +2700,7 @@
         }
       },
       "required": ["from", "held", "bytes"],
-      "description": "One object of a transcript file: the ordinal its first record carries, how many records it holds\nand what they weigh. A window of the file opens and ends on these boundaries."
+      "description": "One window of a transcript file: the ordinal its first record carries, how many records it holds\nand what they weigh. A read of the file opens and ends on these boundaries."
     },
     "TranscriptManifest": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2745,7 +2745,7 @@
         }
       },
       "required": ["running", "spans"],
-      "description": "What a follow beat answers: whether a host still runs the session, and the objects past the reader's ordinal."
+      "description": "What a follow beat answers: whether a host still runs the session, and the windows past the reader's ordinal."
     },
     "BusMessage": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

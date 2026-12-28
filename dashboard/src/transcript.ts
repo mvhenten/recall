@@ -1,8 +1,8 @@
-// The transcript box's reader. One manifest says where every object of the file sits; windows of
-// whole objects are read back from the newest; and a session a host still holds is followed forward
-// off the reach past where the reader has got to. The arithmetic lives in transcript-plan and what
-// counts as a turn lives in turns, which is the reader the index runs, so what the box shows and
-// what the index holds cannot drift.
+// The transcript box's reader. One manifest says which windows the file opens at; they are read back
+// from the newest; and a session a host still holds is followed forward off the reach past where the
+// reader has got to. The arithmetic lives in transcript-plan and what counts as a turn lives in
+// turns, which is the reader the index runs, so what the box shows and what the index holds cannot
+// drift.
 //
 // The manifest, the walk back and the follow are each one query, keyed by session and file: a retry
 // re-runs the query that failed, each has one read in flight at a time, and leaving the file
@@ -13,9 +13,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { MAIN_FILE } from "../../src/model";
 import {
   followedRecords,
-  listedSpans,
   plannedRecords,
-  type SpanListing,
   TRANSCRIPT_FOLLOW_MS,
   TRANSCRIPT_STEP_BYTES,
   tailNote,
@@ -47,17 +45,14 @@ const readWindow = (sessionId: string, file: string, from: number, through: numb
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-// What one beat brings: the turns that landed past the reader, what they weigh, and whether the
-// session has ended and the beat found nothing past the reader.
+// What one beat brings: the turns that landed past the reader, and whether the session has ended and
+// the beat found nothing past the reader.
 interface Beat {
   turns: Turn[];
-  bytes: number;
   ended: boolean;
 }
 
 export interface Transcript {
-  listing: SpanListing | null;
-  records: number;
   turns: HeldTurn[];
   note: string;
   tail: string;
@@ -94,15 +89,14 @@ export const useTranscript = (
         }),
       ),
   });
-  const listing = manifest.data === undefined ? null : listedSpans(manifest.data.spans);
-  const spans = listing?.spans ?? [];
-  const last = spans.at(-1);
-  const end = last === undefined ? 0 : last.from + last.held;
+  const opened = manifest.data !== undefined;
+  const spans = manifest.data?.spans ?? [];
+  const end = manifest.data?.records ?? 0;
 
   // The walk back: one page per window, newest first, each opening where the one before it ended.
   const walk = useInfiniteQuery({
     queryKey: ["transcript", "walk", sessionId, file],
-    enabled: listing !== null,
+    enabled: opened,
     initialPageParam: end,
     queryFn: async ({ pageParam, signal }) => {
       const window = plannedRecords(spans, pageParam, TRANSCRIPT_STEP_BYTES);
@@ -160,7 +154,7 @@ export const useTranscript = (
       ? `Reading ${file}…`
       : walkNote({
           file,
-          bytes: (listing?.bytes ?? 0) + tailPlace.current.bytes,
+          bytes: spans.reduce((all, span) => all + span.bytes, 0) + tailPlace.current.bytes,
           loaded: pages.reduce((all, { window }) => all + window.bytes, 0) + tailPlace.current.bytes,
           shown: walked.length + followed.length,
           dry,
@@ -173,7 +167,7 @@ export const useTranscript = (
   // stops the follow and is said once.
   const follow = useQuery<Beat>({
     queryKey: ["transcript", "follow", sessionId, file],
-    enabled: listing !== null && running && file === MAIN_FILE,
+    enabled: opened && running && file === MAIN_FILE,
     refetchInterval: (query) =>
       query.state.status === "error" || query.state.data?.ended ? false : TRANSCRIPT_FOLLOW_MS,
     queryFn: async ({ signal }) => {
@@ -189,8 +183,9 @@ export const useTranscript = (
       const text =
         window.through > window.from ? await readWindow(sessionId, file, window.from, window.through, signal) : "";
       place.at = window.through;
-      place.bytes += window.bytes;
-      return { turns: readTurns(text, file), bytes: window.bytes, ended: !reach.running && window.through === at };
+      // The first span past the reader weighs what its whole window does, so what arrived is counted.
+      place.bytes += new Blob([text]).size;
+      return { turns: readTurns(text, file), ended: !reach.running && window.through === at };
     },
   });
 
@@ -225,8 +220,6 @@ export const useTranscript = (
   }, [box]);
 
   return {
-    listing,
-    records: manifest.data?.records ?? 0,
     turns: [...walked, ...followed],
     note,
     tail,

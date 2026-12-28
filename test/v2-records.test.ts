@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import type { Embedder } from "../src/model";
 import { BINARY_RECORD, MAX_RECORDS_BYTES, MAX_RECORDS_PER_APPEND, RECORDS_PREFIX } from "../src/records";
-import { TRANSCRIPT_STEP_BYTES } from "../src/transcript-plan";
+import { type RecordSpan, TRANSCRIPT_STEP_BYTES } from "../src/transcript-plan";
 import { type Client, harness, tenantRows } from "./harness";
 import { wordEmbedder } from "./word-embedder";
 
@@ -305,18 +305,15 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
       { customMetadata: { records: String(records.length) } },
     );
 
-    const read = await client.v2.transcript(session, "main");
-    expect(read.status).toBe(200);
-    expect(await read.text()).toBe(`${records.join("\n")}\n`);
+    const more = about(6, "retention");
+    expect((await client.v2.records(session, "main", records.length, more)).status).toBe(200);
 
-    const listed = await client.v2.files(session);
-    expect(listed.status).toBe(200);
-    const { files }: { files: Array<{ file: string; records: number }> } = await listed.json();
+    const whole = `${[...records, ...more].join("\n")}\n`;
+    expect(await (await client.v2.transcript(session, "main")).text()).toBe(whole);
+    const { files }: { files: unknown[] } = await (await client.v2.files(session)).json();
     expect(files).toEqual([
-      { held: "records", file: "main", bytes: records.join("\n").length + 1, records: records.length },
+      { held: "records", file: "main", bytes: whole.length, records: records.length + more.length },
     ]);
-
-    expect((await client.v2.records(session, "main", records.length, about(6, "retention"))).status).toBe(200);
   });
 
   it("stores an append gzipped and reads it back beside an object stored plain", async () => {
@@ -360,7 +357,8 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
     const text = "head\ntai\nnext\nen";
     expect(await (await client.v2.transcript(session, file)).text()).toBe(text);
     const { files }: { files: unknown[] } = await (await client.v2.files(session)).json();
-    expect(files).toEqual([{ held: "records", file, bytes: text.length, records: 4 }]);
+    // An append counts its own bytes only, so the break put in front of it is not in the length.
+    expect(files).toEqual([{ held: "records", file, bytes: text.length - 1, records: 4 }]);
   });
 
   it("answers an append past a gap where the records end, and keeps it for when the gap is filled", async () => {
@@ -385,6 +383,43 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
     for (const subject of SUBJECTS) expect(said).toContain(`${subject}:`);
   });
 
+  it.each(["main", "tool-results.b374nf1qv"])(
+    "reads %s back whole once an append that was stored without its mark is sent again",
+    async (file) => {
+      const { user } = await harness();
+      const client = await user("resent");
+      const session = crypto.randomUUID();
+      await client.v2.sync(session);
+      const records = conversation();
+      const list = vi.spyOn(env.TRANSCRIPTS, "list");
+
+      // The first append of the file and then its last: each is stored, and its writer is gone before
+      // the mark moves.
+      for (const [from, through] of [
+        [0, 4],
+        [4, records.length],
+      ] as const) {
+        const sent = records.slice(from, through);
+        await env.TRANSCRIPTS.put(
+          `${RECORDS_PREFIX}/${client.userId}/${session}/${file}/${String(from).padStart(16, "0")}`,
+          sent.join("\n"),
+          { customMetadata: { records: String(sent.length), closes: "1" } },
+        );
+        const resent = await client.v2.records(session, file, from, sent);
+        expect(resent.status).toBe(409);
+        expect(await resent.json()).toMatchObject({ next: through });
+
+        const text = `${records.slice(0, through).join("\n")}\n`;
+        expect(await (await client.v2.transcript(session, file)).text()).toBe(text);
+        const { files }: { files: unknown[] } = await (await client.v2.files(session)).json();
+        expect(files).toEqual([{ held: "records", file, bytes: text.length, records: through }]);
+      }
+      expect(list).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+      expect((await chunksOf(client.userId, session)).length > 0).toBe(file === "main");
+    },
+  );
+
   it("writes an append that follows on without a look at the bucket", async () => {
     const { user } = await harness();
     const client = await user("unlooked");
@@ -401,76 +436,55 @@ describe("POST /v2/sessions/{sessionId}/records", () => {
     vi.restoreAllMocks();
   });
 
-  it("fills in the columns as the appends themselves would have counted them", async () => {
-    const h = await harness();
-    const client = await h.user("filled");
-    const { userId } = client;
+  it("opens a file at windows that read back as the whole of it, and nowhere inside an append", async () => {
+    const { user } = await harness();
+    const client = await user("windows");
     const session = crypto.randomUUID();
     await client.v2.sync(session);
-    const rows = () =>
-      tenantRows<{ file: string; next_ordinal: number; bytes: number | null; windows: string | null }>(
-        userId,
-        "SELECT file, next_ordinal, bytes, windows FROM session_records WHERE user_id = ? ORDER BY file",
-        userId,
-      );
-    const fill = async () => (await client.v2.request("POST", "/v2/history/fill")).json();
-
     const long = "é".repeat(TRANSCRIPT_STEP_BYTES / 2);
-    const records = [prompt(0, "short"), prompt(1, long), prompt(2, "short"), prompt(3, "short"), prompt(4, long)];
-    for (const [at, record] of records.entries()) {
-      expect((await client.v2.records(session, "main", at, [record])).status).toBe(200);
+    const appends = [["a", "b"], [long], ["c"], ["d", "e"], [long, "f"], ["g"]];
+    let at = 0;
+    for (const records of appends) {
+      expect((await client.v2.records(session, "main", at, records)).status).toBe(200);
+      at += records.length;
     }
-    const agent = [prompt(0, long), prompt(1, "delegated"), prompt(2, "cut off")];
-    expect((await client.v2.records(session, "main-agent-1", 0, agent, false)).status).toBe(200);
+    const spansOf = async (path: string): Promise<RecordSpan[]> => {
+      const answered = await client.v2.request("GET", `/v2/sessions/${session}/${path}`);
+      const { spans }: { spans: RecordSpan[] } = await answered.json();
+      return spans;
+    };
+    const window = (from: number, through: number): Promise<Response> =>
+      client.v2.request("GET", `/v2/sessions/${session}/transcript?file=main&records=${from}.${through}`);
 
-    const through = (count: number): number =>
-      new TextEncoder().encode(`${records.slice(0, count).join("\n")}\n`).length;
-    const agentBytes = new TextEncoder().encode(agent.join("\n")).length;
-    const counted = await rows();
-    expect(counted.map((row) => ({ ...row, windows: JSON.parse(row.windows ?? "null") }))).toEqual([
-      {
-        file: "main",
-        next_ordinal: 5,
-        bytes: through(5),
-        windows: [
-          [2, through(2)],
-          [5, through(5)],
-        ],
-      },
-      { file: "main-agent-1", next_ordinal: 3, bytes: agentBytes, windows: [[3, agentBytes]] },
+    const spans = await spansOf("manifest?file=main");
+    expect(spans.map(({ from, held }) => [from, held])).toEqual([
+      [0, 3],
+      [3, 5],
+      [8, 1],
+    ]);
+    const read: string[] = [];
+    for (const { from, held, bytes } of spans) {
+      const text = await (await window(from, from + held)).text();
+      expect(new TextEncoder().encode(text).length).toBe(bytes);
+      read.push(text);
+    }
+    const whole = `${appends.flat().join("\n")}\n`;
+    expect(read.join("")).toBe(whole);
+    expect(await (await client.v2.transcript(session, "main")).text()).toBe(whole);
+    const { files }: { files: unknown[] } = await (await client.v2.files(session)).json();
+    expect(files).toEqual([
+      { held: "records", file: "main", bytes: new TextEncoder().encode(whole).length, records: 9 },
     ]);
 
-    // As the archive stood before the columns: one row holds neither, the other file has no row, and
-    // an append no reader reaches lies past a gap.
-    await tenantRows(userId, "UPDATE session_records SET bytes = NULL, windows = NULL");
-    await tenantRows(userId, "DELETE FROM session_records WHERE file = 'main-agent-1'");
-    await h.storeRecords(userId, session, "main", 9, [prompt(9, "past a gap")]);
-    expect((await client.v2.records(session, "main", 5, [prompt(5, "more")])).status).toBe(200);
-    expect(await rows()).toEqual([{ file: "main", next_ordinal: 6, bytes: null, windows: null }]);
-
-    expect(await fill()).toEqual({ nextCursor: "", unfilled: 0 });
-    const more = new TextEncoder().encode(`${prompt(5, "more")}\n`).length;
-    expect(await rows()).toEqual([{ ...counted[0], next_ordinal: 6, bytes: through(5) + more }, counted[1]]);
-  });
-
-  it("indexes what the mark never reached before it fills a file in, and stops at records that are gone", async () => {
-    const h = await harness();
-    const client = await h.user("filled-behind");
-    const session = crypto.randomUUID();
-    await client.v2.sync(session);
-    const records = conversation();
-    expect((await client.v2.records(session, "main", 0, records.slice(0, 8))).status).toBe(200);
-    await h.storeRecords(client.userId, session, "main", 8, records.slice(8));
-
-    expect((await client.v2.request("POST", "/v2/history/fill")).status).toBe(200);
-    expect((await recordMark(client.userId, session))?.next_ordinal).toBe(records.length);
-    const said = (await chunksOf(client.userId, session)).map((chunk) => chunk.text).join("\n");
-    for (const subject of SUBJECTS) expect(said).toContain(`${subject}:`);
-
-    await env.TRANSCRIPTS.delete(`${RECORDS_PREFIX}/${client.userId}/${session}/main/${"0".repeat(15)}8`);
-    const broken = await client.v2.request("POST", "/v2/history/fill");
-    expect(broken.status).toBe(500);
-    expect(await broken.text()).toContain(`main of ${session} is marked at 12 and breaks off at 8`);
+    // A reader part way through a window is handed the rest of it and what comes after.
+    expect((await spansOf("reach?file=main&since=4")).map(({ from, held }) => [from, held])).toEqual([
+      [4, 4],
+      [8, 1],
+    ]);
+    expect(await spansOf("reach?file=main&since=9")).toEqual([]);
+    expect(await (await window(4, 8)).text()).toBe(`d\ne\n${long}\nf\n`);
+    expect((await window(1, 3)).status).toBe(404);
+    expect((await window(0, 1)).status).toBe(404);
   });
 
   // Ordinals are implicit in position, so a host knows its next `from` without asking and sends

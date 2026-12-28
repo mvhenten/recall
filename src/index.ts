@@ -1,6 +1,7 @@
 import { accessVerifier, cachedAccessKeys, type KeySource } from "./access";
 import type { ArtifactHost, McpHost } from "./app";
 import { createApp } from "./app";
+import type { Bucket } from "./bucket";
 import { DEVICE_CODE_LIMITS } from "./device";
 import type { Mailbox } from "./mailbox";
 import type { Embedder } from "./model";
@@ -15,7 +16,7 @@ export interface Env {
   AI: Ai;
   MAILBOX: DurableObjectNamespace<Mailbox>;
   TENANT: DurableObjectNamespace<Tenant>;
-  TRANSCRIPTS: R2Bucket;
+  TRANSCRIPTS: Bucket;
   // The dashboard app's built files, which the Worker serves at /assets/; bound once built.
   ASSETS?: Fetcher;
   ACCESS_TEAM_DOMAIN: string;
@@ -27,7 +28,7 @@ export interface Env {
   ARTIFACT_HOSTNAME?: string;
   ARTIFACT_ACCESS_AUD?: string;
   DASHBOARD_HOSTNAME?: string;
-  ARTIFACTS?: R2Bucket;
+  ARTIFACTS?: Bucket;
   // The fifth of the group, and the one that is independently optional: a deployment can publish
   // artifacts and share none. It is the email share application's audience, and binding it is what
   // turns both share modes on.

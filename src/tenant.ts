@@ -17,7 +17,6 @@ import {
   type ArtifactCounts,
   type ArtifactMatches,
   type ArtifactPage,
-  adoptArtifacts,
   artifactCounts,
   beginUnpublish,
   type Commented,
@@ -49,7 +48,6 @@ import {
   readArtifactVersion,
   replaceArtifact,
   replyPage,
-  retainRevisions,
   type ShareInput,
   type StatusInput,
   searchArtifacts,
@@ -162,7 +160,7 @@ export class Tenant extends DurableObject<Env> {
     return this.inTurn(() => emailShare(this.db, accountStoreOf(this.env.DB), input));
   }
 
-  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<number[] | null> {
+  beginUnpublish(userId: string, name: string, artifactId: string, rev: number, at: number): Promise<boolean> {
     return this.inTurn(() => beginUnpublish(this.db, userId, name, artifactId, rev, at));
   }
 
@@ -172,10 +170,6 @@ export class Tenant extends DurableObject<Env> {
 
   markReleased(userId: string, artifactId: string): Promise<void> {
     return markReleased(this.db, userId, artifactId);
-  }
-
-  retainRevisions(userId: string, artifactId: string, revs: number[]): Promise<void> {
-    return retainRevisions(this.db, userId, artifactId, revs);
   }
 
   finishDeletion(userId: string, artifactId: string): Promise<void> {
@@ -223,14 +217,6 @@ export class Tenant extends DurableObject<Env> {
 
   replyPage(input: ReplyPageInput): Promise<ReviewOutcome<ArtifactCommentReplyPage>> {
     return replyPage(this.db, input);
-  }
-
-  // The one artifact call that reads storage, because the listing it walks is this account's own
-  // prefix and what it writes is this object's rows.
-  adoptArtifacts(userId: string): Promise<number> {
-    const bucket = this.env.ARTIFACTS;
-    if (bucket === undefined) throw new Error("this deployment binds no artifact bucket");
-    return this.inTurn(() => adoptArtifacts(this.db, bucket, userId));
   }
 
   // Every write that decides which artifact is live, or ties a name or a share in the account

@@ -8,7 +8,6 @@ import { MCP_PATH } from "../src/mcp";
 import type { Embedder, Memory } from "../src/model";
 import { AUTHORIZE_PATH, CONSENT_PATH, REGISTER_PATH, TOKEN_PATH } from "../src/oauth";
 import { CONNECT_CSRF_COOKIE } from "../src/page";
-import { putRecords, RECORDS_PREFIX } from "../src/records";
 import { SHARE_EMAIL_PREFIX, SHARE_LINK_PREFIX } from "../src/shares";
 import { wordEmbedder } from "./word-embedder";
 
@@ -753,30 +752,31 @@ export const harness = async ({
       if (row === null) throw new Error(`${email} is not invited`);
       return row.user_id;
     },
-    // What the Worker before artifact types wrote: one object at the bare key, with no row naming
-    // it. Nothing writes this layout any more, so a test of what it reads back has to lay it down.
+    // A site published before artifacts had types: one object at the bare key, and the row an earlier
+    // release wrote for it at revision 0. Nothing writes this layout any more.
     writeLegacyArtifact: async (userId: string, name: string, body: string): Promise<void> => {
       await env.ARTIFACTS.put(`${userId}/${name}`, body);
+      await tenantRows(
+        userId,
+        `INSERT INTO artifacts (user_id, name, rev, type, title, description, read_perm, write_perm, entry_path, files,
+           file_count, bytes, created_at, updated_at, last_writer, artifact_id)
+         VALUES (?, ?, 0, 'site', ?, '', 'private', 'owner', ?, ?, 1, ?, ?, ?, '', ?)`,
+        userId,
+        name,
+        name,
+        name,
+        JSON.stringify([{ path: name, bytes: body.length, contentType: "text/html; charset=utf-8" }]),
+        body.length,
+        clock,
+        clock,
+        crypto.randomUUID().replaceAll("-", ""),
+      );
     },
     // A file the manifest names and storage has lost. No route writes this state, so a test of
     // what the player draws for it has to make it.
     dropArtifactFile: async (userId: string, name: string, rev: number, path: string): Promise<void> => {
       await env.ARTIFACTS.delete(`${userId}/${name}/${rev}/${path}`);
     },
-    // One append stored where no endpoint would take it. The records endpoint accepts an append
-    // only at the ordinal the file is waiting for, so a file with a run of records the archive
-    // never got cannot be made through the API at all.
-    storeRecords: (
-      userId: string,
-      sessionId: string,
-      file: string,
-      from: number,
-      records: string[],
-    ): Promise<number | null> => putRecords(env.TRANSCRIPTS, userId, sessionId, file, from, records, true),
-    // A key under a session's record prefix this archive did not write, which is what a hand or a
-    // half-finished migration leaves behind.
-    strayRecord: (userId: string, sessionId: string, name: string): Promise<unknown> =>
-      env.TRANSCRIPTS.put(`${RECORDS_PREFIX}/${userId}/${sessionId}/${name}`, "no record object"),
     chunks: (userId: string, sessionId: string): Promise<string[]> =>
       inTenant(userId, (sql) =>
         sql

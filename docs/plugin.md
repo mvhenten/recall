@@ -47,7 +47,6 @@ One row per operation. "stdio" is `recall mcp`; "connector" is [the custom conne
 | Memories for a prompt                  | `recall inject`                                            | none: the prompt hook's own read             |
 | Publish an artifact                    | `recall publish`                                           | `recall_publish`                             |
 | List artifacts                         | `recall artifacts`                                         | `recall_artifacts`                           |
-| Adopt untyped artifacts                | `recall artifacts --adopt`                                 | none: run once per deployment                |
 | Remove an artifact                     | `recall unpublish`                                         | `recall_unpublish` (stdio)                   |
 | Share, list shares, revoke shares      | `recall share`, `shares`, `unshare`                        | `recall_share`, `recall_unshare` (connector) |
 | Invite an account, revoke an invite    | `recall share --invite`, `unshare --invite`                | `recall_share`, `recall_unshare` (connector) |

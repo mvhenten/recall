@@ -366,11 +366,6 @@ pub struct ArtifactPage {
     pub cut: bool,
 }
 
-#[derive(Debug, Deserialize)]
-struct Adopted {
-    adopted: i64,
-}
-
 /// What one publish sends. Every field is filled in by the caller rather than inferred by the
 /// service, which is what makes a republish naming no title replace the old title with the name.
 #[derive(Debug)]
@@ -2783,16 +2778,6 @@ impl Client {
         }
         check(response, &format!("unpublishing {name}"))?;
         Ok(true)
-    }
-
-    /// Pulls the artifacts published before a row carried their type into the listing. It is run
-    /// once per deployment: a migration cannot read storage and nothing sweeps on a schedule.
-    pub fn adopt_artifacts(&self) -> Result<i64> {
-        let response = self
-            .authed(self.agent.post(self.url("/v2/artifacts/adopt")))
-            .send_empty()?;
-        let adopted: Adopted = check(response, "adopting artifacts")?.body_mut().read_json()?;
-        Ok(adopted.adopted)
     }
 
     /// Shares one artifact. `address` names an email share and its absence a link share, whose

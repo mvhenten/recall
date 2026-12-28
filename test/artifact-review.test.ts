@@ -252,15 +252,12 @@ describe("versions", () => {
     expect(await versionsOf(alice, name)).toHaveLength(3);
   });
 
-  it("gives an adopted artifact an incarnation, an invite and versions, and keeps revision 0 by its bare key", async () => {
+  it("gives an artifact from before types an invite and versions, and keeps revision 0 by its bare key", async () => {
     const { h, account } = await world();
     const alice = await account("alice");
     const bob = await account("bob");
     const name = unique("legacy");
     await h.writeLegacyArtifact(alice.userId, name, "<p>legacy</p>");
-    expect((await call(alice, "POST", "/v2/artifacts/adopt")).body.adopted).toBe(1);
-    const adopted = await viewOf(alice, name);
-    expect(adopted.artifactId).toMatch(/^[0-9a-f]{32}$/);
     expect((await invite(alice, name, bob.email)).status).toBe(200);
     expect((await fileText(bob, `/v2/artifacts/${name}/files/${name}`)).text).toBe("<p>legacy</p>");
     for (let commit = 1; commit <= 10; commit += 1) {
@@ -272,7 +269,7 @@ describe("versions", () => {
           })
         ).status,
       ).toBe(200);
-      if (commit === 1) expect(await versionsOf(alice, name)).toEqual([adopted.artifactVersion + 1, 0]);
+      if (commit === 1) expect(await versionsOf(alice, name)).toEqual([1, 0]);
     }
     expect(await env.ARTIFACTS.head(`${alice.userId}/${name}`)).not.toBeNull();
   });
@@ -608,42 +605,13 @@ describe("unpublish", () => {
     expect((await fileText(other, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# other's");
   });
 
-  it("deletes a bounded number of revisions a call and resumes from the journal", async () => {
-    const { account } = await world();
-    const owner = await account("owner");
-    const name = unique("history");
-    await publishDoc(owner, name, "# plan");
-    const { artifactId, artifactVersion } = await viewOf(owner, name);
-    await tenantRows(
-      owner.userId,
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
-       INSERT INTO artifact_versions (artifact_id, rev, user_id, name, type, files, bytes, last_writer, created_at)
-       SELECT ?, ? + i, ?, ?, 'document', '[]', 0, '', i FROM n`,
-      artifactId,
-      artifactVersion,
-      owner.userId,
-      name,
-    );
-    const first = await call(owner, "DELETE", `/v2/artifacts/${name}`);
-    expect(first.status).toBe(503);
-    expect(first.body.error).toContain("52 revisions remain");
-    const journal = await tenantRows<{ keys: string }>(
-      owner.userId,
-      "SELECT keys FROM artifact_deletions WHERE user_id = ?",
-      owner.userId,
-    );
-    expect(JSON.parse(journal[0]?.keys ?? "[]")).toHaveLength(52);
-    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
-    expect(await keysUnder(owner.userId, name)).toEqual([]);
-  });
-
   it("finishes a partial unpublish before touching a newer artifact republished under the name", async () => {
     const { account } = await world();
     const owner = await account("owner");
     const name = unique("plan");
     await publishDoc(owner, name, "# v1");
     await publishDoc(owner, name, "# v2");
-    vi.spyOn(env.ARTIFACTS, "list").mockRejectedValueOnce(new Error("R2 answered 503"));
+    vi.spyOn(env.ARTIFACTS, "delete").mockRejectedValueOnce(new Error("R2 answered 503"));
     expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
     vi.restoreAllMocks();
     await publishDoc(owner, name, "# newer");
@@ -657,24 +625,6 @@ describe("unpublish", () => {
     expect((await fileText(owner, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# newer");
     expect(await keysUnder(owner.userId, name)).toEqual([`${owner.userId}/${name}/${artifactVersion}/notes.md`]);
 
-    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
-    expect(await keysUnder(owner.userId, name)).toEqual([]);
-  });
-
-  it("journals revision numbers and deletes every revision's prefix", async () => {
-    const { account } = await world();
-    const owner = await account("owner");
-    const name = unique("plan");
-    for (let commit = 1; commit <= 3; commit += 1) await publishDoc(owner, name, `# v${commit}`);
-    vi.spyOn(env.ARTIFACTS, "list").mockRejectedValueOnce(new Error("R2 answered 503"));
-    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
-    vi.restoreAllMocks();
-    const journal = await tenantRows<{ keys: string }>(
-      owner.userId,
-      "SELECT keys FROM artifact_deletions WHERE user_id = ?",
-      owner.userId,
-    );
-    expect(journal.map((row) => row.keys)).toEqual(["[0,1,2,3]"]);
     expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
     expect(await keysUnder(owner.userId, name)).toEqual([]);
   });
@@ -729,17 +679,13 @@ describe("unpublish", () => {
     expect(await keysUnder(owner.userId, name)).toEqual([]);
   });
 
-  it("answers 503 when R2 fails partway, hides the artifact everywhere, and finishes on the next unpublish", async () => {
+  it("answers 503 when R2 fails, hides the artifact everywhere, and finishes on the next unpublish", async () => {
     const { h, account } = await world();
     const owner = await account("owner");
     const name = unique("legacy");
     await h.writeLegacyArtifact(owner.userId, name, "<p>legacy</p>");
-    await call(owner, "POST", "/v2/artifacts/adopt");
     await owner.client.publishArtifact(name, { files: [{ path: "index.html", body: "<p>new</p>" }], replace: true });
-    const remove = env.ARTIFACTS.delete.bind(env.ARTIFACTS);
-    vi.spyOn(env.ARTIFACTS, "delete")
-      .mockImplementationOnce((keys) => remove(keys))
-      .mockRejectedValueOnce(new Error("R2 answered 503"));
+    vi.spyOn(env.ARTIFACTS, "delete").mockRejectedValueOnce(new Error("R2 answered 503"));
     const failed = await call(owner, "DELETE", `/v2/artifacts/${name}`);
     expect(failed.status).toBe(503);
     expect(failed.body.error).toBe(
@@ -752,6 +698,7 @@ describe("unpublish", () => {
 
     expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
     expect(await keysUnder(owner.userId, name)).toEqual([]);
+    expect(await env.ARTIFACTS.head(`${owner.userId}/${name}`)).toBeNull();
     expect(await tenantRows(owner.userId, "SELECT * FROM artifact_deletions WHERE name = ?", name)).toEqual([]);
     expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(404);
   });
@@ -777,8 +724,9 @@ describe("unpublish", () => {
     failDeletes();
     expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
     vi.restoreAllMocks();
+    // The versions say where the files are, so they stay until the files are gone.
     expect(await reviewRows(owner.userId, artifactId)).toEqual({
-      artifact_versions: 0,
+      artifact_versions: 2,
       artifact_comments: 0,
       artifact_comment_anchors: 0,
       artifact_comment_replies: 0,
@@ -803,6 +751,7 @@ describe("unpublish", () => {
     expect((await fileText(owner, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# recreated");
     expect((await fileText(reader, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# recreated");
     expect((await viewOf(owner, name)).shareCount).toBe(1);
+    expect((await reviewRows(owner.userId, artifactId)).artifact_versions).toBe(0);
   });
 
   it("finishes the caller's own pending deletion before reaching another account's writable artifact", async () => {
@@ -819,34 +768,6 @@ describe("unpublish", () => {
     expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
     expect((await fileText(other, `/v2/artifacts/${name}/files/notes.md`)).text).toBe("# other's");
     expect(await tenantRows(owner.userId, "SELECT * FROM artifact_deletions WHERE name = ?", name)).toEqual([]);
-  });
-
-  it("keeps an adopted revision 0 off the hostname and out of adoption while its delete is unfinished", async () => {
-    const { h, account } = await world();
-    const owner = await account("owner");
-    const name = unique("legacy");
-    await h.writeLegacyArtifact(owner.userId, name, "<p>legacy</p>");
-    await call(owner, "POST", "/v2/artifacts/adopt");
-    vi.spyOn(env.ARTIFACTS, "delete").mockRejectedValueOnce(new Error("R2 answered 503"));
-    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(503);
-    vi.restoreAllMocks();
-    const assertion = await h.assertionFor(owner.email, ARTIFACT_AUDIENCE);
-    expect((await h.sendToArtifactHost(`/a/${name}`, assertion)).status).toBe(404);
-    expect((await call(owner, "POST", "/v2/artifacts/adopt")).body.adopted).toBe(0);
-    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
-    expect(await env.ARTIFACTS.head(`${owner.userId}/${name}`)).toBeNull();
-  });
-
-  it("deletes an unadopted legacy key under the name when a newer artifact is unpublished", async () => {
-    const { h, account } = await world();
-    const owner = await account("owner");
-    const name = unique("legacy");
-    await h.writeLegacyArtifact(owner.userId, name, "<p>legacy</p>");
-    await publishDoc(owner, name, "# newer");
-    expect((await call(owner, "DELETE", `/v2/artifacts/${name}`)).status).toBe(204);
-    expect(await env.ARTIFACTS.head(`${owner.userId}/${name}`)).toBeNull();
-    const assertion = await h.assertionFor(owner.email, ARTIFACT_AUDIENCE);
-    expect((await h.sendToArtifactHost(`/a/${name}`, assertion)).status).toBe(404);
   });
 });
 

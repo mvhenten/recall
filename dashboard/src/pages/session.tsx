@@ -20,11 +20,10 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiFailure, api, type Schemas, settled } from "@/lib/api.ts";
 import { emojify } from "@/lib/emoji.ts";
-import { age, cost, labelled, moment, plural, repoAtBranch, sessionDuration, sizeText, tokens } from "@/lib/format.ts";
+import { age, cost, labelled, moment, repoAtBranch, sessionDuration, sizeText, tokens } from "@/lib/format.ts";
 import { MAX_MESSAGE_BYTES } from "@/lib/limits.ts";
 import { one } from "@/lib/search-params.ts";
 import { useTranscript } from "@/transcript.ts";
-import { gapsInSpans } from "../../../src/transcript-plan";
 
 const MAIN = "main";
 
@@ -32,20 +31,8 @@ function Transcript({ sessionId, file, running }: { sessionId: string; file: str
   const box = useRef<HTMLElement>(null);
   const state = useTranscript(sessionId, file, running, box);
   const { loadEarlier, seenFoot } = state;
-  const listing = state.listing;
-  const gaps = listing === null ? { records: 0, places: 0 } : gapsInSpans(listing);
   return (
     <div className="grid gap-3">
-      {listing !== null && listing.from > 0 && (
-        <p className="text-sm text-muted-foreground">
-          {listing.readable} of {state.records} records shown.
-        </p>
-      )}
-      {gaps.records > 0 && (
-        <p className="tint rounded-md px-3 py-2 text-sm [--c:var(--fabric-warn)]">
-          {plural(gaps.records, "record", "records")} missing in {plural(gaps.places, "place", "places")}.
-        </p>
-      )}
       <MessageScrollerProvider>
         <MessageScroller className="h-[68svh] rounded-2xl bg-card shadow-soft">
           <MessageScrollerViewport
