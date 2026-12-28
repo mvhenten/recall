@@ -107,6 +107,13 @@ const signal = (): { waited: Promise<void>; fire: () => void } => {
 };
 
 describe("POST /v2/sessions/{sessionId}/records", () => {
+  it("takes the records of a session whose work item link is no Recall card", async () => {
+    const client = await (await harness()).user("linked");
+    const spineItem = "https://github.com/example/project/issues/12";
+    expect((await client.v2.sync("linked", { spineItem })).status).toBe(204);
+    expect((await client.v2.records("linked", "main", 0, [prompt(0, "hello")])).status).toBe(200);
+  });
+
   it("takes the next ordinal and refuses one on either side of it", async () => {
     const { user } = await harness();
     const client = await user("ordering");

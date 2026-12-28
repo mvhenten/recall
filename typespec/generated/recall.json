@@ -138,7 +138,7 @@
           "minimum": 0
         },
         "spineItem": {
-          "$ref": "ItemUri.json"
+          "type": "string"
         },
         "providerSessionId": {
           "type": "string"
@@ -180,14 +180,6 @@
       "$id": "SessionMode.json",
       "type": "string",
       "enum": ["Interactive", "Headless", "Unknown"]
-    },
-    "ItemUri": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "$id": "ItemUri.json",
-      "type": "string",
-      "maxLength": 2048,
-      "pattern": "^https://[^/\\s?#]+(/[^\\s?#]*)?/items/itm_[0-9a-f]{32}$",
-      "format": "uri"
     },
     "UsageDelta": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
